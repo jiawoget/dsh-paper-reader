@@ -1,5 +1,6 @@
 import type { ChatSource, Operations, ReadingSide } from '../shared/types.js';
 import { maxPreviousMaterials } from '../shared/types.js';
+import { selectionEvidenceNotice, selectionEvidenceScope, type EvidenceScope } from '../shared/chat-grounding.js';
 import { DEFAULT_TARGET_LANGUAGE, targetLanguageBcp47, targetLanguageLabel, targetsSimplifiedChinese } from '../shared/languages.js';
 import { selectedAnswer } from './answer-markdown.js';
 import { AnswerNotebookAction } from './answer-notebook.js';
@@ -16,16 +17,16 @@ import { chatSource, isScreenshotAnchor, materialKey, notesForRecordedSource, no
 import { screenshotFigureLabel } from './pdf/region-geometry.js';
 import type { DiscussionRef } from './discussion-drafts.js';
 import type { SelectionNotes } from './selection-notes.js';
-import { activateAfterTouchDrag, api, apiStream, button, byId, el, icon, message, readerLabel as label, toast, type ReaderPort } from './ui.js';
+import { activateAfterTouchDrag, api, apiStream, button, byId, el, icon, isZhLocale, message, readerLabel as label, toast, type ReaderPort } from './ui.js';
 
-interface Turn { role: 'user' | 'assistant'; content: string; quote?: AnswerQuote; source?: ChatSource; requestId?: string }
+interface Turn { role: 'user' | 'assistant'; content: string; quote?: AnswerQuote; source?: ChatSource; requestId?: string; evidenceScope?: EvidenceScope }
 interface Request {
   item?: SelectionContext; savingNotes?: SelectionNotes; requestId?: string;
   mode: Operations['ai'][0]['mode']; prompt: string; draftKey?: string; quote?: AnswerQuote;
   payload?: Operations['ai'][0]; side?: ReadingSide; controller?: AbortController; streamText?: string;
 }
 export interface ChatState {
-  restored?: Promise<void>; turns: Turn[]; drafts: Map<string, MessageDraft>; activeDraft: string;
+  restored?: Promise<void>; turns: Turn[]; drafts: Map<string, MessageDraft>; activeDraft: string; isolated?: boolean;
   pending?: Request; failure?: { request: Request; error: string }; stopped?: { request: Request; answer: string };
   meanings?: Record<string, string>; draftSource?: ChatSource; answerActions?: Map<number, AnswerNotebookAction>;
 }
@@ -57,6 +58,7 @@ export class SelectionChat {
   private quoteVersion = '';
   private disconnected?: boolean;
   private readonly modelPicker: ReturnType<typeof questionModelButton>;
+  private readonly scopeToggle: HTMLButtonElement;
   private draftEdited = false;
 
   constructor(private app: ReaderPort, private item: SelectionContext, private thread: string, private state: ChatState,
@@ -100,15 +102,14 @@ export class SelectionChat {
           this.starters.append(button(label('Translate to English', '翻译为英文'), () => this.ask({ mode: 'translate', prompt: label('Translate this selection into English.', '将此选段翻译为英文。') }), 'chat-starter'));
         }
       } else if (!targetsSimplifiedChinese(target)) {
-        this.starters.append(button(
-          label('Translate to ' + targetName, '翻译为' + targetName),
-          () => this.ask({ mode: 'translate', prompt: label('Translate this selection into ' + targetName + '.', '将此选段翻译为' + targetName + '。') }),
-          'chat-starter'
-        ));
+        this.starters.append(button(label('Translate to ' + targetName, '翻译为' + targetName), () => this.ask({ mode: 'translate', prompt: label('Translate this selection into ' + targetName + '.', '将此选段翻译为' + targetName + '。') }), 'chat-starter'));
       }
     }
+    const isCrop = item.hit.regionText !== undefined;
+    this.scopeToggle = button(isCrop ? label('This crop only', '仅看此图') : label('Isolated turn', '不带历史'), () => { this.state.isolated = !this.state.isolated; this.render(); }, 'chat-starter chat-scope-toggle');
+    this.scopeToggle.title = isCrop ? label('Ask using only this crop without prior thread history', '仅基于当前截图提问，不带入之前的对话历史') : label('Ask using only this selection without prior thread history', '仅基于当前选段提问，不带入之前的对话历史');
     const modelBar = el('div', 'chat-model-bar');
-    modelBar.append(this.starters, this.modelPicker.button);
+    modelBar.append(this.starters, this.scopeToggle, this.modelPicker.button);
     content.append(this.prompts.root, this.log, this.quoteBar, this.connection, modelBar, this.form);
     const signal = this.events.signal;
     this.log.addEventListener('pointerdown', () => { this.dragging = true; }, { signal });
@@ -196,7 +197,7 @@ export class SelectionChat {
       if (this.state.turns.length) return;
       for (const entry of exchanges) {
         const quote = entry.answerQuote ? { turn: entry.answerTurn ?? 0, text: entry.answerQuote } : undefined;
-        this.state.turns.push({ role: 'user', content: entry.question, quote, source: entry.source }, { role: 'assistant', content: entry.answer, source: entry.source, requestId: entry.requestId });
+        this.state.turns.push({ role: 'user', content: entry.question, quote, source: entry.source }, { role: 'assistant', content: entry.answer, source: entry.source, requestId: entry.requestId, evidenceScope: entry.evidenceScope });
       }
     })().catch(error => { this.state.restored = undefined; throw error; });
   }
@@ -260,6 +261,7 @@ export class SelectionChat {
     this.modelPicker.refresh();
     const { pending, failure } = this.state;
     for (const starter of this.starters.querySelectorAll('button')) starter.disabled = Boolean(pending || this.disconnected);
+    this.scopeToggle.setAttribute('aria-pressed', String(Boolean(this.state.isolated))); this.scopeToggle.disabled = Boolean(pending);
     const connect = () => {
       byId<HTMLDialogElement>('dialog').addEventListener('close', () => this.refresh(), { once: true, signal: this.events.signal });
       settingsDialog(this.app);
@@ -279,13 +281,15 @@ export class SelectionChat {
     const atEnd = this.log.scrollHeight - this.log.clientHeight - this.log.scrollTop < 24;
     const rowFor = (turn: Turn, index: number) => {
       if (turn.role === 'assistant') {
+        const src = turn.source ?? chatSource(this.item);
         let actions = this.answerActions.get(index);
-        if (!actions) this.answerActions.set(index, actions = new AnswerNotebookAction(this.app, turn.source ?? chatSource(this.item), turn.content, turn.requestId!, 'discussion'));
+        if (!actions) this.answerActions.set(index, actions = new AnswerNotebookAction(this.app, src, turn.content, turn.requestId!, 'discussion'));
+        const meta = selectionEvidenceNotice({ scope: turn.evidenceScope, source: src, isCrop: isScreenshotAnchor(src.anchor), isWeb: this.app.doc.kind === 'web', zh: isZhLocale() });
         return renderAnswerRow({
           rowClass: 'chat-turn assistant', speakerClass: 'speaker', speakerText: label('AI', 'AI 回答'),
           bodyClass: 'selection-answer selection-prose', actionsClass: 'selection-reply-actions', content: turn.content, maxPage: this.app.pageCount,
-          dataset: { turn: String(index), replyId: turn.requestId },
-          quote: turn.quote ? { css: 'answer-quote', text: turn.quote.text } : undefined,
+          dataset: { turn: String(index), replyId: turn.requestId }, quote: turn.quote ? { css: 'answer-quote', text: turn.quote.text } : undefined,
+          beforeActions: meta ? el('small', 'chat-evidence-meta', meta) : undefined,
           actions: [actions.root], onDelete: turn.requestId ? () => this.deleteTurn(turn.requestId!) : undefined
         });
       }
@@ -386,7 +390,7 @@ export class SelectionChat {
       this.form.append(switcher);
     }
     if (draft.quote) this.form.append(el('blockquote', 'answer-quote', draft.quote.text));
-    const current = chatSource(this.item), previous = this.earlierSources(current);
+    const current = chatSource(this.item), previous = this.state.isolated ? [] : this.earlierSources(current);
     const following = this.state.turns.length > 0 || Boolean(this.state.pending);
     const canAddScreenshot = this.app.view?.beginRegion && following;
     if (canAddScreenshot || previous.length) {
@@ -451,16 +455,15 @@ export class SelectionChat {
       }
       const savedNotes = request.mode === 'translate' ? [] : this.app.state.notes;
       await this.restore();
-      const history = state.turns.slice(-16).map(turn => ({
-        role: turn.role,
-        content: (turn.quote ? 'Quoted AI answer\n' + turn.quote.text + '\n\n' + turn.content : turn.content).slice(0, 48_000)
+      const isolated = Boolean(state.isolated);
+      const history = isolated ? [] : state.turns.slice(-16).map(turn => ({
+        role: turn.role, content: (turn.quote ? 'Quoted AI answer\n' + turn.quote.text + '\n\n' + turn.content : turn.content).slice(0, 48_000)
       }));
       const place = this.app.doc.kind === 'web' ? item.source.label || 'Article' : 'Page ' + item.source.page;
       const context = [item.source.title + ' · ' + place, item.context];
       if (item.hit.side === 'translation' && !item.context.includes(item.original)) context.push('Original passage\n' + item.original);
-      request.side ??= item.hit.side;
-      request.requestId ??= crypto.randomUUID();
-      const prior = this.earlierSources(chatSource(item));
+      request.side ??= item.hit.side; request.requestId ??= crypto.randomUUID();
+      const prior = isolated ? [] : this.earlierSources(chatSource(item));
       if (prior.length > maxPreviousMaterials) throw Error(label('Start a separate question to use more material.', '这次讨论的材料已满，可从选区单独提问。'));
       const previousMaterial = request.payload || !prior.length ? undefined : await Promise.all(prior.map(async source => ({
         label: source.label, text: isScreenshotAnchor(source.anchor) ? source.context : source.selected,
@@ -468,7 +471,8 @@ export class SelectionChat {
         image: isScreenshotAnchor(source.anchor) ? await this.app.discussionScreenshot(source) : undefined
       })));
       const target = this.app.state.settings.targetLanguage || DEFAULT_TARGET_LANGUAGE;
-      request.payload ??= { mode: request.mode, text: item.selection, context: context.join('\n\n'),
+      const evidenceScope = selectionEvidenceScope({ isCrop: item.hit.regionText !== undefined, isolated, page: item.source.page, priorPages: prior.map(source => source.page) });
+      request.payload ??= { mode: request.mode, text: item.selection, context: context.join('\n\n'), evidenceScope,
         ...(item.hit.regionText !== undefined && { image: item.hit.image, regionText: item.hit.regionText }),
         previousMaterial, readerNotes: readerNoteTexts(notesForSelection(savedNotes, item)),
         question: request.mode === 'followup' ? request.prompt : undefined, answerQuote: request.quote?.text, history,
@@ -483,7 +487,7 @@ export class SelectionChat {
       if (this.pendingRow?.request === request) this.stream.finish();
       this.app.discussionChanged?.(item.source.docId);
       state.turns.push({ role: 'user', content: request.prompt, quote: request.quote, source: request.payload.record?.source },
-        { role: 'assistant', content: reply.text, source: request.payload.record?.source, requestId: request.requestId });
+        { role: 'assistant', content: reply.text, source: request.payload.record?.source, requestId: request.requestId, evidenceScope: request.payload.evidenceScope });
       if (request.mode !== 'followup') (state.meanings ??= {})[selectionKey(item) + request.side] = reply.text;
       if (request.draftKey && request.quote && !draft?.text && state.activeDraft === request.draftKey) {
         state.drafts.delete(request.draftKey); state.activeDraft = 'paper';

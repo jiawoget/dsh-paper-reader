@@ -1,4 +1,5 @@
 import type { ChatExchange, ChatRequest, ChatSource, DocumentInfo, WordRecord } from '../shared/types.js';
+import { paperEvidenceNotice } from '../shared/chat-grounding.js';
 import { selectedAnswer } from './answer-markdown.js';
 import { AnswerNotebookAction } from './answer-notebook.js';
 import {
@@ -15,7 +16,7 @@ import { sourceChip } from './notes-panel.js';
 import { settingsDialog } from './settings-dialog.js';
 import { questionConnected, questionModelButton } from './question-model.js';
 import type { PdfDocument } from './pdf-view.js';
-import { api, apiStream, button, el, icon, message, readerLabel as label, toast, type ReaderPort } from './ui.js';
+import { api, apiStream, button, el, icon, isZhLocale, message, readerLabel as label, toast, type ReaderPort } from './ui.js';
 
 interface Conversation {
   draft: string; exchanges: ChatExchange[]; loaded: boolean; version: number;
@@ -221,7 +222,7 @@ export class PaperChat {
   private renderLog(state: Conversation): void {
     const archive = this.app.state.history.filter(record => record.docId === this.doc?.id && record.meaning.trim() &&
       !state.exchanges.some(turn => turn.source?.anchor === record.anchor && turn.answer === record.meaning));
-    const version = [this.doc?.id, state.loaded, state.exchanges.map(e => e.requestId).join(','), archive.length,
+    const version = [this.doc?.id, state.loaded, state.exchanges.map(e => e.requestId + ':' + (e.coverage?.pagesUsed ?? '') + ':' + (e.evidenceScope ?? '')).join(','), archive.length,
       state.pending?.requestId, state.stopped?.request.requestId, state.stopped?.answer.length].join('|');
     if (version === this.logVersion) return;
     const scroll = this.log.scrollTop, atBottom = this.log.scrollHeight - this.log.clientHeight - scroll < 24;
@@ -240,10 +241,8 @@ export class PaperChat {
     }
     for (const exchange of state.exchanges) {
       this.question(exchange, exchange.thread !== 'paper');
-      const coverage = exchange.coverage;
-      const evidence = coverage?.partial ? el('small', 'paper-chat-evidence', this.doc?.book
-        ? label('Based on a section of this book.','依据书中小节作答。')
-        : label('Based on excerpts from ' + coverage.pagesUsed + ' of ' + coverage.pageCount + ' pages.','依据全篇 ' + coverage.pageCount + ' 页中的 ' + coverage.pagesUsed + ' 页摘录作答。')) : undefined;
+      const evidenceText = paperEvidenceNotice(exchange.coverage, Boolean(this.doc?.book), isZhLocale());
+      const evidence = evidenceText ? el('small', 'paper-chat-evidence', evidenceText) : undefined;
       let note = this.noteActions.get(exchange.requestId);
       if (!note) {
         const url = new URL('index.html', location.href);

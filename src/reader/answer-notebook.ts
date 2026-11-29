@@ -1,10 +1,10 @@
 import type { ChatSource } from '../shared/types.js';
+import { noteSourceAnchor } from '../shared/chat-grounding.js';
 import { goToNoteChapter, loadedNotebook, loadNotebook, type NotebookInsertion } from './notebook-loader.js';
 import { paperNotebook } from './notes-panel.js';
-import { screenshotFigureLabel } from './pdf/region-geometry.js';
 import { isScreenshotAnchor } from './selection-context.js';
 import { markdownPassageLabel } from './passage-links.js';
-import { button, el, message, readerLabel as label, undoLabel, type ReaderPort } from './ui.js';
+import { button, el, isZhLocale, message, readerLabel as label, undoLabel, type ReaderPort } from './ui.js';
 
 interface SaveState {
   entries: Map<string, NotebookInsertion>;
@@ -87,10 +87,11 @@ export class AnswerNotebookAction {
         if (!editor) throw Error(label('Open Notes and try again.', '请打开本篇笔记后重试。'));
         let citation = label('Paper chat', '全文问答');
         if ('selected' in this.source) {
-          const caption = isScreenshotAnchor(this.source.anchor)
-            ? screenshotFigureLabel(this.source.label) ?? label('Screenshot', '截图选区') : this.source.selected;
-          const place = this.app.doc.book?.sections[this.source.page - 1]?.title ??
-            (this.app.doc.kind === 'web' ? this.source.label || label('Article', '文章') : this.source.page);
+          const { place, caption } = noteSourceAnchor(this.source, {
+            isScreenshot: isScreenshotAnchor(this.source.anchor),
+            bookSection: this.app.doc.book?.sections[this.source.page - 1]?.title,
+            isWeb: this.app.doc.kind === 'web', zh: isZhLocale()
+          });
           citation = markdownPassageLabel(place, caption);
         }
         const url = new URL(this.source.sourceUrl);

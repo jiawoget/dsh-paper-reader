@@ -1,5 +1,7 @@
 import type { ChatExchange, ChatRequest, ChatSource, PaperEvidence } from '../shared/types.js';
+import { createPageScorer, isEvidenceScope, paperEvidenceMeta, type EvidenceScope } from '../shared/chat-grounding.js';
 import { ReaderStore } from './reader-store.js';
+import { getDocPages, searchDocPagesFts } from './research-store.js';
 import { ReaderModel, type StreamOptions } from './reader-model.js';
 import { address, inputObject, isObject, pageNumber, ServiceError, single, stringValue, type Input } from './service-types.js';
 
@@ -47,23 +49,54 @@ export class PaperDiscussions {
     if (requestId === undefined && thread === undefined) throw new ServiceError(400, 'Specify a message ID or conversation to delete.');
     return { deleted: this.store.deleteChat(docId, { requestId, thread }) };
   }
+  private augmentEvidence(docId: string, question: string, paper: PaperEvidence): PaperEvidence {
+    const seen = new Set(paper.excerpts.map(e => e.page));
+    if (!paper.partial && seen.size >= paper.pageCount) return paper;
+    let pages: { page: number; text: string }[] = [], ftsPages: number[] = [];
+    try {
+      this.store.withDb(false, db => {
+        pages = getDocPages(db, docId);
+        if (pages.length) ftsPages = searchDocPagesFts(db, question, { docIds: [docId], limit: 4 }).map(hit => hit.page);
+      });
+    } catch { return paper; }
+    if (!pages.length) return paper;
+    const ftsSet = new Set(ftsPages), scorePage = createPageScorer(question);
+    const candidates = pages.filter(p => !seen.has(p.page) && p.page <= paper.pageCount && p.text.trim())
+      .map(p => ({ ...p, score: scorePage(p.page, p.text) + (ftsSet.has(p.page) ? 6 : 0) }))
+      .filter(p => p.score > 0).sort((a, b) => b.score - a.score || a.page - b.page);
+    let size = paper.excerpts.reduce((sum, e) => sum + e.text.length, 0);
+    const added: PaperEvidence['excerpts'] = [];
+    for (const candidate of candidates.slice(0, 4)) {
+      const text = candidate.text.slice(0, Math.min(candidate.text.length, Math.max(0, 128_000 - size)));
+      if (!text.trim() || size + text.length > 128_000) break;
+      added.push({ page: candidate.page, text }); seen.add(candidate.page); size += text.length;
+    }
+    return added.length ? { ...paper, partial: paper.partial || seen.size < paper.pageCount, excerpts: [...paper.excerpts, ...added].sort((a, b) => a.page - b.page) } : paper;
+  }
   ask(input: Input, options?: StreamOptions): Promise<{ text: string }> {
     return this.record(input, 'paper', async request => {
       const history = this.store.chatHistory(request.docId).slice(-12).map(turn => ({
         question: turn.question.slice(0, 4000), answer: turn.answer.slice(0, 6000), passage: turn.source?.selected.slice(0, 1500), page: turn.source?.page
       }));
-      const paper = evidence(input.paper);
+      const paper = this.augmentEvidence(request.docId, request.question, evidence(input.paper));
+      const meta = paperEvidenceMeta(paper);
       const reply = await this.model.paper(this.store.settings(), paper, history, request, input.questionModel, options);
-      return { ...reply, coverage: { pageCount: paper.pageCount, pagesUsed: new Set(paper.excerpts.map(e => e.page)).size, partial: paper.partial } };
+      return {
+        ...reply,
+        evidenceScope: meta.scope,
+        coverage: { pageCount: paper.pageCount, pagesUsed: meta.inspectedPages.length, partial: meta.uninspectedPages, inspectedPages: meta.inspectedPages }
+      };
     });
   }
   passage(input: Input, options?: StreamOptions): Promise<{ text: string }> {
     if (input.record === undefined) return this.model.passage(this.store.settings(), input, options);
     const record = inputObject(input.record), thread = threadId(record.thread);
     if (thread === 'paper' || !isObject(record.source)) throw new ServiceError(400, 'A selection conversation needs a passage.');
-    return this.record(record, thread, () => this.model.passage(this.store.settings(), input, options));
+    if (input.evidenceScope !== undefined && !isEvidenceScope(input.evidenceScope)) throw new ServiceError(400, 'Invalid evidence scope.');
+    const evidenceScope = input.evidenceScope;
+    return this.record(record, thread, async () => ({ ...(await this.model.passage(this.store.settings(), input, options)), evidenceScope }));
   }
-  private record(input: Input, thread: string, complete: (request: ChatRequest) => Promise<{ text: string; coverage?: ChatExchange['coverage'] }>): Promise<{ text: string }> {
+  private record(input: Input, thread: string, complete: (request: ChatRequest) => Promise<{ text: string; coverage?: ChatExchange['coverage']; evidenceScope?: EvidenceScope }>): Promise<{ text: string }> {
     const docId = single(input.docId, 'document ID', 512, true), requestId = single(input.requestId, 'message ID', 36, true);
     if (!requestIdRe.test(requestId)) throw new ServiceError(400, 'Invalid message ID.');
     const question = stringValue(input.question, 'question', 16_000, true), source = chatSource(input.source, docId);
@@ -78,7 +111,10 @@ export class PaperDiscussions {
     const pending = this.pending.get(requestId);
     if (pending) { verify(pending.signature === signature); return pending.result; }
     const result = complete(request).then(reply => {
-      const saved = this.store.saveExchange({ ...request, answer: reply.text, createdAt: new Date().toISOString(), coverage: reply.coverage });
+      const saved = this.store.saveExchange({
+        ...request, answer: reply.text, createdAt: new Date().toISOString(),
+        coverage: reply.coverage, ...(reply.evidenceScope && { evidenceScope: reply.evidenceScope })
+      });
       verify(identity(saved) === signature);
       return { text: saved.answer };
     }).finally(() => this.pending.delete(requestId));

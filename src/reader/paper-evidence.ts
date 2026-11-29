@@ -1,4 +1,5 @@
 import type { DocumentInfo, PaperEvidence } from '../shared/types.js';
+import { createPageScorer } from '../shared/chat-grounding.js';
 import type { PdfDocument } from './pdf-view.js';
 
 export type PaperPage = PaperEvidence['excerpts'][number];
@@ -39,14 +40,12 @@ export function paperEvidence(title: string, pages: PaperPage[], query: string):
   if (content.length <= 5000 && content.reduce((n, p) => n + p.text.length, 0) <= budget) {
     return { title, pageCount, partial: content.length < pageCount, excerpts: content };
   }
-  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].filter(t => !/^(?:the|for|and|with|this|that|what|does|how|are|was|were|have|paper|from|about)$/.test(t));
-  const mentioned = new Set([...query.matchAll(/(?:page|p[.]|第)\s*(\d+)/giu)].map(match => Number(match[1])));
+  const scorePage = createPageScorer(query);
   const chunks: { page: number; text: string; score: number }[] = [];
   for (const { page, text } of content) {
     for (let offset = 0; offset < text.length; offset += 1650) {
-      const passage = text.slice(Math.max(0, offset - 100), offset + 1650).trim(), lower = passage.toLowerCase();
-      const score = terms.reduce((sum, term) => sum + (lower.includes(term) ? 1 : 0), 0) + (mentioned.has(page) ? 4 : 0);
-      if (passage) chunks.push({ page, text: passage, score });
+      const passage = text.slice(Math.max(0, offset - 100), offset + 1650).trim();
+      if (passage) chunks.push({ page, text: passage, score: scorePage(page, passage) });
     }
   }
   const selected = new Set<number>();

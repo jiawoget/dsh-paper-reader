@@ -84,6 +84,8 @@
   font-size: 12px;
 }
 #card .chat-starter:hover { background: var(--lavender); }
+#card .chat-scope-toggle[aria-pressed="true"] { border-color: var(--purple); background: var(--lavender); font-weight: 600; }
+#card .chat-evidence-meta { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
 @media (pointer: coarse), (max-width: 700px) {
   #card .chat-starter { min-width: 44px; min-height: 44px; padding: 8px 12px; }
 }
