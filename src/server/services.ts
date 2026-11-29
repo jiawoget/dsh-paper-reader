@@ -59,13 +59,23 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
     if (!documents.hasSync(id)) throw new ServiceError(404, 'Document not found.');
     return write();
   };
-  const indexDoc = async (doc: DocumentInfo, force = false): Promise<number> => {
-    if (!force && database.withDb(false, db => hasDocPages(db, doc.id))) return 0;
-    const full = doc.kind === 'pdf' || doc.paragraphs || doc.abstract || doc.book ? doc : await documents.get(doc.id);
-    const pdfBytes = full.kind === 'pdf' ? await documents.bytes(full.id) : undefined;
-    const pages = await extractDocumentPages(full, pdfBytes, full.book ? page => documents.cachedSection(full, page) : undefined);
-    if (!pages.length || !documents.hasSync(full.id)) return 0;
-    return database.withDb(true, db => replaceDocPages(db, full.id, pages));
+  const indexJobs = new Map<string, Promise<number>>();
+  const indexDoc = (doc: DocumentInfo, force = false): Promise<number> => {
+    const prior = indexJobs.get(doc.id);
+    if (prior && !force) return prior;
+    const job = (async () => {
+      if (prior) await prior.catch(() => 0);
+      if (!force && database.withDb(false, db => hasDocPages(db, doc.id))) return 0;
+      const full = doc.kind === 'pdf' || doc.paragraphs || doc.abstract || doc.book ? doc : await documents.get(doc.id);
+      const pdfBytes = full.kind === 'pdf' ? await documents.bytes(full.id) : undefined;
+      const pages = await extractDocumentPages(full, pdfBytes, full.book ? page => documents.cachedSection(full, page) : undefined);
+      if (!pages.length || !documents.hasSync(full.id)) return 0;
+      return database.withDb(true, db => replaceDocPages(db, full.id, pages));
+    })();
+    indexJobs.set(doc.id, job);
+    const clear = () => { if (indexJobs.get(doc.id) === job) indexJobs.delete(doc.id); };
+    job.then(clear, clear);
+    return job;
   };
   const listDocsWithMeta = async (): Promise<DocumentInfo[]> => {
     const docs = await documents.list(), metas = database.listDocMeta();

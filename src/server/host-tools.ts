@@ -3,10 +3,11 @@ import path from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import type { CitationDirection } from '../shared/citation-stance-types.js';
 import type { TrendMetric, TrendSource, TrendWindow } from '../shared/research-types.js';
-import type { DocumentInfo, TopicRecord } from '../shared/types.js';
+import type { DocumentInfo } from '../shared/types.js';
 import { readCachedCitations } from './citation-stance.js';
 import { listDocMeta, searchLibrary } from './doc-meta.js';
 import { queryFieldTrends, resolveTrendYearWindow } from './field-trends.js';
+import { buildTopicSummaryCoverage, hasSqliteTable, matchTopicScope, readSearchIndexCoverage } from './index-coverage.js';
 import { sample, type Library } from './library.js';
 import { listPaperCards, listTopics, searchDocPagesFts } from './research-store.js';
 import { initialSettings, isObject, mergeSettings, ServiceError, type PrivateSettings } from './service-types.js';
@@ -39,7 +40,6 @@ const OUTPUT_SPEC = {
 };
 const toJsonObject = (value: unknown): JsonRecord => JSON.parse(JSON.stringify(value)) as JsonRecord;
 const own = (obj: JsonRecord, key: string): unknown => Object.hasOwn(obj, key) ? obj[key] : undefined;
-const hasTable = (db: DatabaseSync | undefined, name: string): db is DatabaseSync => Boolean(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
 const expectObject = (raw: unknown, allowedKeys: readonly string[]): JsonRecord => {
   if (!isObject(raw)) throw new ToolArgsError('arguments must be a JSON object');
   const allowed = new Set(allowedKeys), extra = Object.keys(raw).filter(k => !allowed.has(k));
@@ -75,14 +75,6 @@ const readTrendSources = (raw: unknown): TrendSource => {
   return picked.size === 2 ? 'all' : picked.has('europepmc') ? 'europepmc' : 'openalex';
 };
 
-function matchTopicScope(docs: readonly DocumentInfo[], topics: readonly TopicRecord[], topicQuery?: string): { docs: DocumentInfo[]; matchedTopic?: TopicRecord } {
-  if (!topicQuery) return { docs: [...docs] };
-  const needle = topicQuery.toLowerCase();
-  const matchedTopic = topics.find(t => t.id.toLowerCase() === needle || t.name.toLowerCase() === needle || t.tag.toLowerCase() === needle || (t.zoteroCollection && t.zoteroCollection.toLowerCase() === needle));
-  const tagTargets = new Set([needle, matchedTopic?.tag.toLowerCase(), matchedTopic?.name.toLowerCase()].filter((v): v is string => Boolean(v)));
-  return { docs: docs.filter(doc => (doc.meta?.tags ?? []).some(tag => tagTargets.has(tag.trim().toLowerCase()))), matchedTopic };
-}
-
 function parseJsonArray<T>(raw: SQLOutputValue | undefined): T[] {
   if (typeof raw !== 'string') return [];
   try { const parsed: unknown = JSON.parse(raw); return Array.isArray(parsed) ? (parsed as T[]) : []; } catch { return []; }
@@ -97,7 +89,7 @@ function withReadOnlyDb<T>(root: string, run: (db?: DatabaseSync) => T): T {
 
 function readSettingsReadOnly(root: string): PrivateSettings {
   return withReadOnlyDb(root, db => {
-    const row = hasTable(db, 'prefs') ? db.prepare('SELECT data FROM prefs WHERE id=1').get() : undefined;
+    const row = hasSqliteTable(db, 'prefs') ? db.prepare('SELECT data FROM prefs WHERE id=1').get() : undefined;
     if (!row || typeof row.data !== 'string') return { ...initialSettings };
     try { const parsed: unknown = JSON.parse(row.data); return isObject(parsed) ? mergeSettings({ ...initialSettings }, parsed) : { ...initialSettings }; }
     catch { return { ...initialSettings }; }
@@ -106,7 +98,7 @@ function readSettingsReadOnly(root: string): PrivateSettings {
 
 async function listDocsWithMeta(root: string, library: Library): Promise<DocumentInfo[]> {
   const docs = existsSync(path.join(root, 'documents')) ? await library.list() : [sample];
-  const metas = withReadOnlyDb(root, db => (hasTable(db, 'doc_meta') ? listDocMeta(db) : new Map()));
+  const metas = withReadOnlyDb(root, db => (hasSqliteTable(db, 'doc_meta') ? listDocMeta(db) : new Map()));
   return docs.map(doc => { const meta = metas.get(doc.id); return meta ? { ...doc, meta } : doc; });
 }
 
@@ -143,7 +135,7 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
     return withReadOnlyDb(root, db => { if (!db) throw new Error('Database absent'); return run(db); });
   };
   return [
-    readTool('paper_reader_search', 'Read-only search across local Paper Reader full-text PDF pages (FTS5), document metadata, notes, and highlights.', 'Search Paper Reader library', {
+    readTool('paper_reader_search', 'Read-only search across local Paper Reader full-text PDF/web/book pages (FTS5), document metadata, notes, and highlights. Always check indexCoverage in the response: only treat empty pageHits as a valid zero full-text match when indexCoverage.status is "complete". When indexCoverage.status is "unindexed", "partial", or "no_searchable_docs", report the exact indexedDocuments/searchableDocuments, indexedPages, and unindexedDocIds or abstractOnlyDocIds, and guide the user to open the paper or run full-text indexing in Paper Reader rather than claiming the term was not found in the paper.', 'Search Paper Reader library', {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Search query text.' },
@@ -156,15 +148,17 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       const query = readString(obj, 'query', 500, true)!, topic = readString(obj, 'topic', 120, false), limit = readIntRange(obj, 'limit', 1, 50, 20);
       const allDocs = await listDocsWithMeta(root, library);
       return toJsonObject(withReadOnlyDb(root, db => {
-        const { docs: scopedDocs, matchedTopic } = matchTopicScope(allDocs, hasTable(db, 'topics') ? listTopics(db) : [], topic);
+        const { docs: scopedDocs, matchedTopic } = matchTopicScope(allDocs, hasSqliteTable(db, 'topics') ? listTopics(db) : [], topic);
         const docMap = new Map(scopedDocs.map(d => [d.id, d])), docIds = scopedDocs.map(d => d.id);
-        const ftsHits = docIds.length && hasTable(db, 'doc_pages_fts') && hasTable(db, 'doc_pages') ? searchDocPagesFts(db, query, { docIds, limit }) : [];
-        const libHits = scopedDocs.length && hasTable(db, 'doc_meta') && hasTable(db, 'entries') && hasTable(db, 'annotations')
+        const indexCoverage = readSearchIndexCoverage(db, scopedDocs);
+        const ftsHits = docIds.length && hasSqliteTable(db, 'doc_pages_fts') && hasSqliteTable(db, 'doc_pages') ? searchDocPagesFts(db, query, { docIds, limit }) : [];
+        const libHits = scopedDocs.length && hasSqliteTable(db, 'doc_meta') && hasSqliteTable(db, 'entries') && hasSqliteTable(db, 'annotations')
           ? searchLibrary(db, query, scopedDocs)
           : scopedDocs.filter(d => [d.title, d.paperTitle, d.authors, d.venue, d.year, d.doi, d.url, d.id].some(f => f?.toLocaleLowerCase().includes(query.toLocaleLowerCase())))
             .map(d => ({ docId: d.id, docTitle: d.title, docKind: d.book ? 'book' as const : d.kind, kind: 'doc' as const, snippet: d.paperTitle || d.title, page: d.defaultPage }));
         return {
           query, ...(topic ? { topic, matchedTopic: matchedTopic ?? null } : {}), limit, totalDocumentsSearched: scopedDocs.length,
+          indexCoverage,
           pageHits: ftsHits.map(h => { const d = docMap.get(h.docId); return { docId: h.docId, docTitle: d?.paperTitle || d?.title || h.docId, docKind: d?.kind ?? 'pdf', page: h.page, snippet: h.snippet, score: h.score }; }),
           metadataHits: libHits.filter(h => h.kind === 'doc').slice(0, limit),
           noteHits: libHits.filter(h => h.kind === 'note').slice(0, limit),
@@ -172,7 +166,7 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
         };
       }));
     }),
-    readTool('paper_reader_topic_summary', 'Read-only summary of a local research topic (or entire library when topic is omitted): documents, cached paper cards, saved review tables, and aggregated limitations/open problems.', 'Summarize Paper Reader topic', {
+    readTool('paper_reader_topic_summary', 'Read-only summary of a local research topic (or entire library when topic is omitted): documents, cached paper cards, saved review tables, aggregated limitations/open problems, and explicit coverage. Always state exact coverage (matchedBy, cardsReady/totalDocuments paper cards ready, extractedDocuments/totalDocuments extracted, and missingCardDocIds). When coverage.status is "unmatched", state that no matching topic/scope was found. When coverage.cardsReady is 0 (or coverage.status is "unanalyzed"), state explicitly that the papers are not analyzed yet rather than claiming there are no findings or limitations.', 'Summarize Paper Reader topic', {
       type: 'object',
       properties: { topic: { type: 'string', description: 'Optional topic name, topic ID, tag, or Zotero collection.' } },
       additionalProperties: false
@@ -180,13 +174,14 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       const obj = expectObject(rawArgs === undefined ? {} : rawArgs, ['topic']);
       const topic = readString(obj, 'topic', 120, false), allDocs = await listDocsWithMeta(root, library);
       return toJsonObject(withReadOnlyDb(root, db => {
-        const topics = hasTable(db, 'topics') ? listTopics(db) : [], { docs: scopedDocs, matchedTopic } = matchTopicScope(allDocs, topics, topic);
+        const topics = hasSqliteTable(db, 'topics') ? listTopics(db) : [], { docs: scopedDocs, matchedTopic, matchedBy } = matchTopicScope(allDocs, topics, topic);
         const docIds = scopedDocs.map(d => d.id), titleOf = new Map(scopedDocs.map(d => [d.id, d.paperTitle || d.title]));
-        const paperCards = hasTable(db, 'paper_cards') ? listPaperCards(db, docIds) : [];
-        const extractionTables = hasTable(db, 'extraction_tables') && hasTable(db, 'extraction_cells') ? readExtractionData(db, docIds) : [];
+        const paperCards = hasSqliteTable(db, 'paper_cards') ? listPaperCards(db, docIds) : [];
+        const extractionTables = hasSqliteTable(db, 'extraction_tables') && hasSqliteTable(db, 'extraction_cells') ? readExtractionData(db, docIds) : [];
+        const coverage = buildTopicSummaryCoverage(matchedBy, scopedDocs, paperCards, extractionTables);
         return {
           scope: topic ? 'topic' : 'library', ...(topic ? { topic, matchedTopic: matchedTopic ?? null } : {}),
-          topics, documentCount: scopedDocs.length,
+          coverage, topics, documentCount: scopedDocs.length,
           documents: scopedDocs.map(d => ({ id: d.id, title: d.paperTitle || d.title, authors: d.authors ?? '', year: d.year ?? '', venue: d.venue ?? '', doi: d.doi ?? '', kind: d.kind, status: d.meta?.status ?? 'unread', starred: d.meta?.starred ?? false, tags: d.meta?.tags ?? [] })),
           paperCards, extractionTables,
           limitations: paperCards.filter(c => c.limitations.trim()).map(c => ({ docId: c.docId, title: titleOf.get(c.docId) ?? c.docId, limitations: c.limitations })),

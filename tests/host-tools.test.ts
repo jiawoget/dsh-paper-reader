@@ -7,10 +7,12 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 import { registerPaperReaderTools, ToolArgsError, type HostToolDefinition, type HostToolsRegistry } from '../src/server/host-tools.js';
+import type { SearchIndexCoverage, TopicSummaryCoverage } from '../src/server/index-coverage.js';
 import { Library } from '../src/server/library.js';
 import { publicResource } from '../src/server/public-resource.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { replaceDocPages, saveTopic, setPaperCard, upsertCitationStances } from '../src/server/research-store.js';
+import { createServices } from '../src/server/services.js';
 
 const EXPECTED_TOOLS = ['paper_reader_search', 'paper_reader_topic_summary', 'paper_reader_citation_stance', 'paper_reader_field_trends'];
 
@@ -42,6 +44,12 @@ async function assertToolArgsError(fn: () => Promise<unknown>): Promise<void> {
     assert.equal(err.name, 'ToolArgsError'); assert.equal(err.status, 400); assert.equal(err.code, 'INVALID_ARGS');
     return true;
   });
+}
+
+function bindTools(root: string, library: Library, fetchFn?: typeof fetch): Map<string, HostToolDefinition> {
+  const tools = new Map<string, HostToolDefinition>();
+  registerPaperReaderTools({ inject(_s, setup) { setup({ tools: { register(d) { tools.set(d.name, d); return () => {}; } } }); } }, { root, library, fetchFn });
+  return tools;
 }
 
 describe('DSH host read-only tools', () => {
@@ -92,20 +100,38 @@ describe('DSH host read-only tools', () => {
       const dbPath = path.join(root, 'reader.sqlite'), observer = new DatabaseSync(dbPath, { readOnly: true });
       try {
         const beforeVersion = Number(observer.prepare('PRAGMA data_version').get()?.data_version ?? 0), beforeCounts = tableCounts(observer), beforeBytes = await readFile(dbPath);
-        const searchRes = await registered.get('paper_reader_search')!.execute({ query: 'block table', topic: 'LLM Serving', limit: 5 }) as { pageHits: { docId: string; page: number }[]; noteHits: { docId: string }[] };
+        const searchTool = registered.get('paper_reader_search')!;
+        assert.match(searchTool.description, /indexCoverage.*complete/s);
+        const searchRes = await searchTool.execute({ query: 'block table', topic: 'LLM Serving', limit: 5 }) as {
+          pageHits: { docId: string; page: number }[]; noteHits: { docId: string }[]; indexCoverage: SearchIndexCoverage;
+        };
         assert.ok(searchRes.pageHits.some(h => h.docId === 'pagedattention' && h.page === 6));
         assert.ok(searchRes.noteHits.some(h => h.docId === 'pagedattention'));
-        const markRes = await registered.get('paper_reader_search')!.execute({ query: 'virtual memory paging', limit: 5 }) as { highlightHits: { docId: string }[] };
+        assert.deepEqual(searchRes.indexCoverage, {
+          totalDocuments: 1, searchableDocuments: 1, indexedDocuments: 1, indexedPages: 2,
+          unindexedDocIds: [], abstractOnlyDocIds: [], status: 'complete'
+        });
+        const markRes = await searchTool.execute({ query: 'virtual memory paging', limit: 5 }) as { highlightHits: { docId: string }[] };
         assert.ok(markRes.highlightHits.some(h => h.docId === 'pagedattention'));
-        assert.match(registered.get('paper_reader_search')!.output.render({}, searchRes)[0].text, /pagedattention/);
+        assert.match(searchTool.output.render({}, searchRes)[0].text, /pagedattention/);
 
-        const topicRes = await registered.get('paper_reader_topic_summary')!.execute({ topic: 'LLM Serving' }) as {
-          documentCount: number; paperCards: { docId: string }[]; extractionTables: { rows: { docId: string }[] }[]; limitations: unknown[]; openProblems: unknown[];
+        const topicTool = registered.get('paper_reader_topic_summary')!;
+        assert.match(topicTool.description, /coverage.*unmatched.*not analyzed yet/s);
+        const topicRes = await topicTool.execute({ topic: 'LLM Serving' }) as {
+          documentCount: number; coverage: TopicSummaryCoverage; paperCards: { docId: string }[]; extractionTables: { rows: { docId: string }[] }[]; limitations: unknown[]; openProblems: unknown[];
         };
         assert.equal(topicRes.documentCount, 1); assert.equal(topicRes.paperCards[0].docId, 'pagedattention');
         assert.equal(topicRes.extractionTables[0].rows[0].docId, 'pagedattention'); assert.equal(topicRes.limitations.length, 1); assert.equal(topicRes.openProblems.length, 1);
-        const allRes = await registered.get('paper_reader_topic_summary')!.execute({}) as { scope: string; documentCount: number };
+        assert.deepEqual(topicRes.coverage, {
+          matchedBy: 'topic_name', totalDocuments: 1, cardsReady: 1, missingCardDocIds: [],
+          extractedDocuments: 1, extractionCellCount: 1, status: 'complete'
+        });
+        const allRes = await topicTool.execute({}) as { scope: string; documentCount: number; coverage: TopicSummaryCoverage };
         assert.equal(allRes.scope, 'library'); assert.equal(allRes.documentCount, 2);
+        assert.deepEqual(allRes.coverage, {
+          matchedBy: 'library', totalDocuments: 2, cardsReady: 1, missingCardDocIds: [citing.id],
+          extractedDocuments: 1, extractionCellCount: 1, status: 'partial'
+        });
 
         const stanceRes = await registered.get('paper_reader_citation_stance')!.execute({ docId: 'pagedattention', direction: 'cited_by' }) as {
           sciteUrl: string; tallies: { extending: number; localBackCitations: number }; statements: { source: string; citingDocId?: string }[];
@@ -163,9 +189,8 @@ describe('DSH host read-only tools', () => {
   test('creates zero files on empty root and never mutates chmod 0444 legacy v2 reader.sqlite', async () => {
     const emptyRoot = await mkdtemp(path.join(tmpdir(), 'paper-reader-empty-')), legacyRoot = await mkdtemp(path.join(tmpdir(), 'paper-reader-legacy-'));
     const runAll = async (root: string) => {
-      const tools = new Map<string, HostToolDefinition>();
-      registerPaperReaderTools({ inject(_s, setup) { setup({ tools: { register(d) { tools.set(d.name, d); return () => {}; } } }); } }, { root, library: new Library(root, publicResource), fetchFn: mockTrendFetch() });
-      const search = await tools.get('paper_reader_search')!.execute({ query: 'PagedAttention' }) as { metadataHits: { docId: string }[]; noteHits: { docId: string }[] };
+      const tools = bindTools(root, new Library(root, publicResource), mockTrendFetch());
+      const search = await tools.get('paper_reader_search')!.execute({ query: 'PagedAttention' }) as { metadataHits: { docId: string }[]; noteHits: { docId: string }[]; indexCoverage: SearchIndexCoverage };
       await tools.get('paper_reader_topic_summary')!.execute({});
       await tools.get('paper_reader_citation_stance')!.execute({ docId: 'pagedattention', direction: 'cited_by' });
       await tools.get('paper_reader_field_trends')!.execute({ query: 'LLM inference', windowYears: 3, sources: ['openalex', 'europepmc'] });
@@ -175,6 +200,10 @@ describe('DSH host read-only tools', () => {
     try {
       const searchEmpty = await runAll(emptyRoot);
       assert.ok(searchEmpty.metadataHits.some(h => h.docId === 'pagedattention'));
+      assert.deepEqual(searchEmpty.indexCoverage, {
+        totalDocuments: 1, searchableDocuments: 1, indexedDocuments: 0, indexedPages: 0,
+        unindexedDocIds: ['pagedattention'], abstractOnlyDocIds: [], status: 'unindexed'
+      });
       assert.deepEqual(readdirSync(emptyRoot), []);
 
       const legacyDb = new DatabaseSync(dbPath);
@@ -188,6 +217,8 @@ describe('DSH host read-only tools', () => {
       const beforeBytes = await readFile(dbPath), beforeMtime = statSync(dbPath).mtimeMs;
       const searchLegacy = await runAll(legacyRoot);
       assert.equal(searchLegacy.noteHits.length, 1);
+      assert.equal(searchLegacy.indexCoverage.status, 'unindexed');
+      assert.deepEqual(searchLegacy.indexCoverage.unindexedDocIds, ['pagedattention']);
       assert.equal(Buffer.compare(beforeBytes, await readFile(dbPath)), 0);
       assert.equal(statSync(dbPath).mtimeMs, beforeMtime);
       assert.deepEqual(readdirSync(legacyRoot), ['reader.sqlite']);
@@ -198,6 +229,69 @@ describe('DSH host read-only tools', () => {
       await rm(emptyRoot, { recursive: true, force: true });
       await rm(legacyRoot, { recursive: true, force: true });
     }
+  });
+
+  test('reports cold, partial, complete, and no_searchable_docs FTS coverage across read-only search and pages.index', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-index-cov-'));
+    try {
+      const store = new ReaderStore(root), library = new Library(root, publicResource, id => store.deleteDocument(id));
+      const act = createServices({ root, library, store }), search = bindTools(root, library).get('paper_reader_search')!;
+
+      const cold = await search.execute({ query: 'block table' }) as { pageHits: { docId: string; page: number }[]; indexCoverage: SearchIndexCoverage };
+      assert.deepEqual(cold.pageHits, []);
+      assert.deepEqual(cold.indexCoverage, { totalDocuments: 1, searchableDocuments: 1, indexedDocuments: 0, indexedPages: 0, unindexedDocIds: ['pagedattention'], abstractOnlyDocIds: [], status: 'unindexed' });
+      assert.deepEqual(readdirSync(root), []);
+
+      const [idxA, idxB] = await Promise.all([act('pages.index', { docId: 'pagedattention' }), act('pages.index', { docId: 'pagedattention' })]);
+      assert.equal(idxA.pages, 16); assert.equal(idxB.pages, 16);
+      const ready = await search.execute({ query: 'block table' }) as { pageHits: { docId: string; page: number; snippet: string }[]; indexCoverage: SearchIndexCoverage };
+      assert.deepEqual(ready.indexCoverage, { totalDocuments: 1, searchableDocuments: 1, indexedDocuments: 1, indexedPages: 16, unindexedDocIds: [], abstractOnlyDocIds: [], status: 'complete' });
+      const hitPages = new Set(ready.pageHits.filter(h => h.docId === 'pagedattention').map(h => h.page));
+      assert.ok(hitPages.has(6) && hitPages.has(9) && hitPages.has(12), `expected pages 6, 9, 12 in ${[...hitPages].join(',')}`);
+      const validZero = await search.execute({ query: 'ZzAbsentQuartz' }) as { pageHits: unknown[]; indexCoverage: SearchIndexCoverage };
+      assert.deepEqual(validZero.pageHits, []); assert.equal(validZero.indexCoverage.status, 'complete');
+
+      const unindexedWeb = (await library.importWebDocument({ url: 'https://example.org/unindexed', title: 'Unindexed Web', paragraphs: ['Fresh unindexed paragraph.'] })).doc;
+      const absDoc = await library.createAbstract({ title: 'Abstract Only Study', abstract: 'Summary without full PDF.' });
+      store.updateDocTriage({ docId: absDoc.id, tags: ['abs-only'] });
+      assert.deepEqual((await search.execute({ query: 'block table' }) as { indexCoverage: SearchIndexCoverage }).indexCoverage, {
+        totalDocuments: 3, searchableDocuments: 2, indexedDocuments: 1, indexedPages: 16, unindexedDocIds: [unindexedWeb.id], abstractOnlyDocIds: [absDoc.id], status: 'partial'
+      });
+      assert.deepEqual((await search.execute({ query: 'block table', topic: 'abs-only' }) as { indexCoverage: SearchIndexCoverage }).indexCoverage, {
+        totalDocuments: 1, searchableDocuments: 0, indexedDocuments: 0, indexedPages: 0, unindexedDocIds: [], abstractOnlyDocIds: [absDoc.id], status: 'no_searchable_docs'
+      });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  test('reports explicit topic summary coverage for partial, unanalyzed, matchedBy modes, and unmatched scopes', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-topic-cov-'));
+    try {
+      const store = new ReaderStore(root), library = new Library(root, publicResource, id => store.deleteDocument(id));
+      const docB = await library.createAbstract({ title: 'KV Cache Compression', abstract: 'Compresses KV caches.' });
+      const docC = await library.createAbstract({ title: 'Fresh Unanalyzed Paper', abstract: 'Not yet summarized.' });
+      const docTag = await library.createAbstract({ title: 'Tag-Only Paper', abstract: 'Tagged without topic row.' });
+      store.updateDocTriage({ docId: 'pagedattention', tags: ['kv-cache'] });
+      store.updateDocTriage({ docId: docB.id, tags: ['kv-cache'] });
+      store.updateDocTriage({ docId: docC.id, tags: ['fresh-topic'] });
+      store.updateDocTriage({ docId: docTag.id, tags: ['ad-hoc'] });
+      store.withDb(true, db => {
+        saveTopic(db, { id: 'topic-kv', name: 'KV Caching', tag: 'kv-cache', zoteroCollection: 'KV Col' });
+        saveTopic(db, { id: 'topic-fresh', name: 'Fresh Topic', tag: 'fresh-topic' });
+        setPaperCard(db, { docId: 'pagedattention', sourceKind: 'pdf', problem: 'Fragmentation', method: 'Block table', findings: 'Higher throughput', limitations: 'Copy overhead', futureWork: 'Disaggregation', sourceHash: 'h1', updatedAt: 1700000000000 });
+        db.prepare('INSERT INTO extraction_tables(id,name,preset,criteria_json,columns_json,strict_criterion,threshold,updated_at) VALUES(?,?,?,?,?,?,?,?)').run('t1', 'Matrix', 'cs_ai', '[]', JSON.stringify([{ id: 'method', name: 'Method', type: 'text' }]), 0, 0.6, 1700000000000);
+        const insCell = db.prepare('INSERT INTO extraction_cells(table_id,doc_id,col_id,value,quote,page,reasoning,verified,manual_override,source_kind,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
+        insCell.run('t1', 'pagedattention', 'method', 'PagedAttention', 'block table', 6, 'Grounded', 1, 0, 'pdf', 'done', 1700000000000);
+        insCell.run('t1', docB.id, '__screen__', 'yes', '', null, 'Included', 0, 1, 'abstract', 'done', 1700000000000);
+      });
+      const summarize = (args: Record<string, unknown>) => bindTools(root, library).get('paper_reader_topic_summary')!.execute(args) as Promise<{ coverage: TopicSummaryCoverage }>;
+      assert.deepEqual((await summarize({ topic: 'KV Caching' })).coverage, { matchedBy: 'topic_name', totalDocuments: 2, cardsReady: 1, missingCardDocIds: [docB.id], extractedDocuments: 1, extractionCellCount: 1, status: 'partial' });
+      assert.equal((await summarize({ topic: 'topic-kv' })).coverage.matchedBy, 'topic_id');
+      assert.equal((await summarize({ topic: 'kv-cache' })).coverage.matchedBy, 'tag');
+      assert.equal((await summarize({ topic: 'KV Col' })).coverage.matchedBy, 'zotero_collection');
+      assert.deepEqual((await summarize({ topic: 'Fresh Topic' })).coverage, { matchedBy: 'topic_name', totalDocuments: 1, cardsReady: 0, missingCardDocIds: [docC.id], extractedDocuments: 0, extractionCellCount: 0, status: 'unanalyzed' });
+      assert.deepEqual((await summarize({ topic: 'ad-hoc' })).coverage, { matchedBy: 'tag', totalDocuments: 1, cardsReady: 0, missingCardDocIds: [docTag.id], extractedDocuments: 0, extractionCellCount: 0, status: 'unanalyzed' });
+      assert.deepEqual((await summarize({ topic: 'No Such Topic' })).coverage, { matchedBy: 'unmatched', totalDocuments: 0, cardsReady: 0, missingCardDocIds: [], extractedDocuments: 0, extractionCellCount: 0, status: 'unmatched' });
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
 
   test('degrades gracefully when ctx.inject or tools service is unavailable', async () => {
