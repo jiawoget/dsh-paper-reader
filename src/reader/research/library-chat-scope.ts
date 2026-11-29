@@ -97,6 +97,11 @@ export class LibraryChatScope {
   setOpen(next: boolean): void { this.open = next; this.syncVisibility(); }
   getAllDocs(): DocumentInfo[] { return this.docs; }
   getSelectedDocs(): DocumentInfo[] { return this.docs.filter(d => this.selected.has(d.id)); }
+  setSelectedIds(ids: readonly string[]): void {
+    const valid = new Set(this.docs.map(d => d.id));
+    this.selected = new Set(ids.filter(id => valid.has(id)));
+    this.syncChecks(); this.opts.onChange();
+  }
 
   setDocs(docs: DocumentInfo[], initTopic?: string, topics?: TopicRecord[]): void {
     this.docs = docs;

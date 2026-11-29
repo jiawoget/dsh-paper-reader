@@ -4,6 +4,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import {
+  buildCrossPaperNote, buildScopedHistory, canonicalScopeDocIds, LibraryChatBranchStore, resolveSaveCandidates,
+  type ChatTurn
+} from '../src/shared/library-chat-branches.js';
 import type { LibraryChatPreset } from '../src/shared/research-types.js';
 import { apply } from '../src/server/index.js';
 import { Library } from '../src/server/library.js';
@@ -159,4 +163,74 @@ test('library.cards stops sibling worker on error and skips concurrently deleted
   assert.equal(calls, 2); assert.equal(siblingAborted, true); assert.equal(store.withDb(false, db => listPaperCards(db, ids)).length, 0);
   failMode = false; delId = ids[0]; await act('library.cards', { docIds: [ids[0]] });
   assert.equal(store.withDb(false, db => listPaperCards(db, [ids[0]])).length, 0);
+});
+
+test('library.chat isolates scope history on branches and server without leaking excluded docs or abstract pages', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-scope-')); t.after(() => rm(root, { recursive: true, force: true }));
+  let lastSys = '', lastPayload: Record<string, unknown> | undefined;
+  const ctx = makeLlmCtx(async function* (sys, payload) {
+    if (sys.includes('structured research paper card')) { yield { type: 'text-delta', text: JSON.stringify({ problem: 'P', method: 'M', findings: 'F', limitations: 'L', futureWork: 'FW' }) }; yield { type: 'finish', reason: { kind: 'stop' } }; return; }
+    lastSys = sys; lastPayload = payload;
+    const hasA = ((payload.papers ?? []) as Array<{ docId: string }>).some(p => p.docId === docA.id);
+    yield { type: 'text-delta', text: hasA ? 'Paper A reports UNIQUE-88412 tokens (Alpha et al., 2024, p. 1). Paper B reports 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 4) (Abstract only).' : 'Paper C partitions KV cache (Kwon et al., 2023, p. 6). Paper B reports 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 3) (Abstract only).' };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  });
+  const store = new ReaderStore(root), library = new Library(root, undefined, id => store.deleteDocument(id)), act = createServices({ root, ctx, library, store });
+  const docA = (await act('web.import', { title: 'Alpha Fulltext Paper', url: 'https://example.org/alpha', paragraphs: ['Alpha et al. (2024) measured UNIQUE-88412 tokens per second on page one.'] })).doc;
+  await act('library.updateMeta', { id: docA.id, authors: 'Alpha et al.', year: '2024' }); await act('pages.index', { docId: docA.id, force: true });
+  const docB = (await act('library.createAbstract', { title: 'Beta Abstract Study', authors: 'Beta et al.', year: '2021', abstract: 'Once-weekly treatment achieved 14.9% weight reduction.' })).doc;
+  await act('pages.index', { docId: 'pagedattention', force: true });
+  const branches = new LibraryChatBranchStore(); branches.setActiveScope([docA.id, docB.id]);
+  const resAB = await act('library.chat', { docIds: [docB.id, docA.id], question: 'Summarize A and B' });
+  assert.match(lastSys, /Never fabricate or invent page numbers for Abstract only papers/i);
+  assert.deepEqual(resAB.scopeDocIds, canonicalScopeDocIds([docA.id, docB.id]));
+  assert.deepEqual(resAB.sources?.map(s => [s.docId, s.kind]), [[docB.id, 'abstract'], [docA.id, 'fulltext']]);
+  assert.equal(resAB.citations.find(c => c.docId === docB.id)?.page, undefined);
+  const toTurn = (id: string, question: string, r: typeof resAB): ChatTurn => ({ id, question, answer: r.answer, citations: r.citations, usedDocIds: r.usedDocIds, usedAbstractOnlyIds: r.usedAbstractOnlyIds, scopeDocIds: r.scopeDocIds!, sources: r.sources!, truncatedCount: 0 });
+  branches.recordTurn([docA.id, docB.id], toTurn('t1', 'Summarize A and B', resAB));
+  assert.equal(branches.setActiveScope([docB.id, 'pagedattention']), true);
+  assert.deepEqual(branches.getActiveTurns(), []); assert.deepEqual(buildScopedHistory(branches.getActiveTurns(), [docB.id, 'pagedattention']), []);
+  const resBC = await act('library.chat', { docIds: [docB.id, 'pagedattention'], question: 'Compare B and C', history: [{ role: 'user', content: 'Summarize A and B', scopeDocIds: resAB.scopeDocIds }, { role: 'assistant', content: resAB.answer, scopeDocIds: resAB.scopeDocIds }] });
+  assert.equal(JSON.stringify(lastPayload).includes('UNIQUE-88412'), false); assert.deepEqual(lastPayload?.history, []);
+  assert.deepEqual(((lastPayload?.papers ?? []) as Array<{ docId: string }>).map(p => p.docId), [docB.id, 'pagedattention']);
+  assert.equal(resBC.citations.find(c => c.docId === docB.id)?.page, undefined);
+  await act('library.chat', { docIds: [docA.id, docB.id], question: 'Check A again' });
+  await act('library.chat', { docIds: [docB.id, 'pagedattention'], question: 'Stale untagged client', history: [{ role: 'user', content: 'Old Q' }, { role: 'assistant', content: 'UNIQUE-88412 leaked' }] });
+  assert.equal(JSON.stringify(lastPayload).includes('UNIQUE-88412'), false); assert.deepEqual(lastPayload?.history, []);
+  await assert.rejects(act('library.chat', { docIds: [docB.id], question: 'Bad scope', history: [{ role: 'user', content: 'Hi', scopeDocIds: 'bad' }] }), hasStatus(400));
+  branches.recordTurn([docB.id, 'pagedattention'], toTurn('t2', 'Compare B and C', resBC));
+  branches.setActiveScope([docA.id, docB.id]);
+  assert.equal(branches.getActiveTurns().length, 1); assert.ok(branches.getActiveTurns()[0].answer.includes('UNIQUE-88412'));
+  assert.deepEqual(branches.getActiveTurns()[0].sources.map(s => s.docId), [docB.id, docA.id]);
+  const restored = new LibraryChatBranchStore(); restored.restore(branches.save(), []);
+  assert.equal(restored.listSavedBranches().length, 2); assert.equal(restored.getActiveTurns()[0].id, 't1');
+});
+
+test('library chat save-note preserves multi-source provenance and honors user destination independent of citation order', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-note-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ReaderStore(root), library = new Library(root, undefined, id => store.deleteDocument(id)), act = createServices({ root, library, store });
+  const docA = (await act('web.import', { title: 'Alpha Fulltext', url: 'https://example.org/a', paragraphs: ['Alpha body.'] })).doc;
+  const docB = (await act('library.createAbstract', { title: 'Beta Abstract Only', authors: 'Beta et al.', year: '2021', abstract: 'Abstract finding.' })).doc;
+  const docC = await library.get('pagedattention');
+  const cites = [
+    { key: `${docC.id}:p6`, docId: docC.id, authorLabel: 'Kwon et al.', year: '2023', page: 6, quote: 'KV cache blocks.', title: docC.paperTitle || docC.title, kind: 'pdf' as const },
+    { key: `${docB.id}:abstract`, docId: docB.id, authorLabel: 'Beta et al.', year: '2021', quote: 'Abstract finding.', title: docB.title, kind: 'abstract' as const },
+    { key: `${docA.id}:p2`, docId: docA.id, authorLabel: 'Alpha et al.', year: '2024', page: 2, quote: 'Alpha body.', title: docA.title, kind: 'web' as const }
+  ];
+  const baseTurn: ChatTurn = {
+    id: 'n1', question: 'Compare A, B, and C', answer: 'Cross-paper synthesis across A, B, and C.', citations: cites, usedDocIds: [docA.id, docB.id, docC.id], usedAbstractOnlyIds: [docB.id],
+    scopeDocIds: canonicalScopeDocIds([docA.id, docB.id, docC.id]), truncatedCount: 4,
+    sources: [{ docId: docA.id, kind: 'fulltext', title: docA.title }, { docId: docB.id, kind: 'abstract', title: docB.title }, { docId: docC.id, kind: 'fulltext', title: docC.paperTitle || docC.title }]
+  };
+  const reversed = { ...baseTurn, citations: [...cites].reverse() };
+  assert.deepEqual(resolveSaveCandidates(baseTurn, [docA, docB, docC]).map(d => d.id), resolveSaveCandidates(reversed, [docA, docB, docC]).map(d => d.id));
+  const builtC = buildCrossPaperNote(reversed, docC, false);
+  assert.equal(builtC.page, 6); assert.match(builtC.text, /Sources \(3, capped at 30; \+4 omitted\):/);
+  assert.match(builtC.text, /Alpha Fulltext — p\. 2/); assert.match(builtC.text, /Beta Abstract Only — Abstract(?![\s\d]*p\.)/); assert.match(builtC.text, /p\. 6/);
+  const { note } = await act('note.save', { docId: docC.id, title: docC.paperTitle || docC.title, page: builtC.page, anchor: '', label: builtC.label, sourceUrl: '', quote: builtC.quote, text: builtC.text });
+  const reloaded = (await act('state', {})).notes.find(n => n.id === note.id);
+  assert.equal(reloaded?.docId, docC.id); assert.equal(reloaded?.page, 6); assert.ok(reloaded?.text.includes('Beta Abstract Only — Abstract'));
+  const builtBZh = buildCrossPaperNote(baseTurn, docB, true);
+  assert.equal(builtBZh.label, '文献库对话 · 仅摘要'); assert.deepEqual(builtBZh.sources.find(s => s.docId === docB.id)?.pages, []);
+  assert.match(builtBZh.text, /Beta Abstract Only — 仅摘要/); assert.equal(/Beta Abstract Only — 第/.test(builtBZh.text), false);
 });

@@ -263,5 +263,10 @@ export const researchText = {
   reviewDraftUnsaved: () => t('Unsaved', '未保存'),
   reviewDraftDiscard: () => t('Discard', '放弃更改'),
   reviewDraftRetry: () => t('Retry', '重试'),
-  reviewDraftEmptyError: () => t('Enter a value before saving.', '保存前请输入覆写内容。')
+  reviewDraftEmptyError: () => t('Enter a value before saving.', '保存前请输入覆写内容。'),
+  lcBranchesLabel: () => t('Conversation scopes', '对话范围分支'),
+  lcBranchChip: (lead: string, papers: number, turns: number) => `${lead ? (papers > 1 ? `${lead} +${papers - 1}` : lead) : t(`${papers} paper${papers === 1 ? '' : 's'}`, `${papers} 篇`)}${turns > 0 ? ` (${turns})` : t(' · new', ' · 新对话')}`,
+  lcTurnScope: (papers: number) => t(`${papers} paper${papers === 1 ? '' : 's'}`, `${papers} 篇文献`),
+  lcTurnCapped: (cap: number, extra: number) => t(`First ${cap} (+${extra})`, `前 ${cap} 篇 (+${extra})`),
+  lcSaveTargetLabel: () => t('Save note to paper', '选择存入文献')
 };
