@@ -1,8 +1,8 @@
 import type { DocumentInfo } from '../shared/types.js';
 import {
-  computeCellYoyGrowth, computeCitationHeat, computeTrendGrowth, filterTrendTopics, sortTrendTopics,
+  computeCellYoyGrowth, computeCitationHeat, computeTrendGrowth, computeWindowTrendGrowth, filterTrendTopics, sortTrendTopics,
   type TrendCell, type TrendMetric, type TrendPaper, type TrendPapersInput, type TrendPapersResult,
-  type TrendPaperSort, type TrendQueryInput, type TrendQueryResult, type TrendSort, type TrendSource, type TrendTopicRow, type TrendWindow
+  type TrendPaperSort, type TrendQueryInput, type TrendQueryResult, type TrendSort, type TrendSource, type TrendTopicRow, type TrendWindow, type TrendYearRange
 } from '../shared/research-types.js';
 import { arrOf, attachLibraryMatch, fetchJson, normTitle, oaUrl, parseEpmcItem, parseOaWork, shortTopicId, type GraphContext } from './academic-graph.js';
 import { isObject, ServiceError, single, type Input } from './service-types.js';
@@ -10,6 +10,8 @@ import { isObject, ServiceError, single, type Input } from './service-types.js';
 export interface TrendContext extends GraphContext { nowYear?: number }
 
 const TTL_TRENDS = 21_600_000;
+const MIN_TREND_YEAR = 1950;
+const MAX_TREND_SPAN = 15;
 const STOPWORDS = new Set(['and', 'the', 'for', 'with', 'from', 'into', 'via', 'of', 'in', 'on', 'to', 'by', 'at', 'an', 'or', 'using', 'based']);
 const sigTokens = (text: string): string[] => [...new Set(normTitle(text).split(' ').filter(t => t.length >= 3 && !STOPWORDS.has(t)))];
 
@@ -70,45 +72,81 @@ const trackCache = (tracker: CacheTracker, res: { fromCache: boolean; fetchedAt:
   if (res.fetchedAt > 0 && (tracker.minAt === undefined || res.fetchedAt < tracker.minAt)) tracker.minAt = res.fetchedAt;
 };
 
-function aggregateCitations(items: unknown[], yearField: string, citeField: string): { byYear: Map<number, { sum: number; n: number }>; sum: number; n: number } {
-  const byYear = new Map<number, { sum: number; n: number }>();
-  let sum = 0, n = 0;
+interface RawTrendRow {
+  topicId: string; topicName: string; counts: Map<number, number>; citesItems: { year: number; cites: number }[];
+}
+
+const yearSeq = (start: number, end: number): number[] => Array.from({ length: end - start + 1 }, (_, i) => start + i);
+
+export function resolveTrendYearWindow(
+  input: { windowYears?: TrendWindow; startYear?: unknown; endYear?: unknown }, nowYear?: number
+): { currentYear: number; requestedWindow: TrendYearRange; requestedYears: number[]; windowYears: number; explicit: boolean } {
+  const currentYear = nowYear ?? new Date().getUTCFullYear();
+  const hasStart = input.startYear !== undefined, hasEnd = input.endYear !== undefined;
+  if (hasStart || hasEnd) {
+    if (!hasStart || !hasEnd) throw new ServiceError(400, 'Provide both startYear and endYear.');
+    const startYear = readInt(input.startYear, MIN_TREND_YEAR, currentYear, `startYear must be an integer between ${MIN_TREND_YEAR} and ${currentYear}.`);
+    const endYear = readInt(input.endYear, MIN_TREND_YEAR, currentYear, `endYear must be an integer between ${MIN_TREND_YEAR} and ${currentYear}.`);
+    if (startYear > endYear) throw new ServiceError(400, 'startYear must be less than or equal to endYear.');
+    const span = endYear - startYear + 1;
+    if (span > MAX_TREND_SPAN) throw new ServiceError(400, `Year range cannot exceed ${MAX_TREND_SPAN} years.`);
+    return { currentYear, requestedWindow: { startYear, endYear }, requestedYears: yearSeq(startYear, endYear), windowYears: span, explicit: true };
+  }
+  const windowYears: TrendWindow = readEnum<TrendWindow>(input.windowYears, 5, [3, 5, 8], 'Choose a 3, 5, or 8 year window.');
+  const startYear = currentYear - windowYears + 1;
+  return { currentYear, requestedWindow: { startYear, endYear: currentYear }, requestedYears: yearSeq(startYear, currentYear), windowYears, explicit: false };
+}
+
+function extractCitationItems(items: unknown[], yearField: string, citeField: string): { year: number; cites: number }[] {
+  const out: { year: number; cites: number }[] = [];
   for (const item of items) {
     if (!isObject(item)) continue;
     const y = Number(item[yearField]), c = Number(item[citeField]);
-    if (!Number.isFinite(c) || c < 0) continue;
-    sum += c; n++;
-    if (Number.isInteger(y)) {
-      const prev = byYear.get(y) ?? { sum: 0, n: 0 };
-      byYear.set(y, { sum: prev.sum + c, n: prev.n + 1 });
-    }
+    if (Number.isInteger(y) && Number.isFinite(c) && c >= 0) out.push({ year: y, cites: c });
+  }
+  return out;
+}
+
+function aggregateCitations(items: ReadonlyArray<{ year: number; cites: number }>, yearSet: ReadonlySet<number>): { byYear: Map<number, { sum: number; n: number }>; sum: number; n: number } {
+  const byYear = new Map<number, { sum: number; n: number }>();
+  let sum = 0, n = 0;
+  for (const item of items) {
+    if (!yearSet.has(item.year)) continue;
+    sum += item.cites; n++;
+    const prev = byYear.get(item.year) ?? { sum: 0, n: 0 };
+    byYear.set(item.year, { sum: prev.sum + item.cites, n: prev.n + 1 });
   }
   return { byYear, sum, n };
 }
 
 function buildTopicRow(
-  topicId: string, topicName: string, years: number[], ytdYear: number, countsByYear: Map<number, number>,
-  cites: { byYear: Map<number, { sum: number; n: number }>; sum: number; n: number }, docs: ReadonlyArray<DocumentInfo>, snippets: ReadonlyMap<string, string>
+  raw: RawTrendRow, years: number[], yearSet: ReadonlySet<number>, ytdYear: number | null, explicit: boolean,
+  docs: ReadonlyArray<DocumentInfo>, snippets: ReadonlyMap<string, string>
 ): TrendTopicRow {
+  const counts = explicit ? new Map(years.map(y => [y, raw.counts.get(y) ?? 0])) : raw.counts;
+  const cites = aggregateCitations(raw.citesItems, yearSet);
   const cells: TrendCell[] = years.map(year => {
-    const volume = countsByYear.get(year) ?? 0, isYtd = year === ytdYear;
-    const prev = countsByYear.has(year - 1) ? countsByYear.get(year - 1) : undefined;
+    const volume = counts.get(year) ?? 0, isYtd = year === ytdYear;
+    const prev = explicit
+      ? (yearSet.has(year - 1) ? (counts.get(year - 1) ?? 0) : undefined)
+      : (counts.has(year - 1) ? counts.get(year - 1) : (yearSet.has(year - 1) ? 0 : undefined));
     const { yoyGrowth, lowBase } = computeCellYoyGrowth(volume, prev, isYtd), c = cites.byYear.get(year);
     return { year, volume, isYtd, yoyGrowth, lowBase, citations: c?.sum ?? 0, citationHeat: computeCitationHeat(c?.sum ?? 0, c?.n ?? 0) };
   });
   const totalVolume = cells.reduce((acc, c) => acc + c.volume, 0);
-  const { recent2yr, prior2yr, growth, lowBase } = computeTrendGrowth(countsByYear, ytdYear);
-  const localDocIds = matchLocalDocsForTopic(topicId, topicName, docs, snippets);
-  return { topicId, topicName, totalVolume, recent2yr, prior2yr, growth, lowBase, citationHeat: computeCitationHeat(cites.sum, cites.n), localCount: localDocIds.length, localDocIds, cells };
+  const { recent2yr, prior2yr, growth, lowBase } = !explicit && ytdYear !== null
+    ? computeTrendGrowth(counts, ytdYear)
+    : computeWindowTrendGrowth(counts, years, ytdYear);
+  const localDocIds = matchLocalDocsForTopic(raw.topicId, raw.topicName, docs, snippets);
+  return { topicId: raw.topicId, topicName: raw.topicName, totalVolume, recent2yr, prior2yr, growth, lowBase, citationHeat: computeCitationHeat(cites.sum, cites.n), localCount: localDocIds.length, localDocIds, cells };
 }
 
 function parseGroupByYear(data: unknown, fetchStart: number, endYear: number): Map<number, number> {
   const counts = new Map<number, number>();
-  for (let y = fetchStart; y <= endYear; y++) counts.set(y, 0);
   for (const row of arrOf(isObject(data) ? data.group_by : undefined)) {
     if (!isObject(row)) continue;
     const y = Number(row.key), n = Number(row.count);
-    if (Number.isInteger(y) && Number.isFinite(n) && n >= 0) counts.set(y, n);
+    if (Number.isInteger(y) && y >= fetchStart && y <= endYear && Number.isFinite(n) && n >= 0) counts.set(y, n);
   }
   return counts;
 }
@@ -122,39 +160,39 @@ const epmcUrl = (q: string, resultType: 'lite' | 'core', pageSize: number, sort?
   return url.href;
 };
 
-async function fetchEpmcTrendRow(
-  topicId: string, topicName: string, baseQuery: string, years: number[], fetchStart: number, ytdYear: number,
-  docs: ReadonlyArray<DocumentInfo>, snippets: ReadonlyMap<string, string>, ctx: TrendContext, degraded: Set<string>, cache: CacheTracker
-): Promise<TrendTopicRow | undefined> {
-  const spanYears = Array.from({ length: ytdYear - fetchStart + 1 }, (_, i) => fetchStart + i), counts = new Map<number, number>();
+async function fetchEpmcRawRow(
+  topicId: string, topicName: string, baseQuery: string, requestedStart: number, requestedEnd: number, fetchStart: number,
+  ctx: TrendContext, degraded: Set<string>, cache: CacheTracker
+): Promise<RawTrendRow | undefined> {
+  const counts = new Map<number, number>();
   let anyYearOk = false;
-  await mapConcurrent(spanYears, 3, ctx.signal, async y => {
+  await mapConcurrent(yearSeq(fetchStart, requestedEnd), 3, ctx.signal, async y => {
     const res = await fetchJson('europepmc', `epmc:trends:y:${normTitle(baseQuery)}:${y}`, epmcUrl(`(${baseQuery}) AND PUB_YEAR:${y}`, 'lite', 1), ctx, degraded, TTL_TRENDS);
     trackCache(cache, res);
     if (res && isObject(res.data)) {
-      anyYearOk = true;
       const n = Number(res.data.hitCount);
-      counts.set(y, Number.isFinite(n) && n >= 0 ? n : 0);
-    } else counts.set(y, 0);
+      if (Number.isFinite(n) && n >= 0) { anyYearOk = true; counts.set(y, n); }
+    }
   });
   if (!anyYearOk) return undefined;
-  const sampleQ = `(${baseQuery}) AND PUB_YEAR:[${years[0]} TO ${ytdYear}]`;
-  const sampleRes = await fetchJson('europepmc', `epmc:trends:cites:${normTitle(baseQuery)}:${years[0]}-${ytdYear}`, epmcUrl(sampleQ, 'lite', 25, 'CITED desc'), ctx, degraded, TTL_TRENDS);
+  const sampleQ = `(${baseQuery}) AND PUB_YEAR:[${requestedStart} TO ${requestedEnd}]`;
+  const sampleRes = await fetchJson('europepmc', `epmc:trends:cites:${normTitle(baseQuery)}:${requestedStart}-${requestedEnd}`, epmcUrl(sampleQ, 'lite', 25, 'CITED desc'), ctx, degraded, TTL_TRENDS);
   trackCache(cache, sampleRes);
-  return buildTopicRow(topicId, topicName, years, ytdYear, counts, aggregateCitations(epmcResults(sampleRes?.data), 'pubYear', 'citedByCount'), docs, snippets);
+  return { topicId, topicName, counts, citesItems: extractCitationItems(epmcResults(sampleRes?.data), 'pubYear', 'citedByCount') };
 }
 
 export async function queryFieldTrends(rawInput: TrendQueryInput, ctx: TrendContext): Promise<TrendQueryResult> {
   const query = single(rawInput.query, 'search query', 250, true), source: TrendSource = rawInput.source ?? 'openalex';
-  const windowYears: TrendWindow = rawInput.windowYears ?? 5, metric: TrendMetric = rawInput.metric ?? 'volume', sort: TrendSort = rawInput.sort ?? 'fastest_growing';
+  const metric: TrendMetric = rawInput.metric ?? 'volume', sort: TrendSort = rawInput.sort ?? 'fastest_growing';
   const blindSpotsOnly = rawInput.blindSpotsOnly === true, topicLimit = Math.min(10, Math.max(1, Math.floor(rawInput.topicLimit ?? 8)));
-  const ytdYear = ctx.nowYear ?? new Date().getUTCFullYear(), years = Array.from({ length: windowYears }, (_, i) => ytdYear - windowYears + 1 + i);
-  const startYear = years[0], fetchStart = Math.min(startYear - 1, ytdYear - 4), normQ = normTitle(query);
-  const docs = ctx.docs ?? [], snippets = loadPageSnippets(ctx), degraded = new Set<string>(), cache: CacheTracker = { total: 0, hits: 0 }, rows: TrendTopicRow[] = [];
+  const { currentYear, requestedWindow, requestedYears, windowYears, explicit } = resolveTrendYearWindow(rawInput, ctx.nowYear);
+  const { startYear: requestedStart, endYear: requestedEnd } = requestedWindow;
+  const fetchStart = explicit ? requestedStart : Math.min(requestedStart - 1, currentYear - 4), normQ = normTitle(query);
+  const docs = ctx.docs ?? [], snippets = loadPageSnippets(ctx), degraded = new Set<string>(), cache: CacheTracker = { total: 0, hits: 0 }, rawRows: RawTrendRow[] = [];
 
   if (source === 'openalex' || source === 'all') {
-    const discUrl = oaUrl('/works', { search: query, filter: `publication_year:${startYear}-${ytdYear}`, group_by: 'primary_topic.id', 'per-page': '20' }, ctx.settings);
-    const disc = await fetchJson('openalex', `oa:trends:topics:${normQ}:${startYear}-${ytdYear}`, discUrl, ctx, degraded, TTL_TRENDS);
+    const discUrl = oaUrl('/works', { search: query, filter: `publication_year:${requestedStart}-${requestedEnd}`, group_by: 'primary_topic.id', 'per-page': '20' }, ctx.settings);
+    const disc = await fetchJson('openalex', `oa:trends:topics:${normQ}:${requestedStart}-${requestedEnd}`, discUrl, ctx, degraded, TTL_TRENDS);
     trackCache(cache, disc);
     const discovered: { id: string; name: string }[] = [];
     for (const entry of arrOf(isObject(disc?.data) ? disc.data.group_by : undefined)) {
@@ -164,26 +202,26 @@ export async function queryFieldTrends(rawInput: TrendQueryInput, ctx: TrendCont
       if (discovered.length >= topicLimit) break;
     }
     const oaRows = await mapConcurrent(discovered, 3, ctx.signal, async topic => {
-      const yrUrl = oaUrl('/works', { search: query, filter: `primary_topic.id:${topic.id},publication_year:${fetchStart}-${ytdYear}`, group_by: 'publication_year' }, ctx.settings);
-      const ctUrl = oaUrl('/works', { search: query, filter: `primary_topic.id:${topic.id},publication_year:${startYear}-${ytdYear}`, sort: 'cited_by_count:desc', 'per-page': '25', select: 'publication_year,cited_by_count' }, ctx.settings);
+      const yrUrl = oaUrl('/works', { search: query, filter: `primary_topic.id:${topic.id},publication_year:${fetchStart}-${requestedEnd}`, group_by: 'publication_year' }, ctx.settings);
+      const ctUrl = oaUrl('/works', { search: query, filter: `primary_topic.id:${topic.id},publication_year:${requestedStart}-${requestedEnd}`, sort: 'cited_by_count:desc', 'per-page': '25', select: 'publication_year,cited_by_count' }, ctx.settings);
       const [yrRes, ctRes] = await Promise.all([
-        fetchJson('openalex', `oa:trends:years:${normQ}:${topic.id}:${fetchStart}-${ytdYear}`, yrUrl, ctx, degraded, TTL_TRENDS),
-        fetchJson('openalex', `oa:trends:cites:${normQ}:${topic.id}:${startYear}-${ytdYear}`, ctUrl, ctx, degraded, TTL_TRENDS)
+        fetchJson('openalex', `oa:trends:years:${normQ}:${topic.id}:${fetchStart}-${requestedEnd}`, yrUrl, ctx, degraded, TTL_TRENDS),
+        fetchJson('openalex', `oa:trends:cites:${normQ}:${topic.id}:${requestedStart}-${requestedEnd}`, ctUrl, ctx, degraded, TTL_TRENDS)
       ]);
       trackCache(cache, yrRes); trackCache(cache, ctRes);
       if (!yrRes) return undefined;
-      const counts = parseGroupByYear(yrRes.data, fetchStart, ytdYear);
-      const cites = aggregateCitations(arrOf(isObject(ctRes?.data) ? ctRes.data.results : undefined), 'publication_year', 'cited_by_count');
-      return buildTopicRow(topic.id, topic.name, years, ytdYear, counts, cites, docs, snippets);
+      const counts = parseGroupByYear(yrRes.data, fetchStart, requestedEnd);
+      const citesItems = extractCitationItems(arrOf(isObject(ctRes?.data) ? ctRes.data.results : undefined), 'publication_year', 'cited_by_count');
+      return { topicId: topic.id, topicName: topic.name, counts, citesItems };
     });
-    for (const row of oaRows) if (row) rows.push(row);
+    for (const row of oaRows) if (row) rawRows.push(row);
   }
 
   const safeQ = sanitizeEpmcQuery(query);
   let needEpmcAll = source === 'all';
   if (source === 'europepmc') {
     if (!safeQ) throw new ServiceError(400, 'Enter a valid search query.');
-    const coreRes = await fetchJson('europepmc', `epmc:trends:mesh:${normQ}:${startYear}-${ytdYear}`, epmcUrl(`(${safeQ}) AND PUB_YEAR:[${startYear} TO ${ytdYear}]`, 'core', 25), ctx, degraded, TTL_TRENDS);
+    const coreRes = await fetchJson('europepmc', `epmc:trends:mesh:${normQ}:${requestedStart}-${requestedEnd}`, epmcUrl(`(${safeQ}) AND PUB_YEAR:[${requestedStart} TO ${requestedEnd}]`, 'core', 25), ctx, degraded, TTL_TRENDS);
     trackCache(cache, coreRes);
     const meshCounts = new Map<string, number>();
     for (const item of epmcResults(coreRes?.data)) {
@@ -195,19 +233,31 @@ export async function queryFieldTrends(rawInput: TrendQueryInput, ctx: TrendCont
     const topMesh = [...meshCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, Math.min(topicLimit, 5)).map(([m]) => m);
     if (topMesh.length) {
       const epmcRows = await mapConcurrent(topMesh, 2, ctx.signal, m =>
-        fetchEpmcTrendRow(`epmc:mesh:${normTitle(m)}`, m, `(${safeQ}) AND MESH:"${m}"`, years, fetchStart, ytdYear, docs, snippets, ctx, degraded, cache)
+        fetchEpmcRawRow(`epmc:mesh:${normTitle(m)}`, m, `(${safeQ}) AND MESH:"${m}"`, requestedStart, requestedEnd, fetchStart, ctx, degraded, cache)
       );
-      for (const row of epmcRows) if (row) rows.push(row);
+      for (const row of epmcRows) if (row) rawRows.push(row);
     } else needEpmcAll = true;
   }
   if (needEpmcAll && safeQ) {
-    const epmcSummary = await fetchEpmcTrendRow('epmc:all', `${query} (Europe PMC / PubMed)`, safeQ, years, fetchStart, ytdYear, docs, snippets, ctx, degraded, cache);
-    if (epmcSummary) rows.push(epmcSummary);
+    const epmcSummary = await fetchEpmcRawRow('epmc:all', `${query} (Europe PMC / PubMed)`, safeQ, requestedStart, requestedEnd, fetchStart, ctx, degraded, cache);
+    if (epmcSummary) rawRows.push(epmcSummary);
   }
+
+  const observedInRequested = new Set<number>();
+  for (const raw of rawRows) for (const y of raw.counts.keys()) if (y >= requestedStart && y <= requestedEnd) observedInRequested.add(y);
+  const years = requestedYears.filter(y => observedInRequested.has(y));
+  const missingRequestedYears = requestedYears.filter(y => !observedInRequested.has(y));
+  const actualWindow: TrendYearRange | null = years.length ? { startYear: years[0], endYear: years[years.length - 1] } : null;
+  const ytdYear: number | null = actualWindow && currentYear >= actualWindow.startYear && currentYear <= actualWindow.endYear ? currentYear : null;
+  const yearSet = new Set(years);
+  const rows = rawRows.map(raw => buildTopicRow(raw, years, yearSet, ytdYear, explicit, docs, snippets));
 
   const topics = filterTrendTopics(sortTrendTopics(rows, sort, metric), blindSpotsOnly);
   const fromCache = cache.total > 0 && cache.hits === cache.total;
-  return { query, source, windowYears, years, ytdYear, metric, sort, blindSpotsOnly, topics, degraded: [...degraded], fromCache, ...(cache.minAt !== undefined ? { cachedAt: cache.minAt } : {}) };
+  return {
+    query, source, windowYears, years, ytdYear, requestedWindow, actualWindow, missingRequestedYears,
+    metric, sort, blindSpotsOnly, topics, degraded: [...degraded], fromCache, ...(cache.minAt !== undefined ? { cachedAt: cache.minAt } : {})
+  };
 }
 
 function docToTrendPaper(doc: DocumentInfo, topicId: string, topicName: string, source: 'openalex' | 'europepmc'): TrendPaper {
@@ -268,9 +318,13 @@ export async function queryTrendPapers(rawInput: TrendPapersInput, ctx: TrendCon
 
 export function readTrendQueryInput(input: Input): TrendQueryInput {
   if (input.blindSpotsOnly !== undefined && typeof input.blindSpotsOnly !== 'boolean') throw new ServiceError(400, 'Invalid blindSpotsOnly option.');
+  const windowYears = readEnum<TrendWindow>(input.windowYears, 5, [3, 5, 8], 'Choose a 3, 5, or 8 year window.');
+  const hasRange = input.startYear !== undefined || input.endYear !== undefined;
+  const range = hasRange ? resolveTrendYearWindow({ windowYears, startYear: input.startYear, endYear: input.endYear }).requestedWindow : undefined;
   return {
     query: single(input.query, 'search query', 250, true), source: readEnum<TrendSource>(input.source, 'openalex', ['openalex', 'europepmc', 'all'], 'Choose openalex, europepmc, or all.'),
-    windowYears: readEnum<TrendWindow>(input.windowYears, 5, [3, 5, 8], 'Choose a 3, 5, or 8 year window.'), metric: readEnum<TrendMetric>(input.metric, 'volume', ['volume', 'growth', 'citations'], 'Choose volume, growth, or citations.'),
+    windowYears, ...(range ? { startYear: range.startYear, endYear: range.endYear } : {}),
+    metric: readEnum<TrendMetric>(input.metric, 'volume', ['volume', 'growth', 'citations'], 'Choose volume, growth, or citations.'),
     sort: readEnum<TrendSort>(input.sort, 'fastest_growing', ['fastest_growing', 'hottest', 'blind_spots_first'], 'Choose fastest_growing, hottest, or blind_spots_first.'),
     blindSpotsOnly: input.blindSpotsOnly === true, topicLimit: input.topicLimit === undefined ? undefined : readInt(input.topicLimit, 1, 10, 'Invalid topic limit.')
   };

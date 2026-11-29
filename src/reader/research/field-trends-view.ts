@@ -96,7 +96,8 @@ export function createFieldTrendsView(): ResearchViewModule {
     if (!metaEl) return; metaEl.replaceChildren();
     if (!rawResult || loading || errorText) { metaEl.hidden = true; return; }
     metaEl.hidden = false;
-    const pills = el('div', 'ft-meta-pills'), span = rawResult.years.length ? `${rawResult.years[0]}–${rawResult.ytdYear}*` : '';
+    const pills = el('div', 'ft-meta-pills'), lastYear = rawResult.years.at(-1);
+    const span = rawResult.years.length ? `${rawResult.years[0]}–${lastYear}${rawResult.ytdYear !== null && lastYear === rawResult.ytdYear ? '*' : ''}` : '';
     pills.append(el('span', 'ft-pill', t(`${count} topics · ${span}`, `${count} 个子方向 · ${span}`)));
     if (rawResult.fromCache) pills.append(el('span', 'ft-pill is-cache', formatCachedAt(rawResult.cachedAt)));
     if (rawResult.degraded.length) pills.append(el('span', 'ft-pill is-warn', formatDegradedSources(rawResult.degraded)));

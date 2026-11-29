@@ -19,8 +19,13 @@ function mockTrendFetch(): typeof fetch {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const jsonRes = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.includes('api.openalex.org/works') && url.includes('group_by=primary_topic.id')) return jsonRes({ group_by: [{ key: 'https://openalex.org/T1001', key_display_name: 'LLM Serving', count: 120 }] });
-    if (url.includes('api.openalex.org/works') && url.includes('group_by=publication_year')) return jsonRes({ group_by: [{ key: '2024', count: 40 }, { key: '2025', count: 80 }] });
-    if (url.includes('api.openalex.org/works') && url.includes('cited_by_count:desc')) return jsonRes({ results: [{ publication_year: 2024, cited_by_count: 50 }, { publication_year: 2025, cited_by_count: 70 }] });
+    if (url.includes('api.openalex.org/works') && url.includes('group_by=publication_year')) {
+      const rows = url.includes('gap')
+        ? [{ key: '2022', count: 10 }, { key: '2024', count: 40 }, { key: '2025', count: 80 }]
+        : [{ key: '2022', count: 10 }, { key: '2023', count: 20 }, { key: '2024', count: 40 }, { key: '2025', count: 80 }, { key: '2026', count: 25 }];
+      return jsonRes({ group_by: rows });
+    }
+    if (url.includes('api.openalex.org/works') && url.includes('cited_by_count')) return jsonRes({ results: [{ publication_year: 2024, cited_by_count: 50 }, { publication_year: 2025, cited_by_count: 70 }] });
     if (url.includes('europepmc/webservices/rest/search')) return jsonRes({ hitCount: 15, resultList: { result: [{ pubYear: '2024', citedByCount: 12 }] } });
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
@@ -78,7 +83,7 @@ describe('DSH host read-only tools', () => {
       const registered = new Map<string, HostToolDefinition>();
       let disposed = 0, teardown: (() => void) | undefined;
       const registry: HostToolsRegistry = { register(def) { registered.set(def.name, def); return () => { disposed++; registered.delete(def.name); }; } };
-      registerPaperReaderTools({ inject(services, setup) { assert.deepEqual(services, ['tools']); teardown = setup({ tools: registry }); } }, { root, library, fetchFn: mockTrendFetch() });
+      registerPaperReaderTools({ inject(services, setup) { assert.deepEqual(services, ['tools']); teardown = setup({ tools: registry }); } }, { root, library, fetchFn: mockTrendFetch(), nowYear: 2026 });
       assert.deepEqual([...registered.keys()], EXPECTED_TOOLS);
       for (const tool of registered.values()) {
         assert.equal(tool.parameters.type, 'object'); assert.equal(tool.parameters.additionalProperties, false); assert.equal(tool.isConcurrencySafe(), true);
@@ -108,10 +113,27 @@ describe('DSH host read-only tools', () => {
         assert.ok(stanceRes.sciteUrl.startsWith('https://scite.ai/')); assert.equal(stanceRes.tallies.extending, 1); assert.equal(stanceRes.tallies.localBackCitations, 1);
         assert.ok(stanceRes.statements.some(s => s.source === 'local' && s.citingDocId === citing.id));
 
-        const trendsRes = await registered.get('paper_reader_field_trends')!.execute({ query: 'LLM inference', windowYears: 3, metric: 'volume', sources: ['openalex', 'europepmc'] }) as {
-          source: string; topics: { topicId: string; localCount: number }[];
+        const trendsTool = registered.get('paper_reader_field_trends')!;
+        assert.match(trendsTool.description, /startYear.*endYear.*requestedWindow.*actualWindow.*missingRequestedYears/);
+        const trendsRes = await trendsTool.execute({ query: 'LLM inference', windowYears: 3, metric: 'volume', sources: ['openalex', 'europepmc'] }) as {
+          source: string; years: number[]; ytdYear: number | null; requestedWindow: { startYear: number; endYear: number }; actualWindow: { startYear: number; endYear: number } | null; missingRequestedYears: number[];
+          topics: { topicId: string; localCount: number; totalVolume: number; citationHeat: number; cells: { year: number; volume: number }[] }[];
         };
         assert.equal(trendsRes.source, 'all'); assert.ok(trendsRes.topics.some(t => t.topicId === 'T1001' && t.localCount === 1));
+        assert.deepEqual(trendsRes.years, [2024, 2025, 2026]); assert.equal(trendsRes.ytdYear, 2026);
+        assert.deepEqual(trendsRes.requestedWindow, { startYear: 2024, endYear: 2026 }); assert.deepEqual(trendsRes.missingRequestedYears, []);
+
+        const fixedRes = await trendsTool.execute({ query: 'LLM inference', startYear: 2022, endYear: 2024, sources: ['openalex'] }) as typeof trendsRes;
+        assert.deepEqual(fixedRes.years, [2022, 2023, 2024]); assert.equal(fixedRes.ytdYear, null);
+        assert.deepEqual(fixedRes.requestedWindow, { startYear: 2022, endYear: 2024 });
+        assert.deepEqual(fixedRes.actualWindow, { startYear: 2022, endYear: 2024 });
+        assert.deepEqual(fixedRes.missingRequestedYears, []);
+        assert.deepEqual(fixedRes.topics[0].cells.map(c => c.year), [2022, 2023, 2024]);
+        assert.equal(fixedRes.topics[0].totalVolume, 70);
+        assert.equal(fixedRes.topics[0].citationHeat, 50);
+
+        const gapRes = await trendsTool.execute({ query: 'LLM gap', startYear: 2022, endYear: 2024, sources: ['openalex'] }) as typeof trendsRes;
+        assert.deepEqual(gapRes.years, [2022, 2024]); assert.deepEqual(gapRes.missingRequestedYears, [2023]); assert.equal(gapRes.ytdYear, null);
 
         assert.equal(Number(observer.prepare('PRAGMA data_version').get()?.data_version ?? 0), beforeVersion);
         assert.deepEqual(tableCounts(observer), beforeCounts);
@@ -124,6 +146,10 @@ describe('DSH host read-only tools', () => {
         ['paper_reader_topic_summary', { topic: 42 }], ['paper_reader_topic_summary', { unknownKey: 'x' }],
         ['paper_reader_citation_stance', {}], ['paper_reader_citation_stance', { docId: 'pagedattention', direction: 'invalid' }],
         ['paper_reader_field_trends', { query: 'llm', windowYears: 4 }], ['paper_reader_field_trends', { query: 'llm', metric: 'invalid' }],
+        ['paper_reader_field_trends', { query: 'llm', startYear: 2024, endYear: 2022 }], ['paper_reader_field_trends', { query: 'llm', startYear: 2022 }],
+        ['paper_reader_field_trends', { query: 'llm', endYear: 2024 }], ['paper_reader_field_trends', { query: 'llm', startYear: 1949, endYear: 1955 }],
+        ['paper_reader_field_trends', { query: 'llm', startYear: 2022, endYear: 2027 }], ['paper_reader_field_trends', { query: 'llm', startYear: 2010, endYear: 2025 }],
+        ['paper_reader_field_trends', { query: 'llm', startYear: 2022.5, endYear: 2024 }],
         ['paper_reader_field_trends', { query: 'llm', sources: ['arxiv'] }], ['paper_reader_field_trends', { query: 'llm', sources: [] }],
         ['paper_reader_field_trends', { query: '((()))', sources: ['europepmc'] }], ['paper_reader_search', Object.create({ query: 'kv' })]
       ];
