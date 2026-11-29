@@ -6,7 +6,7 @@ import type { TrendMetric, TrendSource, TrendWindow } from '../shared/research-t
 import type { DocumentInfo, TopicRecord } from '../shared/types.js';
 import { readCachedCitations } from './citation-stance.js';
 import { listDocMeta, searchLibrary } from './doc-meta.js';
-import { queryFieldTrends } from './field-trends.js';
+import { queryFieldTrends, resolveTrendYearWindow } from './field-trends.js';
 import { sample, type Library } from './library.js';
 import { listPaperCards, listTopics, searchDocPagesFts } from './research-store.js';
 import { initialSettings, isObject, mergeSettings, ServiceError, type PrivateSettings } from './service-types.js';
@@ -30,7 +30,7 @@ export interface HostToolDefinition {
   execute: (args: unknown, exec?: { signal?: AbortSignal }) => Promise<JsonRecord>;
 }
 export interface HostToolsRegistry { register(definition: HostToolDefinition): unknown }
-interface HostToolsDeps { root: string; library: Library; fetchFn?: typeof fetch }
+interface HostToolsDeps { root: string; library: Library; fetchFn?: typeof fetch; nowYear?: number }
 interface ToolsHostLike { inject?: (services: ['tools'], setup: (child: { tools?: HostToolsRegistry }) => () => void) => unknown }
 
 const OUTPUT_SPEC = {
@@ -137,7 +137,7 @@ const readTool = (name: string, description: string, title: string, parameters: 
   ({ name, description, parameters, output: OUTPUT_SPEC, isConcurrencySafe: () => true, presentCall: () => ({ card: 'generic', kind: 'read', title }), execute });
 
 function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
-  const { root, library, fetchFn } = deps;
+  const { root, library, fetchFn, nowYear } = deps;
   const trendWithDb = <T>(writer: boolean, run: (db: DatabaseSync) => T): T => {
     if (writer) throw new Error('Read-only Paper Reader host tool attempted a SQLite write.');
     return withReadOnlyDb(root, db => { if (!db) throw new Error('Database absent'); return run(db); });
@@ -212,22 +212,29 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       const docs = await listDocsWithMeta(root, library);
       return toJsonObject(await readCachedCitations({ library, docs, withDb: run => withReadOnlyDb(root, run) }, { docId, doi, arxivId, query, direction }));
     }),
-    readTool('paper_reader_field_trends', 'Read-only macro field trends query across OpenAlex and/or Europe PMC with local library coverage counts.', 'Query research field trends', {
+    readTool('paper_reader_field_trends', 'Read-only macro field trends query across OpenAlex and/or Europe PMC with local library coverage counts. Whenever the user specifies a year range (e.g. 2022-2024), pass both startYear and endYear instead of rolling windowYears. Respect requestedWindow, actualWindow, and missingRequestedYears in the response and never cite years outside actualWindow.', 'Query research field trends', {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Research field or topic query.' },
-        windowYears: { type: 'integer', enum: [3, 5, 8], description: 'Trend window in years: 3, 5, or 8 (default 5).' },
+        windowYears: { type: 'integer', enum: [3, 5, 8], description: 'Rolling trend window ending in the current year: 3, 5, or 8 (default 5). Ignored when startYear and endYear are provided.' },
+        startYear: { type: 'integer', description: 'Optional inclusive start year (1950 to current year). Must be passed together with endYear; max span 15 years.' },
+        endYear: { type: 'integer', description: 'Optional inclusive end year (startYear to current year). Must be passed together with startYear; max span 15 years.' },
         metric: { type: 'string', enum: ['volume', 'growth', 'citations'], description: 'Primary trend metric (default volume).' },
         sources: { type: 'array', items: { type: 'string', enum: ['openalex', 'europepmc'] }, description: 'Upstream trend sources (default ["openalex"]).' }
       },
       required: ['query'], additionalProperties: false
     }, async (rawArgs, exec) => {
-      const obj = expectObject(rawArgs, ['query', 'windowYears', 'metric', 'sources']);
+      const obj = expectObject(rawArgs, ['query', 'windowYears', 'startYear', 'endYear', 'metric', 'sources']);
       const query = readString(obj, 'query', 250, true)!, windowYears = readEnumValue<TrendWindow>(obj, 'windowYears', [3, 5, 8], 5);
+      const rawStart = own(obj, 'startYear'), rawEnd = own(obj, 'endYear');
       const metric = readEnumValue<TrendMetric>(obj, 'metric', ['volume', 'growth', 'citations'], 'volume'), source = readTrendSources(own(obj, 'sources'));
       if (!/[\p{L}\p{N}]/u.test(query)) throw new ToolArgsError('"query" must contain searchable terms');
+      let resolved: ReturnType<typeof resolveTrendYearWindow>;
+      try { resolved = resolveTrendYearWindow({ windowYears, startYear: rawStart, endYear: rawEnd }, nowYear); }
+      catch (err) { if (err instanceof ServiceError && err.status === 400) throw new ToolArgsError(err.message); throw err; }
       const docs = await listDocsWithMeta(root, library);
-      try { return toJsonObject(await queryFieldTrends({ query, source, windowYears, metric }, { withDb: trendWithDb, settings: readSettingsReadOnly(root), fetchFn, docs, signal: exec?.signal, readOnly: true })); }
+      const rangeArgs = resolved.explicit ? { startYear: resolved.requestedWindow.startYear, endYear: resolved.requestedWindow.endYear } : { windowYears };
+      try { return toJsonObject(await queryFieldTrends({ query, source, ...rangeArgs, metric }, { withDb: trendWithDb, settings: readSettingsReadOnly(root), fetchFn, docs, signal: exec?.signal, readOnly: true, nowYear })); }
       catch (err) { if (err instanceof ServiceError && err.status === 400) throw new ToolArgsError(err.message); throw err; }
     })
   ];

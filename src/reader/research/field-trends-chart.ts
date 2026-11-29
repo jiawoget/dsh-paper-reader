@@ -28,7 +28,7 @@ interface TrendChartSeries {
 }
 interface TrendChartModel {
   width: number; height: number; pad: { top: number; right: number; bottom: number; left: number };
-  years: number[]; ytdYear: number; yearXs: number[]; metric: TrendMetric;
+  years: number[]; ytdYear: number | null; yearXs: number[]; metric: TrendMetric;
   yScale: { min: number; max: number; ticks: { value: number; y: number; label: string }[]; zeroLine: boolean; zeroY: number };
   series: TrendChartSeries[];
 }
@@ -36,7 +36,7 @@ interface TrendChartCallbacks {
   onSelectPoint: (row: TrendTopicRow, cell: TrendCell) => void; onFocusChange?: (topicId: string) => void;
 }
 interface TrendChartUpdate {
-  rows: ReadonlyArray<TrendTopicRow>; years: ReadonlyArray<number>; ytdYear: number; metric: TrendMetric; selectedKey: string;
+  rows: ReadonlyArray<TrendTopicRow>; years: ReadonlyArray<number>; ytdYear: number | null; metric: TrendMetric; selectedKey: string;
 }
 
 export function formatChartValue(value: number | null, metric: TrendMetric, isYtd = false, lowBase = false): string {
@@ -79,7 +79,7 @@ const cellMetricVal = (cell: TrendCell, metric: TrendMetric): number | null =>
   : (cell.isYtd || cell.yoyGrowth === null || !Number.isFinite(cell.yoyGrowth) ? null : cell.yoyGrowth);
 
 export function buildTrendChartModel(
-  rows: ReadonlyArray<TrendTopicRow>, years: ReadonlyArray<number>, ytdYear: number, metric: TrendMetric,
+  rows: ReadonlyArray<TrendTopicRow>, years: ReadonlyArray<number>, ytdYear: number | null, metric: TrendMetric,
   opts?: { width?: number; height?: number; maxSeries?: number; hiddenIds?: ReadonlySet<string> }
 ): TrendChartModel {
   const width = Math.max(320, Math.round(opts?.width ?? 760)), height = Math.max(200, Math.round(opts?.height ?? 300));

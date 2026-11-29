@@ -13,11 +13,14 @@ export interface TrendTopicRow {
   topicId: string; topicName: string; totalVolume: number; recent2yr: number; prior2yr: number;
   growth: number; lowBase: boolean; citationHeat: number; localCount: number; localDocIds: string[]; cells: TrendCell[];
 }
+export interface TrendYearRange { startYear: number; endYear: number }
 export interface TrendQueryInput {
-  query: string; source?: TrendSource; windowYears?: TrendWindow; metric?: TrendMetric; sort?: TrendSort; blindSpotsOnly?: boolean; topicLimit?: number;
+  query: string; source?: TrendSource; windowYears?: TrendWindow; startYear?: number; endYear?: number;
+  metric?: TrendMetric; sort?: TrendSort; blindSpotsOnly?: boolean; topicLimit?: number;
 }
 export interface TrendQueryResult {
-  query: string; source: TrendSource; windowYears: TrendWindow; years: number[]; ytdYear: number;
+  query: string; source: TrendSource; windowYears: number; years: number[]; ytdYear: number | null;
+  requestedWindow: TrendYearRange; actualWindow: TrendYearRange | null; missingRequestedYears: number[];
   metric: TrendMetric; sort: TrendSort; blindSpotsOnly: boolean; topics: TrendTopicRow[];
   degraded: string[]; fromCache: boolean; cachedAt?: number;
 }
@@ -40,6 +43,20 @@ export function computeTrendGrowth(
 ): { recent2yr: number; prior2yr: number; growth: number; lowBase: boolean } {
   const recent2yr = readCount(counts, ytdYear - 2) + readCount(counts, ytdYear - 1);
   const prior2yr = readCount(counts, ytdYear - 4) + readCount(counts, ytdYear - 3);
+  return { recent2yr, prior2yr, growth: (recent2yr - prior2yr) / Math.max(prior2yr, 1), lowBase: prior2yr < 10 };
+}
+
+export function computeWindowTrendGrowth(
+  counts: ReadonlyMap<number, number> | Record<number, number>, years: ReadonlyArray<number>, ytdYear: number | null
+): { recent2yr: number; prior2yr: number; growth: number; lowBase: boolean } {
+  const complete = ytdYear === null ? [...years] : years.filter(y => y !== ytdYear);
+  const span = Math.min(2, Math.floor(complete.length / 2));
+  if (span === 0) {
+    const recent2yr = complete.reduce((sum, y) => sum + readCount(counts, y), 0);
+    return { recent2yr, prior2yr: 0, growth: 0, lowBase: true };
+  }
+  const recent2yr = complete.slice(-span).reduce((sum, y) => sum + readCount(counts, y), 0);
+  const prior2yr = complete.slice(-span * 2, -span).reduce((sum, y) => sum + readCount(counts, y), 0);
   return { recent2yr, prior2yr, growth: (recent2yr - prior2yr) / Math.max(prior2yr, 1), lowBase: prior2yr < 10 };
 }
 

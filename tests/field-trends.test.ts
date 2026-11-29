@@ -78,6 +78,9 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
   try {
     const res = await queryFieldTrends({ query: 'LLM inference', source: 'openalex', windowYears: 3, sort: 'fastest_growing' }, ctx);
     assert.deepEqual(res.years, [2024, 2025, 2026]);
+    assert.deepEqual(res.requestedWindow, { startYear: 2024, endYear: 2026 });
+    assert.deepEqual(res.actualWindow, { startYear: 2024, endYear: 2026 });
+    assert.deepEqual(res.missingRequestedYears, []);
     assert.ok(res.ytdYear === 2026 && !res.fromCache && res.topics.length === 2);
     const t1 = res.topics[0];
     assert.ok(t1.topicId === 'T10028' && t1.totalVolume === 120 && t1.growth === (100 - 25) / 25 && !t1.lowBase && t1.citationHeat === 150);
@@ -240,4 +243,97 @@ test('Field Trends chart model: top-6 slicing, YTD dashed split, growth null-YTD
   assert.deepEqual(smallVol1.yScale.ticks.map(tk => tk.label), ['0', '1']);
   const smallVol2 = buildTrendChartModel([mkRow('V2', [1, 2], [null, 1], [1, 2])], [2023, 2024], 2026, 'volume');
   assert.deepEqual(smallVol2.yScale.ticks.map(tk => tk.label), ['0', '1', '2']);
+});
+
+test('queryFieldTrends supports explicit startYear/endYear cropping, provenance, missingRequestedYears, and validation', async () => {
+  const db = new DatabaseSync(':memory:');
+  ensureResearchSchema(db);
+  const seenUrls: string[] = [];
+  const makeFetch = (oaYears: { key: string; count: number }[], epmcFailYear?: string): typeof fetch => async input => {
+    const raw = String(input), url = new URL(raw), gb = url.searchParams.get('group_by') ?? '';
+    seenUrls.push(raw);
+    if (url.hostname === 'api.openalex.org') {
+      if (gb === 'primary_topic.id') return jsonRes({ group_by: [{ key: 'https://openalex.org/T10028', key_display_name: 'Topic Modeling', count: 145 }] });
+      if (gb === 'publication_year') return jsonRes({ group_by: oaYears });
+      return jsonRes({ results: [{ publication_year: 2024, cited_by_count: 100 }, { publication_year: 2025, cited_by_count: 200 }, { publication_year: 2026, cited_by_count: 500 }] });
+    }
+    if (url.hostname === 'www.ebi.ac.uk') {
+      const q = url.searchParams.get('query') ?? '';
+      if (url.searchParams.get('resultType') === 'core') return jsonRes({ resultList: { result: [] } });
+      const ym = /PUB_YEAR:(\d{4})/.exec(q)?.[1];
+      if (ym && ym === epmcFailYear) return jsonRes({}, 500);
+      const hits: Record<string, number> = { 2022: 12, 2023: 18, 2024: 45, 2025: 75, 2026: 30 };
+      return ym && hits[ym] !== undefined ? jsonRes({ hitCount: hits[ym] }) : jsonRes({ resultList: { result: [{ pubYear: '2024', citedByCount: 30 }, { pubYear: '2025', citedByCount: 90 }] } });
+    }
+    return jsonRes({}, 404);
+  };
+  const baseCtx = (fetchFn: typeof fetch): TrendContext => ({ withDb: (_, run) => run(db), fetchFn, sleepFn: async () => {}, nowYear: 2026 });
+  try {
+    const fullYears = [{ key: '2021', count: 5 }, { key: '2022', count: 10 }, { key: '2023', count: 15 }, { key: '2024', count: 40 }, { key: '2025', count: 60 }, { key: '2026', count: 20 }];
+    const fixed = await queryFieldTrends({ query: 'LLM inference', source: 'openalex', startYear: 2022, endYear: 2024 }, baseCtx(makeFetch(fullYears)));
+    assert.deepEqual(fixed.years, [2022, 2023, 2024]);
+    assert.deepEqual(fixed.requestedWindow, { startYear: 2022, endYear: 2024 });
+    assert.deepEqual(fixed.actualWindow, { startYear: 2022, endYear: 2024 });
+    assert.deepEqual(fixed.missingRequestedYears, []);
+    assert.equal(fixed.ytdYear, null);
+    assert.equal(fixed.windowYears, 3);
+    assert.ok(seenUrls.every(u => u.includes('publication_year%3A2022-2024') || u.includes('publication_year:2022-2024')));
+    const t0 = fixed.topics[0];
+    assert.deepEqual(t0.cells.map(c => [c.year, c.volume, c.isYtd]), [[2022, 10, false], [2023, 15, false], [2024, 40, false]]);
+    assert.equal(t0.cells[0].yoyGrowth, null);
+    assert.equal(t0.cells[1].yoyGrowth, 0.5);
+    assert.equal(t0.cells[2].yoyGrowth, 25 / 15);
+    assert.equal(t0.totalVolume, 65);
+    assert.equal(t0.recent2yr, 40);
+    assert.equal(t0.prior2yr, 15);
+    assert.equal(t0.growth, 25 / 15);
+    assert.equal(t0.citationHeat, 100);
+
+    const inclYtd = await queryFieldTrends({ query: 'LLM ytd', source: 'openalex', startYear: 2024, endYear: 2026 }, baseCtx(makeFetch(fullYears)));
+    assert.equal(inclYtd.ytdYear, 2026);
+    assert.deepEqual(inclYtd.actualWindow, { startYear: 2024, endYear: 2026 });
+    assert.equal(inclYtd.topics[0].cells[2].isYtd, true);
+    assert.equal(inclYtd.topics[0].growth, 0.5);
+
+    const missingMid = await queryFieldTrends({ query: 'LLM gap', source: 'openalex', startYear: 2022, endYear: 2024 }, baseCtx(makeFetch([{ key: '2022', count: 10 }, { key: '2024', count: 40 }, { key: '2025', count: 60 }])));
+    assert.deepEqual(missingMid.requestedWindow, { startYear: 2022, endYear: 2024 });
+    assert.deepEqual(missingMid.actualWindow, { startYear: 2022, endYear: 2024 });
+    assert.deepEqual(missingMid.missingRequestedYears, [2023]);
+    assert.deepEqual(missingMid.years, [2022, 2024]);
+    assert.equal(missingMid.ytdYear, null);
+    assert.equal(missingMid.topics[0].totalVolume, 50);
+    assert.equal(missingMid.topics[0].cells[1].yoyGrowth, null);
+
+    const missingTail = await queryFieldTrends({ query: 'LLM tail', source: 'openalex', startYear: 2022, endYear: 2024 }, baseCtx(makeFetch([{ key: '2022', count: 10 }, { key: '2023', count: 15 }])));
+    assert.deepEqual(missingTail.actualWindow, { startYear: 2022, endYear: 2023 });
+    assert.deepEqual(missingTail.missingRequestedYears, [2024]);
+    assert.deepEqual(missingTail.years, [2022, 2023]);
+
+    const emptyWindow = await queryFieldTrends({ query: 'LLM none', source: 'openalex', startYear: 2022, endYear: 2024 }, baseCtx(makeFetch([{ key: '2025', count: 60 }, { key: '2026', count: 20 }])));
+    assert.equal(emptyWindow.actualWindow, null);
+    assert.deepEqual(emptyWindow.missingRequestedYears, [2022, 2023, 2024]);
+    assert.deepEqual(emptyWindow.years, []);
+    assert.equal(emptyWindow.ytdYear, null);
+
+    seenUrls.length = 0;
+    const epmcGap = await queryFieldTrends({ query: 'GLP-1 gap', source: 'europepmc', startYear: 2022, endYear: 2024 }, baseCtx(makeFetch([], '2023')));
+    assert.deepEqual(epmcGap.missingRequestedYears, [2023]);
+    assert.deepEqual(epmcGap.years, [2022, 2024]);
+    assert.equal(epmcGap.ytdYear, null);
+    assert.equal(epmcGap.topics[0].citationHeat, 30);
+    assert.ok(seenUrls.every(u => !u.includes('2025') && !u.includes('2026')));
+
+    const invalidInputs = [
+      { query: 'x', startYear: 2024, endYear: 2022 },
+      { query: 'x', startYear: 2022 },
+      { query: 'x', endYear: 2024 },
+      { query: 'x', startYear: 1949, endYear: 1955 },
+      { query: 'x', startYear: 2022, endYear: 2027 },
+      { query: 'x', startYear: 2010, endYear: 2025 },
+      { query: 'x', startYear: 2022.5, endYear: 2024 }
+    ];
+    for (const bad of invalidInputs) {
+      await assert.rejects(() => queryFieldTrends(bad, baseCtx(makeFetch(fullYears))), e => e instanceof ServiceError && e.status === 400);
+    }
+  } finally { db.close(); }
 });
