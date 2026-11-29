@@ -28,7 +28,19 @@ try {
           await resetSettings(ctx.request, host.origin, {
             baseUrl: llm.baseUrl, model: llm.model, apiKey: llm.key, targetLanguage: 'German'
           });
+          let autoIndexedPages = 0;
+          const watchIndex = async (res: { url(): string; status(): number; request(): { postDataJSON(): unknown }; json(): Promise<unknown> }) => {
+            if (!res.url().endsWith('/api/paper-reader/action') || res.status() !== 200) return;
+            const req = res.request().postDataJSON() as { op?: string; payload?: { docId?: string } } | null;
+            if (req?.op === 'pages.index' && req.payload?.docId === 'pagedattention') {
+              const body = await res.json().catch(() => null) as { pages?: number } | null;
+              if (body?.pages) autoIndexedPages = body.pages;
+            }
+          };
+          ctx.on('response', watchIndex);
           const page = await openReaderPage(ctx, host, '?doc=pagedattention&page=6', { tag: 'T3-09', scope, pageErrors, consoleErrors });
+          await until(() => autoIndexedPages === 16, 'Expected opening PagedAttention in Reader to auto-index 16 pages');
+          ctx.off('response', watchIndex);
 
           await page.locator('#captureRegion').click();
           await page.locator('.pdf-capture-surface').waitFor({ state: 'visible' });

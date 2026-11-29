@@ -453,6 +453,7 @@ class Reader implements ReaderPort {
       }
       await this.render(version,anchor,quote,target,range);
       if(version===this.epoch){
+        if(changed && this.doc.kind!=='abstract')void api('pages.index',{docId:id}).catch(()=>undefined);
         if(this.doc.book)this.leaveBookReading=trackBookPlace(id,number,place?.page===number?place:undefined);
         const savedScroll=!anchor && !quote && !target && !range && !this.doc.book && (this.doc.meta?.scrollFraction ?? 0)>0 && (this.doc.kind==='web' || !page || (options?.restoreWithinPage && this.doc.meta?.lastPage===number)) ? this.doc.meta?.scrollFraction : undefined;
         this.leaveProgress=trackReadingProgress({docId:id,page:number,pageCount:this.pdf?.pages||this.doc.book?.sections.length||1,restoreFraction:savedScroll});

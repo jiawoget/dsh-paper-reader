@@ -19,7 +19,7 @@ const BASE_EXCLUDED = [
   '.web-reading-sheet', '.cm-content', '.quote', '.selection-excerpt blockquote', '.selection-heading h2',
   '#docTitle', '#docMeta', '#railBody h1', '.list-row strong', '.toc-entry', '.toc-fold',
   '.paper-answer', '.selection-answer', '.library-row-text strong', '.library-row-text small',
-  '.doc-row strong', '.doc-row small', '#sourceInfo'
+  '.doc-row strong', '.doc-row small', '#sourceInfo', '.ref-byline'
 ].join(', ');
 
 export async function collectChromeStrings(page: Page, extraExcluded = ''): Promise<{ text: string; source: string }[]> {
