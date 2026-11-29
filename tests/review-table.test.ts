@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { LIBRARY_PAGE_SIZE, rankDocsByRelevance, slicePage } from '../src/shared/library-relevance.js';
+import { reviewCellDraftKey, ReviewCellDraftStore } from '../src/reader/research/review-cell-drafts.js';
 import { resolveReviewScope } from '../src/shared/review-scope.js';
 import {
   computeScreeningStatus, exportReviewCsv, exportReviewMarkdown, REVIEW_PRESETS, SUGGESTED_REVIEW_COLUMNS, verifyQuote,
@@ -309,4 +310,58 @@ test('4-state screening scope strictly authorizes yes-only inclusion, non_exclud
   assert.deepEqual(called3, ['PagedAttention Sample']);
   const csv3 = await reopenedAct3('review.export', { format: 'csv', docIds: sc3.authorizedIds });
   assert.equal(csv3.content.trim().split('\n').length, 2); assert.ok(csv3.content.includes('PagedAttention Sample') && !csv3.content.includes('FlashAttention'));
+});
+
+test('ReviewCellDraftStore preserves multi-line drafts across switches, isolates tables, guards stale saves, and supports retry/discard', () => {
+  const store = new ReviewCellDraftStore();
+  const kA = reviewCellDraftKey('t1', 'docA', 'method'), kB = reviewCellDraftKey('t1', 'docA', 'screen:c1'), kT2 = reviewCellDraftKey('t2', 'docA', 'method');
+  assert.equal(kA, 't1::docA::method');
+
+  const multi = 'Line 1\nLine 2\n  indented';
+  store.setDraft(kA, { value: multi, baselineValue: 'orig' });
+  store.setDraft(kB, { value: 'no', reasoning: 'Wrong cohort', baselineValue: 'yes', baselineReasoning: '' });
+  assert.equal(store.isDirty(kA), true); assert.equal(store.isDirty(kB), true);
+  assert.equal(store.hasAnyDirty('t1'), true); assert.equal(store.hasAnyDirty('t2'), false);
+  assert.equal(store.getDraft(kT2), undefined);
+  assert.equal(store.getDraft(kA)?.value, multi);
+  assert.deepEqual([store.getDraft(kB)?.value, store.getDraft(kB)?.reasoning], ['no', 'Wrong cohort']);
+
+  const seq1 = store.beginSave(kA);
+  assert.equal(store.getDraft(kA)?.saving, true);
+  const edited = `${multi}\nLine 4`;
+  store.setDraft(kA, { value: edited, baselineValue: 'orig' });
+  assert.equal(store.commitSave(kA, seq1, { value: multi }), false);
+  assert.equal(store.failSave(kA, seq1, 'late timeout'), false);
+  assert.equal(store.getDraft(kA)?.value, edited); assert.equal(store.getDraft(kA)?.baselineValue, multi); assert.equal(store.getDraft(kA)?.error, undefined);
+  assert.equal(store.isDirty(kA), true);
+  const seq2 = store.beginSave(kA);
+  assert.equal(store.commitSave(kA, seq2), true);
+  assert.equal(store.getDraft(kA), undefined); assert.equal(store.isDirty(kA), false);
+
+  const seqFail = store.beginSave(kB);
+  assert.equal(store.failSave(kB, seqFail, 'HTTP 500'), true);
+  assert.deepEqual({ v: store.getDraft(kB)?.value, r: store.getDraft(kB)?.reasoning, e: store.getDraft(kB)?.error, s: store.getDraft(kB)?.saving }, { v: 'no', r: 'Wrong cohort', e: 'HTTP 500', s: false });
+  const seqRetry = store.beginSave(kB);
+  assert.equal(store.getDraft(kB)?.error, undefined); assert.equal(store.getDraft(kB)?.saving, true);
+  assert.equal(store.commitSave(kB, seqRetry), true);
+  assert.equal(store.isDirty(kB), false); assert.equal(store.hasAnyDirty('t1'), false);
+
+  store.setDraft(kA, { value: 'temp', baselineValue: 'orig' });
+  assert.equal(store.setDraft(kA, { value: 'orig', baselineValue: 'orig' }), undefined);
+  assert.equal(store.isDirty(kA), false);
+
+  store.setDraft(kA, { value: 'v1', baselineValue: 'orig' });
+  const seqRev = store.beginSave(kA);
+  store.setDraft(kA, { value: 'orig', baselineValue: 'orig' });
+  assert.equal(store.commitSave(kA, seqRev, { value: 'v1' }), false);
+  assert.equal(store.isDirty(kA), true); assert.equal(store.getDraft(kA)?.value, 'orig');
+
+  const seqDisc = store.beginSave(kA);
+  assert.equal(store.discard(kA), true);
+  assert.equal(store.isDirty(kA), false); assert.equal(store.commitSave(kA, seqDisc), false); assert.equal(store.failSave(kA, seqDisc, 'err'), false);
+
+  const kOther = reviewCellDraftKey('t1', 'docB', 'method');
+  store.setDraft(kA, { value: 'x', baselineValue: '' }); store.setDraft(kOther, { value: 'y', baselineValue: '' });
+  store.discardDoc('docA');
+  assert.equal(store.isDirty(kA), false); assert.equal(store.isDirty(kOther), true);
 });
