@@ -1,4 +1,5 @@
 import type { Box } from './model.js';
+import { figureLabelFromText } from '../../shared/chat-grounding.js';
 
 interface PaperPoint { x: number; y: number }
 interface PaperRegion { left: number; top: number; right: number; bottom: number }
@@ -38,6 +39,5 @@ export function figureAtRegion(crop: Box, passages: readonly { label: string; il
 }
 
 export function screenshotFigureLabel(label: string): string | undefined {
-  const name = label.split(' · ').at(-1)?.trim() ?? '';
-  return /^(?:Fig(?:ure)?\.?|Table|图|表)\s*\d+[a-z]?$/iu.test(name) ? name : undefined;
+  return figureLabelFromText(label);
 }

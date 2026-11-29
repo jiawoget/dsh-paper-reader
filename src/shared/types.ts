@@ -22,6 +22,7 @@ import type {
   CitationReport, CitationSummary, CitationSummaryInput
 } from './citation-stance-types.js';
 import type { DocResource, DocResourceKind, DocResourcesDiscoverResult, DocResourcesListResult } from './doc-resources.js';
+import type { EvidenceScope } from './chat-grounding.js';
 
 export type ReadingSide = 'source' | 'translation';
 
@@ -157,7 +158,9 @@ export interface ChatRequest {
   docId: string; requestId: string; question: string; source?: ChatSource; answerQuote?: string; answerTurn?: number;
 }
 export interface ChatExchange extends ChatRequest {
-  thread: string; answer: string; createdAt: string; coverage?: { pageCount: number; pagesUsed: number; partial: boolean };
+  thread: string; answer: string; createdAt: string;
+  coverage?: { pageCount: number; pagesUsed: number; partial: boolean; inspectedPages?: number[] };
+  evidenceScope?: EvidenceScope;
 }
 export interface PaperEvidence { title: string; pageCount: number; partial: boolean; excerpts: { page: number; text: string }[] }
 export interface QuestionModel { provider: string; model: string; reasoningEffort?: string }
@@ -262,7 +265,7 @@ export interface Operations {
   'ai': [{ mode: 'translate' | 'explain' | 'followup'; text: string; context: string; image?: string; regionText?: string;
     readerNotes?: string[]; previousMaterial?: { label: string; text: string; image?: string; readerNotes?: string[] }[];
     targetLanguage?: string; question?: string; answerQuote?: string; questionModel?: QuestionModel | null;
-    history?: {role: 'assistant'|'user'; content: string}[]; record?: ChatRequest & { thread: string } }, { text: string }];
+    history?: {role: 'assistant'|'user'; content: string}[]; evidenceScope?: EvidenceScope; record?: ChatRequest & { thread: string } }, { text: string }];
   'chat.history': [{ docId: string; thread?: string }, { exchanges: ChatExchange[] }];
   'chat.delete': [{ docId: string; requestId?: string; thread?: string }, { deleted: number }];
   'chat.ask': [ChatRequest & { paper: PaperEvidence; questionModel?: QuestionModel | null }, { text: string }];

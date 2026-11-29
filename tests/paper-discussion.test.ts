@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createServices } from '../src/server/services.js';
+import { replaceDocPages } from '../src/server/research-store.js';
 import { paperEvidence } from '../src/reader/paper-evidence.js';
 
 test('large papers retain distributed evidence on a tie and retrieve a distant passage using an English search expansion', () => {
@@ -176,4 +177,50 @@ test('chat.delete removes single exchanges and threads across restarts and exclu
   );
   assert.deepEqual(deltas, ['First chunk ']);
   assert.deepEqual((await reopened('chat.history', { docId: 'doc1' })).exchanges, []);
+});
+
+test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throughput while flagging uninspected pages', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-grounding-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const longPages = Array.from({ length: 120 }, (_, i) => ({
+    page: i + 1,
+    text: i === 0 ? 'Abstract. '.repeat(260) + '\nFigure 1: Throughput comparison in tokens/s across vLLM and FasterTransformer.'
+      : i === 9 ? 'Figure 13(a): Request rate 30.42 req/s vs 13.62 req/s.' : 'Background system details. '.repeat(60)
+  }));
+  assert.ok(paperEvidence('PagedAttention', longPages, 'Is there a token/s throughput figure? Check Fig 1.').excerpts.some(e => e.page === 1 && /Figure 1:.*tokens\/s/.test(e.text)));
+  const calls: { system: string; data: Record<string, unknown> }[] = [];
+  const service = createServices({ root, fetchImpl: async (_url, init) => {
+    const packet = JSON.parse(String(init?.body)), user = packet.messages[1].content;
+    calls.push({ system: packet.messages[0].content, data: JSON.parse(typeof user === 'string' ? user : user[0].text) });
+    return Response.json({ choices: [{ message: { content: 'Figure 1 shows throughput (p. 1).' }, finish_reason: 'stop' }] });
+  } });
+  await service('settings.save', { baseUrl: 'http://127.0.0.1:4142', model: 'grounding-test' });
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC';
+  const cropSource = { docId: 'pa', title: 'PagedAttention', page: 10, anchor: 'region-10-10-50-50', label: 'Page 10 · Fig. 13(a)',
+    sourceUrl: 'http://localhost:29812/api/paper-reader/app/index.html?doc=pa&page=10&anchor=region-10-10-50-50', selected: 'Fig. 13(a)', original: '', context: '30.42 vs 13.62', side: 'source' as const };
+  await service('ai', {
+    mode: 'followup', text: '', context: '', regionText: '30.42 vs 13.62', image: png, question: 'Read only this crop.',
+    history: [{ role: 'user', content: 'Old turn' }, { role: 'assistant', content: 'Old reply' }],
+    previousMaterial: [{ label: 'Page 6 · Fig. 6', text: 'Earlier crop' }], evidenceScope: 'crop_only',
+    record: { docId: 'pa', thread: 'selection-' + 'c'.repeat(64), requestId: randomUUID(), question: 'Read only this crop.', source: cropSource }
+  });
+  assert.deepEqual(calls[0].data.history, []);
+  assert.equal(calls[0].data.previousMaterial, undefined);
+  assert.match(calls[0].system, /current crop only \(Fig\. 13\(a\), p\. 10\).*Never make a whole-paper negative claim/);
+  const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
+  try {
+    replaceDocPages(db, 'pa', [
+      { page: 1, text: 'Figure 1: vLLM achieves higher throughput (tokens/s) than FasterTransformer.' },
+      { page: 10, text: 'Figure 13(a): 30.42 req/s vs 13.62 req/s.' }
+    ]);
+  } finally { db.close(); }
+  await service('chat.ask', {
+    docId: 'pa', requestId: randomUUID(), question: 'Does the paper have a token/s throughput figure?',
+    paper: { title: 'PagedAttention', pageCount: 16, partial: true, excerpts: [{ page: 10, text: 'Figure 13(a): 30.42 vs 13.62.' }] }
+  });
+  assert.deepEqual((calls[1].data.paper as { excerpts: { page: number }[] }).excerpts.map(e => e.page), [1, 10]);
+  assert.match(calls[1].system, /partial page excerpts \(p\. 1, p\. 10; 2 of 16 pages\); uninspected pages exist.*Not shown in the inspected pages\/crop \(p\. 1, p\. 10\); other pages were not checked\./);
+  const saved = (await createServices({ root })('chat.history', { docId: 'pa' })).exchanges;
+  assert.equal(saved[0].evidenceScope, 'crop_only');
+  assert.deepEqual(saved[1].coverage, { pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] });
 });

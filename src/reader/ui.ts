@@ -40,8 +40,9 @@ export interface ReaderPort {
   notebookError?: string;
 }
 
+export const isZhLocale = (): boolean => /^zh(?:-|$)/i.test(navigator.language);
 export function readerLabel(english: string, chinese: string): string {
-  return /^zh(?:-|$)/i.test(navigator.language) ? chinese : english;
+  return isZhLocale() ? chinese : english;
 }
 export const removeLabel = (): string => readerLabel('Remove', '移除');
 export const undoLabel = () => readerLabel('Undo', '撤销');

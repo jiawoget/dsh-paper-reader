@@ -22,12 +22,14 @@ const otherRegion: Bounds = [.66, .14, .95, .70];
 const phoneRegion: Bounds = [.11, .07, .78, .59];
 const firstQuestion = '这张截图里箭头指向哪里？';
 const followup = '逻辑块 0 怎样通过块表找到物理块？';
+const isolatedQuestion = '只看这张图，不看历史，图中是否包含吞吐量曲线？';
 const otherQuestion = '右侧这个区域显示了哪些物理块？';
 const afterReopen = '图中每行对应什么？';
 const compactQuestion = 'Which objects in the screenshot are physical blocks?';
 const replies = [
   '截图里的箭头从块表指向物理块。',
   '查块表的第 0 项，即可找到逻辑块 0 对应的物理块。',
+  '所检阅的当前截图中未显示吞吐量曲线，其他页面未检查。',
   '这个选框只覆盖图右侧的一部分物理块。',
   '每行对应一个块表项，记录一个逻辑块的物理位置。',
   'The crop shows the block table and part of the physical block grid.',
@@ -265,6 +267,20 @@ await withHost(async host => {
     assert.equal(second.image, first.image, 'A follow-up must send the same screenshot bytes again.');
     assert.ok(second.text.includes(followup));
     priorTurns(second, firstQuestion, first.answer);
+    const cropOnlyToggle = chat(page).getByRole('button', { name: '仅看此图', exact: true });
+    await cropOnlyToggle.click();
+    assert.equal(await cropOnlyToggle.getAttribute('aria-pressed'), 'true');
+    await sendQuestion(page, isolatedQuestion);
+    await answer(page, replies[2]);
+    const isolated = model.calls[2];
+    assert.equal(model.calls.length, 3);
+    assert.ok(isolated.text.includes(isolatedQuestion) && !isolated.text.includes(firstQuestion) && !isolated.text.includes(followup));
+    await chat(page).locator('.chat-evidence-meta').filter({ hasText: '依据：仅此截图（第 6 页 · 图 6，未带历史）' }).waitFor();
+    await chat(page).locator('.chat-turn.assistant').last().getByRole('button', { name: '记入笔记', exact: true }).click();
+    await chat(page).locator('.chat-turn.assistant').last().getByRole('button', { name: '查看', exact: true }).click();
+    await page.locator('#rail').getByRole('link', { name: 'p. 6 · 图 6', exact: true }).first().waitFor();
+    await page.locator('#closeRail').click();
+    await cropOnlyToggle.click();
     await screenshot(page, '02-同一截图继续追问');
     const draft = '回到图上核对后再继续。';
     await input.fill(draft);
@@ -273,7 +289,7 @@ await withHost(async host => {
     await page.getByRole('button', { name: '返回讨论', exact: true }).click();
     assert.equal(await input.inputValue(), draft);
     assert.equal(await preview.getAttribute('src'), first.image);
-    assert.equal(model.calls.length, 2);
+    assert.equal(model.calls.length, 3);
 
     const history = () => action(page, host, 'chat.history', { docId });
     const initial = (await history()).exchanges;
@@ -282,6 +298,7 @@ await withHost(async host => {
     assert.match(saved.source.anchor, /^region-\d+-\d+-\d+-\d+$/);
     assert.equal(new URL(saved.source.sourceUrl).searchParams.get('anchor'), saved.source.anchor);
     assert.equal(initial.find(turn => turn.question === followup)?.thread, saved.thread);
+    assert.equal(initial.find(turn => turn.question === isolatedQuestion)?.evidenceScope, 'crop_only');
     await chat(page).getByRole('button', { name: '收起讨论', exact: true }).click();
     await page.locator('#zoom').selectOption('1.25');
     await page.locator('#parallel').click();
@@ -289,9 +306,9 @@ await withHost(async host => {
     await page.locator('.pdf-capture-actions').getByRole('button', { name: '单独提问', exact: true }).click();
     assert.equal(await chat(page).getByText(replies[0], { exact: true }).count(), 0);
     await sendQuestion(page, otherQuestion);
-    await answer(page, replies[2]);
-    const third = model.calls[2];
-    assert.equal(model.calls.length, 3);
+    await answer(page, replies[3]);
+    const third = model.calls[3];
+    assert.equal(model.calls.length, 4);
     assert.ok(third.text.includes(otherQuestion) && !third.text.includes(firstQuestion) && !third.text.includes(first.answer));
     assert.notEqual(third.image, first.image, 'A different part of the same figure must produce a different PNG.');
     await matchesCrop(page, third.image, separateCrop);
@@ -312,11 +329,11 @@ await withHost(async host => {
     await marker.click();
     await answer(page, replies[0]);
     await answer(page, replies[1]);
-    assert.equal(model.calls.length, 3, 'Reopening a crop should restore both turns without sending a request.');
+    assert.equal(model.calls.length, 4, 'Reopening a crop should restore both turns without sending a request.');
     await matchesCrop(page, (await preview.getAttribute('src')) ?? undefined, firstCrop);
     await sendQuestion(page, afterReopen);
-    await answer(page, replies[3]);
-    const resumed = model.calls[3];
+    await answer(page, replies[4]);
+    const resumed = model.calls[4];
     assert.ok(resumed.text.includes(afterReopen));
     priorTurns(resumed, firstQuestion, first.answer);
     priorTurns(resumed, followup, second.answer);
@@ -329,7 +346,7 @@ await withHost(async host => {
     assert.equal(await page.locator('.pdf-capture-cutout').isVisible(), true);
     await actBtn('取消').click();
     await page.locator('.pdf-capture-surface').waitFor({ state: 'hidden' });
-    assert.equal(model.calls.length, 4);
+    assert.equal(model.calls.length, 5);
     assert.ok(await page.locator('#captureRegion').evaluate(node => node === document.activeElement));
 
     await drawCrop(page, firstRegion);
@@ -404,7 +421,7 @@ await withHost(async host => {
     await phone.locator('#menu').getByRole('button', { name: 'Read text' }).tap();
     const pageText = phone.getByRole('region', { name: 'Page text' });
     await touchCancelRestoresView(phone, pageText);
-    assert.equal(model.calls.length, 4, 'Canceling in translated or reflowed reading must not contact the model.');
+    assert.equal(model.calls.length, 5, 'Canceling in translated or reflowed reading must not contact the model.');
 
     const title = phone.locator('#docTitle');
     assert.equal(await title.innerText(), 'PagedAttention.pdf');
@@ -412,14 +429,14 @@ await withHost(async host => {
     const compactCrop = await drawCrop(phone, phoneRegion, true);
     assert.ok((await box(title)).width >= 64, 'The paper title must remain visible while framing the screenshot.');
     await phone.locator('.pdf-capture-actions').getByRole('button', { name: 'Explain', exact: true }).tap();
-    await answer(phone, replies[4]);
-    const explained = model.calls[4];
-    assert.equal(model.calls.length, 5, 'Explain should send one question after a touch crop.');
+    await answer(phone, replies[5]);
+    const explained = model.calls[5];
+    assert.equal(model.calls.length, 6, 'Explain should send one question after a touch crop.');
     await matchesCrop(phone, explained.image, compactCrop);
     await sendQuestion(phone, compactQuestion, true);
-    await answer(phone, replies[5]);
-    const phoneFollowup = model.calls[5];
-    assert.equal(model.calls.length, 6);
+    await answer(phone, replies[6]);
+    const phoneFollowup = model.calls[6];
+    assert.equal(model.calls.length, 7);
     assert.equal(phoneFollowup.image, explained.image);
     assert.ok(phoneFollowup.text.includes(compactQuestion) && phoneFollowup.text.includes(explained.answer));
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);

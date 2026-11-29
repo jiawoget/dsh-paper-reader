@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { answerMarkdown } from '../src/reader/answer-markdown.js';
 import { parseCustomPrompts, promptsForScope, type CustomPromptScope, type CustomPromptTemplate, type PromptScope, type ResearchPrompt } from '../src/reader/chat-prompts.js';
+import { markdownPassageLabel } from '../src/reader/passage-links.js';
+import { formatInspectedPages, groundingPrompt, noteSourceAnchor, paperEvidenceMeta, paperEvidenceNotice, passageEvidenceMeta, selectionEvidenceNotice, type ClaimEvidenceMeta } from '../src/shared/chat-grounding.js';
 import { createServices } from '../src/server/services.js';
 
 test('built-in research prompts cover paper and selection scopes in EN and ZH with clickable (p. N) brief', () => {
@@ -45,4 +47,23 @@ test('settings.save persists customPrompts in prefs, preserves on partial save, 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('groundingPrompt prohibits unsupported whole-paper negatives and provenance matches saved note anchors', () => {
+  const cropMeta: ClaimEvidenceMeta = passageEvidenceMeta({ scope: 'crop_only', page: 10, label: 'Page 10 · Fig. 13(a)', hasImage: true, priorPages: [1, 6] });
+  assert.deepEqual(cropMeta, { scope: 'crop_only', inspectedPages: [10], figureLabel: 'Fig. 13(a)', uninspectedPages: true });
+  const cropPrompt = groundingPrompt(cropMeta);
+  assert.match(cropPrompt, /current crop only \(Fig\. 13\(a\), p\. 10\); prior conversation history and other pages were excluded/);
+  assert.match(cropPrompt, /Never make a whole-paper negative claim.*Not shown in the inspected pages\/crop \(p\. 10\); other pages were not checked\./);
+  const partialPaper = paperEvidenceMeta({ title: 'PagedAttention', pageCount: 16, partial: true, excerpts: [{ page: 1, text: 'Fig 1' }, { page: 10, text: 'Fig 13(a)' }] });
+  assert.equal(formatInspectedPages(partialPaper.inspectedPages, false), 'p. 1, p. 10');
+  assert.equal(formatInspectedPages(partialPaper.inspectedPages, true), '第 1、10 页');
+  assert.match(groundingPrompt(partialPaper), /partial page excerpts \(p\. 1, p\. 10; 2 of 16 pages\); uninspected pages exist.*Not shown in the inspected pages\/crop \(p\. 1, p\. 10\); other pages were not checked\./);
+  assert.equal(paperEvidenceNotice({ pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] }, false, false), 'Inspected: p. 1, p. 10 (2 of 16 pages)');
+  assert.equal(paperEvidenceNotice({ pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] }, false, true), '已检阅：第 1、10 页（全篇 16 页中的 2 页）');
+  const source = { docId: 'pa', title: 'PagedAttention', page: 10, anchor: 'region-10-10-50-50', label: 'Page 10 · Fig. 13(a)', sourceUrl: 'http://localhost/app?doc=pa&page=10&anchor=region-10-10-50-50', selected: 'Fig. 13(a)', original: '', context: '', side: 'source' as const };
+  assert.equal(selectionEvidenceNotice({ scope: 'crop_only', source, isCrop: true, zh: false }), 'Source: This crop only (p. 10 · Fig. 13(a), no history)');
+  assert.equal(selectionEvidenceNotice({ scope: 'crop_only', source, isCrop: true, zh: true }), '依据：仅此截图（第 10 页 · Fig. 13(a)，未带历史）');
+  const anchor = noteSourceAnchor(source, { isScreenshot: true, zh: false });
+  assert.equal(markdownPassageLabel(anchor.place, anchor.caption), 'p. 10 · Fig. 13(a)');
 });
