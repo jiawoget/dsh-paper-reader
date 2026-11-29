@@ -435,6 +435,33 @@ async function run(): Promise<void> {
       await ws.locator('.rt-topic-in').fill('sub-4-bit'); await ws.locator('.rt-seg-btn[data-scope="matches"]').click();
       assert.ok(!(await ws.locator('.rt-sel-matched-btn').isVisible()) && await ws.locator('.rt-export-btn').isDisabled());
       await ws.locator('.rt-topic-in').fill(''); await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click();
+      const paMethod = ws.locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="method"]'), paLim = ws.locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="limitations"]'), clinMethod = ws.locator(`.rt-cell[data-doc-id="${clinDoc}"][data-col-id="method"]`);
+      assert.ok(await paMethod.getAttribute('data-cell-state') === 'not_run' && /Not run/.test(await paMethod.innerText()));
+      await paLim.click(); await ws.locator('.rt-inspector').waitFor({ state: 'visible' });
+      const jumpA = ws.locator('a.rt-insp-jump');
+      assert.ok(await jumpA.innerText() === 'Open paper ↗' && (await jumpA.getAttribute('href') ?? '').includes('doc=pagedattention') && !(await jumpA.getAttribute('href') ?? '').includes('page=1'));
+      await clinMethod.click(); assert.equal(await jumpA.innerText(), 'Open Abstract ↗');
+      await ctx.request.post(host.origin + '/api/paper-reader/action', { data: { op: 'review.extract', payload: { mode: 'all', docIds: ['pagedattention'] } } });
+      await ws.locator('.rw-nav-btn[data-view="deep-search"]').click(); await ws.locator('.rw-nav-btn[data-view="review-table"]').click(); await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click();
+      await paMethod.locator('.rt-cell-badge.is-located').waitFor({ state: 'visible' });
+      assert.equal(await paMethod.locator('.rt-cell-badge.is-located').innerText(), '◇');
+      await paMethod.click(); await ws.locator('.rt-insp-verify-btn').waitFor({ state: 'visible' });
+      assert.ok(/Quote located on p\. 6/.test(await ws.locator('.rt-insp-status').innerText()) && /Awaiting human verification/.test(await ws.locator('.rt-insp-verify-row').innerText()));
+      assert.ok(await jumpA.innerText() === 'Jump to p. 6 ↗' && /doc=pagedattention&page=6&quote=/.test(await jumpA.getAttribute('href') ?? ''));
+      await ws.locator('.rt-insp-verify-btn').click(); await paMethod.locator('.rt-cell-badge.is-human-verified').waitFor({ state: 'visible' });
+      assert.ok(await paMethod.locator('.rt-cell-badge.is-human-verified').innerText() === '✓' && await ws.locator('.rt-insp-verify-btn').getAttribute('aria-pressed') === 'true' && await ws.locator('.rt-insp-verify-btn').innerText() === 'Unverify');
+      await ws.locator('.rw-nav-btn[data-view="deep-search"]').click(); await ws.locator('.rw-nav-btn[data-view="review-table"]').click(); await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click();
+      await paMethod.locator('.rt-cell-badge.is-human-verified').waitFor({ state: 'visible' });
+      await paLim.click(); assert.ok(await jumpA.innerText() === 'Open paper ↗' && !(await jumpA.getAttribute('href') ?? '').includes('page=1'));
+      let synth5 = true;
+      await page.route('**/api/paper-reader/action', async route => {
+        const b = route.request().postDataJSON() as { op?: string };
+        if (synth5 && b.op === 'review.get') { synth5 = false; const resp = await route.fetch(); const j = await resp.json() as { cells: Record<string, unknown>[] }; j.cells.push({ tableId: 'default', docId: 'pagedattention', colId: 'limitations', value: '', quote: '', page: null, reasoning: '', verified: false, quoteStatus: 'none', humanVerified: false, cellState: 'not_reported', manualOverride: false, sourceKind: 'pdf', status: 'not_reported', updatedAt: 9 }, { tableId: 'default', docId: clinDoc, colId: 'method', value: '', quote: '', page: null, reasoning: '', verified: false, quoteStatus: 'none', humanVerified: false, cellState: 'insufficient_source', manualOverride: false, sourceKind: 'abstract', status: 'insufficient_source', updatedAt: 9 }, { tableId: 'default', docId: clinDoc, colId: 'limitations', value: '', quote: '', page: null, reasoning: '503', verified: false, quoteStatus: 'none', humanVerified: false, cellState: 'failed', manualOverride: false, sourceKind: 'abstract', status: 'error', updatedAt: 9 }); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); return; }
+        await route.fallback();
+      });
+      await ws.locator('.rw-nav-btn[data-view="deep-search"]').click(); await ws.locator('.rw-nav-btn[data-view="review-table"]').click(); await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click();
+      assert.ok((await ws.locator('.rt-cell[data-cell-state="extracted"]').count()) >= 1 && (await ws.locator('.rt-cell[data-cell-state="not_run"]').count()) >= 1 && (await ws.locator('.rt-cell[data-cell-state="not_reported"] .rt-state-pill').innerText()) === 'Not reported' && (await ws.locator('.rt-cell[data-cell-state="insufficient_source"] .rt-state-pill').innerText()) === 'Abstract only' && (await ws.locator('.rt-cell[data-cell-state="failed"] .rt-state-pill').innerText()) === 'Failed' && (await ws.locator('.rt-cell[data-cell-state="failed"] .rt-cell-badge').count()) === 0);
+      await page.unroute('**/api/paper-reader/action');
       await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(80);
       assert.ok(await ws.evaluate(() => { const b = document.querySelector('.rt-body-scroll')!, p = document.querySelector('.rt-pager')!, cards = [...document.querySelectorAll('.rt-mcard')]; b.scrollTop = 200; return b.getBoundingClientRect().top <= 150 && document.documentElement.scrollWidth <= innerWidth + 1 && cards.every(c => c.getBoundingClientRect().bottom <= p.getBoundingClientRect().top + 1); }));
       await assertMobilePanelTargets(page, '#researchWorkspace');

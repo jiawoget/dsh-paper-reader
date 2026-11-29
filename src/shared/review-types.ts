@@ -13,9 +13,13 @@ export type ReviewExtractMode = 'pilot' | 'all' | 'cell' | 'reextract';
 export type ReviewExportFormat = 'csv' | 'markdown';
 export interface ReviewColumn { id: string; name: string; prompt: string; type: ReviewColumnType }
 export interface ScreeningCriterion { id: string; label: string; required?: boolean }
+export type QuoteStatus = 'located' | 'unlocated' | 'none';
+export type ExtractionCellState = 'not_run' | 'insufficient_source' | 'not_reported' | 'extracted' | 'failed';
+export type ExtractionCellStatus = 'done' | 'error' | 'not_reported' | 'insufficient_source';
 export interface ExtractionCell {
   tableId: string; docId: string; colId: string; value: string; quote: string; page: number | null;
-  reasoning: string; verified: boolean; manualOverride: boolean; sourceKind: 'pdf' | 'abstract'; status: 'done' | 'error'; updatedAt: number;
+  reasoning: string; verified: boolean; quoteStatus?: QuoteStatus; humanVerified?: boolean; humanVerifiedAt?: number;
+  cellState?: ExtractionCellState; manualOverride: boolean; sourceKind: 'pdf' | 'abstract'; status: ExtractionCellStatus; updatedAt: number;
 }
 export interface ReviewTable {
   id: string; name: string; preset: ReviewPresetId; criteria: ScreeningCriterion[];
@@ -33,7 +37,7 @@ export interface ReviewExtractInput {
   tableId?: string; docIds?: string[]; mode?: ReviewExtractMode; docId?: string; colId?: string; force?: boolean; questionModel?: QuestionModel | null;
 }
 export interface ReviewBatchResult { tableId: string; cells: ExtractionCell[]; processedDocs: number; skippedDocs: number; failedDocs: number; aborted: boolean }
-export interface ReviewSetCellInput { tableId?: string; docId: string; colId: string; value: string; quote?: string; page?: number | null; reasoning?: string }
+export interface ReviewSetCellInput { tableId?: string; docId: string; colId: string; value?: string; quote?: string; page?: number | null; reasoning?: string; humanVerified?: boolean }
 export interface ReviewSetCellResult { cell: ExtractionCell; meta?: DocMeta }
 export interface ReviewBulkSetCellInput { tableId?: string; docIds: string[]; colId: string; value: string; reasoning?: string }
 export interface ReviewBulkSetCellResult { cells: ExtractionCell[]; updatedCount: number }
@@ -119,14 +123,62 @@ export function indexCellsByDoc(cells: readonly ExtractionCell[]): Map<string, M
   for (const c of cells) { const m = byDoc.get(c.docId) ?? new Map<string, ExtractionCell>(); m.set(c.colId, c); byDoc.set(c.docId, m); }
   return byDoc;
 }
+const NOT_REPORTED_RE = /^(?:not reported|n\/a|none reported|not specified|not mentioned|not stated|unknown|unreported|未报告|未提及|未说明)\.?$/i;
+const INSUFFICIENT_SRC_RE = /^(?:insufficient source|abstract only|not in abstract|not reported in abstract|full text required|信息不足|仅摘要|摘要未提及)\.?$/i;
+
+export function resolveQuoteStatus(cell?: Pick<ExtractionCell, 'quoteStatus' | 'verified' | 'quote'>): QuoteStatus {
+  if (!cell) return 'none';
+  if (cell.quoteStatus === 'located' || cell.quoteStatus === 'unlocated' || cell.quoteStatus === 'none') return cell.quoteStatus;
+  if (cell.verified) return 'located';
+  return cell.quote?.trim() ? 'unlocated' : 'none';
+}
+export const isHumanVerified = (cell?: Pick<ExtractionCell, 'humanVerified'>): boolean => cell?.humanVerified === true;
+export function deriveExtractionStatus(value: string, sourceKind: 'pdf' | 'abstract'): ExtractionCellStatus {
+  const v = value.trim();
+  if (!v || INSUFFICIENT_SRC_RE.test(v) || NOT_REPORTED_RE.test(v)) return sourceKind === 'abstract' ? 'insufficient_source' : 'not_reported';
+  return 'done';
+}
+export function resolveCellState(
+  cell?: Pick<ExtractionCell, 'status' | 'value' | 'sourceKind' | 'cellState' | 'manualOverride'>,
+  docKind?: DocumentInfo['kind']
+): ExtractionCellState {
+  if (!cell) return 'not_run';
+  if (cell.status === 'error') return 'failed';
+  if (cell.status === 'insufficient_source') return 'insufficient_source';
+  if (cell.status === 'not_reported') return 'not_reported';
+  if (cell.cellState && cell.cellState !== 'not_run') return cell.cellState;
+  const v = cell.value.trim(), isAbs = cell.sourceKind === 'abstract' || (!cell.sourceKind && docKind === 'abstract');
+  if (!cell.manualOverride && INSUFFICIENT_SRC_RE.test(v)) return isAbs ? 'insufficient_source' : 'not_reported';
+  if (!v) return isAbs ? 'insufficient_source' : 'not_reported';
+  if (!cell.manualOverride && NOT_REPORTED_RE.test(v)) return isAbs ? 'insufficient_source' : 'not_reported';
+  return 'extracted';
+}
+function exportCellPair(cell: ExtractionCell | undefined, docKind: DocumentInfo['kind']): [string, string] {
+  const state = resolveCellState(cell, docKind);
+  if (state === 'not_run') return ['Not run', 'Not run'];
+  if (state === 'insufficient_source') return ['Insufficient source (abstract only)', 'Insufficient source (abstract only)'];
+  if (state === 'failed') return ['Failed', 'Failed'];
+  const human = isHumanVerified(cell);
+  if (state === 'not_reported') return ['Not reported', human ? 'Human verified · Not reported' : 'Not reported'];
+  const qs = resolveQuoteStatus(cell);
+  const qPart = qs === 'located' ? (cell?.page ? `Quote located (p. ${cell.page})` : 'Quote located') : qs === 'unlocated' ? 'Quote unlocated' : 'No quote';
+  const hPart = cell?.manualOverride
+    ? (human ? 'Manual override · Human verified' : 'Manual override · Awaiting human verification')
+    : (human ? 'Human verified' : 'Awaiting human verification');
+  return [cell?.value ?? '', `${qPart} · ${hPart}`];
+}
 function buildExportRows(table: ReviewTable, docs: readonly DocumentInfo[], cells: readonly ExtractionCell[]): string[][] {
   const byDoc = indexCellsByDoc(cells);
   return [
-    ['Paper', 'Authors', 'Year', 'Source', 'Screening', ...table.columns.map(c => c.name)],
+    ['Paper', 'Authors', 'Year', 'Source', 'Screening', ...table.columns.flatMap(c => [c.name, `${c.name} (Verification)`])],
     ...docs.map(doc => {
       const m = byDoc.get(doc.id) ?? new Map<string, ExtractionCell>();
       const screen = computeScreeningStatus(table.criteria, m, table.strictCriterion, table.threshold).decision ?? '';
-      return [doc.paperTitle || doc.title, doc.authors ?? '', doc.year ?? '', doc.kind === 'abstract' ? 'Abstract only' : 'Full text', screen, ...table.columns.map(c => m.get(c.id)?.value ?? '')];
+      return [
+        doc.paperTitle || doc.title, doc.authors ?? '', doc.year ?? '',
+        doc.kind === 'abstract' ? 'Abstract only' : 'Full text', screen,
+        ...table.columns.flatMap(c => exportCellPair(m.get(c.id), doc.kind))
+      ];
     })
   ];
 }

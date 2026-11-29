@@ -8,7 +8,8 @@ import { LIBRARY_PAGE_SIZE, rankDocsByRelevance, slicePage } from '../src/shared
 import { reviewCellDraftKey, ReviewCellDraftStore } from '../src/reader/research/review-cell-drafts.js';
 import { resolveReviewScope } from '../src/shared/review-scope.js';
 import {
-  computeScreeningStatus, exportReviewCsv, exportReviewMarkdown, REVIEW_PRESETS, SUGGESTED_REVIEW_COLUMNS, verifyQuote,
+  computeScreeningStatus, deriveExtractionStatus, exportReviewCsv, exportReviewMarkdown, resolveCellState, resolveQuoteStatus,
+  REVIEW_PRESETS, SUGGESTED_REVIEW_COLUMNS, verifyQuote,
   type ExtractionCell, type ReviewTable
 } from '../src/shared/review-types.js';
 import type { DocumentInfo } from '../src/shared/types.js';
@@ -364,4 +365,89 @@ test('ReviewCellDraftStore preserves multi-line drafts across switches, isolates
   store.setDraft(kA, { value: 'x', baselineValue: '' }); store.setDraft(kOther, { value: 'y', baselineValue: '' });
   store.discardDoc('docA');
   assert.equal(store.isDirty(kA), false); assert.equal(store.isDirty(kOther), true);
+});
+
+test('legacy verified=1 migrates to quoteStatus=located without humanVerified, human verify persists, and all 5 cell states export cleanly', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-review-hver-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const initStore = new ReaderStore(root), library = new Library(root, undefined, id => initStore.deleteDocument(id));
+  const initAct = createServices({ root, library, store: initStore });
+  await initAct('review.saveTable', { preset: 'custom', columns: [{ id: 'effect', name: 'Effect Size', prompt: 'Effect', type: 'text' }, { id: 'dosage', name: 'Dosage', prompt: 'Dose', type: 'text' }] });
+  const absDoc = (await initAct('library.createAbstract', { title: 'Semaglutide Weight Study', authors: 'Dr. A', year: '2024', abstract: 'Once-weekly semaglutide produced a mean body weight reduction of 14.9% versus placebo.' })).doc;
+  const legacyDb = new DatabaseSync(path.join(root, 'reader.sqlite'));
+  legacyDb.exec('DROP TABLE extraction_cells');
+  legacyDb.exec("CREATE TABLE extraction_cells(table_id TEXT NOT NULL, doc_id TEXT NOT NULL, col_id TEXT NOT NULL, value TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', page INTEGER, reasoning TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, source_kind TEXT NOT NULL DEFAULT 'pdf', status TEXT NOT NULL DEFAULT 'done', updated_at INTEGER NOT NULL, PRIMARY KEY(table_id, doc_id, col_id)) STRICT");
+  assert.equal(hasResearchSchema(legacyDb), false);
+  const insLegacy = legacyDb.prepare("INSERT INTO extraction_cells(table_id,doc_id,col_id,value,quote,page,reasoning,verified,manual_override,source_kind,status,updated_at) VALUES('default',?,?,?,?,?,?,?,?,?,?,1)");
+  insLegacy.run(absDoc.id, 'effect', '14.9 kg', 'mean body weight reduction of 14.9%', null, 'Wrong unit', 1, 0, 'abstract', 'done');
+  insLegacy.run(absDoc.id, 'dosage', 'Not reported', '', null, 'Absent', 0, 0, 'abstract', 'done');
+  legacyDb.close();
+  const store = new ReaderStore(root);
+
+  let failNext = false, nextEffectVal = '14.9 kg';
+  const ctx = fakeHost((_sys, data) => {
+    if (failNext) { failNext = false; throw new Error('upstream 503'); }
+    const paper = data.paper as { sourceKind: string };
+    return JSON.stringify({ cells: {
+      effect: { value: nextEffectVal, quote: paper.sourceKind === 'pdf' ? 'The block table maps logical KV blocks' : 'mean body weight reduction of 14.9%', page: paper.sourceKind === 'pdf' ? 6 : null, reasoning: 'Extracted' },
+      dosage: { value: 'Insufficient source', quote: '', page: null, reasoning: 'Not stated' }
+    } });
+  });
+  const act = createServices({ root, ctx, library, store });
+  const migrated = (await act('review.get', {})).cells;
+  const migEffect = migrated.find(c => c.docId === absDoc.id && c.colId === 'effect')!;
+  const migDosage = migrated.find(c => c.docId === absDoc.id && c.colId === 'dosage')!;
+  assert.equal(migEffect.quoteStatus, 'located'); assert.equal(migEffect.verified, true);
+  assert.equal(migEffect.humanVerified, false); assert.equal(migEffect.humanVerifiedAt, undefined);
+  assert.equal(migEffect.cellState, 'extracted'); assert.equal(migDosage.cellState, 'insufficient_source');
+  await assert.rejects(() => act('review.setCell', { docId: absDoc.id, colId: 'dosage', humanVerified: true }), statusIs(400));
+
+  const pdfDoc = (await act('library.createAbstract', { title: 'Full Text Trial', authors: 'Dr. B', year: '2025', abstract: 'Summary.' })).doc;
+  const attached = await library.attachPdf(pdfDoc.id, await readFile(samplePdfPath));
+  store.withDb(true, d => replaceDocPages(d, attached.doc.id, [{ page: 6, text: 'The block table maps logical KV blocks to physical GPU memory blocks.' }]));
+  const unrunDoc = (await act('library.createAbstract', { title: 'Not Run Paper', authors: 'Dr. C', year: '2025', abstract: 'Pending.' })).doc;
+  const failDoc = (await act('library.createAbstract', { title: 'Failed Paper', authors: 'Dr. D', year: '2025', abstract: 'Err.' })).doc;
+
+  await act('review.extract', { mode: 'all', docIds: [pdfDoc.id] });
+  failNext = true;
+  await act('review.extract', { mode: 'all', docIds: [failDoc.id] });
+  const afterExt = (await act('review.get', {})).cells;
+  const pdfEffect = afterExt.find(c => c.docId === pdfDoc.id && c.colId === 'effect')!;
+  const pdfDosage = afterExt.find(c => c.docId === pdfDoc.id && c.colId === 'dosage')!;
+  const failEffect = afterExt.find(c => c.docId === failDoc.id && c.colId === 'effect')!;
+  assert.equal(pdfEffect.quoteStatus, 'located'); assert.equal(pdfEffect.humanVerified, false); assert.equal(pdfEffect.page, 6);
+  assert.equal(pdfDosage.status, 'not_reported'); assert.equal(pdfDosage.cellState, 'not_reported'); assert.equal(pdfDosage.value, '');
+  assert.equal(deriveExtractionStatus('Insufficient source', 'pdf'), 'not_reported');
+  assert.equal(resolveCellState({ status: 'done', value: 'Insufficient source', sourceKind: 'pdf', manualOverride: false }, 'pdf'), 'not_reported');
+  assert.equal(failEffect.status, 'error'); assert.equal(failEffect.cellState, 'failed');
+  assert.equal(resolveCellState(undefined, 'pdf'), 'not_run');
+  assert.equal(resolveQuoteStatus({ quote: 'abc', verified: false }), 'unlocated');
+
+  await assert.rejects(() => act('review.setCell', { docId: unrunDoc.id, colId: 'effect', humanVerified: true }), statusIs(400));
+  await assert.rejects(() => act('review.setCell', { docId: failDoc.id, colId: 'effect', humanVerified: true }), statusIs(400));
+
+  const preCsv = (await act('review.export', { format: 'csv', docIds: [pdfDoc.id, absDoc.id, unrunDoc.id, failDoc.id] })).content;
+  assert.ok(preCsv.includes('Quote located (p. 6) · Awaiting human verification'));
+  assert.ok(preCsv.includes('Insufficient source (abstract only)') && preCsv.includes('Not reported') && preCsv.includes('Not run') && preCsv.includes('Failed'));
+
+  const verifiedRes = await act('review.setCell', { docId: pdfDoc.id, colId: 'effect', humanVerified: true });
+  assert.equal(verifiedRes.cell.humanVerified, true); assert.equal(verifiedRes.cell.manualOverride, false); assert.ok(typeof verifiedRes.cell.humanVerifiedAt === 'number');
+  const reopenedAct = createServices({ root, ctx, library, store: new ReaderStore(root) });
+  const reloadedCell = (await reopenedAct('review.get', {})).cells.find(c => c.docId === pdfDoc.id && c.colId === 'effect')!;
+  assert.equal(reloadedCell.humanVerified, true); assert.equal(reloadedCell.quoteStatus, 'located');
+  const postCsv = (await reopenedAct('review.export', { format: 'csv', docIds: [pdfDoc.id] })).content;
+  const postMd = (await reopenedAct('review.export', { format: 'markdown', docIds: [pdfDoc.id, absDoc.id, unrunDoc.id, failDoc.id] })).content;
+  assert.ok(postCsv.includes('Quote located (p. 6) · Human verified'));
+  assert.ok(postMd.includes('Quote located (p. 6) · Human verified') && postMd.includes('Insufficient source (abstract only)') && postMd.includes('Not run') && postMd.includes('Failed'));
+
+  nextEffectVal = 'OVERWRITTEN-AI';
+  await reopenedAct('review.extract', { mode: 'reextract', docId: pdfDoc.id });
+  const afterReextract = (await reopenedAct('review.get', {})).cells.find(c => c.docId === pdfDoc.id && c.colId === 'effect')!;
+  assert.equal(afterReextract.value, '14.9 kg'); assert.equal(afterReextract.humanVerified, true);
+  await reopenedAct('review.extract', { mode: 'cell', docId: pdfDoc.id, colId: 'effect', force: true });
+  const afterForce = (await reopenedAct('review.get', {})).cells.find(c => c.docId === pdfDoc.id && c.colId === 'effect')!;
+  assert.equal(afterForce.value, 'OVERWRITTEN-AI'); assert.equal(afterForce.humanVerified, false); assert.equal(afterForce.humanVerifiedAt, undefined);
+
+  await reopenedAct('review.setCell', { docId: pdfDoc.id, colId: 'effect', humanVerified: true });
+  const unverifiedRes = await reopenedAct('review.setCell', { docId: pdfDoc.id, colId: 'effect', humanVerified: false });
+  assert.equal(unverifiedRes.cell.humanVerified, false); assert.equal(unverifiedRes.cell.humanVerifiedAt, undefined);
 });
