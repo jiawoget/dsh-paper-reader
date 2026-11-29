@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { LIBRARY_PAGE_SIZE, rankDocsByRelevance, slicePage } from '../src/shared/library-relevance.js';
+import { resolveReviewScope } from '../src/shared/review-scope.js';
 import {
   computeScreeningStatus, exportReviewCsv, exportReviewMarkdown, REVIEW_PRESETS, SUGGESTED_REVIEW_COLUMNS, verifyQuote,
   type ExtractionCell, type ReviewTable
@@ -76,7 +77,7 @@ test('screening respects strictCriterion/threshold/manualOverride, syncs doc_met
   const d2Cells = scr.cells.filter(c => c.docId === d2.doc.id && c.colId !== '__screen__');
   assert.equal(computeScreeningStatus(saved.table.criteria, d2Cells, true, 0.4).decision, 'no'); assert.equal(computeScreeningStatus(saved.table.criteria, d2Cells, false, 0.4).decision, 'yes');
   assert.equal(computeScreeningStatus(saved.table.criteria, d2Cells, false, 0.8).decision, 'no');
-  assert.deepEqual(computeScreeningStatus([{ id: 'c1', label: 'RCT' }, { id: 'c2', label: 'Semaglutide', required: true }], d2Cells, false, 0.4), { decision: 'no', score: 0.5, manualOverride: false, included: false });
+  assert.deepEqual(computeScreeningStatus([{ id: 'c1', label: 'RCT' }, { id: 'c2', label: 'Semaglutide', required: true }], d2Cells, false, 0.4), { status: 'no', decision: 'no', score: 0.5, manualOverride: false, included: false, evaluatedCount: 2 });
   const locked = await act('review.setCell', { docId: d2.doc.id, colId: '__screen__', value: 'maybe', reasoning: 'Borderline' });
   assert.equal(locked.cell.manualOverride, true); assert.ok(locked.meta?.tags.includes('screen:maybe') && !store.listDocMeta(d2.doc.id).get(d2.doc.id)?.tags.includes('screen:no'));
   await act('review.screen', { docIds: [d2.doc.id], force: true }); assert.ok(store.listDocMeta(d2.doc.id).get(d2.doc.id)?.tags.includes('screen:maybe'));
@@ -225,4 +226,87 @@ test('review.bulkSetCell is atomic with doc_meta sync, accepts >500 docs, and re
   const bigAct = createServices({ root, ctx: rerankHost, library: bigLib, store });
   assert.equal((await bigAct('review.bulkSetCell', { docIds: manyDocs.map(d => d.id), colId: '__screen__', value: 'yes' })).updatedCount, 950);
   assert.equal((await bigAct('review.get', {})).cells.filter(c => c.docId.startsWith('syn-')).length, 950);
+});
+
+test('4-state screening scope strictly authorizes yes-only inclusion, non_excluded secondary scope, empty-set 400 guards, and CSV/MD parity across 3- and 5-paper libraries', async t => {
+  const mkCell = (docId: string, colId: string, value: string, manualOverride = false, status: 'done' | 'error' = 'done'): ExtractionCell =>
+    ({ tableId: 'default', docId, colId, value, quote: '', page: null, reasoning: '', verified: false, manualOverride, sourceKind: 'abstract', status, updatedAt: 1 });
+  const cr = [{ id: 'c1', label: 'River memory' }];
+  assert.deepEqual(computeScreeningStatus(cr, [], false, 0.6), { status: 'unscreened', decision: null, score: 0, manualOverride: false, included: false, evaluatedCount: 0 });
+  assert.deepEqual(computeScreeningStatus(cr, [mkCell('d', 'screen:c1', '', false, 'error')], false, 0.6), { status: 'unscreened', decision: null, score: 0, manualOverride: false, included: false, evaluatedCount: 0 });
+  assert.deepEqual(computeScreeningStatus(cr, [mkCell('d', '__screen__', 'maybe', false)], false, 0.6), { status: 'maybe', decision: 'maybe', score: 0, manualOverride: false, included: false, evaluatedCount: 0 });
+  assert.deepEqual(computeScreeningStatus(cr, [mkCell('d', 'screen:c1', 'maybe', false)], false, 0.6), { status: 'maybe', decision: 'maybe', score: 0.5, manualOverride: false, included: false, evaluatedCount: 1 });
+  assert.deepEqual(computeScreeningStatus(cr, [mkCell('d', '__screen__', 'yes', true)], false, 0.6), { status: 'yes', decision: 'yes', score: 0, manualOverride: true, included: true, evaluatedCount: 0 });
+
+  const root5 = await mkdtemp(path.join(tmpdir(), 'reader-review-scope5-')); t.after(() => rm(root5, { recursive: true, force: true }));
+  const called5: string[] = [], store5 = new ReaderStore(root5), lib5 = new Library(root5, undefined, id => store5.deleteDocument(id));
+  const host5 = fakeHost((_sys, data) => {
+    const title = String((data.paper as { title?: string })?.title ?? ''); called5.push(title);
+    return JSON.stringify({ cells: { method: { value: `Extracted-${title}`, quote: 'synthetic river study', page: null, reasoning: 'R' } } });
+  });
+  const act5 = createServices({ root: root5, ctx: host5, library: lib5, store: store5 });
+  await act5('review.saveTable', { criteria: cr, columns: [{ id: 'method', name: 'Method', prompt: 'Method', type: 'text' }] });
+  const d5 = await Promise.all(['River Memory Alpha', 'River Memory Beta', 'River Memory Gamma', 'River Memory Delta', 'Sample Fifth'].map(title =>
+    act5('library.createAbstract', { title, authors: 'A', year: '2024', abstract: `${title} synthetic river study.` }).then(r => r.doc)));
+  const [alpha, beta, gamma, delta, fifth] = d5;
+  const zeroRev = await act5('review.get', {}), zeroScope = resolveReviewScope(d5, zeroRev.table, zeroRev.cells);
+  assert.deepEqual(zeroScope.counts, { all: 5, unscreened: 5, maybe: 0, yes: 0, no: 0, nonExcluded: 0 });
+  assert.deepEqual(zeroScope.authorizedIds, []); assert.deepEqual(zeroScope.pilotIds, []);
+  for (const bad of [{ mode: 'pilot', docIds: [] }, { mode: 'all', docIds: [] }, { mode: 'pilot' }, { mode: 'all' }, { mode: 'reextract', docIds: [] }, { mode: 'all', docIds: ['missing-doc'] }])
+    await assert.rejects(() => act5('review.extract', bad), statusIs(400));
+  for (const bad of [{ format: 'csv', docIds: [] }, { format: 'markdown', docIds: [] }, { format: 'csv' }, { format: 'markdown', docIds: ['missing-doc'] }])
+    await assert.rejects(() => act5('review.export', bad), statusIs(400));
+  assert.equal(called5.length, 0); assert.equal((await act5('review.get', {})).cells.length, 0);
+
+  await act5('review.setCell', { docId: alpha.id, colId: '__screen__', value: 'yes' });
+  await act5('review.setCell', { docId: beta.id, colId: '__screen__', value: 'no' });
+  await act5('review.setCell', { docId: gamma.id, colId: '__screen__', value: 'maybe' });
+  const rev5 = await act5('review.get', {}), scInc = resolveReviewScope(d5, rev5.table, rev5.cells, { extractScope: 'included' });
+  assert.deepEqual(scInc.counts, { all: 5, unscreened: 2, maybe: 1, yes: 1, no: 1, nonExcluded: 2 });
+  assert.deepEqual(scInc.authorizedIds, [alpha.id]); assert.deepEqual(scInc.pilotIds, [alpha.id]);
+  assert.deepEqual(resolveReviewScope(d5, rev5.table, rev5.cells, { screenFilter: 'unscreened' }).screeningIds, [delta.id, fifth.id]);
+  assert.deepEqual(resolveReviewScope(d5, rev5.table, rev5.cells, { screenFilter: 'maybe' }).screeningIds, [gamma.id]);
+  assert.deepEqual(resolveReviewScope(d5, rev5.table, rev5.cells, { screenFilter: 'yes' }).screeningIds, [alpha.id]);
+  assert.deepEqual(resolveReviewScope(d5, rev5.table, rev5.cells, { screenFilter: 'no' }).screeningIds, [beta.id]);
+  const scNonExc = resolveReviewScope(d5, rev5.table, rev5.cells, { extractScope: 'non_excluded' });
+  assert.deepEqual(scNonExc.authorizedIds, [alpha.id, gamma.id]); assert.deepEqual(scNonExc.pilotIds, [alpha.id, gamma.id]);
+  assert.deepEqual(resolveReviewScope(d5, rev5.table, rev5.cells, { extractScope: 'all' }).pilotIds, [alpha.id, beta.id, gamma.id]);
+
+  const p5 = await act5('review.extract', { mode: 'pilot', docIds: scInc.pilotIds });
+  assert.equal(p5.processedDocs, 1); assert.deepEqual(called5, ['River Memory Alpha']);
+  const a5 = await act5('review.extract', { mode: 'all', docIds: scInc.authorizedIds });
+  assert.equal(a5.processedDocs, 0); assert.equal(a5.skippedDocs, 1);
+  const methodDocs5 = (await act5('review.get', {})).cells.filter(c => c.colId === 'method').map(c => c.docId);
+  assert.deepEqual(methodDocs5, [alpha.id]);
+  const csv5 = await act5('review.export', { format: 'csv', docIds: scInc.authorizedIds }), md5 = await act5('review.export', { format: 'markdown', docIds: scInc.authorizedIds });
+  assert.equal(csv5.content.trim().split('\n').length, 2); assert.ok(csv5.content.includes('River Memory Alpha') && !csv5.content.includes('River Memory Gamma'));
+  assert.equal(md5.content.trim().split('\n').length, 3); assert.ok(md5.content.includes('River Memory Alpha') && !md5.content.includes('River Memory Beta'));
+
+  await act5('review.setCell', { docId: alpha.id, colId: 'method', value: 'Locked Human Value' });
+  await act5('review.setCell', { docId: gamma.id, colId: '__screen__', value: 'yes' });
+  const rev5b = await act5('review.get', {}), scTwo = resolveReviewScope(d5, rev5b.table, rev5b.cells, { extractScope: 'included' });
+  assert.deepEqual(scTwo.authorizedIds, [alpha.id, gamma.id]); assert.deepEqual(scTwo.pilotIds, [gamma.id]);
+  await act5('review.extract', { mode: 'all', docIds: scTwo.authorizedIds });
+  const afterTwo = (await act5('review.get', {})).cells.filter(c => c.colId === 'method');
+  assert.equal(afterTwo.find(c => c.docId === alpha.id)?.value, 'Locked Human Value'); assert.equal(afterTwo.find(c => c.docId === alpha.id)?.manualOverride, true);
+  assert.equal(afterTwo.find(c => c.docId === gamma.id)?.value, 'Extracted-River Memory Gamma');
+  assert.equal((await act5('review.export', { format: 'csv', docIds: scTwo.authorizedIds })).content.trim().split('\n').length, 3);
+
+  const root3 = await mkdtemp(path.join(tmpdir(), 'reader-review-scope3-')); t.after(() => rm(root3, { recursive: true, force: true }));
+  const called3: string[] = [], store3 = new ReaderStore(root3), lib3 = new Library(root3, undefined, id => store3.deleteDocument(id));
+  const host3 = fakeHost((_sys, data) => { const title = String((data.paper as { title?: string })?.title ?? ''); called3.push(title); return JSON.stringify({ cells: { method: { value: `M-${title}`, quote: '', page: null, reasoning: 'R' } } }); });
+  const act3 = createServices({ root: root3, ctx: host3, library: lib3, store: store3 });
+  await act3('review.saveTable', { columns: [{ id: 'method', name: 'Method', prompt: 'Method', type: 'text' }] });
+  const [sDoc, fDoc, vDoc] = await Promise.all(['PagedAttention Sample', 'FlashAttention', 'vAttention'].map(title => act3('library.createAbstract', { title, abstract: `${title} abstract.` }).then(r => r.doc)));
+  await act3('review.setCell', { docId: sDoc.id, colId: '__screen__', value: 'yes' });
+  await act3('review.setCell', { docId: fDoc.id, colId: '__screen__', value: 'maybe' });
+  await act3('review.setCell', { docId: vDoc.id, colId: '__screen__', value: 'no' });
+  const reopenedStore3 = new ReaderStore(root3), reopenedAct3 = createServices({ root: root3, ctx: host3, library: lib3, store: reopenedStore3 });
+  const rev3 = await reopenedAct3('review.get', {}), sc3 = resolveReviewScope([sDoc, fDoc, vDoc], rev3.table, rev3.cells);
+  assert.deepEqual(sc3.counts, { all: 3, unscreened: 0, maybe: 1, yes: 1, no: 1, nonExcluded: 2 });
+  assert.deepEqual(sc3.authorizedIds, [sDoc.id]); assert.deepEqual(sc3.pilotIds, [sDoc.id]);
+  assert.equal((await reopenedAct3('review.extract', { mode: 'pilot', docIds: sc3.pilotIds })).processedDocs, 1);
+  assert.deepEqual(called3, ['PagedAttention Sample']);
+  const csv3 = await reopenedAct3('review.export', { format: 'csv', docIds: sc3.authorizedIds });
+  assert.equal(csv3.content.trim().split('\n').length, 2); assert.ok(csv3.content.includes('PagedAttention Sample') && !csv3.content.includes('FlashAttention'));
 });

@@ -7599,17 +7599,18 @@ var asDecision = (raw) => {
 function computeScreeningStatus(criteria, cells, strictCriterion, threshold) {
   const map = cells instanceof Map ? cells : new Map(cells.map((c) => [c.colId, c]));
   const evaluated = criteria.map((c) => asDecision(map.get(`screen:${c.id}`)?.value ?? "")).filter((d) => Boolean(d));
-  const score = evaluated.length ? evaluated.reduce((s, d) => s + (d === "yes" ? 1 : d === "maybe" ? 0.5 : 0), 0) / evaluated.length : 0;
+  const evaluatedCount = evaluated.length;
+  const score = evaluatedCount ? evaluated.reduce((s, d) => s + (d === "yes" ? 1 : d === "maybe" ? 0.5 : 0), 0) / evaluatedCount : 0;
   const sum = map.get("__screen__"), sumVal = sum ? asDecision(sum.value) : void 0;
-  if (sum?.manualOverride && sumVal) return { decision: sumVal, score, manualOverride: true, included: sumVal !== "no" };
-  if (!evaluated.length) {
-    const fb = sumVal ?? "maybe";
-    return { decision: fb, score: 0, manualOverride: false, included: fb !== "no" };
+  if (sum?.manualOverride && sumVal) return { status: sumVal, decision: sumVal, score, manualOverride: true, included: sumVal === "yes", evaluatedCount };
+  if (!evaluatedCount) {
+    if (sumVal) return { status: sumVal, decision: sumVal, score: 0, manualOverride: false, included: sumVal === "yes", evaluatedCount: 0 };
+    return { status: "unscreened", decision: null, score: 0, manualOverride: false, included: false, evaluatedCount: 0 };
   }
   const t = Math.max(0.1, Math.min(1, Number.isFinite(threshold) ? threshold : 0.6));
   const reqNo = criteria.some((c) => c.required && asDecision(map.get(`screen:${c.id}`)?.value ?? "") === "no");
   const decision = strictCriterion && evaluated.includes("no") || reqNo || evaluated.every((d) => d === "no") ? "no" : score >= t ? "yes" : evaluated.includes("maybe") && score >= t * 0.5 ? "maybe" : "no";
-  return { decision, score, manualOverride: false, included: decision !== "no" };
+  return { status: decision, decision, score, manualOverride: false, included: decision === "yes", evaluatedCount };
 }
 function indexCellsByDoc(cells) {
   const byDoc = /* @__PURE__ */ new Map();
@@ -7626,8 +7627,7 @@ function buildExportRows(table, docs, cells) {
     ["Paper", "Authors", "Year", "Source", "Screening", ...table.columns.map((c) => c.name)],
     ...docs.map((doc) => {
       const m = byDoc.get(doc.id) ?? /* @__PURE__ */ new Map();
-      const hasScr = m.has("__screen__") || table.criteria.some((c) => m.has(`screen:${c.id}`));
-      const screen = hasScr ? computeScreeningStatus(table.criteria, m, table.strictCriterion, table.threshold).decision : "";
+      const screen = computeScreeningStatus(table.criteria, m, table.strictCriterion, table.threshold).decision ?? "";
       return [doc.paperTitle || doc.title, doc.authors ?? "", doc.year ?? "", doc.kind === "abstract" ? "Abstract only" : "Full text", screen, ...table.columns.map((c) => m.get(c.id)?.value ?? "")];
     })
   ];
@@ -7641,10 +7641,12 @@ function exportReviewMarkdown(table, docs, cells) {
   return [line(header), "| " + header.map(() => "---").join(" | ") + " |", ...rows.map(line)].join("\n") + "\n";
 }
 
+// src/shared/review-scope.ts
+var REVIEW_PILOT_LIMIT = 3;
+
 // src/server/review-table.ts
 var DEFAULT_TABLE_ID = "default";
 var REVIEW_CONCURRENCY = 2;
-var PILOT_LIMIT = 3;
 var MAX_REVIEW_DOCS = 5e3;
 var SQL_IN_CHUNK = 900;
 var RERANK_MAX_DOCS = 40;
@@ -7777,15 +7779,12 @@ function verifiedCell(tableId, docId, colId, value, entry, prep, now) {
   const check = verifyQuote({ quote, page: cellPage(entry.page), sourceKind: prep.sourceKind, pages: prep.pages, abstract: prep.abstract });
   return { tableId, docId, colId, value, quote, page: check.page, verified: check.verified, manualOverride: false, reasoning: typeof entry.reasoning === "string" ? normSpace3(entry.reasoning).slice(0, 1e3) : "", sourceKind: prep.sourceKind, status: "done", updatedAt: now };
 }
-async function resolveDocIds(raw, deps, required, listed) {
-  const all = (listed ?? await deps.library.list()).map((d) => d.id), allSet = new Set(all);
-  if (raw === void 0) {
-    if (required) throw new ServiceError(400, "Select at least one paper.");
-    return all;
-  }
+async function resolveDocIds(raw, deps, listed) {
+  if (raw === void 0) throw new ServiceError(400, "Select at least one paper.");
   if (!Array.isArray(raw) || raw.length > MAX_REVIEW_DOCS) throw new ServiceError(400, "Invalid document selection.");
+  const allSet = new Set((listed ?? await deps.library.list()).map((d) => d.id));
   const ids = [...new Set(raw.map((id) => single(id, "document ID", 512, true)))].filter((id) => allSet.has(id));
-  if (required && !ids.length) throw new ServiceError(400, "No selected papers were found in the library.");
+  if (!ids.length) throw new ServiceError(400, "No selected papers were found in the library.");
   return ids;
 }
 async function loadDocSnippets(deps, docIds, maxLen = 500) {
@@ -7824,9 +7823,11 @@ async function runBatchJobs(table, kind, jobs, skippedDocs, preserveManual, deps
           const saved = cells.map((c) => writeCell(db, c, preserveManual));
           if (kind === "screen") {
             const st = computeScreeningStatus(table.criteria, listTableCells(db, table.id, [job.docId]), table.strictCriterion, table.threshold);
-            const sum = writeCell(db, summaryCell(table.id, job.docId, st, saved.some((c) => c.verified), sourceKind, Date.now()), true);
-            saved.push(sum);
-            syncScreeningMeta(db, job.docId, isDecision(sum.value) ? sum.value : st.decision);
+            if (st.decision) {
+              const sum = writeCell(db, summaryCell(table.id, job.docId, { decision: st.decision, score: st.score }, saved.some((c) => c.verified), sourceKind, Date.now()), true);
+              saved.push(sum);
+              syncScreeningMeta(db, job.docId, isDecision(sum.value) ? sum.value : st.decision);
+            }
           }
           return saved;
         });
@@ -7872,7 +7873,7 @@ async function runReviewScreening(input, deps, options) {
   if (input.force !== void 0 && typeof input.force !== "boolean") throw new ServiceError(400, "Invalid force option.");
   const { table } = ensureTable(deps.store, optTableId(input));
   if (!table.criteria.length) throw new ServiceError(400, "Add at least one screening criterion before screening.");
-  const docIds = await resolveDocIds(input.docIds, deps, true), force = input.force === true, byDoc = indexCellsByDoc(deps.store.withDb(false, (db) => listTableCells(db, table.id, docIds)));
+  const docIds = await resolveDocIds(input.docIds, deps), force = input.force === true, byDoc = indexCellsByDoc(deps.store.withDb(false, (db) => listTableCells(db, table.id, docIds)));
   let skippedDocs = 0;
   const jobs = docIds.map((docId) => {
     const map = byDoc.get(docId) ?? /* @__PURE__ */ new Map(), needed = table.criteria.filter((cr) => {
@@ -7907,8 +7908,8 @@ async function runReviewExtraction(input, deps, options) {
     if (!col2) throw new ServiceError(400, "Unknown review column.");
     docIds = [docId];
     targetCols = [col2];
-  } else if (mode === "reextract") docIds = input.docId !== void 0 ? [(await deps.library.get(single(input.docId, "document ID", 512, true))).id] : await resolveDocIds(input.docIds, deps, true);
-  else docIds = await resolveDocIds(input.docIds, deps, input.docIds !== void 0);
+  } else if (mode === "reextract") docIds = input.docId !== void 0 ? [(await deps.library.get(single(input.docId, "document ID", 512, true))).id] : await resolveDocIds(input.docIds, deps);
+  else docIds = await resolveDocIds(input.docIds, deps);
   const byDoc = indexCellsByDoc(deps.store.withDb(false, (db) => listTableCells(db, table.id, docIds))), preserveManual = !(mode === "cell" && force);
   let skippedDocs = 0;
   let jobs = docIds.map((docId) => {
@@ -7922,7 +7923,7 @@ async function runReviewExtraction(input, deps, options) {
     }
     return { docId, cols, hints: cols.map((c) => c.name), errorColIds: cols.map((c) => c.id), forceIndex: mode === "reextract" };
   }).filter((j) => Boolean(j));
-  if (mode === "pilot") jobs = jobs.slice(0, PILOT_LIMIT);
+  if (mode === "pilot") jobs = jobs.slice(0, REVIEW_PILOT_LIMIT);
   return runBatchJobs(table, "extract", jobs, skippedDocs, preserveManual, deps, options, async (job, prep, signal) => {
     const rawCells = await callJsonMap(deps, EXTRACT_SYSTEM, { paper: prep.material, columns: job.cols }, "cells", { signal, questionModel: input.questionModel });
     const now = Date.now();
@@ -7950,14 +7951,14 @@ async function setReviewCell(input, deps) {
   return deps.store.withDb(true, (db) => {
     const cell = writeCell(db, { tableId: table.id, docId, colId, value, quote, page: check ? check.page : reqPage, reasoning, verified: check ? check.verified : prev?.verified ?? false, manualOverride: true, sourceKind, status: "done", updatedAt: Date.now() }, false);
     const st = isCrit ? computeScreeningStatus(table.criteria, listTableCells(db, table.id, [docId]), table.strictCriterion, table.threshold) : void 0;
-    if (st && !st.manualOverride) writeCell(db, summaryCell(table.id, docId, st, cell.verified, sourceKind, Date.now()), true);
-    const dec = isSum ? value : st && !st.manualOverride ? st.decision : void 0;
+    if (st?.decision && !st.manualOverride) writeCell(db, summaryCell(table.id, docId, { decision: st.decision, score: st.score }, cell.verified, sourceKind, Date.now()), true);
+    const dec = isSum ? value : st?.decision && !st.manualOverride ? st.decision : void 0;
     return { cell, ...dec ? { meta: syncScreeningMeta(db, docId, dec) } : {} };
   });
 }
 async function bulkSetReviewCell(input, deps) {
   const { table } = ensureTable(deps.store, optTableId(input)), { colId, value, isSum, isCrit } = validateCellTarget(table, input.colId, input.value);
-  const docs = await deps.library.list(), docIds = await resolveDocIds(input.docIds, deps, true, docs);
+  const docs = await deps.library.list(), docIds = await resolveDocIds(input.docIds, deps, docs);
   const reasoning = input.reasoning !== void 0 ? stringValue(input.reasoning, "reasoning", 2e3) : void 0;
   const docsById = new Map(docs.map((d) => [d.id, d]));
   const cells = deps.store.withDb(true, (db) => {
@@ -7970,8 +7971,8 @@ async function bulkSetReviewCell(input, deps) {
       saved.push(cell);
       map.set(colId, cell);
       const st = isCrit ? computeScreeningStatus(table.criteria, map, table.strictCriterion, table.threshold) : void 0;
-      if (st && !st.manualOverride) saved.push(writeCell(db, summaryCell(table.id, docId, st, cell.verified, sourceKind, now), true));
-      const dec = isSum ? value : st && !st.manualOverride ? st.decision : void 0;
+      if (st?.decision && !st.manualOverride) saved.push(writeCell(db, summaryCell(table.id, docId, { decision: st.decision, score: st.score }, cell.verified, sourceKind, now), true));
+      const dec = isSum ? value : st?.decision && !st.manualOverride ? st.decision : void 0;
       if (dec) syncScreeningMeta(db, docId, dec);
     }
     return saved;
@@ -7980,7 +7981,7 @@ async function bulkSetReviewCell(input, deps) {
 }
 async function rerankReviewDocs(input, deps, options) {
   const topic = single(input.topic, "research topic", 500, true), docs = await deps.library.list();
-  const docIds = (await resolveDocIds(input.docIds, deps, true, docs)).slice(0, RERANK_MAX_DOCS);
+  const docIds = (await resolveDocIds(input.docIds, deps, docs)).slice(0, RERANK_MAX_DOCS);
   const docsById = new Map(docs.map((d) => [d.id, d])), metas = deps.store.withDb(false, (db) => listDocMeta(db)), snippets = await loadDocSnippets(deps, docIds, 600);
   const scores = [];
   for (let i = 0; i < docIds.length; i += RERANK_BATCH) {
@@ -8010,7 +8011,7 @@ async function rerankReviewDocs(input, deps, options) {
 async function exportReviewTable(input, deps) {
   const format = input.format;
   if (format !== "csv" && format !== "markdown") throw new ServiceError(400, "Choose csv or markdown export.");
-  const { table } = ensureTable(deps.store, optTableId(input)), docIds = await resolveDocIds(input.docIds, deps, false);
+  const { table } = ensureTable(deps.store, optTableId(input)), docIds = await resolveDocIds(input.docIds, deps);
   const present = (await Promise.all(docIds.map((id) => deps.library.get(id).catch(() => void 0)))).filter((d) => Boolean(d));
   const cells = deps.store.withDb(false, (db) => listTableCells(db, table.id, present.map((d) => d.id))), slug = table.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "review-table";
   return format === "csv" ? { filename: `${slug}.csv`, mime: "text/csv; charset=utf-8", content: exportReviewCsv(table, present, cells) } : { filename: `${slug}.md`, mime: "text/markdown; charset=utf-8", content: exportReviewMarkdown(table, present, cells) };
