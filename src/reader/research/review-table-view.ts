@@ -7,14 +7,14 @@ import { infoTip } from './icons.js';
 import { researchText } from './labels.js';
 import { isAbortError, mkBtn } from './paper-intake.js';
 import { reviewCellDraftKey, ReviewCellDraftStore } from './review-cell-drafts.js';
-import { cellBadgeInfo, coverageLabel, decisionLabel, ReviewColumnPicker, reviewColLabel, ReviewTableInspector, slugColumnId, type ReviewPaperAction } from './review-table-inspector.js';
+import { cellDisplayInfo, decisionLabel, miniCellBadge, renderCellContent, reviewColLabel, sourceCoverageBadge as srcBadge } from './review-cell-status.js';
+import { ReviewColumnPicker, slugColumnId } from './review-column-picker.js';
+import { ReviewTableInspector, type ReviewPaperAction } from './review-table-inspector.js';
 import { ReviewTriageBar, type ReviewTriageStep, type SavedTriageState } from './review-triage-bar.js';
 import type { ResearchOpenContext, ResearchShellContext, ResearchViewModule } from './state.js';
 
 interface SavedReviewState { step: ReviewTriageStep; selected: { docId: string; colId: string } | null; selectedPaperId: string | null; inspectorOpen: boolean; activeScreenDocId: string; scrollTop: number; scrollLeft: number; triage?: SavedTriageState }
 const cellKey = (docId: string, colId: string) => `${docId}\0${colId}`;
-const srcBadge = (doc: DocumentInfo) => el('span', `rt-src-badge ${doc.kind === 'abstract' ? 'is-abstract' : 'is-pdf'}`, coverageLabel(doc.kind));
-const miniBadge = (b: ReturnType<typeof cellBadgeInfo>) => { const s = el('span', `rt-cell-badge is-${b.kind}`, b.short); s.title = b.full; return s; };
 const SCREEN_PARTS: readonly [ReviewScreeningStatus, string, () => string][] = [['yes', 'included', () => t('Included', '已纳入')], ['maybe', 'maybe', () => t('Maybe', '待定')], ['unscreened', 'unscreened', () => researchText.triageUnscreened()], ['no', 'excluded', () => t('Excluded', '已排除')]];
 
 export function createReviewTableView(): ResearchViewModule {
@@ -113,10 +113,11 @@ export function createReviewTableView(): ResearchViewModule {
       renderAll(); syncInspector(); return true;
     } catch (e) { if (mounted && seq === mountSeq) toast(message(e)); return false; }
   }
-  async function setManualCell(docId: string, colId: string, value: string, reasoning?: string, sync = true): Promise<void> {
-    if (!table) return; const seq = mountSeq, res = await api('review.setCell', { tableId: table.id, docId, colId, value, ...(reasoning !== undefined ? { reasoning } : {}) });
+  async function setManualCell(docId: string, colId: string, value?: string, reasoning?: string, sync = true, humanVerified?: boolean): Promise<void> {
+    if (!table) return; const seq = mountSeq;
+    const res = await api('review.setCell', { tableId: table.id, docId, colId, ...(value !== undefined ? { value } : {}), ...(reasoning !== undefined ? { reasoning } : {}), ...(humanVerified !== undefined ? { humanVerified } : {}) });
     if (!mounted || seq !== mountSeq) return;
-    cells.set(cellKey(docId, colId), res.cell); if (colId.startsWith('screen:')) await reloadCells(); if (sync && mounted && seq === mountSeq) { renderBody(); syncInspector(); }
+    cells.set(cellKey(docId, colId), res.cell); if (value !== undefined && colId.startsWith('screen:')) await reloadCells(); if (sync && mounted && seq === mountSeq) { renderBody(); syncInspector(); }
   }
   async function runBatch(kind: 'screen' | 'extract', mode: ReviewExtractMode = 'all', extra: { docId?: string; colId?: string; docIds?: string[]; force?: boolean } = {}): Promise<void> {
     if (!table || running || bulkBusy) return;
@@ -217,9 +218,9 @@ export function createReviewTableView(): ResearchViewModule {
         if (table.criteria.length) {
           const crRow = el('div', 'rt-scrit-cells');
           for (const cr of table.criteria) {
-            const colId = `screen:${cr.id}`, c = cells.get(cellKey(doc.id, colId)), bInfo = cellBadgeInfo(c), btn = mkBtn('btn rt-scrit-cell', '', () => { activeScreenDocId = doc.id; openInspector(doc.id, colId); });
+            const colId = `screen:${cr.id}`, c = cells.get(cellKey(doc.id, colId)), cInfo = cellDisplayInfo(c, doc.kind, true), btn = mkBtn('btn rt-scrit-cell', '', () => { activeScreenDocId = doc.id; openInspector(doc.id, colId); });
             btn.dataset.docId = doc.id; btn.dataset.colId = colId; if (isDirtyCell(doc.id, colId)) btn.dataset.dirty = 'true';
-            btn.append(el('span', 'rt-scrit-name', cr.label), el('span', 'rt-scrit-val', c?.value ? decisionLabel(c.value as ReviewDecision) : '—'), ...(bInfo.short ? [miniBadge(bInfo)] : [])); crRow.append(btn);
+            btn.append(el('span', 'rt-scrit-name', cr.label), el('span', 'rt-scrit-val', cInfo.text), ...(cInfo.badge.short ? [miniCellBadge(cInfo.badge)] : [])); crRow.append(btn);
           }
           row.append(crRow);
         }
@@ -255,14 +256,13 @@ export function createReviewTableView(): ResearchViewModule {
       mBadges.append(srcBadge(doc), ...(rel ? [rel.cloneNode(true)] : [])); mTop.append(...(triage ? [triage.makeCheckbox(doc.id)] : []), paperBtn(doc));
       cHead.append(mTop, mBadges); card.append(cHead);
       for (let c = 0; c < cols.length; c++) {
-        const col = cols[c], cell = cells.get(cellKey(doc.id, col.id)), badge = cellBadgeInfo(cell), valText = cell?.status === 'error' ? t('Failed', '失败') : (cell?.value || '—');
-        const td = el('td', 'rt-cell-td'), btn = mkBtn('rt-cell', '', () => openInspector(doc.id, col.id)), dirty = isDirtyCell(doc.id, col.id);
-        td.setAttribute('role', 'gridcell'); btn.dataset.row = String(r); btn.dataset.col = String(c); btn.dataset.docId = doc.id; btn.dataset.colId = col.id; if (dirty) btn.dataset.dirty = 'true';
-        btn.append(el('span', 'rt-cell-val', valText), ...(badge.short ? [miniBadge(badge)] : [])); td.append(btn);
+        const col = cols[c], cell = cells.get(cellKey(doc.id, col.id)), info = cellDisplayInfo(cell, doc.kind), dirty = isDirtyCell(doc.id, col.id);
+        const td = el('td', 'rt-cell-td'), btn = mkBtn('rt-cell', '', () => openInspector(doc.id, col.id)), mRow = mkBtn('rt-mcard-row', '', () => openInspector(doc.id, col.id));
+        td.setAttribute('role', 'gridcell'); btn.dataset.row = String(r); btn.dataset.col = String(c); btn.dataset.docId = mRow.dataset.docId = doc.id; btn.dataset.colId = mRow.dataset.colId = col.id;
+        if (dirty) btn.dataset.dirty = mRow.dataset.dirty = 'true';
+        renderCellContent(btn, 'rt-cell-val', info); renderCellContent(mRow, 'rt-mcard-v', info, el('span', 'rt-mcard-k', reviewColLabel(col))); td.append(btn);
         if (cell?.status === 'error') td.append(mkBtn('btn rt-cell-retry', t('Retry', '重试'), () => { void runBatch('extract', 'cell', { docId: doc.id, colId: col.id, force: true }); }));
-        tr.append(td);
-        const mRow = mkBtn('rt-mcard-row', '', () => openInspector(doc.id, col.id)); mRow.dataset.docId = doc.id; mRow.dataset.colId = col.id; if (dirty) mRow.dataset.dirty = 'true';
-        mRow.append(el('span', 'rt-mcard-k', reviewColLabel(col)), el('span', 'rt-mcard-v', valText), ...(badge.short ? [miniBadge(badge)] : [])); card.append(mRow);
+        tr.append(td); card.append(mRow);
       }
       tr.append(el('td', 'rt-cell-filler')); tbody.append(tr); cards.append(card);
       shell?.paperFloatBar?.attach(tr, { doc, inLibrary: true }); shell?.paperFloatBar?.attach(card, { doc, inLibrary: true });
@@ -319,10 +319,10 @@ export function createReviewTableView(): ResearchViewModule {
         drafts, onClose: () => { selectedPaperId = null; syncSplitAttr(); syncGridSelection(); },
         onRetry: (docId, colId) => runBatch('extract', 'cell', { docId, colId, force: true }),
         onSaveOverride: async (docId, colId, val, reason) => { await setManualCell(docId, colId, val, reason, false); toast(t('Saved manual override.', '已保存人工覆写。')); },
+        onToggleHumanVerify: (docId, colId, hv) => setManualCell(docId, colId, undefined, undefined, true, hv).catch(e => { if (mounted) toast(message(e)); }),
         onDraftChange: (docId, colId, saved) => { if (!mounted) return; if (saved) { renderBody(); syncInspector(); } else syncCellDirty(docId, colId); },
         onJump: (docId, page, quote) => { void shell?.inspectInReader({ docId, page, ...(quote ? { quote } : {}) }).catch(e => toast(message(e))); },
-        onPaperAction: runPaperAction, onAttachPaperHead: (elHead, doc) => shell?.paperFloatBar?.attach(elHead, { doc, inLibrary: true }),
-        aiConfigured: () => Boolean(shell?.aiConfigured?.()),
+        onPaperAction: runPaperAction, onAttachPaperHead: (elHead, doc) => shell?.paperFloatBar?.attach(elHead, { doc, inLibrary: true }), aiConfigured: () => Boolean(shell?.aiConfigured?.()),
         onTagsUpdated: (docId, meta) => { const d = docs.find(x => x.id === docId); if (d) d.meta = meta; shell?.syncActiveDocMeta?.(docId, meta); triage?.syncTags(docs, topics); renderBody(); }
       });
       colPicker = new ReviewColumnPicker(col => table ? saveTablePatch({ columns: [...table.columns, col] }) : Promise.resolve(false), preset => saveTablePatch({ preset }, preset !== 'custom'));

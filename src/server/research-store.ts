@@ -10,9 +10,17 @@ import { deleteDocResourcesForDoc, ensureDocResourcesSchema } from './doc-resour
 type Row = Record<string, SQLOutputValue>;
 interface PageFtsHit { docId: string; page: number; snippet: string; score: number }
 
+const EXTRACTION_CELL_MIGRATION_COLS = ['quote_status', 'human_verified', 'human_verified_at'] as const;
+
+function extractionCellColumns(db: DatabaseSync): Set<string> {
+  return new Set(db.prepare('PRAGMA table_info(extraction_cells)').all().map(r => String(r.name ?? '')));
+}
+
 export function hasResearchSchema(db: DatabaseSync): boolean {
   const row = db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources')").get();
-  return Number(row?.n ?? 0) === 10;
+  if (Number(row?.n ?? 0) !== 10) return false;
+  const cols = extractionCellColumns(db);
+  return EXTRACTION_CELL_MIGRATION_COLS.every(c => cols.has(c));
 }
 
 export function ensureResearchSchema(db: DatabaseSync): void {
@@ -22,7 +30,16 @@ export function ensureResearchSchema(db: DatabaseSync): void {
   db.exec('CREATE TABLE IF NOT EXISTS graph_cache(cacheKey TEXT PRIMARY KEY, source TEXT NOT NULL, payload TEXT NOT NULL, fetchedAt INTEGER NOT NULL, ttlMs INTEGER NOT NULL) STRICT');
   db.exec('CREATE TABLE IF NOT EXISTS paper_cards(doc_id TEXT PRIMARY KEY, card_json TEXT NOT NULL, source_hash TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT');
   db.exec('CREATE TABLE IF NOT EXISTS extraction_tables(id TEXT PRIMARY KEY, name TEXT NOT NULL, preset TEXT NOT NULL, criteria_json TEXT NOT NULL, columns_json TEXT NOT NULL, strict_criterion INTEGER NOT NULL DEFAULT 0, threshold REAL NOT NULL DEFAULT 0.6, updated_at INTEGER NOT NULL) STRICT');
-  db.exec("CREATE TABLE IF NOT EXISTS extraction_cells(table_id TEXT NOT NULL, doc_id TEXT NOT NULL, col_id TEXT NOT NULL, value TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', page INTEGER, reasoning TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, source_kind TEXT NOT NULL DEFAULT 'pdf', status TEXT NOT NULL DEFAULT 'done', updated_at INTEGER NOT NULL, PRIMARY KEY(table_id, doc_id, col_id)) STRICT");
+  db.exec("CREATE TABLE IF NOT EXISTS extraction_cells(table_id TEXT NOT NULL, doc_id TEXT NOT NULL, col_id TEXT NOT NULL, value TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', page INTEGER, reasoning TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, quote_status TEXT NOT NULL DEFAULT 'none', human_verified INTEGER NOT NULL DEFAULT 0, human_verified_at INTEGER, manual_override INTEGER NOT NULL DEFAULT 0, source_kind TEXT NOT NULL DEFAULT 'pdf', status TEXT NOT NULL DEFAULT 'done', updated_at INTEGER NOT NULL, PRIMARY KEY(table_id, doc_id, col_id)) STRICT");
+  const cellCols = extractionCellColumns(db);
+  if (!cellCols.has('quote_status')) {
+    db.exec("ALTER TABLE extraction_cells ADD COLUMN quote_status TEXT NOT NULL DEFAULT 'none'");
+    if (cellCols.has('verified') && cellCols.has('quote')) {
+      db.exec("UPDATE extraction_cells SET quote_status = CASE WHEN verified = 1 THEN 'located' WHEN trim(quote) != '' THEN 'unlocated' ELSE 'none' END");
+    }
+  }
+  if (!cellCols.has('human_verified')) db.exec('ALTER TABLE extraction_cells ADD COLUMN human_verified INTEGER NOT NULL DEFAULT 0');
+  if (!cellCols.has('human_verified_at')) db.exec('ALTER TABLE extraction_cells ADD COLUMN human_verified_at INTEGER');
   db.exec(`CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL DEFAULT '["openalex","europepmc","arxiv"]', cursor_date TEXT NOT NULL, seen_keys_json TEXT NOT NULL DEFAULT '[]', unread_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`);
   db.exec('CREATE TABLE IF NOT EXISTS citation_stances(target_key TEXT NOT NULL, direction TEXT NOT NULL, citing_key TEXT NOT NULL, doc_id TEXT, source TEXT NOT NULL, citing_doc_id TEXT, citing_page INTEGER, citing_title TEXT NOT NULL, citing_authors_json TEXT NOT NULL, citing_year INTEGER, citing_doi TEXT, citing_arxiv TEXT, citing_url TEXT, section TEXT NOT NULL, context TEXT NOT NULL, stance TEXT NOT NULL, rationale TEXT NOT NULL, is_influential INTEGER NOT NULL DEFAULT 0, is_self_citation INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(target_key, direction, citing_key)) STRICT');
   ensureDocResourcesSchema(db);
