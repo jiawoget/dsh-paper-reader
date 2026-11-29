@@ -50,6 +50,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-sel-count { font-variant-numeric: tabular-nums; }
 .library-sel-vis { min-height: 28px; padding: 4px 8px; font-size: 12px; }
 .library-bulk-actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--quote-border); border-radius: var(--radius-md); background: var(--surface-tint); }
+.library-bulk-export[data-scope="selected"] .library-bulk-label { color: var(--purple); }
 .library-bulk-count { padding: 4px 8px; border-radius: var(--radius-pill); background: var(--lavender); color: var(--purple); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .library-bulk-tag-panel { display: grid; gap: 8px; flex: 1 1 240px; min-width: 0; }
 .library-bulk-tag-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -127,7 +128,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
   .library-triage-controls select { min-width: 44px; min-height: 44px; flex: 1 1 140px; }
   .library-sel-strip { margin-top: 4px; gap: 4px; }
   .library-bulk-actions { margin-top: 4px; padding: 4px 8px; gap: 4px; }
-  .reader-library:has(.library-bulk-actions:not([hidden])) :is(.library-imports, .library-bulk-bar) { display: none; }
+  .reader-library:has(.library-bulk-actions:not([hidden])) :is(.library-imports, .library-bulk-bar > .btn) { display: none; }
   .library-bulk-clear { margin-inline-start: 0; }
   .library-filters { grid-template-columns: minmax(0, 3fr) minmax(7em, 2fr); }
   .library-source { padding-top: 8px; }

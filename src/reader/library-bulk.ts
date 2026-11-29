@@ -9,9 +9,9 @@ interface BulkCallbacks {
   onRemoveTag: (docIds: string[], tag: string) => Promise<void>;
   getTagStats: () => TagStat[];
   getSelectedTagCounts: (docIds: string[]) => TagStat[];
-  onOpenReview: () => void;
+  onOpenReview: (docIds: string[]) => void;
   onDelete: (docIds: string[]) => Promise<void>;
-  onSelectionChange?: (count: number) => void;
+  onSelectionChange?: (docIds: string[]) => void;
 }
 
 export class LibraryBulkController {
@@ -94,12 +94,12 @@ export class LibraryBulkController {
     if (this.listHost) {
       for (const cb of this.listHost.querySelectorAll<HTMLInputElement>('.library-check[data-doc-id]')) cb.checked = this.selected.has(cb.dataset.docId!);
     }
-    const n = this.selected.size;
-    this.cb.onSelectionChange?.(n);
+    const ids = [...this.selected], n = ids.length;
+    this.cb.onSelectionChange?.(ids);
     this.selVisBtn.disabled = this.visibleIds.length === 0 || this.busy;
     this.bulkEl.hidden = n === 0;
     if (!n) { this.confirmingDelete = false; this.tagOpen = false; this.bulkEl.replaceChildren(); return; }
-    const ids = [...this.selected], count = el('span', 'library-bulk-count', researchText.triageSelectedCount(n));
+    const count = el('span', 'library-bulk-count', researchText.triageSelectedCount(n));
     if (this.confirmingDelete) {
       const confirmBtn = button(researchText.libraryConfirmDeleteN(n), () => { void this.runBusy(() => this.cb.onDelete(ids)); }, 'btn library-delete-confirm library-bulk-del-confirm');
       const cancelBtn = button(researchText.resourceCancel(), () => { this.confirmingDelete = false; this.sync(); }, 'btn library-bulk-del-cancel');
@@ -140,7 +140,7 @@ export class LibraryBulkController {
       this.bulkEl.replaceChildren(count, panel); input.focus(); return;
     }
     const tagBtn = button(researchText.libraryAddTag(), () => { this.tagOpen = true; this.tagMode = 'add'; this.sync(); }, 'btn library-bulk-tag-btn');
-    const reviewBtn = button(researchText.libraryOpenReview(), () => this.cb.onOpenReview(), 'btn library-bulk-review-btn');
+    const reviewBtn = button(researchText.libraryOpenReview(), () => this.cb.onOpenReview(ids), 'btn library-bulk-review-btn');
     const delBtn = button(researchText.libraryDeleteN(n), () => { this.confirmingDelete = true; this.sync(); }, 'btn library-delete-confirm library-bulk-del-btn');
     const clearBtn = button(researchText.triageClearSel(), () => this.clear(), 'text-btn library-bulk-clear');
     tagBtn.disabled = reviewBtn.disabled = delBtn.disabled = clearBtn.disabled = this.busy;

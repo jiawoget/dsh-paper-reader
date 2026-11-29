@@ -37,7 +37,7 @@ function makeSelect(ariaLabel: string, options: [string, string][]): HTMLSelectE
   return select;
 }
 
-export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (doc: DocumentInfo) => Promise<void>, closeDialog: () => void): () => void {
+export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (doc: DocumentInfo) => Promise<void>, closeDialog: () => void, onSelectionChange?: (docIds: string[]) => void): () => void {
   const search = el('input', 'search'); search.type = 'search';
   search.ariaLabel = search.placeholder = t('Search library, notes, and marks…', '搜索文档、笔记与标记…');
   const statusSelect = makeSelect(t('Filter by status', '按状态筛选'), [
@@ -76,12 +76,12 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
   };
   const bulk = new LibraryBulkController({
     onShowMore: () => { pageLimit += LIBRARY_PAGE_SIZE; rerender?.(); },
-    onSelectionChange: () => floatBar.hide(),
+    onSelectionChange: docIds => { floatBar.hide(); onSelectionChange?.(docIds); },
     onAddTag: (docIds, tag) => applyBulkTag(docIds, tag, 'add'),
     onRemoveTag: (docIds, tag) => applyBulkTag(docIds, tag, 'remove'),
     getTagStats: () => collectLibraryTags(allDocs, allTopics),
     getSelectedTagCounts: docIds => { const ids = new Set(docIds); return collectLibraryTags(allDocs.filter(d => ids.has(d.id))); },
-    onOpenReview: () => { closeDialog(); app.openResearchWorkspace?.('review-table'); },
+    onOpenReview: docIds => { closeDialog(); app.openResearchWorkspace?.('review-table', docIds.length ? { docIds } : undefined); },
     onDelete: async docIds => {
       const res = await api('library.bulkDelete', { docIds });
       const deletedSet = new Set(res.deletedIds), wasActive = deletedSet.has(app.doc.id);
