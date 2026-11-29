@@ -144,3 +144,30 @@ test('bundled pagedattention preserves all 9 ordered authors across BibTeX, RIS,
     assert.deepEqual(parseAuthors(reimported[0].authors), expected);
   }
 });
+
+test('library.exportRefs filters strictly by docIds across BibTeX, RIS, CSV and never falls back on empty filter', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-export-scope-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
+  const act = createServices({ root, library, store });
+  const a = (await act('library.createAbstract', { title: 'Selected Alpha Study', authors: 'Alice, A.', year: '2024', doi: '10.1000/alpha' })).doc;
+  const b = (await act('library.createAbstract', { title: 'Selected Beta Study', authors: 'Bob, B.', year: '2025', doi: '10.1000/beta' })).doc;
+  const c = (await act('library.createAbstract', { title: 'Unselected Gamma Study', authors: 'Carol, C.', year: '2023', doi: '10.1000/gamma' })).doc;
+  for (const format of ['bibtex', 'ris', 'csv'] as const) {
+    const subset = await act('library.exportRefs', { format, docIds: [a.id, b.id] });
+    assert.equal(subset.count, 2);
+    assert.equal(parseBulkRefs(subset.content, format).length, 2);
+    assert.ok(subset.content.includes('Selected Alpha Study') && subset.content.includes('Selected Beta Study'));
+    assert.equal(subset.content.includes('Unselected Gamma Study'), false);
+    assert.equal(subset.content.includes(c.doi!), false);
+    const full = await act('library.exportRefs', { format });
+    assert.equal(full.count, 4);
+    assert.equal(parseBulkRefs(full.content, format).length, 4);
+    assert.ok(full.content.includes('Unselected Gamma Study'));
+    const empty = await act('library.exportRefs', { format, docIds: [] });
+    assert.equal(empty.count, 0);
+    const missing = await act('library.exportRefs', { format, docIds: ['nonexistent-doc-id'] });
+    assert.equal(missing.count, 0);
+  }
+});

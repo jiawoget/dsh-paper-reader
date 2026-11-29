@@ -28,7 +28,7 @@ export function createReviewTableView(): ResearchViewModule {
   let pilotBtn: HTMLButtonElement | null = null, allBtn: HTMLButtonElement | null = null, screenRunBtn: HTMLButtonElement | null = null, saveNextBtn: HTMLButtonElement | null = null;
   let stepBtns = new Map<ReviewTriageStep, HTMLButtonElement>(), inspector: ReviewTableInspector | null = null, colPicker: ReviewColumnPicker | null = null, triage: ReviewTriageBar | null = null;
 
-  const visibleDocs = () => { const tag = shell?.activeTopic(), f = tag ? docs.filter(d => d.meta?.tags?.includes(tag)) : docs; return f.length ? f : docs; };
+  const visibleDocs = () => { if (triage?.hasBatch()) return docs; const tag = shell?.activeTopic(), f = tag ? docs.filter(d => d.meta?.tags?.includes(tag)) : docs; return f.length ? f : docs; };
   const activeIds = () => step === 'screening' ? (activeScope?.screeningIds ?? []) : (activeScope?.authorizedIds ?? []);
   const pilotIds = () => activeScope?.pilotIds ?? [];
   const emptyScopeMsg = () => docs.length ? (triage?.emptyMessage(visibleDocs().length) ?? researchText.triageNoMatches()) : t('No papers in library to process.', '文献库中暂无可处理的文献。');
@@ -312,8 +312,7 @@ export function createReviewTableView(): ResearchViewModule {
       triage = new ReviewTriageBar({
         onChange: () => renderBody(), onBulkDecision: (ids, dec) => bulkSetDecision(ids, dec),
         onBulkScreen: ids => runBatch('screen', 'all', { docIds: ids }), onBulkExtract: ids => runBatch('extract', 'all', { docIds: ids }),
-        onBulkExport: (ids, fmt) => doExport(fmt, ids), onRerank: (topic, ids, signal) => api('review.rerank', { topic, docIds: ids }, false, signal),
-        onGoScreening: () => switchStep('screening')
+        onBulkExport: (ids, fmt) => doExport(fmt, ids), onRerank: (topic, ids, signal) => api('review.rerank', { topic, docIds: ids }, false, signal), onGoScreening: () => switchStep('screening')
       });
       triage.bindHost(contentEl); bodyEl.append(progressEl, triage.barEl, triage.bulkEl, contentEl, triage.pagerEl); mainPane.append(bodyEl);
       inspector = new ReviewTableInspector({
@@ -328,8 +327,9 @@ export function createReviewTableView(): ResearchViewModule {
       });
       colPicker = new ReviewColumnPicker(col => table ? saveTablePatch({ columns: [...table.columns, col] }) : Promise.resolve(false), preset => saveTablePatch({ preset }, preset !== 'custom'));
       splitEl.append(mainPane, inspector.backdrop, inspector.root); root.append(top, splitEl, colPicker.backdrop, colPicker.root); host.replaceChildren(root);
-      try { await loadData(); } catch (e) { if (mounted && seq === mountSeq) { setStatus(message(e)); toast(message(e)); } }
       const openCtx = ctx.openContext();
+      if (openCtx?.docIds?.length && openCtx !== lastOpenCtx) { lastOpenCtx = openCtx; triage.setBatchDocIds(openCtx.docIds); }
+      try { await loadData(); } catch (e) { if (mounted && seq === mountSeq) { setStatus(message(e)); toast(message(e)); } }
       if (mounted && seq === mountSeq && openCtx?.docId && openCtx !== lastOpenCtx) { lastOpenCtx = openCtx; step = 'extraction'; renderAll(); void runBatch('extract', 'reextract', { docId: openCtx.docId, docIds: [openCtx.docId] }); }
     },
     unmount() { mounted = false; ++mountSeq; events?.abort(); events = null; abortCtrl?.abort(); abortCtrl = null; triage?.abort(); triage = null; running = false; bulkBusy = false; activeScope = null; inspector = null; colPicker = null; splitEl = topEl = subBarEl = bodyEl = contentEl = progressEl = stopBtn = toolsToggleEl = exportMenuEl = exportBtn = exportToggleBtn = pilotBtn = allBtn = screenRunBtn = saveNextBtn = null; },

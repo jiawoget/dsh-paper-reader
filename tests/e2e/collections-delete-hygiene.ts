@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { chromium, type Page, type Response, type Route } from 'playwright-core';
+import { parseBulkRefs } from '../../src/shared/citation-bulk.js';
 import { bookRoot, sections, startPublisherFixture } from './book-reading-fixture.js';
 import { assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertZeroSqliteRows, countRows } from './helpers/fixtures.js';
@@ -155,23 +156,11 @@ try {
 
     for (const doc of [docA, docB]) {
       const url = host.origin + appPath + '?doc=' + doc.id + '&page=1';
-      assert.equal((await rpc(context.request, host.origin, 'vocab.save', {
-        docId: doc.id, title: doc.id, page: 1, anchor: 'p1', label: 'Page 1', sourceUrl: url,
-        text: 'term-' + doc.id.slice(0, 8), meaning: 'def', context: 'ctx'
-      })).status, 200);
-      assert.equal((await rpc(context.request, host.origin, 'history.add', {
-        docId: doc.id, title: doc.id, page: 1, anchor: 'p1', label: 'Page 1', sourceUrl: url,
-        text: 'lookup-' + doc.id.slice(0, 8), meaning: 'def', context: 'ctx'
-      })).status, 200);
-      assert.equal((await rpc(context.request, host.origin, 'annotation.save', {
-        id: randomUUID(), docId: doc.id, title: doc.id, page: 1, anchor: 'point-500000-500000', label: 'Page note',
-        sourceUrl: url, kind: 'pin', color: 'purple', quote: '', text: 'pin-' + doc.id.slice(0, 8),
-        point: { x: 0.5, y: 0.5 }
-      })).status, 200);
+      assert.equal((await rpc(context.request, host.origin, 'vocab.save', { docId: doc.id, title: doc.id, page: 1, anchor: 'p1', label: 'Page 1', sourceUrl: url, text: 'term-' + doc.id.slice(0, 8), meaning: 'def', context: 'ctx' })).status, 200);
+      assert.equal((await rpc(context.request, host.origin, 'history.add', { docId: doc.id, title: doc.id, page: 1, anchor: 'p1', label: 'Page 1', sourceUrl: url, text: 'lookup-' + doc.id.slice(0, 8), meaning: 'def', context: 'ctx' })).status, 200);
+      assert.equal((await rpc(context.request, host.origin, 'annotation.save', { id: randomUUID(), docId: doc.id, title: doc.id, page: 1, anchor: 'point-500000-500000', label: 'Page note', sourceUrl: url, kind: 'pin', color: 'purple', quote: '', text: 'pin-' + doc.id.slice(0, 8), point: { x: 0.5, y: 0.5 } })).status, 200);
       const nb = (await rpc<{ revision: string }>(context.request, host.origin, 'notebook.get', { docId: doc.id, title: doc.id, page: 1, sourceUrl: url })).body;
-      assert.equal((await rpc(context.request, host.origin, 'notebook.write', {
-        docId: doc.id, title: doc.id, page: 1, sourceUrl: url, expectedRevision: nb.revision, markdown: '# Notes for ' + doc.id
-      })).status, 200);
+      assert.equal((await rpc(context.request, host.origin, 'notebook.write', { docId: doc.id, title: doc.id, page: 1, sourceUrl: url, expectedRevision: nb.revision, markdown: '# Notes for ' + doc.id })).status, 200);
       assert.equal((await rpc(context.request, host.origin, 'library.triage', { docId: doc.id, status: 'reading', starred: true, tags: ['hygiene'] })).status, 200);
       assert.equal((await rpc(context.request, host.origin, 'library.progress.save', { docId: doc.id, lastPage: 1, pageCount: 1, scrollFraction: 0.4 })).status, 200);
     }
@@ -181,10 +170,8 @@ try {
     await page.locator('#loading').waitFor({ state: 'hidden' });
     await page.evaluate(({ idA, idB }) => {
       for (const id of [idA, idB]) {
-        localStorage.setItem('reader.page.' + id, '1');
-        localStorage.setItem('reader.tab.' + id, 'notes');
-        localStorage.setItem('reader.pdf-pages.' + id, '1');
-        localStorage.setItem('reader.focus.' + id + '.1', 'p1-b1');
+        localStorage.setItem('reader.page.' + id, '1'); localStorage.setItem('reader.tab.' + id, 'notes');
+        localStorage.setItem('reader.pdf-pages.' + id, '1'); localStorage.setItem('reader.focus.' + id + '.1', 'p1-b1');
         localStorage.setItem('reader.book-position.' + id, JSON.stringify({ page: 1, anchor: 'p1', fraction: 0, side: 'source', updated: 1 }));
         localStorage.setItem('reader.zotero.user:1:' + id, 'ITEMKEY');
         sessionStorage.setItem('reader.selection-note-draft.' + JSON.stringify([id, 1, 'p1', 'quote']), 'unsaved selection note');
@@ -244,15 +231,8 @@ try {
 
     // localStorage & sessionStorage hygiene + Doc B isolation (T1-F9-05 & T2-F9-06)
     const storageAudit = await page.evaluate(({ idA, idB }) => {
-      const keys = Object.keys(localStorage);
-      const sessionKeys = Object.keys(sessionStorage);
-      return {
-        remainingA: keys.filter(k => k.includes(idA)),
-        remainingB: keys.filter(k => k.includes(idB)),
-        remainingSessionA: sessionKeys.filter(k => k.includes(idA)),
-        remainingSessionB: sessionKeys.filter(k => k.includes(idB)),
-        lastDoc: localStorage.getItem('reader.last-document')
-      };
+      const keys = Object.keys(localStorage), sessionKeys = Object.keys(sessionStorage);
+      return { remainingA: keys.filter(k => k.includes(idA)), remainingB: keys.filter(k => k.includes(idB)), remainingSessionA: sessionKeys.filter(k => k.includes(idA)), remainingSessionB: sessionKeys.filter(k => k.includes(idB)), lastDoc: localStorage.getItem('reader.last-document') };
     }, { idA: docA.id, idB: docB.id });
     assert.deepEqual(storageAudit.remainingA, [], 'All localStorage keys for deleted Doc A must be purged.');
     assert.ok(storageAudit.remainingB.length >= 6, 'Control Doc B localStorage keys must remain intact.');
@@ -319,10 +299,7 @@ try {
           `Active OpenStax book delete (suppressScrollend=${suppressScrollend}) must NOT resurrect book_positions!`);
       } finally { dbAfter.close(); }
 
-      const bookStorage = await page.evaluate(id => ({
-        local: Object.keys(localStorage).filter(k => k.includes(id)),
-        session: Object.keys(sessionStorage).filter(k => k.includes(id))
-      }), bookDoc.id);
+      const bookStorage = await page.evaluate(id => ({ local: Object.keys(localStorage).filter(k => k.includes(id)), session: Object.keys(sessionStorage).filter(k => k.includes(id)) }), bookDoc.id);
       assert.deepEqual(bookStorage.local, [], `Deleted book localStorage keys must be empty (suppressScrollend=${suppressScrollend}).`);
       assert.deepEqual(bookStorage.session, [], `Deleted book sessionStorage keys must be empty (suppressScrollend=${suppressScrollend}).`);
     }
@@ -417,13 +394,8 @@ try {
       const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; });
       const routePdf500 = async (route: Route) => {
         const body = route.request().postDataJSON() as { op?: string } | null;
-        if (body?.op === 'library.delete') {
-          await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Simulated PDF delete 500' }) });
-          return;
-        }
-        if (body?.op === 'notebook.write') {
-          await writeGate;
-        }
+        if (body?.op === 'library.delete') { await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Simulated PDF delete 500' }) }); return; }
+        if (body?.op === 'notebook.write') await writeGate;
         await route.continue();
       };
       await page.route('**/api/paper-reader/action', routePdf500);
@@ -436,14 +408,12 @@ try {
         const draftBefore = await page.evaluate(id => sessionStorage.getItem('reader.markdown-draft.' + id), pdfDoc.id);
         assert.ok(draftBefore?.includes(draftMarker), 'Expected dirty Notes draft in sessionStorage before failed delete.');
 
-        await page.locator('#library').click();
-        await dialog.waitFor({ state: 'visible' });
+        await page.locator('#library').click(); await dialog.waitFor({ state: 'visible' });
         await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
         const pdfRow = dialog.locator('.library-device-item').filter({ hasText: 'Rollback-500.pdf' });
         await pdfRow.getByRole('button', { name: 'Delete document', exact: true }).click();
         await pdfRow.getByRole('button', { name: 'Confirm delete', exact: true }).click();
-        await page.locator('#toast').filter({ hasText: 'Simulated PDF delete 500' }).waitFor({ state: 'visible' });
-        await page.locator('#closeDialog').click();
+        await page.locator('#toast').filter({ hasText: 'Simulated PDF delete 500' }).waitFor({ state: 'visible' }); await page.locator('#closeDialog').click();
 
         // Editor remains mounted and unsaved text + sessionStorage draft remain 100% intact
         assert.equal(await page.locator('.reader-notebook .cm-editor').count(), 1, 'Notes editor must stay mounted after HTTP 500 active-PDF delete.');
@@ -457,17 +427,56 @@ try {
       }
 
       // Switching Marks -> Notes keeps the editor mounted and usable
-      await page.locator('#annotationsTab').click();
-      await page.locator('#notesTab').click();
+      await page.locator('#annotationsTab').click(); await page.locator('#notesTab').click();
       await page.locator('.reader-notebook .cm-editor').waitFor({ state: 'visible' });
       assert.equal(await page.locator('.reader-notebook .cm-editor').count(), 1, 'Notes editor must remain mounted after Marks -> Notes tab bounce.');
       const notesEditorAfter = page.getByRole('textbox', { name: 'Notes Markdown' });
-      await notesEditorAfter.click();
-      await page.keyboard.type(' + still usable');
+      await notesEditorAfter.click(); await page.keyboard.type(' + still usable');
       const finalEditorText = await page.locator('.reader-notebook .cm-content').innerText();
       assert.ok(finalEditorText.includes(draftMarker) && finalEditorText.includes('still usable'), 'Notes editor must remain editable after HTTP 500 delete rollback.');
     }
     console.log('PASS F9 (active-doc HTTP 500 delete rollback): OpenStax scroll tracking & dirty PDF Notes editor/draft remain 100% intact.');
+
+    {
+      await page.locator('#library').click(); await dialog.waitFor({ state: 'visible' });
+      await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
+      await dialog.locator('.library-device-item').nth(2).waitFor({ state: 'visible' });
+      const totalDocs = await dialog.locator('.library-device-item').count();
+      const expLabel = dialog.locator('.library-bulk-label'), expWrap = dialog.locator('.library-bulk-export');
+      assert.equal(await expLabel.innerText(), 'Export all');
+      assert.equal(await expWrap.locator('button[data-format="bibtex"]').getAttribute('aria-label'), 'Export all as BibTeX');
+      const checks = dialog.locator('.library-device-item .library-check');
+      const pickedIds = [await checks.nth(0).getAttribute('data-doc-id'), await checks.nth(1).getAttribute('data-doc-id')].filter((x): x is string => Boolean(x));
+      assert.equal(pickedIds.length, 2);
+      await checks.nth(0).click(); await checks.nth(1).click();
+      assert.equal(await expLabel.innerText(), 'Export selected (2)');
+      const runExport = async (fmt: 'bibtex' | 'ris' | 'csv') => {
+        const waitRes = page.waitForResponse(r => r.url().endsWith('/api/paper-reader/action') && (r.request().postDataJSON() as { op?: string } | null)?.op === 'library.exportRefs');
+        await expWrap.locator(`button[data-format="${fmt}"]`).click(); const res = await waitRes;
+        return { req: res.request().postDataJSON() as { payload?: { docIds?: string[] } }, body: await res.json() as { count: number; content: string } };
+      };
+      for (const [fmt, lbl] of [['bibtex', 'BibTeX'], ['ris', 'RIS'], ['csv', 'CSV']] as const) {
+        assert.equal(await expWrap.locator(`button[data-format="${fmt}"]`).getAttribute('aria-label'), `Export 2 selected items as ${lbl}`);
+        const { req, body } = await runExport(fmt);
+        assert.deepEqual(req.payload?.docIds, pickedIds); assert.equal(body.count, 2); assert.equal(parseBulkRefs(body.content, fmt).length, 2);
+      }
+      await page.locator('#toast').filter({ hasText: 'Exported 2 selected items as CSV' }).waitFor({ state: 'visible' });
+      await dialog.getByRole('tab', { name: 'Zotero', exact: true }).click(); assert.equal(await expLabel.innerText(), 'Export all');
+      await dialog.getByRole('tab', { name: 'On this device', exact: true }).click(); await dialog.locator('.library-device-item').nth(2).waitFor({ state: 'visible' });
+      await checks.nth(0).click(); await checks.nth(1).click(); await dialog.locator('.library-bulk-clear').click();
+      assert.equal(await expLabel.innerText(), 'Export all');
+      const fullExp = await runExport('bibtex');
+      assert.equal(fullExp.req.payload?.docIds, undefined); assert.equal(fullExp.body.count, totalDocs); assert.equal(parseBulkRefs(fullExp.body.content, 'bibtex').length, totalDocs);
+      await checks.nth(0).click(); await checks.nth(1).click(); await dialog.locator('.library-bulk-review-btn').click();
+      await page.locator('.rt-batch-pill').waitFor({ state: 'visible' }); assert.equal(await page.locator('.rt-batch-label').innerText(), 'Selected batch (2)');
+      await page.locator('.rt-step-btn[data-step="screening"]').click();
+      assert.deepEqual(await page.locator('.rt-srow').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.docId ?? '').sort()), [...pickedIds].sort());
+      await page.locator('.rt-step-btn[data-step="extraction"]').click(); await page.locator('.rt-seg-btn[data-extract-scope="all"]').click();
+      assert.deepEqual(await page.locator('.rt-grid tbody tr').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.docId ?? '').sort()), [...pickedIds].sort());
+      await page.locator('.rt-batch-clear').click(); await page.locator('.rt-batch-pill').waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('.rt-grid tbody tr').count(), totalDocs); await page.locator('.rw-collapse-btn').click();
+    }
+    console.log('PASS F9 (selected export & review batch): BibTeX/RIS/CSV selected scope, clear revert, and Review Table Selected batch (2).');
 
     // T2-F9-05: RPC boundary responses (400 sample, 404 traversal/malformed, 200 { deleted: false } nonexistent)
     assert.equal((await rpc(context.request, host.origin, 'library.delete', { id: 'pagedattention' })).status, 400);
@@ -475,11 +484,8 @@ try {
     assert.equal((await rpc(context.request, host.origin, 'library.delete', { id: 'pdf-bad' })).status, 404);
     const missingId = 'pdf-' + 'f'.repeat(64);
     const missingRes = await rpc(context.request, host.origin, 'library.delete', { id: missingId });
-    assert.equal(missingRes.status, 200);
-    assert.deepEqual(missingRes.body, { id: missingId, deleted: false });
-
-    assert.deepEqual(pageErrors, [], 'F9 pageerrors: ' + pageErrors.join('; '));
-    assert.deepEqual(consoleErrors, [], 'F9 console errors: ' + consoleErrors.join('; '));
+    assert.equal(missingRes.status, 200); assert.deepEqual(missingRes.body, { id: missingId, deleted: false });
+    assert.deepEqual(pageErrors, [], 'F9 pageerrors: ' + pageErrors.join('; ')); assert.deepEqual(consoleErrors, [], 'F9 console errors: ' + consoleErrors.join('; '));
     await context.close();
     console.log('PASS F9 (library.delete cascade): SQLite 10-table purge, zero active-doc resurrection, localStorage cleanup, Doc B isolation, and RPC boundaries.');
   } finally { await browser.close(); }

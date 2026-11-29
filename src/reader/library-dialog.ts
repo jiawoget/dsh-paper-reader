@@ -127,18 +127,37 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   refsFile.type = 'file'; refsFile.accept = '.bib,.ris,.csv,text/csv,application/x-bibtex,application/x-research-info-systems'; refsFile.hidden = true;
   const importRefsBtn = button(t('Import .bib / .ris / .csv', '导入 .bib / .ris / .csv'), () => refsFile.click(), 'btn', 'import');
   const exportWrap = el('div', 'library-bulk-export');
-  exportWrap.append(el('span', 'library-bulk-label', t('Export library', '导出资料库')));
+  const exportLabel = el('span', 'library-bulk-label');
+  exportWrap.append(exportLabel);
   const exportMime: Record<BulkRefFormat, string> = { bibtex: 'application/x-bibtex;charset=utf-8', ris: 'application/x-research-info-systems;charset=utf-8', csv: 'text/csv;charset=utf-8' };
+  let shownSource: 'zotero' | 'device' | undefined;
+  let selectedDocIds: string[] = [];
+  const exportBtns: { labelText: string; btn: HTMLButtonElement }[] = [];
+  function syncExportScope(ids: readonly string[] = selectedDocIds): void {
+    selectedDocIds = shownSource === 'device' ? [...ids] : [];
+    const n = selectedDocIds.length;
+    exportWrap.dataset.scope = n ? 'selected' : 'all';
+    exportLabel.textContent = n ? t(`Export selected (${n})`, `导出所选 (${n})`) : t('Export all', '导出全库');
+    for (const { labelText, btn } of exportBtns) {
+      btn.ariaLabel = btn.title = n
+        ? t(`Export ${n} selected ${n === 1 ? 'item' : 'items'} as ${labelText}`, `导出所选 ${n} 篇文献为 ${labelText}`)
+        : t(`Export all as ${labelText}`, `导出全库为 ${labelText}`);
+    }
+  }
   for (const [fmt, labelText] of [['bibtex', 'BibTeX'], ['ris', 'RIS'], ['csv', 'CSV']] as const) {
     const expBtn = button(labelText, async () => {
-      const res = await api('library.exportRefs', { format: fmt });
+      const scoped = shownSource === 'device' && selectedDocIds.length > 0 ? [...selectedDocIds] : undefined;
+      const res = await api('library.exportRefs', scoped ? { format: fmt, docIds: scoped } : { format: fmt });
+      if (!res.count) { toast(scoped ? t('No matching selected items to export.', '所选文献已不存在，无可导出条目。') : t('No items to export.', '暂无可导出的文献。')); return; }
       downloadFile(res.filename, res.content, exportMime[fmt]);
-      const warn = res.incompleteAuthorIds?.length;
-      toast(warn
-        ? t(`Exported ${res.count} items as ${labelText} (${warn} with incomplete authors).`, `已导出 ${res.count} 篇文献为 ${labelText}（其中 ${warn} 篇作者不完整）。`)
-        : t(`Exported ${res.count} items as ${labelText}.`, `已导出 ${res.count} 篇文献为 ${labelText}。`));
+      const warn = res.incompleteAuthorIds?.length, suffix = warn ? t(` (${warn} with incomplete authors)`, `（其中 ${warn} 篇作者不完整）`) : '';
+      const unit = res.count === 1 ? 'item' : 'items';
+      toast(scoped
+        ? t(`Exported ${res.count} selected ${unit} as ${labelText}${suffix}.`, `已导出所选 ${res.count} 篇文献为 ${labelText}${suffix}。`)
+        : t(`Exported ${res.count} ${unit} as ${labelText}${suffix}.`, `已导出 ${res.count} 篇文献为 ${labelText}${suffix}。`));
     }, 'btn');
-    expBtn.ariaLabel = expBtn.title = t(`Export library as ${labelText}`, `导出资料库为 ${labelText}`);
+    expBtn.dataset.format = fmt;
+    exportBtns.push({ labelText, btn: expBtn });
     exportWrap.append(expBtn);
   }
   const bulkBar = el('div', 'library-bulk-bar'); bulkBar.append(importRefsBtn, refsFile, exportWrap);
@@ -152,7 +171,6 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   device.dataset.source = 'device';
   device.setAttribute('aria-controls', 'library-source');
   tabs.append(zotero, device);
-  let shownSource: 'zotero' | 'device' | undefined;
   const selectSource = bindTablist(tabs, [
     { key: 'zotero', button: zotero },
     { key: 'device', button: device }
@@ -160,6 +178,7 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     lastSource = source;
     if (shownSource === source) return;
     shownSource = source;
+    syncExportScope([]);
     const panel = el('section', 'library-source');
     panel.id = 'library-source';
     panel.setAttribute('role', 'tabpanel');
@@ -167,7 +186,7 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     cleanupPanel?.();
     cleanupPanel = undefined;
     holder.replaceChildren(panel);
-    if (source === 'device') cleanupPanel = renderDeviceLibrary(app, panel, doc => read({ doc }), () => { if (active()) dialog.close(); });
+    if (source === 'device') cleanupPanel = renderDeviceLibrary(app, panel, doc => read({ doc }), () => { if (active()) dialog.close(); }, ids => syncExportScope(ids));
     else browseZotero(
       panel,
       position,

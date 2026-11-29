@@ -215,6 +215,11 @@ export const researchText = {
   triageBulkUpdated: (n: number) => t(`Updated ${n} paper${n === 1 ? '' : 's'}.`, `已更新 ${n} 篇文献。`),
   triageNoMatches: () => t('No papers match the current topic or tag filter.', '当前主题或标签筛选下暂无匹配文献。'),
   triageShowAll: () => t('Show all papers', '显示全部文献'),
+  triageSelectedBatch: (n: number) => t(`Selected batch (${n})`, `已选批次 (${n})`),
+  triageBatchScopeLabel: () => t('Selected batch filter', '已选批次筛选'),
+  triageBatchShowAll: () => t('Show all', '显示全部'),
+  triageBatchShowAllTip: () => t('Clear selected batch filter and show all papers', '清除已选批次筛选并显示全部文献'),
+  triageBatchEmpty: () => t('Selected batch has no remaining papers.', '已选批次中暂无剩余文献。'),
   triageRelTitle: (score: number, ai: boolean, rationale?: string) => {
     const kind = ai ? t('AI relevance', 'AI 语义相关度') : t('Keyword relevance', '关键词相关度');
     return rationale ? `${kind} ${score}% — ${rationale}` : `${kind} ${score}%`;
