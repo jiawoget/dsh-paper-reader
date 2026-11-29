@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperAnnotation } from '../src/shared/annotations.js';
 import { formatHighlightsSection, formatReadingPackMarkdown, formatYamlFrontmatter, readingPackFilename } from '../src/shared/reading-pack.js';
+import { sample } from '../src/server/library.js';
 import type { DocumentInfo, JournalNote } from '../src/shared/types.js';
 
 const readerBase = 'http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=pdf-1';
@@ -117,4 +118,13 @@ test('formatReadingPackMarkdown cleans notebook boilerplate/local links, support
   }];
   const webPack = formatReadingPackMarkdown({ id: 'web-1', kind: 'web', title: 'Web Essay', url: 'https://example.org/essay' }, journalNotes, []);
   assert.ok(webPack.includes('## Notes\n\n**Intro**\n\n> Quoted line\n\nJournal thought'));
+
+  const samplePack = formatReadingPackMarkdown(sample, [], []);
+  const expectedYamlAuthors = ['authors:', ...(sample.authorList ?? []).map(a => `  - "${a}"`)].join('\n');
+  assert.ok(samplePack.includes(expectedYamlAuthors));
+  assert.equal(samplePack.includes('authors_incomplete'), false);
+
+  const legacyPack = formatReadingPackMarkdown({ id: 'pdf-legacy', kind: 'pdf', title: 'Legacy.pdf', authors: 'Smith et al.', year: '2020' }, [], []);
+  assert.ok(legacyPack.includes('authors:\n  - "Smith et al."\nauthors_incomplete: true'));
+  assert.ok(legacyPack.includes('> Incomplete author metadata:'));
 });

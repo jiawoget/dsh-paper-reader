@@ -3,6 +3,7 @@ import {
   classifyResourceKind, defaultResourceTitle, DOC_RESOURCE_KINDS, sanitizeResourceUrl,
   type DocResourceKind
 } from '../shared/doc-resources.js';
+import { buildCitationMetadata } from '../shared/citation-export.js';
 import { exportBulkRefs, parseBulkRefs, type BulkRefFormat } from '../shared/citation-bulk.js';
 import type { ResourceReader } from './academic-intake.js';
 import { discoverDocResources, scheduleResourceDiscovery } from './doc-resources-discover.js';
@@ -117,7 +118,8 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
         const full = d.id === 'pagedattention' ? d : await documents.get(d.id).catch(() => d), meta = metas.get(full.id);
         return meta ? { ...full, meta } : full;
       }));
-      return { format: format as BulkRefFormat, filename: `paper-reader-library.${format === 'bibtex' ? 'bib' : format}`, content: exportBulkRefs(fullDocs, format), count: fullDocs.length };
+      const incompleteAuthorIds = fullDocs.filter(d => buildCitationMetadata(d).incompleteAuthors).map(d => d.id);
+      return { format: format as BulkRefFormat, filename: `paper-reader-library.${format === 'bibtex' ? 'bib' : format}`, content: exportBulkRefs(fullDocs, format), count: fullDocs.length, ...(incompleteAuthorIds.length ? { incompleteAuthorIds } : {}) };
     },
     'library.progress.save': input => withDoc(input.docId, () => ({ meta: database.saveDocProgress(input) })),
     'library.triage': input => withDoc(input.docId, () => ({ meta: database.updateDocTriage(input) })),

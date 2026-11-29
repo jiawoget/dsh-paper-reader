@@ -15,18 +15,31 @@ function optionalDoi(value: unknown): string | undefined {
   let decoded = raw; try { decoded = decodeURIComponent(raw); } catch {}
   return DOI_RE.test(decoded) && !/\\/.test(decoded) && !/(?:^|\/)\.\.(?:\/|$)/.test(decoded) ? decoded : undefined;
 }
+function optionalAuthorList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list = value.slice(0, 200).map(a => optionalText(a, 250)).filter((a): a is string => Boolean(a));
+  return list.length ? list : undefined;
+}
 export function sanitizeDocMeta(input: Record<string, unknown>): DocMetadata {
   const out: DocMetadata = {};
-  const entries: [keyof DocMetadata, string | undefined][] = [
+  const entries: [typeof META_KEYS[number], string | undefined][] = [
     ['paperTitle', optionalText(input.paperTitle, 500)], ['authors', optionalText(input.authors, 2000)], ['venue', optionalText(input.venue, 500)],
     ['year', optionalText(input.year, 32)?.match(YEAR_RE)?.[1]], ['doi', optionalDoi(input.doi)], ['publisher', optionalText(input.publisher, 500)], ['abstract', optionalText(input.abstract, 8000, true)]
   ];
   for (const [k, v] of entries) if (v) out[k] = v;
+  const authorList = optionalAuthorList(input.authorList);
+  if (authorList) {
+    out.authorList = authorList;
+    if (!out.authors) out.authors = authorList.join('; ').slice(0, 2000);
+  }
   return out;
 }
 export function missingDocMeta(existing: Record<string, unknown>, incoming?: DocMetadata): Partial<DocMetadata> {
   const patch: Partial<DocMetadata> = {};
-  if (incoming) for (const k of META_KEYS) if (!existing[k] && incoming[k]) patch[k] = incoming[k];
+  if (incoming) {
+    for (const k of META_KEYS) if (!existing[k] && incoming[k]) patch[k] = incoming[k];
+    if (!existing.authors && !existing.authorList && incoming.authorList?.length) patch.authorList = incoming.authorList;
+  }
   return patch;
 }
 export function applyMetaPatch(saved: Record<string, unknown>, input: Record<string, unknown>): void {
@@ -38,9 +51,13 @@ export function applyMetaPatch(saved: Record<string, unknown>, input: Record<str
   if (input.authors !== undefined) {
     if (Array.isArray(input.authors)) {
       if (input.authors.length > 200 || !input.authors.every(a => typeof a === 'string')) bad('Invalid authors format.');
-      assign('authors', input.authors.map(a => optionalText(a, 250)).filter(Boolean).join('; ').slice(0, 2000) || undefined);
-    } else if (typeof input.authors === 'string') assign('authors', optionalText(input.authors, 2000));
-    else bad('Invalid authors format.');
+      const list = optionalAuthorList(input.authors);
+      assign('authors', list ? list.join('; ').slice(0, 2000) : undefined);
+      if (list) saved.authorList = list; else delete saved.authorList;
+    } else if (typeof input.authors === 'string') {
+      assign('authors', optionalText(input.authors, 2000));
+      delete saved.authorList;
+    } else bad('Invalid authors format.');
   }
   if (input.year !== undefined) {
     if (typeof input.year !== 'string') bad('Enter a valid 4-digit year.');

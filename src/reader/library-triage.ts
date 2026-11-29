@@ -1,3 +1,4 @@
+import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-authors.js';
 import { LIBRARY_PAGE_SIZE, slicePage } from '../shared/library-relevance.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import { collectLibraryTags, isInternalTag, mergeTags, normalizeTag } from '../shared/tags.js';
@@ -214,7 +215,8 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
           details.push(doc.url ? new URL(doc.url).hostname : researchText.localDocument());
           if (doc.meta?.scrollFraction && doc.meta.scrollFraction > 0) details.push(Math.round(doc.meta.scrollFraction * 100) + '%');
         }
-        if (doc.authors) details.push(doc.authors);
+        const compactAuthor = formatCompactAuthors(doc.authors, doc.authorList);
+        if (compactAuthor) details.push(compactAuthor);
         if (group.length > 1) details.push(t('Copy ' + (group.indexOf(doc) + 1), '第 ' + (group.indexOf(doc) + 1) + ' 份'));
 
         const row = button('', () => read(doc), 'doc-row library-document'), text = el('span', 'library-row-text');
@@ -227,7 +229,9 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
           badge.ariaLabel = badge.title = researchText.resourcePendingBadge(pending);
           heading.append(badge);
         }
-        text.append(heading, el('small', '', details.join(' · ')));
+        const detailEl = el('small', '', details.join(' · ')), fullAuthors = formatFullAuthors(doc.authors, doc.authorList);
+        if (fullAuthors && compactAuthor !== fullAuthors) detailEl.title = fullAuthors;
+        text.append(heading, detailEl);
         row.append(icon(doc.book ? 'book' : doc.kind === 'pdf' || doc.kind === 'abstract' || !doc.url ? 'note' : 'globe', 18), text);
         if (doc.id === app.doc.id) { row.setAttribute('aria-current', 'true'); row.append(el('small', 'library-current', t('Open', '正在阅读'))); }
         const main = el('div', 'library-doc-main'), rowTags = el('div', 'library-row-tags');

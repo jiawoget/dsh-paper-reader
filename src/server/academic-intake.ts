@@ -24,7 +24,8 @@ export function decodeHtml(bytes: Buffer, type: string, charset?: string): strin
 
 const pickMeta = ({ paperTitle, authors, venue, year, doi, publisher, abstract }: WebArticle): DocMetadata => ({ paperTitle, authors, venue, year, doi, publisher, abstract });
 export const mergeMeta = (p: DocMetadata, f: DocMetadata, doi?: string): DocMetadata => ({
-  paperTitle: p.paperTitle ?? f.paperTitle, authors: p.authors ?? f.authors, venue: p.venue ?? f.venue,
+  paperTitle: p.paperTitle ?? f.paperTitle, authors: p.authors ?? f.authors,
+  authorList: p.authors || p.authorList ? p.authorList : f.authorList, venue: p.venue ?? f.venue,
   year: p.year ?? f.year, doi: p.doi ?? f.doi ?? doi, publisher: p.publisher ?? f.publisher, abstract: p.abstract ?? f.abstract
 });
 

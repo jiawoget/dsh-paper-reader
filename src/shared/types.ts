@@ -34,7 +34,7 @@ export interface BookSection {
 }
 export interface BookInfo { slug: string; sections: BookSection[]; anchorPages?: Record<string, number> }
 export interface DocMetadata {
-  paperTitle?: string; authors?: string; venue?: string; year?: string; doi?: string; publisher?: string; abstract?: string;
+  paperTitle?: string; authors?: string; authorList?: string[]; venue?: string; year?: string; doi?: string; publisher?: string; abstract?: string;
 }
 export type DocStatus = 'unread' | 'reading' | 'done';
 export interface DocMeta {
@@ -209,7 +209,7 @@ export interface Operations {
   'library.bulkDelete': [{ docIds: string[] }, { deletedIds: string[]; skippedIds: string[] }];
   'library.createAbstract': [CreateAbstractInput, { doc: DocumentInfo }];
   'library.importRefs': [{ text: string; format?: BulkRefFormat | 'auto'; tag?: string }, { created: number; existing: number; skipped: number; docs: DocumentInfo[] }];
-  'library.exportRefs': [{ docIds?: string[]; format: BulkRefFormat }, { format: BulkRefFormat; filename: string; content: string; count: number }];
+  'library.exportRefs': [{ docIds?: string[]; format: BulkRefFormat }, { format: BulkRefFormat; filename: string; content: string; count: number; incompleteAuthorIds?: string[] }];
   'library.progress.save': [{ docId: string; lastPage?: number; pageCount?: number; scrollFraction?: number }, { meta: DocMeta }];
   'library.triage': [{ docId: string; status?: DocStatus; starred?: boolean; tags?: string[]; addTags?: string[]; removeTags?: string[] }, { meta: DocMeta }];
   'library.bulkTriage': [{ docIds: string[]; addTags?: string[]; removeTags?: string[]; status?: DocStatus; starred?: boolean }, { updated: number }];

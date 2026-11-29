@@ -1,4 +1,5 @@
 import type { DocumentInfo, ZoteroItem } from '../shared/types.js';
+import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-authors.js';
 import { buildCitationMetadata, buildCiteKey, formatBibTeX, formatRIS } from '../shared/citation-export.js';
 import { mountDocResourcesPanel } from './doc-resources-panel.js';
 import { researchText, researchViewName } from './research/labels.js';
@@ -9,7 +10,7 @@ import { api, bindTablist, button, byId, copyText, downloadFile, el, icon, input
 
 export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   const doc = app.doc;
-  type MetaDraft = Partial<Pick<DocumentInfo, 'paperTitle' | 'authors' | 'venue' | 'year' | 'doi'>>;
+  type MetaDraft = Partial<Pick<DocumentInfo, 'paperTitle' | 'authors' | 'authorList' | 'venue' | 'year' | 'doi'>>;
   let draft: MetaDraft | null = null;
   const currentTitle = () => doc.paperTitle || doc.title;
   const effectiveDoc = (): DocumentInfo => draft ? { ...doc, ...draft } : doc;
@@ -19,9 +20,14 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   head.append(heading);
   const syncHeader = () => {
     heading.textContent = currentTitle();
-    const text = [doc.authors, doc.venue, doc.year && !doc.venue?.includes(doc.year) ? doc.year : undefined].filter(Boolean).join(' · ');
+    const fullAuthors = formatFullAuthors(doc.authors, doc.authorList);
+    const text = [fullAuthors, doc.venue, doc.year && !doc.venue?.includes(doc.year) ? doc.year : undefined].filter(Boolean).join(' · ');
     bylineEl.textContent = text; bylineEl.hidden = !text;
-    if (!doc.book && app.doc.id === doc.id) byId('docMeta').textContent = doc.authors ? [doc.authors, doc.venue].filter(Boolean).join(' · ') : doc.kind === 'web' && doc.url ? new URL(doc.url).hostname : '';
+    if (!doc.book && app.doc.id === doc.id) {
+      const compact = formatCompactAuthors(doc.authors, doc.authorList), metaEl = byId('docMeta');
+      metaEl.textContent = compact ? [compact, doc.venue].filter(Boolean).join(' · ') : doc.kind === 'web' && doc.url ? new URL(doc.url).hostname : '';
+      metaEl.title = [fullAuthors, doc.venue].filter(Boolean).join(' · ');
+    }
   };
   let editBtn: HTMLButtonElement | undefined, metaForm: HTMLFormElement | undefined;
   let syncPreview = () => {};
@@ -33,6 +39,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     const grid = el('div', 'ref-meta-grid'); grid.append(fYear.row, fDoi.row);
     const errEl = el('p', 'ref-meta-error'); errEl.setAttribute('role', 'alert'); errEl.hidden = true;
     const saveBtn = el('button', 'btn primary', label('Save metadata', '保存元数据')); saveBtn.type = 'submit';
+    let initialAuthors = '';
     const closeEdit = (restoreFocus = false) => {
       if (!metaForm || metaForm.hidden) return;
       metaForm.hidden = true; draft = null; errEl.hidden = true; errEl.textContent = '';
@@ -45,21 +52,31 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     editBtn = button(label('Edit metadata', '编辑元数据'), () => {
       if (!metaForm) return;
       if (!metaForm.hidden) { closeEdit(); return; }
-      fTitle.input.value = doc.paperTitle ?? ''; fAuthors.input.value = doc.authors ?? ''; fVenue.input.value = doc.venue ?? '';
+      initialAuthors = doc.authorList?.length ? doc.authorList.join('; ') : (doc.authors ?? '');
+      fTitle.input.value = doc.paperTitle ?? ''; fAuthors.input.value = initialAuthors; fVenue.input.value = doc.venue ?? '';
       fYear.input.value = doc.year ?? ''; fDoi.input.value = doc.doi ?? ''; errEl.hidden = true; errEl.textContent = '';
       metaForm.hidden = false; editBtn?.setAttribute('aria-expanded', 'true'); fTitle.input.focus();
     }, 'text-btn', 'edit');
     editBtn.setAttribute('aria-expanded', 'false'); head.append(editBtn);
     metaForm.addEventListener('input', () => {
-      draft = { paperTitle: fTitle.input.value.trim() || undefined, authors: fAuthors.input.value.trim() || undefined, venue: fVenue.input.value.trim() || undefined, year: fYear.input.value.trim() || undefined, doi: fDoi.input.value.trim() || undefined };
+      const authorsChanged = fAuthors.input.value !== initialAuthors;
+      draft = {
+        paperTitle: fTitle.input.value.trim() || undefined,
+        ...(authorsChanged ? { authors: fAuthors.input.value.trim() || undefined, authorList: undefined } : {}),
+        venue: fVenue.input.value.trim() || undefined, year: fYear.input.value.trim() || undefined, doi: fDoi.input.value.trim() || undefined
+      };
       syncPreview();
     });
     metaForm.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeEdit(true); } });
     metaForm.addEventListener('submit', async e => {
       e.preventDefault(); saveBtn.disabled = true; errEl.hidden = true; errEl.textContent = '';
       try {
-        const { doc: updated } = await api('library.updateMeta', { id: doc.id, paperTitle: fTitle.input.value, authors: fAuthors.input.value, venue: fVenue.input.value, year: fYear.input.value, doi: fDoi.input.value });
-        doc.paperTitle = updated.paperTitle; doc.authors = updated.authors; doc.venue = updated.venue; doc.year = updated.year; doc.doi = updated.doi;
+        const authorsChanged = fAuthors.input.value !== initialAuthors;
+        const { doc: updated } = await api('library.updateMeta', {
+          id: doc.id, paperTitle: fTitle.input.value, ...(authorsChanged ? { authors: fAuthors.input.value } : {}),
+          venue: fVenue.input.value, year: fYear.input.value, doi: fDoi.input.value
+        });
+        doc.paperTitle = updated.paperTitle; doc.authors = updated.authors; doc.authorList = updated.authorList; doc.venue = updated.venue; doc.year = updated.year; doc.doi = updated.doi;
         draft = null; metaForm!.hidden = true; editBtn?.setAttribute('aria-expanded', 'false');
         syncHeader(); syncPreview(); toast(label('Metadata updated.', '元数据已更新。'));
       } catch (error) { errEl.textContent = message(error); errEl.hidden = false; }
@@ -104,13 +121,15 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   const exportSection = el('section', 'citation-export');
   exportSection.setAttribute('aria-label', label('Export citation', '导出引文'));
   const exportActions = el('div', 'citation-export-actions'), exportStatus = el('p', 'citation-export-status');
+  const exportWarning = el('p', 'citation-export-warning', label('Author list is incomplete (shorthand). Edit metadata to export all authors.', '作者列表不完整（含缩写）。请编辑元数据以导出全部作者。'));
+  exportWarning.setAttribute('role', 'note');
   exportStatus.setAttribute('role', 'status'); exportStatus.setAttribute('aria-live', 'polite');
 
   const buildCitationPayload = (format: 'bibtex' | 'ris') => {
     const meta = buildCitationMetadata(effectiveDoc(), linkedZotero);
     const content = format === 'bibtex' ? formatBibTeX(meta) : formatRIS(meta);
     const key = buildCiteKey(meta).toLowerCase().replace(/[^a-z0-9]+/g, '') || 'reference';
-    return { content, filename: `${key}.${format === 'bibtex' ? 'bib' : 'ris'}` };
+    return { content, filename: `${key}.${format === 'bibtex' ? 'bib' : 'ris'}`, incompleteAuthors: Boolean(meta.incompleteAuthors) };
   };
   const previewDetails = el('details', 'citation-preview-box'), previewBody = el('div', 'citation-preview-body'), previewTabs = el('div', 'citation-preview-tabs');
   const bibTab = el('button', 'citation-preview-tab', 'BibTeX'), risTab = el('button', 'citation-preview-tab', 'RIS');
@@ -118,7 +137,12 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   previewBody.hidden = true; previewTabs.append(bibTab, risTab); previewPre.append(previewCode); previewBody.append(previewTabs, previewPre);
   previewDetails.append(el('summary', 'citation-preview-toggle', label('Preview BibTeX / RIS', '预览 BibTeX / RIS')), previewBody);
   let previewFormat: 'bibtex' | 'ris' = 'bibtex';
-  syncPreview = () => { if (previewDetails.open) previewCode.textContent = buildCitationPayload(previewFormat).content; };
+  syncPreview = () => {
+    const payload = buildCitationPayload(previewFormat);
+    exportWarning.hidden = !payload.incompleteAuthors;
+    if (previewDetails.open) previewCode.textContent = payload.content;
+  };
+  syncPreview();
   bindTablist(previewTabs, [{ key: 'bibtex', button: bibTab }, { key: 'ris', button: risTab }], 'bibtex', key => { previewFormat = key; syncPreview(); });
   previewDetails.addEventListener('toggle', () => { previewBody.hidden = !previewDetails.open; if (previewDetails.open) syncPreview(); });
   const waitForZotero = async () => {
@@ -148,7 +172,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     button(label('Copy RIS', '复制 RIS'), () => copyCitation('ris'), 'btn'),
     button(label('Download .ris', '下载 .ris'), () => downloadCitation('ris'), 'btn')
   );
-  exportSection.append(el('h3', '', label('Export citation', '导出引文')), exportActions, exportStatus, previewDetails);
+  exportSection.append(el('h3', '', label('Export citation', '导出引文')), exportActions, exportWarning, exportStatus, previewDetails);
   parent.append(exportSection, el('hr', 'rule'), el('h3', '', 'Zotero'));
 
   const connection = el('section', 'zotero-connection'), status = el('p'), connectionActions = el('div', 'row');

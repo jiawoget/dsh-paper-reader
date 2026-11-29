@@ -7,12 +7,16 @@ import {
   extractYear,
   formatBibTeX,
   formatRIS,
+  hasIncompleteAuthors,
   parseAuthors,
   type CitationMetadata
 } from '../src/shared/citation-export.js';
+import { formatCompactAuthors, formatFullAuthors } from '../src/shared/citation-authors.js';
 import type { DocumentInfo, ZoteroItem } from '../src/shared/types.js';
 import { parsePdfMetadata } from '../src/reader/pdf/metadata.js';
+import { mergeMeta } from '../src/server/academic-intake.js';
 import { sample } from '../src/server/library.js';
+import { sanitizeDocMeta } from '../src/server/library-meta.js';
 
 function assertBalancedBraces(bibtex: string): void {
   let depth = 0;
@@ -44,10 +48,16 @@ function assertLatexBalancedBraces(bibtex: string): void {
   assert.equal(depth, 0, `Unbalanced LaTeX braces (final depth=${depth}) in:\n${bibtex}`);
 }
 
-test('bundled pagedattention exports complete BibTeX and RIS with arXiv eprint and deterministic citekey', () => {
+const PAGED_ATTENTION_AUTHORS = [
+  'Woosuk Kwon', 'Zhuohan Li', 'Siyuan Zhuang', 'Ying Sheng', 'Lianmin Zheng',
+  'Cody Hao Yu', 'Joseph E. Gonzalez', 'Hao Zhang', 'Ion Stoica'
+];
+
+test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered authors and deterministic citekey', () => {
   const meta = buildCitationMetadata(sample);
   assert.equal(meta.title, sample.paperTitle);
-  assert.deepEqual(meta.authors, ['Kwon et al.']);
+  assert.deepEqual(meta.authors, PAGED_ATTENTION_AUTHORS);
+  assert.equal(meta.incompleteAuthors, undefined);
   assert.equal(meta.venue, 'SOSP 2023');
   assert.equal(meta.year, '2023');
   assert.equal(meta.doi, '10.1145/3600006.3613165');
@@ -59,7 +69,8 @@ test('bundled pagedattention exports complete BibTeX and RIS with arXiv eprint a
   assertBalancedBraces(bib);
   assert.ok(bib.startsWith('@inproceedings{kwon2023efficient,\n'), bib);
   assert.ok(bib.includes('  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},'));
-  assert.ok(bib.includes('  author = {Kwon and others},'));
+  assert.ok(bib.includes(`  author = {${PAGED_ATTENTION_AUTHORS.join(' and ')}},`), bib);
+  assert.equal(bib.includes('and others'), false);
   assert.ok(bib.includes('  booktitle = {SOSP 2023},'));
   assert.ok(bib.includes('  year = {2023},'));
   assert.ok(bib.includes('  doi = {10.1145/3600006.3613165},'));
@@ -72,7 +83,7 @@ test('bundled pagedattention exports complete BibTeX and RIS with arXiv eprint a
   const lines = ris.split('\n');
   assert.equal(lines[0], 'TY  - CONF');
   assert.ok(lines.includes('TI  - Efficient Memory Management for Large Language Model Serving with PagedAttention'));
-  assert.ok(lines.includes('AU  - Kwon et al.'));
+  assert.deepEqual(lines.filter(line => line.startsWith('AU  - ')), PAGED_ATTENTION_AUTHORS.map(a => `AU  - ${a}`));
   assert.ok(lines.includes('PY  - 2023'));
   assert.ok(lines.includes('T2  - SOSP 2023'));
   assert.ok(lines.includes('DO  - 10.1145/3600006.3613165'));
@@ -80,6 +91,49 @@ test('bundled pagedattention exports complete BibTeX and RIS with arXiv eprint a
   assert.ok(lines.includes('N1  - arXiv:2309.06180'));
   assert.equal(lines.at(-1), 'ER  - ');
   assert.equal(ris.includes('undefined'), false);
+});
+
+test('hasIncompleteAuthors flags legacy shorthand records without fabricating authors and formatCompactAuthors keeps UI concise', () => {
+  assert.equal(hasIncompleteAuthors('Kwon et al.'), true);
+  assert.equal(hasIncompleteAuthors('Smith, Alice, et al.'), true);
+  assert.equal(hasIncompleteAuthors('Kwon and others'), true);
+  assert.equal(hasIncompleteAuthors(['Kwon', 'others']), true);
+  assert.equal(hasIncompleteAuthors('张三等'), true);
+  assert.equal(hasIncompleteAuthors('张三、李四、等'), true);
+  assert.equal(hasIncompleteAuthors(['张三', '等人']), true);
+  assert.equal(hasIncompleteAuthors(PAGED_ATTENTION_AUTHORS), false);
+  assert.equal(hasIncompleteAuthors('Carsten Rother; Alex Metal'), false);
+  assert.equal(hasIncompleteAuthors(undefined), false);
+
+  const legacy: DocumentInfo = { id: 'pdf-' + 'f'.repeat(64), kind: 'pdf', title: 'legacy.pdf', authors: 'Smith et al.', year: '2021' };
+  const legacyMeta = buildCitationMetadata(legacy);
+  assert.deepEqual(legacyMeta.authors, ['Smith et al.']);
+  assert.equal(legacyMeta.incompleteAuthors, true);
+  assert.ok(formatBibTeX(legacyMeta).includes('  author = {Smith and others},'));
+  assert.ok(formatRIS(legacyMeta).includes('AU  - Smith et al.\n'));
+
+  const withAuthorList: DocumentInfo = { id: 'pdf-' + '9'.repeat(64), kind: 'pdf', title: 'ordered.pdf', authors: 'Kwon et al.', authorList: PAGED_ATTENTION_AUTHORS };
+  const orderedMeta = buildCitationMetadata(withAuthorList);
+  assert.deepEqual(orderedMeta.authors, PAGED_ATTENTION_AUTHORS);
+  assert.equal(orderedMeta.incompleteAuthors, undefined);
+  assert.equal(formatFullAuthors('Kwon et al.', PAGED_ATTENTION_AUTHORS), PAGED_ATTENTION_AUTHORS.join(', '));
+
+  const shorthandZotero: ZoteroItem = { key: 'Z1', title: sample.paperTitle ?? '', type: 'conferencePaper', creator: 'Kwon et al.', date: '2023', collections: [] };
+  const keptLocal = buildCitationMetadata(sample, shorthandZotero);
+  assert.deepEqual(keptLocal.authors, PAGED_ATTENTION_AUTHORS);
+  assert.equal(Boolean(keptLocal.incompleteAuthors), false);
+
+  const sanitized = sanitizeDocMeta({ authorList: ['Smith, Alice', 'Doe, Bob'] });
+  assert.equal(sanitized.authors, 'Smith, Alice; Doe, Bob');
+  assert.deepEqual(parseAuthors(sanitized.authors), ['Smith, Alice', 'Doe, Bob']);
+  assert.deepEqual(mergeMeta({ paperTitle: 'T' }, { authors: 'A; B', authorList: ['A', 'B'] }).authorList, ['A', 'B']);
+  assert.deepEqual(mergeMeta({ authors: 'C', authorList: ['C'] }, { authorList: ['A', 'B'] }).authorList, ['C']);
+  assert.equal(mergeMeta({ authors: 'C' }, { authorList: ['A', 'B'] }).authorList, undefined);
+
+  assert.equal(formatCompactAuthors(sample.authors, sample.authorList), 'Woosuk Kwon et al.');
+  assert.equal(formatCompactAuthors('Kwon, Woosuk'), 'Kwon, Woosuk');
+  assert.equal(formatCompactAuthors('Ada Lovelace and Charles Babbage'), 'Ada Lovelace, Charles Babbage');
+  assert.equal(formatCompactAuthors('Kwon et al.'), 'Kwon et al.');
 });
 
 test('T2-F3-01: sparse bare-filename PDF omits fabricated year and emits clean @misc and TY  - GEN with zero undefined', () => {

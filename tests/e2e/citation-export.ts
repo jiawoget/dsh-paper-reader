@@ -185,7 +185,9 @@ try {
         const copiedBib = await page.evaluate(() => navigator.clipboard.readText());
         assert.ok(copiedBib.startsWith('@inproceedings{kwon2023efficient,\n'), copiedBib);
         assert.ok(copiedBib.includes('  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},'));
-        assert.ok(copiedBib.includes('  author = {Kwon and others},'));
+        const expectedAuthors = ['Woosuk Kwon', 'Zhuohan Li', 'Siyuan Zhuang', 'Ying Sheng', 'Lianmin Zheng', 'Cody Hao Yu', 'Joseph E. Gonzalez', 'Hao Zhang', 'Ion Stoica'];
+        assert.ok(copiedBib.includes(`  author = {${expectedAuthors.join(' and ')}},`), copiedBib);
+        assert.equal(copiedBib.includes('and others'), false);
         assert.ok(copiedBib.includes('  year = {2023},'));
         assert.ok(copiedBib.includes('  doi = {10.1145/3600006.3613165},'));
         assert.ok(copiedBib.includes('  eprint = {2309.06180},'));
@@ -211,7 +213,7 @@ try {
         const copiedRis = await page.evaluate(() => navigator.clipboard.readText());
         assert.ok(copiedRis.startsWith('TY  - CONF\n'), copiedRis);
         assert.ok(copiedRis.includes('TI  - Efficient Memory Management for Large Language Model Serving with PagedAttention\n'));
-        assert.ok(copiedRis.includes('AU  - Kwon et al.\n'));
+        assert.deepEqual(copiedRis.split('\n').filter(l => l.startsWith('AU  - ')), expectedAuthors.map(a => `AU  - ${a}`));
         assert.ok(copiedRis.includes('PY  - 2023\n'));
         assert.ok(copiedRis.includes('DO  - 10.1145/3600006.3613165\n'));
         assert.ok(copiedRis.includes('UR  - https://arxiv.org/abs/2309.06180\n'));
@@ -424,7 +426,10 @@ try {
         await page.locator('.citation-preview-code').filter({ hasText: 'N1  - arXiv:2401.12345' }).waitFor({ state: 'visible' });
         await page.getByRole('button', { name: 'Edit metadata', exact: true }).click();
         const inputs = page.locator('.ref-meta-form input');
+        await inputs.nth(1).fill('Turing et al.');
+        await page.locator('.citation-export-warning').waitFor({ state: 'visible' });
         for (const [i, val] of ['Refined ArXiv Title', 'Turing, Alan; Church, Alonzo', 'SOSP', '2025', '10.1145/2401.12345'].entries()) await inputs.nth(i).fill(val);
+        await page.locator('.citation-export-warning').waitFor({ state: 'hidden' });
         await page.locator('.citation-preview-code').filter({ hasText: 'TI  - Refined ArXiv Title' }).waitFor({ state: 'visible' });
         await page.getByRole('button', { name: 'Save metadata', exact: true }).click();
         await page.locator('#toast').filter({ hasText: 'Metadata updated.' }).waitFor({ state: 'visible' });

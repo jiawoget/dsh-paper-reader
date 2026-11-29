@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { DocumentInfo } from '../src/shared/types.js';
 import { exportBulkRefs, parseBulkRefs, type BulkRefEntry } from '../src/shared/citation-bulk.js';
-import { Library } from '../src/server/library.js';
+import { parseAuthors } from '../src/shared/citation-export.js';
+import { Library, sample } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { createServices } from '../src/server/services.js';
 
@@ -124,5 +125,22 @@ test('library.importRefs and library.exportRefs deduplicate, tag, index FTS5, an
   assert.match(expCsv.content, /survey-2025; batch-2/);
   const expBib = await act('library.exportRefs', { format: 'bibtex' });
   assert.equal(expBib.count, 3);
+  assert.equal(expBib.incompleteAuthorIds, undefined);
   assert.match(expBib.content, /10\.1056\/test1/);
+
+  const legacy = (await act('library.createAbstract', { title: 'Legacy Shorthand Paper', authors: 'Smith et al.', year: '2020' })).doc;
+  const withLegacy = await act('library.exportRefs', { docIds: ['pagedattention', legacy.id], format: 'ris' });
+  assert.deepEqual(withLegacy.incompleteAuthorIds, [legacy.id]);
+});
+
+test('bundled pagedattention preserves all 9 ordered authors across BibTeX, RIS, CSV export and re-import round-trip', () => {
+  const expected = sample.authorList ?? [];
+  assert.equal(expected.length, 9);
+  for (const format of ['bibtex', 'ris', 'csv'] as const) {
+    const exported = exportBulkRefs([sample], format);
+    if (format === 'bibtex') assert.equal(exported.includes('and others'), false);
+    const reimported = parseBulkRefs(exported, format);
+    assert.equal(reimported.length, 1);
+    assert.deepEqual(parseAuthors(reimported[0].authors), expected);
+  }
 });

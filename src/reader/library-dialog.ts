@@ -133,7 +133,10 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     const expBtn = button(labelText, async () => {
       const res = await api('library.exportRefs', { format: fmt });
       downloadFile(res.filename, res.content, exportMime[fmt]);
-      toast(t(`Exported ${res.count} items as ${labelText}.`, `已导出 ${res.count} 篇文献为 ${labelText}。`));
+      const warn = res.incompleteAuthorIds?.length;
+      toast(warn
+        ? t(`Exported ${res.count} items as ${labelText} (${warn} with incomplete authors).`, `已导出 ${res.count} 篇文献为 ${labelText}（其中 ${warn} 篇作者不完整）。`)
+        : t(`Exported ${res.count} items as ${labelText}.`, `已导出 ${res.count} 篇文献为 ${labelText}。`));
     }, 'btn');
     expBtn.ariaLabel = expBtn.title = t(`Export library as ${labelText}`, `导出资料库为 ${labelText}`);
     exportWrap.append(expBtn);
