@@ -254,5 +254,9 @@ export const researchText = {
   lcIncludedReview: () => t('Included (Review)', '已纳入（筛选表）'),
   lcShowMoreGroup: (rem: number) => t(`Show more (${rem} remaining)`, `展开更多（剩余 ${rem} 篇）`),
   lcSmartSelected: (n: number) => t(`Selected ${n} paper${n === 1 ? '' : 's'}.`, `已选中 ${n} 篇文献。`),
-  lcSmartEmpty: () => t('No papers match this quick scope.', '当前快捷范围下暂无匹配文献。')
+  lcSmartEmpty: () => t('No papers match this quick scope.', '当前快捷范围下暂无匹配文献。'),
+  reviewDraftUnsaved: () => t('Unsaved', '未保存'),
+  reviewDraftDiscard: () => t('Discard', '放弃更改'),
+  reviewDraftRetry: () => t('Retry', '重试'),
+  reviewDraftEmptyError: () => t('Enter a value before saving.', '保存前请输入覆写内容。')
 };

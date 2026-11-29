@@ -6,6 +6,7 @@ import { api, apiStream, downloadFile, el, icon, message, readerLabel as t, toas
 import { infoTip } from './icons.js';
 import { researchText } from './labels.js';
 import { isAbortError, mkBtn } from './paper-intake.js';
+import { reviewCellDraftKey, ReviewCellDraftStore } from './review-cell-drafts.js';
 import { cellBadgeInfo, coverageLabel, decisionLabel, ReviewColumnPicker, reviewColLabel, ReviewTableInspector, slugColumnId, type ReviewPaperAction } from './review-table-inspector.js';
 import { ReviewTriageBar, type ReviewTriageStep, type SavedTriageState } from './review-triage-bar.js';
 import type { ResearchOpenContext, ResearchShellContext, ResearchViewModule } from './state.js';
@@ -21,6 +22,7 @@ export function createReviewTableView(): ResearchViewModule {
   let shell: ResearchShellContext | undefined, table: ReviewTable | null = null, docs: DocumentInfo[] = [], topics: TopicRecord[] = [], activeScope: ResolvedReviewScope | null = null;
   let cells = new Map<string, ExtractionCell>(), snippets = new Map<string, string>(), selected: { docId: string; colId: string } | null = null, selectedPaperId: string | null = null;
   let activeScreenDocId = '', statusMsg = '', abortCtrl: AbortController | null = null, events: AbortController | null = null;
+  const drafts = new ReviewCellDraftStore(), isDirtyCell = (docId: string, colId: string) => Boolean(table && drafts.isDirty(reviewCellDraftKey(table.id, docId, colId)));
   let splitEl: HTMLElement | null = null, topEl: HTMLElement | null = null, subBarEl: HTMLElement | null = null, bodyEl: HTMLElement | null = null, contentEl: HTMLElement | null = null, progressEl: HTMLElement | null = null, exportMenuEl: HTMLElement | null = null;
   let stopBtn: HTMLButtonElement | null = null, toolsToggleEl: HTMLButtonElement | null = null, exportBtn: HTMLButtonElement | null = null, exportToggleBtn: HTMLButtonElement | null = null;
   let pilotBtn: HTMLButtonElement | null = null, allBtn: HTMLButtonElement | null = null, screenRunBtn: HTMLButtonElement | null = null, saveNextBtn: HTMLButtonElement | null = null;
@@ -62,10 +64,11 @@ export function createReviewTableView(): ResearchViewModule {
     }
     if (!hasFocus) { const first = bodyEl.querySelector<HTMLButtonElement>('.rt-cell'); if (first) first.tabIndex = 0; }
   };
+  const syncCellDirty = (docId: string, colId: string) => { const dirty = isDirtyCell(docId, colId); for (const node of bodyEl?.querySelectorAll<HTMLElement>(`[data-doc-id="${CSS.escape(docId)}"][data-col-id="${CSS.escape(colId)}"]`) ?? []) { if (dirty) node.dataset.dirty = 'true'; else delete node.dataset.dirty; } };
   const openInspector = (docId: string, colId: string) => {
-    const doc = docs.find(d => d.id === docId); if (!doc || !inspector) return;
+    const doc = docs.find(d => d.id === docId); if (!doc || !inspector || !table) return;
     selectedPaperId = null; selected = { docId, colId }; const meta = colLabelFor(colId);
-    inspector.show({ doc, colId, colLabel: meta.label, isScreening: meta.isScreening, cell: cells.get(cellKey(docId, colId)) }); syncSplitAttr(); syncGridSelection();
+    inspector.show({ tableId: table.id, doc, colId, colLabel: meta.label, isScreening: meta.isScreening, cell: cells.get(cellKey(docId, colId)) }); syncSplitAttr(); syncGridSelection();
   };
   const openPaperDrawer = (docId: string) => {
     const doc = docs.find(d => d.id === docId); if (!doc || !inspector) return;
@@ -110,10 +113,10 @@ export function createReviewTableView(): ResearchViewModule {
       renderAll(); syncInspector(); return true;
     } catch (e) { if (mounted && seq === mountSeq) toast(message(e)); return false; }
   }
-  async function setManualCell(docId: string, colId: string, value: string, reasoning?: string): Promise<void> {
+  async function setManualCell(docId: string, colId: string, value: string, reasoning?: string, sync = true): Promise<void> {
     if (!table) return; const seq = mountSeq, res = await api('review.setCell', { tableId: table.id, docId, colId, value, ...(reasoning !== undefined ? { reasoning } : {}) });
     if (!mounted || seq !== mountSeq) return;
-    cells.set(cellKey(docId, colId), res.cell); if (colId.startsWith('screen:')) await reloadCells(); if (mounted && seq === mountSeq) { renderBody(); syncInspector(); }
+    cells.set(cellKey(docId, colId), res.cell); if (colId.startsWith('screen:')) await reloadCells(); if (sync && mounted && seq === mountSeq) { renderBody(); syncInspector(); }
   }
   async function runBatch(kind: 'screen' | 'extract', mode: ReviewExtractMode = 'all', extra: { docId?: string; colId?: string; docIds?: string[]; force?: boolean } = {}): Promise<void> {
     if (!table || running || bulkBusy) return;
@@ -215,7 +218,8 @@ export function createReviewTableView(): ResearchViewModule {
           const crRow = el('div', 'rt-scrit-cells');
           for (const cr of table.criteria) {
             const colId = `screen:${cr.id}`, c = cells.get(cellKey(doc.id, colId)), bInfo = cellBadgeInfo(c), btn = mkBtn('btn rt-scrit-cell', '', () => { activeScreenDocId = doc.id; openInspector(doc.id, colId); });
-            btn.dataset.docId = doc.id; btn.dataset.colId = colId; btn.append(el('span', 'rt-scrit-name', cr.label), el('span', 'rt-scrit-val', c?.value ? decisionLabel(c.value as ReviewDecision) : '—'), ...(bInfo.short ? [miniBadge(bInfo)] : [])); crRow.append(btn);
+            btn.dataset.docId = doc.id; btn.dataset.colId = colId; if (isDirtyCell(doc.id, colId)) btn.dataset.dirty = 'true';
+            btn.append(el('span', 'rt-scrit-name', cr.label), el('span', 'rt-scrit-val', c?.value ? decisionLabel(c.value as ReviewDecision) : '—'), ...(bInfo.short ? [miniBadge(bInfo)] : [])); crRow.append(btn);
           }
           row.append(crRow);
         }
@@ -252,12 +256,12 @@ export function createReviewTableView(): ResearchViewModule {
       cHead.append(mTop, mBadges); card.append(cHead);
       for (let c = 0; c < cols.length; c++) {
         const col = cols[c], cell = cells.get(cellKey(doc.id, col.id)), badge = cellBadgeInfo(cell), valText = cell?.status === 'error' ? t('Failed', '失败') : (cell?.value || '—');
-        const td = el('td', 'rt-cell-td'), btn = mkBtn('rt-cell', '', () => openInspector(doc.id, col.id));
-        td.setAttribute('role', 'gridcell'); btn.dataset.row = String(r); btn.dataset.col = String(c); btn.dataset.docId = doc.id; btn.dataset.colId = col.id;
+        const td = el('td', 'rt-cell-td'), btn = mkBtn('rt-cell', '', () => openInspector(doc.id, col.id)), dirty = isDirtyCell(doc.id, col.id);
+        td.setAttribute('role', 'gridcell'); btn.dataset.row = String(r); btn.dataset.col = String(c); btn.dataset.docId = doc.id; btn.dataset.colId = col.id; if (dirty) btn.dataset.dirty = 'true';
         btn.append(el('span', 'rt-cell-val', valText), ...(badge.short ? [miniBadge(badge)] : [])); td.append(btn);
         if (cell?.status === 'error') td.append(mkBtn('btn rt-cell-retry', t('Retry', '重试'), () => { void runBatch('extract', 'cell', { docId: doc.id, colId: col.id, force: true }); }));
         tr.append(td);
-        const mRow = mkBtn('rt-mcard-row', '', () => openInspector(doc.id, col.id)); mRow.dataset.docId = doc.id; mRow.dataset.colId = col.id;
+        const mRow = mkBtn('rt-mcard-row', '', () => openInspector(doc.id, col.id)); mRow.dataset.docId = doc.id; mRow.dataset.colId = col.id; if (dirty) mRow.dataset.dirty = 'true';
         mRow.append(el('span', 'rt-mcard-k', reviewColLabel(col)), el('span', 'rt-mcard-v', valText), ...(badge.short ? [miniBadge(badge)] : [])); card.append(mRow);
       }
       tr.append(el('td', 'rt-cell-filler')); tbody.append(tr); cards.append(card);
@@ -313,9 +317,10 @@ export function createReviewTableView(): ResearchViewModule {
       });
       triage.bindHost(contentEl); bodyEl.append(progressEl, triage.barEl, triage.bulkEl, contentEl, triage.pagerEl); mainPane.append(bodyEl);
       inspector = new ReviewTableInspector({
-        onClose: () => { selectedPaperId = null; syncSplitAttr(); syncGridSelection(); },
+        drafts, onClose: () => { selectedPaperId = null; syncSplitAttr(); syncGridSelection(); },
         onRetry: (docId, colId) => runBatch('extract', 'cell', { docId, colId, force: true }),
-        onSaveOverride: async (docId, colId, val, reason) => { try { await setManualCell(docId, colId, val, reason); toast(t('Saved manual override.', '已保存人工覆写。')); } catch (e) { toast(message(e)); } },
+        onSaveOverride: async (docId, colId, val, reason) => { await setManualCell(docId, colId, val, reason, false); toast(t('Saved manual override.', '已保存人工覆写。')); },
+        onDraftChange: (docId, colId, saved) => { if (!mounted) return; if (saved) { renderBody(); syncInspector(); } else syncCellDirty(docId, colId); },
         onJump: (docId, page, quote) => { void shell?.inspectInReader({ docId, page, ...(quote ? { quote } : {}) }).catch(e => toast(message(e))); },
         onPaperAction: runPaperAction, onAttachPaperHead: (elHead, doc) => shell?.paperFloatBar?.attach(elHead, { doc, inLibrary: true }),
         aiConfigured: () => Boolean(shell?.aiConfigured?.()),
@@ -340,6 +345,6 @@ export function createReviewTableView(): ResearchViewModule {
       if (exportMenuEl && !exportMenuEl.hidden) { setExportMenu(false); exportToggleBtn?.focus({ preventScroll: true }); return true; }
       return colPicker?.isOpen() ? (colPicker.close(), true) : inspector?.isOpen() ? (inspector.close(), true) : false;
     },
-    onDocumentMutated(docId, deleted) { if (!mounted) return; if (deleted && (selected?.docId === docId || selectedPaperId === docId)) { inspector?.close(); selected = null; selectedPaperId = null; } void loadData(true).catch(() => undefined); }
+    onDocumentMutated(docId, deleted) { if (!mounted) return; if (deleted) { drafts.discardDoc(docId); if (selected?.docId === docId || selectedPaperId === docId) { inspector?.close(); selected = null; selectedPaperId = null; } } void loadData(true).catch(() => undefined); }
   };
 }

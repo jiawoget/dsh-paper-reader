@@ -4,19 +4,29 @@ import type { DocMeta, DocumentInfo, TopicRecord } from '../../shared/types.js';
 import { abstractOnlyLabel } from '../abstract-view.js';
 import { mountDocResourcesPanel } from '../doc-resources-panel.js';
 import { closeTagPopover, mountTagPicker } from '../tag-picker.js';
-import { el, readerLabel as t } from '../ui.js';
+import { el, message, readerLabel as t } from '../ui.js';
 import { researchIcon, type ResearchIconName } from './icons.js';
 import { researchText, researchViewName } from './labels.js';
 import { mkBtn } from './paper-intake.js';
+import { reviewCellDraftKey, type ReviewCellDraft, type ReviewCellDraftStore } from './review-cell-drafts.js';
 
 export type ReviewPaperAction = 'read' | 'ask-ai' | 'citations' | 'citation-map';
-interface InspectorTarget { doc: DocumentInfo; colId: string; colLabel: string; isScreening: boolean; cell?: ExtractionCell }
+interface InspectorTarget { tableId: string; doc: DocumentInfo; colId: string; colLabel: string; isScreening: boolean; cell?: ExtractionCell }
 interface InspectorCallbacks {
-  onClose: () => void; onSaveOverride: (docId: string, colId: string, value: string, reasoning?: string) => Promise<void>;
+  drafts: ReviewCellDraftStore; onClose: () => void;
+  onSaveOverride: (docId: string, colId: string, value: string, reasoning?: string) => Promise<void>;
+  onDraftChange?: (docId: string, colId: string, saved?: boolean) => void;
   onRetry: (docId: string, colId: string) => Promise<void>; onJump: (docId: string, page: number, quote?: string) => void;
   onPaperAction?: (action: ReviewPaperAction, doc: DocumentInfo) => void; onAttachPaperHead?: (el: HTMLElement, doc: DocumentInfo) => void;
   aiConfigured?: () => boolean; onTagsUpdated?: (docId: string, meta: DocMeta) => void;
 }
+const normalizeDecision = (raw?: string): ReviewDecision => {
+  const v = raw?.toLowerCase();
+  return v === 'yes' || v === 'no' || v === 'maybe' ? v : 'maybe';
+};
+const baselineFor = (target: InspectorTarget) => target.isScreening
+  ? { value: normalizeDecision(target.cell?.value), reasoning: target.cell?.reasoning ?? '' }
+  : { value: target.cell?.value ?? '' };
 const COL_ZH: Readonly<Record<string, string>> = {
   research_question: '研究问题', method: '方法', key_findings: '核心发现', datasets: '数据集', key_metrics: '核心指标', main_result: '主要结果', limitations: '局限性',
   population: '研究人群 (P)', intervention: '干预措施 (I)', comparator: '对照组 (C)', outcome: '结局指标 (O)', study_design: '研究设计',
@@ -64,16 +74,22 @@ export class ReviewTableInspector {
   private readonly quoteEl = el('blockquote', 'rt-insp-quote'); private readonly reasonEl = el('p', 'rt-insp-reason');
   private readonly valueArea = el('textarea', 'rt-insp-textarea'); private readonly decSelect = el('select', 'rt-select rt-insp-dec');
   private readonly reasonIn = el('input', 'search rt-insp-reason-in');
+  private readonly draftBadge = el('span', 'rt-draft-badge', researchText.reviewDraftUnsaved());
+  private readonly errRow = el('div', 'rt-insp-error'); private readonly errTextEl = el('span', 'rt-insp-err-text');
+  private readonly errRetryBtn = el('button', 'btn rt-insp-err-retry', researchText.reviewDraftRetry());
   private readonly saveBtn = el('button', 'btn primary rt-insp-save', t('Save override', '保存覆写'));
+  private readonly discardBtn = el('button', 'btn rt-insp-discard', researchText.reviewDraftDiscard());
   private readonly jumpBtn = el('button', 'btn primary rt-insp-jump');
   private readonly retryBtn = el('button', 'btn rt-insp-retry', t('Retry cell', '重抽此格'));
   private readonly paperTagsSec = el('section', 'rt-insp-sec'); private readonly paperTagsEl = el('div', 'rt-insp-tags');
   private readonly paperResSec = el('div', 'rt-insp-res');
   private readonly paperAbsEl = el('p', 'rt-insp-abstract');
   private readonly paperReadBtn = el('button', 'btn primary rt-insp-open', `${researchText.openInReader()} ↗`);
-  private target: InspectorTarget | null = null; private paperDoc: DocumentInfo | null = null; private busy = false;
+  private readonly drafts: ReviewCellDraftStore;
+  private target: InspectorTarget | null = null; private paperDoc: DocumentInfo | null = null; private busy = false; private valError = false;
 
   constructor(private readonly cb: InspectorCallbacks) {
+    this.drafts = cb.drafts;
     this.backdrop.hidden = this.root.hidden = true;
     this.backdrop.addEventListener('click', () => this.close()); bindEsc(this.root, () => this.close());
     this.root.setAttribute('aria-label', t('Evidence Inspector', 'Evidence 证据核验'));
@@ -87,13 +103,20 @@ export class ReviewTableInspector {
     this.decSelect.ariaLabel = t('Screening decision', '筛选结论');
     for (const d of ['yes', 'maybe', 'no'] as const) this.decSelect.append(new Option(decisionLabel(d), d));
     this.reasonIn.type = 'text'; this.reasonIn.ariaLabel = t('Override note', '覆写说明'); this.reasonIn.placeholder = t('Optional note…', '可选说明…');
-    this.saveBtn.type = 'submit';
-    form.append(el('span', 'rt-insp-label', t('✎ Manual override', '✎ 人工覆写')), this.decSelect, this.reasonIn, this.valueArea, this.saveBtn);
-    form.addEventListener('submit', e => {
-      e.preventDefault(); if (!this.target || this.busy) return;
-      const val = this.target.isScreening ? this.decSelect.value : this.valueArea.value.trim(); if (!val) return;
-      void this.cb.onSaveOverride(this.target.doc.id, this.target.colId, val, this.target.isScreening ? (this.reasonIn.value.trim() || undefined) : undefined);
-    });
+    this.draftBadge.hidden = this.errRow.hidden = this.errRetryBtn.hidden = this.discardBtn.hidden = true;
+    this.errRow.setAttribute('role', 'alert'); this.errTextEl.id = 'rtInspErr';
+    this.errRetryBtn.type = this.discardBtn.type = 'button'; this.saveBtn.type = 'submit';
+    this.errRetryBtn.addEventListener('click', () => { void this.submitOverride(); });
+    this.discardBtn.addEventListener('click', () => this.discardCurrent());
+    this.errRow.append(this.errTextEl, this.errRetryBtn);
+    const editHead = el('div', 'rt-insp-edit-head'), editActions = el('div', 'rt-insp-edit-actions');
+    editHead.append(el('span', 'rt-insp-label', t('✎ Manual override', '✎ 人工覆写')), this.draftBadge);
+    editActions.append(this.saveBtn, this.discardBtn);
+    form.append(editHead, this.decSelect, this.reasonIn, this.valueArea, this.errRow, editActions);
+    this.valueArea.addEventListener('input', () => this.recordDraft());
+    this.decSelect.addEventListener('change', () => this.recordDraft());
+    this.reasonIn.addEventListener('input', () => this.recordDraft());
+    form.addEventListener('submit', e => { e.preventDefault(); void this.submitOverride(); });
     this.cellBody.append(this.statusRow, qSec, rSec, form);
     this.jumpBtn.type = this.retryBtn.type = this.paperReadBtn.type = 'button';
     this.jumpBtn.addEventListener('click', () => { if (this.target) this.cb.onJump(this.target.doc.id, this.target.cell?.page ?? 1, this.target.cell?.quote || undefined); });
@@ -118,11 +141,67 @@ export class ReviewTableInspector {
     this.root.append(this.headEl, this.cellBody, this.cellFoot, this.paperBody, this.paperFoot);
   }
 
+  private currentKey(): string | null { return this.target ? reviewCellDraftKey(this.target.tableId, this.target.doc.id, this.target.colId) : null; }
+  private currentDraft(): ReviewCellDraft | undefined { const k = this.currentKey(); return k ? this.drafts.getDraft(k) : undefined; }
+  private snapshot(target: InspectorTarget) {
+    const base = baselineFor(target);
+    return target.isScreening
+      ? { value: this.decSelect.value, reasoning: this.reasonIn.value, baselineValue: base.value, baselineReasoning: base.reasoning }
+      : { value: this.valueArea.value, baselineValue: base.value };
+  }
+  private recordDraft(): void {
+    if (!this.target) return;
+    this.valError = false;
+    this.drafts.setDraft(this.currentKey()!, this.snapshot(this.target));
+    this.syncDraftUi(); this.cb.onDraftChange?.(this.target.doc.id, this.target.colId, false);
+  }
+  private discardCurrent(): void {
+    if (!this.target) return;
+    const { doc, colId, isScreening } = this.target, base = baselineFor(this.target);
+    this.valError = false; this.drafts.discard(this.currentKey()!);
+    if (isScreening) { this.decSelect.value = base.value; this.reasonIn.value = base.reasoning ?? ''; }
+    else this.valueArea.value = base.value;
+    this.syncDraftUi(); this.cb.onDraftChange?.(doc.id, colId, false);
+  }
+  private syncDraftUi(): void {
+    const key = this.currentKey(), draft = this.currentDraft(), dirty = Boolean(key && this.drafts.isDirty(key));
+    const errMsg = this.valError ? researchText.reviewDraftEmptyError() : (draft?.error ?? '');
+    this.draftBadge.hidden = this.discardBtn.hidden = !dirty;
+    this.errRow.hidden = !errMsg; this.errTextEl.textContent = errMsg; this.errRetryBtn.hidden = this.valError || !draft?.error;
+    this.valueArea.removeAttribute('aria-invalid'); this.valueArea.removeAttribute('aria-describedby'); this.decSelect.removeAttribute('aria-describedby');
+    if (this.valError) this.valueArea.setAttribute('aria-invalid', 'true');
+    if (errMsg && this.target) (this.target.isScreening ? this.decSelect : this.valueArea).setAttribute('aria-describedby', this.errTextEl.id);
+    const saving = Boolean(draft?.saving);
+    this.saveBtn.disabled = this.errRetryBtn.disabled = this.retryBtn.disabled = this.busy || saving; this.discardBtn.disabled = this.busy;
+  }
+  private async submitOverride(): Promise<void> {
+    if (!this.target || this.busy) return;
+    const { doc, colId, isScreening } = this.target, key = this.currentKey()!;
+    if (this.drafts.getDraft(key)?.saving) return;
+    const snap = this.snapshot(this.target), val = isScreening ? snap.value : snap.value.trim();
+    if (!val) { this.valError = true; this.syncDraftUi(); this.valueArea.focus({ preventScroll: true }); return; }
+    const sendReason = isScreening ? (snap.reasoning?.trim() || undefined) : undefined;
+    this.valError = false;
+    const saveSeq = this.drafts.beginSave(key, snap);
+    this.syncDraftUi();
+    try {
+      await this.cb.onSaveOverride(doc.id, colId, val, sendReason);
+      this.drafts.commitSave(key, saveSeq, { value: val, ...(isScreening ? { reasoning: sendReason ?? '' } : {}) });
+      this.cb.onDraftChange?.(doc.id, colId, true);
+    } catch (err) {
+      this.drafts.failSave(key, saveSeq, message(err));
+      this.cb.onDraftChange?.(doc.id, colId, false);
+    }
+    if (this.currentKey() === key) this.syncDraftUi();
+  }
+
   isOpen(): boolean { return (this.target !== null || this.paperDoc !== null) && !this.root.hidden; }
-  setBusy(busy: boolean): void { this.busy = busy; this.saveBtn.disabled = this.retryBtn.disabled = busy; }
-  close(): void { closeTagPopover(); if (!this.target && !this.paperDoc && this.root.hidden) return; this.target = null; this.paperDoc = null; this.backdrop.hidden = this.root.hidden = true; this.cb.onClose(); }
+  setBusy(busy: boolean): void { this.busy = busy; this.syncDraftUi(); }
+  close(): void { closeTagPopover(); if (!this.target && !this.paperDoc && this.root.hidden) return; this.valError = false; this.target = null; this.paperDoc = null; this.backdrop.hidden = this.root.hidden = true; this.cb.onClose(); }
   show(target: InspectorTarget): void {
     closeTagPopover();
+    const prevKey = this.currentKey(), nextKey = reviewCellDraftKey(target.tableId, target.doc.id, target.colId);
+    if (prevKey !== nextKey) this.valError = false;
     this.target = target; this.paperDoc = null; this.backdrop.hidden = this.root.hidden = false;
     this.cellBody.hidden = this.cellFoot.hidden = false; this.paperBody.hidden = this.paperFoot.hidden = true;
     this.root.setAttribute('aria-label', t('Evidence Inspector', 'Evidence 证据核验'));
@@ -135,13 +214,20 @@ export class ReviewTableInspector {
     this.quoteEl.textContent = cell?.quote || t('No verbatim quote captured.', '未捕获原文引句。');
     this.reasonEl.textContent = cell?.reasoning || t('No reasoning recorded yet.', '暂无判断依据。');
     this.decSelect.hidden = this.reasonIn.hidden = !isScreening; this.valueArea.hidden = isScreening;
-    if (isScreening) { const v = cell?.value?.toLowerCase(); this.decSelect.value = v === 'yes' || v === 'no' || v === 'maybe' ? v : 'maybe'; this.reasonIn.value = cell?.reasoning ?? ''; }
-    else this.valueArea.value = cell?.value ?? '';
+    const draft = this.drafts.getDraft(nextKey), base = baselineFor(target);
+    if (isScreening) {
+      const nextDec = draft ? draft.value : base.value, nextReason = draft ? (draft.reasoning ?? '') : (base.reasoning ?? '');
+      if (this.decSelect.value !== nextDec) this.decSelect.value = nextDec;
+      if (this.reasonIn.value !== nextReason) this.reasonIn.value = nextReason;
+    } else {
+      const nextVal = draft ? draft.value : base.value;
+      if (this.valueArea.value !== nextVal) this.valueArea.value = nextVal;
+    }
     this.jumpBtn.textContent = doc.kind === 'abstract' ? t('Open Abstract ↗', '打开摘要 ↗') : t(`Jump to p. ${cell?.page ?? 1} ↗`, `跳原文第 ${cell?.page ?? 1} 页 ↗`);
-    this.retryBtn.hidden = isScreening; this.setBusy(this.busy); this.cb.onAttachPaperHead?.(this.headEl, doc);
+    this.retryBtn.hidden = isScreening; this.syncDraftUi(); this.cb.onAttachPaperHead?.(this.headEl, doc);
   }
   showPaper(doc: DocumentInfo, docs?: readonly DocumentInfo[], topics?: readonly TopicRecord[]): void {
-    closeTagPopover(); this.target = null; this.paperDoc = doc; this.backdrop.hidden = this.root.hidden = false;
+    closeTagPopover(); this.valError = false; this.target = null; this.paperDoc = doc; this.backdrop.hidden = this.root.hidden = false;
     this.cellBody.hidden = this.cellFoot.hidden = true; this.paperBody.hidden = this.paperFoot.hidden = false;
     this.root.setAttribute('aria-label', researchText.paperSummary());
     this.titleEl.textContent = doc.paperTitle || doc.title;
