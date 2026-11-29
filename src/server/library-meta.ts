@@ -71,4 +71,8 @@ export function applyMetaPatch(saved: Record<string, unknown>, input: Record<str
     if (trimmed && !doi) bad('Enter a valid DOI.');
     assign('doi', doi);
   }
+  if (input.abstract !== undefined) {
+    if (typeof input.abstract !== 'string') bad('Invalid abstract value.');
+    assign('abstract', optionalText(input.abstract, 8000, true));
+  }
 }

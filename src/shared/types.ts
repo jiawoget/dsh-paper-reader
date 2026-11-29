@@ -206,8 +206,9 @@ export interface Operations {
   'state': [Record<string, never>, ReaderState];
   'library.list': [Record<string, never>, { docs: DocumentInfo[] }];
   'library.get': [{ id: string }, { doc: DocumentInfo }];
+  'library.abstract': [{ docId: string }, { docId: string; abstract: string | null; source: 'metadata' | 'page_text' | 'none' }];
   'library.rename': [{ id: string; title: string }, { doc: DocumentInfo }];
-  'library.updateMeta': [{ id: string; paperTitle?: string; authors?: string | string[]; venue?: string; year?: string; doi?: string }, { doc: DocumentInfo }];
+  'library.updateMeta': [{ id: string; paperTitle?: string; authors?: string | string[]; venue?: string; year?: string; doi?: string; abstract?: string }, { doc: DocumentInfo }];
   'library.delete': [{ id: string }, { id: string; deleted: boolean }];
   'library.bulkDelete': [{ docIds: string[] }, { deletedIds: string[]; skippedIds: string[] }];
   'library.createAbstract': [CreateAbstractInput, { doc: DocumentInfo }];

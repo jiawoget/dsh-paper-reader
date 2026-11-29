@@ -1,8 +1,6 @@
 import type { DocPageHit, DocumentInfo, GraphDirection } from '../shared/types.js';
-import {
-  classifyResourceKind, defaultResourceTitle, DOC_RESOURCE_KINDS, sanitizeResourceUrl,
-  type DocResourceKind
-} from '../shared/doc-resources.js';
+import { classifyResourceKind, defaultResourceTitle, DOC_RESOURCE_KINDS, sanitizeResourceUrl, type DocResourceKind } from '../shared/doc-resources.js';
+import { resolveDocAbstract } from './doc-abstract.js';
 import { buildCitationMetadata } from '../shared/citation-export.js';
 import { exportBulkRefs, parseBulkRefs, type BulkRefFormat } from '../shared/citation-bulk.js';
 import type { ResourceReader } from './academic-intake.js';
@@ -88,6 +86,7 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
       const doc = await documents.get(input.id), meta = database.listDocMeta(doc.id).get(doc.id);
       return { doc: meta ? { ...doc, meta } : doc };
     },
+    'library.abstract': input => resolveDocAbstract(input, { store: database, library: documents }),
     'library.rename': async input => ({ doc: await documents.rename(input.id, input.title) }),
     'library.updateMeta': async input => ({ doc: await documents.updateMeta(input) }),
     'library.delete': input => documents.delete(input.id),

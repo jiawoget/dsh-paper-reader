@@ -4,7 +4,7 @@ import type { DocMeta, DocumentInfo, TopicRecord } from '../../shared/types.js';
 import { abstractOnlyLabel } from '../abstract-view.js';
 import { mountDocResourcesPanel } from '../doc-resources-panel.js';
 import { closeTagPopover, mountTagPicker } from '../tag-picker.js';
-import { el, message, readerLabel as t } from '../ui.js';
+import { api, el, message, readerLabel as t } from '../ui.js';
 import { researchIcon, type ResearchIconName } from './icons.js';
 import { researchText, researchViewName } from './labels.js';
 import { mkBtn } from './paper-intake.js';
@@ -84,9 +84,13 @@ export class ReviewTableInspector {
   private readonly paperTagsSec = el('section', 'rt-insp-sec'); private readonly paperTagsEl = el('div', 'rt-insp-tags');
   private readonly paperResSec = el('div', 'rt-insp-res');
   private readonly paperAbsEl = el('p', 'rt-insp-abstract');
+  private readonly paperAbsErr = el('div', 'rt-insp-abs-error');
+  private readonly paperAbsErrText = el('span', 'rt-insp-err-text');
+  private readonly paperAbsRetryBtn = el('button', 'btn rt-insp-abs-retry', researchText.reviewDraftRetry());
   private readonly paperReadBtn = el('button', 'btn primary rt-insp-open', `${researchText.openInReader()} ↗`);
   private readonly drafts: ReviewCellDraftStore;
-  private target: InspectorTarget | null = null; private paperDoc: DocumentInfo | null = null; private busy = false; private valError = false;
+  private readonly paperAbsCache = new Map<string, string | null>();
+  private target: InspectorTarget | null = null; private paperDoc: DocumentInfo | null = null; private busy = false; private valError = false; private paperAbsSeq = 0;
 
   constructor(private readonly cb: InspectorCallbacks) {
     this.drafts = cb.drafts;
@@ -133,7 +137,11 @@ export class ReviewTableInspector {
     actSec.append(el('span', 'rt-insp-label', researchText.paperQuickActions()), actRow);
     this.paperTagsSec.append(el('span', 'rt-insp-label', researchText.tagsHeading()), this.paperTagsEl);
     const absSec = el('section', 'rt-insp-sec');
-    absSec.append(el('span', 'rt-insp-label', researchText.abstractHeading()), this.paperAbsEl);
+    this.paperAbsErr.hidden = true; this.paperAbsErr.setAttribute('role', 'alert');
+    this.paperAbsRetryBtn.type = 'button';
+    this.paperAbsRetryBtn.addEventListener('click', () => { if (this.paperDoc) this.loadPaperAbstract(this.paperDoc, true); });
+    this.paperAbsErr.append(this.paperAbsErrText, this.paperAbsRetryBtn);
+    absSec.append(el('span', 'rt-insp-label', researchText.abstractHeading()), this.paperAbsEl, this.paperAbsErr);
     this.paperBody.append(actSec, this.paperTagsSec, this.paperResSec, absSec);
     this.paperReadBtn.addEventListener('click', () => { if (this.paperDoc) this.cb.onPaperAction?.('read', this.paperDoc); });
     this.paperFoot.append(this.paperReadBtn);
@@ -195,11 +203,40 @@ export class ReviewTableInspector {
     if (this.currentKey() === key) this.syncDraftUi();
   }
 
+  private setPaperAbstract(state: 'loading' | 'ready' | 'empty' | 'error', text = ''): void {
+    this.paperAbsEl.dataset.state = state;
+    this.paperAbsEl.hidden = state === 'error';
+    this.paperAbsEl.classList.toggle('is-muted', state === 'loading' || state === 'empty');
+    if (state === 'loading') this.paperAbsEl.setAttribute('aria-busy', 'true'); else this.paperAbsEl.removeAttribute('aria-busy');
+    this.paperAbsEl.textContent = state === 'loading' ? researchText.abstractLoading() : state === 'empty' ? researchText.noAbstract() : text;
+    this.paperAbsErr.hidden = state !== 'error';
+    if (state === 'error') this.paperAbsErrText.textContent = researchText.abstractLoadFailed();
+  }
+  private loadPaperAbstract(doc: DocumentInfo, force = false): void {
+    const seq = ++this.paperAbsSeq, key = `${doc.id}:${doc.kind}`, inline = doc.abstract?.trim();
+    if (!force && inline) { this.paperAbsCache.set(key, inline); this.setPaperAbstract('ready', inline); return; }
+    if (!force && this.paperAbsCache.has(key)) {
+      const cached = this.paperAbsCache.get(key);
+      if (cached) { doc.abstract = cached; this.setPaperAbstract('ready', cached); } else this.setPaperAbstract('empty');
+      return;
+    }
+    this.setPaperAbstract('loading');
+    void api('library.abstract', { docId: doc.id }).then(res => {
+      if (seq !== this.paperAbsSeq || this.paperDoc?.id !== doc.id) return;
+      const text = res.abstract?.trim() || null;
+      this.paperAbsCache.set(key, text);
+      if (text) { doc.abstract = text; this.setPaperAbstract('ready', text); } else this.setPaperAbstract('empty');
+    }, () => {
+      if (seq !== this.paperAbsSeq || this.paperDoc?.id !== doc.id) return;
+      this.setPaperAbstract('error');
+    });
+  }
+
   isOpen(): boolean { return (this.target !== null || this.paperDoc !== null) && !this.root.hidden; }
   setBusy(busy: boolean): void { this.busy = busy; this.syncDraftUi(); }
-  close(): void { closeTagPopover(); if (!this.target && !this.paperDoc && this.root.hidden) return; this.valError = false; this.target = null; this.paperDoc = null; this.backdrop.hidden = this.root.hidden = true; this.cb.onClose(); }
+  close(): void { closeTagPopover(); ++this.paperAbsSeq; if (!this.target && !this.paperDoc && this.root.hidden) return; this.valError = false; this.target = null; this.paperDoc = null; this.backdrop.hidden = this.root.hidden = true; this.cb.onClose(); }
   show(target: InspectorTarget): void {
-    closeTagPopover();
+    closeTagPopover(); ++this.paperAbsSeq;
     const prevKey = this.currentKey(), nextKey = reviewCellDraftKey(target.tableId, target.doc.id, target.colId);
     if (prevKey !== nextKey) this.valError = false;
     this.target = target; this.paperDoc = null; this.backdrop.hidden = this.root.hidden = false;
@@ -240,7 +277,7 @@ export class ReviewTableInspector {
       onMetaUpdated: next => this.cb.onTagsUpdated?.(doc.id, next)
     });
     mountDocResourcesPanel(this.paperResSec, { docId: doc.id, docs, onOpenDoc: id => this.cb.onJump(id, 1) });
-    this.paperAbsEl.textContent = doc.abstract?.trim() || researchText.noAbstract();
+    this.loadPaperAbstract(doc);
     this.cb.onAttachPaperHead?.(this.headEl, doc);
   }
 }

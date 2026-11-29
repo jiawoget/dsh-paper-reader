@@ -322,7 +322,36 @@ try {
           await page.locator('#closeRail').click();
           await page.getByRole('button', { name: 'Research', exact: true }).click();
           await page.locator('.rw-nav-btn[data-view="review-table"]').click(); await page.locator('.rt-seg-btn[data-extract-scope="all"]').click();
-          await page.locator('.rt-paper-btn').first().click();
+          let failPagedAbsOnce = true, slowAbsHit = false, releaseSlowAbs: (() => void) | null = null;
+          const slowAbsReady = new Promise<void>(resolve => { releaseSlowAbs = resolve; });
+          const absRoute = async (route: import('playwright-core').Route) => {
+            const req = route.request();
+            let body: { op?: string; payload?: { docId?: string } } | null = null;
+            if (req.method() === 'POST') try { body = req.postDataJSON() as { op?: string; payload?: { docId?: string } }; } catch {}
+            if (body?.op === 'library.abstract' && body.payload?.docId === 'pagedattention' && failPagedAbsOnce) {
+              failPagedAbsOnce = false;
+              await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Injected abstract failure' }) });
+            } else if (body?.op === 'library.abstract' && body.payload?.docId === webId && !slowAbsHit) {
+              slowAbsHit = true; await slowAbsReady;
+              await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ docId: webId, abstract: 'STALE_WEB_ABSTRACT', source: 'metadata' }) });
+            } else await route.continue();
+          };
+          await page.route('**/api/paper-reader/action', absRoute);
+          const pagedBtn = page.locator('.rt-grid .rt-paper-btn[data-doc-id="pagedattention"]'), webBtn = page.locator(`.rt-grid .rt-paper-btn[data-doc-id="${webId}"]`);
+          scope.allowExpected500 = true;
+          await pagedBtn.click(); await page.locator('.rt-insp-abs-error').waitFor({ state: 'visible' });
+          assert.ok((await page.locator('.rt-insp-abs-error').innerText()).includes('Could not load abstract.'));
+          scope.allowExpected500 = false;
+          await page.locator('.rt-insp-abs-retry').click(); await page.locator('.rt-insp-abstract[data-state="ready"]').waitFor({ state: 'visible' });
+          assert.ok((await page.locator('.rt-insp-abstract').innerText()).includes('High throughput serving of large language models'));
+          await webBtn.click(); await page.locator('.rt-insp-abstract[data-state="loading"][aria-busy="true"]').waitFor({ state: 'visible' });
+          await pagedBtn.click(); await page.locator('.rt-insp-abstract[data-state="ready"]').waitFor({ state: 'visible' });
+          releaseSlowAbs!(); await page.waitForTimeout(80);
+          assert.ok((await page.locator('.rt-insp-abstract').innerText()).includes('High throughput serving of large language models'));
+          await page.unroute('**/api/paper-reader/action', absRoute);
+          await webBtn.click(); await page.locator('.rt-insp-abstract[data-state="empty"]').waitFor({ state: 'visible' });
+          assert.equal((await page.locator('.rt-insp-abstract').innerText()).trim(), 'No abstract available for this paper.');
+          await pagedBtn.click();
           await page.locator('.rt-insp-tags .tp-trigger').click();
           await page.locator('.tp-popover .tp-input').fill('review-cat');
           await page.locator('.tp-popover .tp-input').press('Enter');
