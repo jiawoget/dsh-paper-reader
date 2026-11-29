@@ -5,6 +5,10 @@ export type ReviewPresetId = 'general' | 'cs_ai' | 'pico' | 'custom';
 export const REVIEW_PRESET_IDS: readonly ReviewPresetId[] = ['general', 'cs_ai', 'pico', 'custom'];
 export type ReviewColumnType = 'text' | 'boolean' | 'number' | 'list';
 export type ReviewDecision = 'yes' | 'no' | 'maybe';
+export type ReviewScreeningStatus = 'unscreened' | ReviewDecision;
+export interface ScreeningStatusResult {
+  status: ReviewScreeningStatus; decision: ReviewDecision | null; score: number; manualOverride: boolean; included: boolean; evaluatedCount: number;
+}
 export type ReviewExtractMode = 'pilot' | 'all' | 'cell' | 'reextract';
 export type ReviewExportFormat = 'csv' | 'markdown';
 export interface ReviewColumn { id: string; name: string; prompt: string; type: ReviewColumnType }
@@ -92,18 +96,22 @@ export function verifyQuote(input: { quote: string; page?: number | null; source
 const asDecision = (raw: string): ReviewDecision | undefined => { const v = raw.trim().toLowerCase(); return v === 'yes' || v === 'no' || v === 'maybe' ? v : undefined; };
 export function computeScreeningStatus(
   criteria: readonly ScreeningCriterion[], cells: ReadonlyMap<string, ExtractionCell> | readonly ExtractionCell[], strictCriterion: boolean, threshold: number
-): { decision: ReviewDecision; score: number; manualOverride: boolean; included: boolean } {
+): ScreeningStatusResult {
   const map = cells instanceof Map ? cells : new Map((cells as readonly ExtractionCell[]).map(c => [c.colId, c]));
   const evaluated = criteria.map(c => asDecision(map.get(`screen:${c.id}`)?.value ?? '')).filter((d): d is ReviewDecision => Boolean(d));
-  const score = evaluated.length ? evaluated.reduce((s, d) => s + (d === 'yes' ? 1 : d === 'maybe' ? 0.5 : 0), 0) / evaluated.length : 0;
+  const evaluatedCount = evaluated.length;
+  const score = evaluatedCount ? evaluated.reduce((s, d) => s + (d === 'yes' ? 1 : d === 'maybe' ? 0.5 : 0), 0) / evaluatedCount : 0;
   const sum = map.get('__screen__'), sumVal = sum ? asDecision(sum.value) : undefined;
-  if (sum?.manualOverride && sumVal) return { decision: sumVal, score, manualOverride: true, included: sumVal !== 'no' };
-  if (!evaluated.length) { const fb = sumVal ?? 'maybe'; return { decision: fb, score: 0, manualOverride: false, included: fb !== 'no' }; }
+  if (sum?.manualOverride && sumVal) return { status: sumVal, decision: sumVal, score, manualOverride: true, included: sumVal === 'yes', evaluatedCount };
+  if (!evaluatedCount) {
+    if (sumVal) return { status: sumVal, decision: sumVal, score: 0, manualOverride: false, included: sumVal === 'yes', evaluatedCount: 0 };
+    return { status: 'unscreened', decision: null, score: 0, manualOverride: false, included: false, evaluatedCount: 0 };
+  }
   const t = Math.max(0.1, Math.min(1, Number.isFinite(threshold) ? threshold : 0.6));
   const reqNo = criteria.some(c => c.required && asDecision(map.get(`screen:${c.id}`)?.value ?? '') === 'no');
   const decision: ReviewDecision = (strictCriterion && evaluated.includes('no')) || reqNo || evaluated.every(d => d === 'no') ? 'no'
     : score >= t ? 'yes' : evaluated.includes('maybe') && score >= t * 0.5 ? 'maybe' : 'no';
-  return { decision, score, manualOverride: false, included: decision !== 'no' };
+  return { status: decision, decision, score, manualOverride: false, included: decision === 'yes', evaluatedCount };
 }
 
 export function indexCellsByDoc(cells: readonly ExtractionCell[]): Map<string, Map<string, ExtractionCell>> {
@@ -117,8 +125,7 @@ function buildExportRows(table: ReviewTable, docs: readonly DocumentInfo[], cell
     ['Paper', 'Authors', 'Year', 'Source', 'Screening', ...table.columns.map(c => c.name)],
     ...docs.map(doc => {
       const m = byDoc.get(doc.id) ?? new Map<string, ExtractionCell>();
-      const hasScr = m.has('__screen__') || table.criteria.some(c => m.has(`screen:${c.id}`));
-      const screen = hasScr ? computeScreeningStatus(table.criteria, m, table.strictCriterion, table.threshold).decision : '';
+      const screen = computeScreeningStatus(table.criteria, m, table.strictCriterion, table.threshold).decision ?? '';
       return [doc.paperTitle || doc.title, doc.authors ?? '', doc.year ?? '', doc.kind === 'abstract' ? 'Abstract only' : 'Full text', screen, ...table.columns.map(c => m.get(c.id)?.value ?? '')];
     })
   ];

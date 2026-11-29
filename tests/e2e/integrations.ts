@@ -436,7 +436,7 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
   await pane.locator('#docTitle').getByText(paper.title, { exact: true }).waitFor();
 
   await pane.getByRole('button', { name: 'Research', exact: true }).click();
-  await pane.locator('.rw-nav-btn[data-view="review-table"]').click();
+  await pane.locator('.rw-nav-btn[data-view="review-table"]').click(); await pane.locator('.rt-seg-btn[data-extract-scope="all"]').click();
   await pane.locator(`.rt-paper-cell .rt-paper-btn[data-doc-id="${paper.id}"]`).click();
   const rtCodeChip = pane.locator('.rt-inspector .doc-res-chip[data-kind="code"]');
   await rtCodeChip.waitFor({ state: 'visible' });
@@ -461,7 +461,7 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
   await dlg.locator('.library-bulk-actions').waitFor({ state: 'visible' }); assert.equal(await dlg.locator('.library-bulk-count').innerText(), '3 selected'); assert.equal(await dlg.locator('.pf-bar').isHidden(), true);
   await dlg.locator('.library-bulk-tag-btn').click(); await dlg.locator('.library-bulk-tag-in').fill('batch-ok'); await dlg.locator('.library-bulk-tag-apply').click();
   await dlg.locator('.library-tag', { hasText: 'batch-ok' }).first().waitFor({ state: 'visible' });
-  await dlg.locator('.library-bulk-review-btn').click(); await pane.locator('.rt-grid').waitFor({ state: 'visible' });
+  await dlg.locator('.library-bulk-review-btn').click(); await pane.locator('.rt-seg-btn[data-extract-scope="all"]').click(); await pane.locator('.rt-grid').waitFor({ state: 'visible' });
   await pane.locator('.rw-collapse-btn').click(); await pane.locator('#library').click();
   await dlg.getByRole('tab', { name: 'On this device', exact: true }).click(); await dlg.locator('.library-tag-filter').selectOption('scale-topic');
   await libChecks.nth(0).click(); await libChecks.nth(1).click(); await dlg.locator('.library-bulk-del-btn').click(); await dlg.locator('.library-bulk-del-confirm').click();

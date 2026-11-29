@@ -309,7 +309,7 @@ try {
           assert.equal(await dlg.isVisible(), false);
           await page.locator('#closeRail').click();
           await page.getByRole('button', { name: 'Research', exact: true }).click();
-          await page.locator('.rw-nav-btn[data-view="review-table"]').click();
+          await page.locator('.rw-nav-btn[data-view="review-table"]').click(); await page.locator('.rt-seg-btn[data-extract-scope="all"]').click();
           await page.locator('.rt-paper-btn').first().click();
           await page.locator('.rt-insp-tags .tp-trigger').click();
           await page.locator('.tp-popover .tp-input').fill('review-cat');

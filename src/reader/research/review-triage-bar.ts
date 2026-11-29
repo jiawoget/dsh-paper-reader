@@ -1,5 +1,6 @@
 import { LIBRARY_PAGE_SIZE, rankDocsByRelevance, slicePage } from '../../shared/library-relevance.js';
-import type { ReviewDecision, ReviewExportFormat, ReviewRerankResult } from '../../shared/review-types.js';
+import { resolveReviewScope, type ResolvedReviewScope, type ReviewExtractScope, type ReviewScopeCounts, type ReviewScreeningFilter } from '../../shared/review-scope.js';
+import type { ExtractionCell, ReviewDecision, ReviewExportFormat, ReviewRerankResult, ReviewTable } from '../../shared/review-types.js';
 import { collectLibraryTags } from '../../shared/tags.js';
 import type { DocumentInfo, TopicRecord } from '../../shared/types.js';
 import { el, message, toast } from '../ui.js';
@@ -7,28 +8,35 @@ import { researchText } from './labels.js';
 import { isAbortError, mkBtn } from './paper-intake.js';
 
 export type ReviewTriageStep = 'screening' | 'extraction';
-export interface SavedTriageState { topicQuery: string; tagFilter: string; topicScope: 'matches' | 'all'; extractScope: 'included' | 'all' }
-interface TriageViewResult { pageItems: DocumentInfo[]; filtered: DocumentInfo[]; totalCount: number; matchedCount: number; includedCount: number; hasQuery: boolean; hasMore: boolean }
+export interface SavedTriageState { topicQuery: string; tagFilter: string; topicScope: 'matches' | 'all'; screenFilter?: ReviewScreeningFilter; extractScope: ReviewExtractScope }
+interface TriageViewResult {
+  pageItems: DocumentInfo[]; filtered: DocumentInfo[]; scope: ResolvedReviewScope; screenFilter: ReviewScreeningFilter;
+  extractScope: ReviewExtractScope; totalCount: number; matchedCount: number; hasQuery: boolean; hasMore: boolean;
+}
 interface TriageCallbacks {
   onChange: () => void; onBulkDecision: (docIds: string[], decision: ReviewDecision) => Promise<void>;
   onBulkScreen: (docIds: string[]) => Promise<void>; onBulkExtract: (docIds: string[]) => Promise<void>;
   onBulkExport: (docIds: string[], format: ReviewExportFormat) => void;
   onRerank: (topic: string, docIds: string[], signal: AbortSignal) => Promise<ReviewRerankResult>;
+  onGoScreening?: () => void;
 }
 const TOP_INCLUDE_CAP = 10;
+const SCREEN_FILTERS: readonly ReviewScreeningFilter[] = ['all', 'unscreened', 'maybe', 'yes', 'no'];
+const EXTRACT_SCOPES: readonly ReviewExtractScope[] = ['included', 'non_excluded', 'all'];
 
 export class ReviewTriageBar {
   readonly barEl = el('div', 'rt-triage-bar'); readonly bulkEl = el('div', 'rt-bulk-bar'); readonly pagerEl = el('div', 'rt-pager');
   private readonly topicIn = el('input', 'search rt-topic-in'); private readonly tagSel = el('select', 'rt-select rt-tag-filter');
-  private readonly topicSeg = el('div', 'rt-seg rt-topic-seg'); private readonly extractSeg = el('div', 'rt-seg rt-extract-seg');
-  private readonly pagerCount = el('span', 'rt-pager-count');
+  private readonly topicSeg = el('div', 'rt-seg rt-topic-seg'); private readonly screenSeg = el('div', 'rt-seg rt-screen-seg');
+  private readonly extractSeg = el('div', 'rt-seg rt-extract-seg'); private readonly pagerCount = el('span', 'rt-pager-count');
   private readonly matchesBtn: HTMLButtonElement; private readonly allLibBtn: HTMLButtonElement;
-  private readonly incOnlyBtn: HTMLButtonElement; private readonly extAllBtn: HTMLButtonElement;
+  private readonly screenBtns = new Map<ReviewScreeningFilter, HTMLButtonElement>();
+  private readonly extractBtns = new Map<ReviewExtractScope, HTMLButtonElement>();
   private readonly rerankBtn: HTMLButtonElement; private readonly rerankStopBtn: HTMLButtonElement;
   private readonly includeTopBtn: HTMLButtonElement; private readonly selVisBtn: HTMLButtonElement;
   private readonly selMatchedBtn: HTMLButtonElement; private readonly showMoreBtn: HTMLButtonElement;
   private topicQuery = ''; private tagFilter = ''; private aiTopic = '';
-  private topicScope: 'matches' | 'all' = 'matches'; private extractScope: 'included' | 'all' = 'included';
+  private topicScope: 'matches' | 'all' = 'matches'; private screenFilter: ReviewScreeningFilter = 'all'; private extractScope: ReviewExtractScope = 'included';
   private pageLimit = LIBRARY_PAGE_SIZE; private step: ReviewTriageStep = 'extraction';
   private busy = false; private reranking = false; private rerankAbort: AbortController | null = null;
   private aiScores = new Map<string, { score: number; rationale?: string }>();
@@ -42,19 +50,26 @@ export class ReviewTriageBar {
     this.topicIn.addEventListener('input', () => { this.abort(); this.topicQuery = this.topicIn.value; this.pageLimit = LIBRARY_PAGE_SIZE; if (this.aiTopic !== this.topicQuery.trim()) { this.aiTopic = ''; this.aiScores.clear(); } this.cb.onChange(); });
     this.tagSel.ariaLabel = researchText.triageTagLabel();
     this.tagSel.addEventListener('change', () => { this.abort(); this.tagFilter = this.tagSel.value; this.pageLimit = LIBRARY_PAGE_SIZE; this.cb.onChange(); });
-    const segBtn = (attr: 'scope' | 'extractScope', val: string, fn: () => void) => { const b = mkBtn('btn rt-seg-btn', '', fn); b.dataset[attr] = val; return b; };
+    const segBtn = (attr: 'scope' | 'screenFilter' | 'extractScope', val: string, fn: () => void) => { const b = mkBtn('btn rt-seg-btn', '', fn); b.dataset[attr] = val; return b; };
     this.matchesBtn = segBtn('scope', 'matches', () => { if (this.topicScope !== 'matches') { this.topicScope = 'matches'; this.pageLimit = LIBRARY_PAGE_SIZE; this.cb.onChange(); } });
     this.allLibBtn = segBtn('scope', 'all', () => { if (this.topicScope !== 'all') { this.topicScope = 'all'; this.pageLimit = LIBRARY_PAGE_SIZE; this.cb.onChange(); } });
     this.topicSeg.setAttribute('role', 'group'); this.topicSeg.append(this.matchesBtn, this.allLibBtn);
-    this.incOnlyBtn = segBtn('extractScope', 'included', () => { if (this.extractScope !== 'included') { this.extractScope = 'included'; this.pageLimit = LIBRARY_PAGE_SIZE; this.cb.onChange(); } });
-    this.extAllBtn = segBtn('extractScope', 'all', () => { if (this.extractScope !== 'all') { this.extractScope = 'all'; this.pageLimit = LIBRARY_PAGE_SIZE; this.cb.onChange(); } });
-    this.extractSeg.setAttribute('role', 'group'); this.extractSeg.append(this.incOnlyBtn, this.extAllBtn);
+    this.screenSeg.setAttribute('role', 'group');
+    for (const f of SCREEN_FILTERS) {
+      const b = segBtn('screenFilter', f, () => { if (this.screenFilter !== f) { this.screenFilter = f; this.pageLimit = LIBRARY_PAGE_SIZE; this.cb.onChange(); } });
+      this.screenBtns.set(f, b); this.screenSeg.append(b);
+    }
+    this.extractSeg.setAttribute('role', 'group');
+    for (const s of EXTRACT_SCOPES) {
+      const b = segBtn('extractScope', s, () => { if (this.extractScope !== s) { this.extractScope = s; this.pageLimit = LIBRARY_PAGE_SIZE; this.cb.onChange(); } });
+      this.extractBtns.set(s, b); this.extractSeg.append(b);
+    }
     this.rerankBtn = mkBtn('btn rt-rerank-btn', researchText.triageAiRerank(), () => { void this.runRerank(); });
     this.rerankStopBtn = mkBtn('btn rt-rerank-stop', researchText.stop(), () => this.rerankAbort?.abort()); this.rerankStopBtn.hidden = true;
     this.includeTopBtn = mkBtn('btn rt-include-top-btn', '', () => { const t = this.matchedIds.slice(0, TOP_INCLUDE_CAP); if (t.length) void this.cb.onBulkDecision(t, 'yes'); });
     this.selVisBtn = mkBtn('btn rt-sel-vis-btn', researchText.triageSelectVisible(), () => this.toggleVisibleSelection());
     this.selMatchedBtn = mkBtn('btn rt-sel-matched-btn', '', () => { for (const id of this.selectableMatchedIds) this.selectedIds.add(id); this.syncSelectionUi(); });
-    this.barEl.append(this.topicIn, this.tagSel, this.topicSeg, this.extractSeg, this.rerankBtn, this.rerankStopBtn, this.includeTopBtn, this.selVisBtn, this.selMatchedBtn);
+    this.barEl.append(this.topicIn, this.tagSel, this.topicSeg, this.screenSeg, this.extractSeg, this.rerankBtn, this.rerankStopBtn, this.includeTopBtn, this.selVisBtn, this.selMatchedBtn);
     this.bulkEl.hidden = true; this.bulkEl.setAttribute('role', 'region'); this.bulkEl.ariaLabel = researchText.paperActions();
     this.showMoreBtn = mkBtn('btn rt-show-more-btn', researchText.triageShowMore(LIBRARY_PAGE_SIZE), () => { this.pageLimit += LIBRARY_PAGE_SIZE; this.cb.onChange(); });
     this.pagerEl.append(this.pagerCount, this.showMoreBtn); this.pagerEl.hidden = true;
@@ -65,10 +80,28 @@ export class ReviewTriageBar {
   setBusy(busy: boolean): void { this.busy = busy; this.syncControlsDisabled(); }
   abort(): void { this.rerankAbort?.abort(); this.rerankAbort = null; this.reranking = false; this.rerankStopBtn.hidden = true; this.rerankBtn.textContent = researchText.triageAiRerank(); this.syncControlsDisabled(); }
   clearSelection(): void { this.selectedIds.clear(); this.lastClickedId = null; this.syncSelectionUi(); }
-  makeEmptyNode(): HTMLElement { const box = el('div', 'rt-empty'); box.append(el('p', '', researchText.triageNoMatches()), mkBtn('btn rt-show-all-btn', researchText.triageShowAll(), () => this.resetFilters())); return box; }
-  resetFilters(): void { this.abort(); this.topicQuery = this.topicIn.value = this.tagFilter = this.tagSel.value = this.aiTopic = ''; this.topicScope = 'matches'; this.extractScope = 'all'; this.pageLimit = LIBRARY_PAGE_SIZE; this.aiScores.clear(); this.cb.onChange(); }
-  saveState(): SavedTriageState { return { topicQuery: this.topicQuery, tagFilter: this.tagFilter, topicScope: this.topicScope, extractScope: this.extractScope }; }
-  restoreState(s?: SavedTriageState): void { if (!s) return; this.topicQuery = this.topicIn.value = s.topicQuery ?? ''; this.tagFilter = s.tagFilter ?? ''; this.topicScope = s.topicScope ?? 'matches'; this.extractScope = s.extractScope ?? 'included'; }
+  emptyMessage(total: number): string {
+    if (this.topicQuery.trim() || this.tagFilter) return researchText.triageNoMatches();
+    if (this.step === 'extraction' && this.extractScope === 'included') return researchText.triageNoIncluded(total);
+    if (this.step === 'extraction' && this.extractScope === 'non_excluded') return researchText.triageNoNonExcluded(total);
+    if (this.step === 'screening' && this.screenFilter !== 'all') return researchText.triageNoScreenFilter(total);
+    return researchText.triageNoMatches();
+  }
+  makeEmptyNode(total: number): HTMLElement {
+    const box = el('div', 'rt-empty'), acts = el('div', 'rt-empty-actions');
+    if (this.step === 'extraction' && !this.topicQuery.trim() && !this.tagFilter && this.cb.onGoScreening) acts.append(mkBtn('btn primary rt-go-screen-btn', researchText.triageGoScreening(), () => this.cb.onGoScreening!()));
+    acts.append(mkBtn('btn rt-show-all-btn', researchText.triageShowAll(), () => this.resetFilters()));
+    box.append(el('p', '', this.emptyMessage(total)), acts); return box;
+  }
+  resetFilters(): void { this.abort(); this.topicQuery = this.topicIn.value = this.tagFilter = this.tagSel.value = this.aiTopic = ''; this.topicScope = 'matches'; if (this.step === 'screening') this.screenFilter = 'all'; else this.extractScope = 'all'; this.pageLimit = LIBRARY_PAGE_SIZE; this.aiScores.clear(); this.cb.onChange(); }
+  saveState(): SavedTriageState { return { topicQuery: this.topicQuery, tagFilter: this.tagFilter, topicScope: this.topicScope, screenFilter: this.screenFilter, extractScope: this.extractScope }; }
+  restoreState(s?: SavedTriageState): void {
+    if (!s) return;
+    this.topicQuery = this.topicIn.value = s.topicQuery ?? ''; this.tagFilter = s.tagFilter ?? '';
+    this.topicScope = s.topicScope ?? 'matches';
+    this.screenFilter = s.screenFilter && SCREEN_FILTERS.includes(s.screenFilter) ? s.screenFilter : 'all';
+    this.extractScope = s.extractScope && EXTRACT_SCOPES.includes(s.extractScope) ? s.extractScope : 'included';
+  }
   syncTags(docs: readonly DocumentInfo[], topics: readonly TopicRecord[]): void {
     const sorted = [...collectLibraryTags(docs, topics)].sort((a, b) => (a.label ?? a.tag).localeCompare(b.label ?? b.tag));
     const match = this.tagFilter ? sorted.find(s => s.tag.toLocaleLowerCase() === this.tagFilter.toLocaleLowerCase()) : undefined;
@@ -76,7 +109,10 @@ export class ReviewTriageBar {
     this.tagSel.replaceChildren(new Option(researchText.triageTagAll(), ''), ...sorted.map(s => new Option(s.label ?? s.tag, s.tag)));
     this.tagSel.value = this.tagFilter;
   }
-  computeView(docs: readonly DocumentInfo[], step: ReviewTriageStep, isIncluded: (doc: DocumentInfo) => boolean, extraTextByDocId?: ReadonlyMap<string, string>): TriageViewResult {
+  computeView(
+    docs: readonly DocumentInfo[], step: ReviewTriageStep, table: ReviewTable,
+    cellsByDoc: ReadonlyMap<string, ReadonlyMap<string, ExtractionCell>>, extraTextByDocId?: ReadonlyMap<string, string>
+  ): TriageViewResult {
     this.step = step;
     const validIds = new Set(docs.map(d => d.id));
     for (const id of [...this.selectedIds]) if (!validIds.has(id)) this.selectedIds.delete(id);
@@ -94,12 +130,13 @@ export class ReviewTriageBar {
       this.rerankCandidateIds = (matchedCount ? this.matchedIds : ordered.map(d => d.id)).slice(0, 40);
       if (this.topicScope === 'matches') ordered = ordered.filter(d => (this.scores.get(d.id)?.score ?? 0) > 0);
     } else { this.matchedIds = []; this.rerankCandidateIds = []; }
-    const includedList = ordered.filter(isIncluded), filtered = step === 'extraction' && this.extractScope === 'included' ? includedList : ordered, page = slicePage(filtered, this.pageLimit);
+    const scope = resolveReviewScope(ordered, table, cellsByDoc, { screenFilter: this.screenFilter, extractScope: this.extractScope });
+    const filtered = (step === 'screening' ? scope.screeningDocs : scope.authorizedDocs).map(x => x.doc), page = slicePage(filtered, this.pageLimit);
     this.selectableMatchedIds = hasQuery ? filtered.filter(d => (this.scores.get(d.id)?.score ?? 0) > 0).map(d => d.id) : [];
     this.visibleOrder = page.items.map(d => d.id);
-    this.syncBarUi(docs.length, tagged.length, matchedCount, includedList.length, ordered.length, page.shown, filtered.length, page.hasMore, hasQuery);
+    this.syncBarUi(docs.length, tagged.length, matchedCount, scope.counts, page.shown, filtered.length, page.hasMore, hasQuery);
     this.syncSelectionUi();
-    return { pageItems: page.items, filtered, totalCount: docs.length, matchedCount, includedCount: includedList.length, hasQuery, hasMore: page.hasMore };
+    return { pageItems: page.items, filtered, scope, screenFilter: this.screenFilter, extractScope: this.extractScope, totalCount: docs.length, matchedCount, hasQuery, hasMore: page.hasMore };
   }
   makeRelevancePill(docId: string): HTMLElement | null {
     const entry = this.scores.get(docId); if (!entry) return null;
@@ -137,11 +174,20 @@ export class ReviewTriageBar {
     input.checked = this.visibleOrder.length > 0 && sel === this.visibleOrder.length;
     input.indeterminate = sel > 0 && sel < this.visibleOrder.length;
   }
-  private syncBarUi(total: number, tagged: number, matched: number, inc: number, extAll: number, shown: number, filtered: number, hasMore: boolean, hasQuery: boolean): void {
+  private syncBarUi(total: number, tagged: number, matched: number, counts: ReviewScopeCounts, shown: number, filtered: number, hasMore: boolean, hasQuery: boolean): void {
     this.topicSeg.hidden = !hasQuery; this.matchesBtn.textContent = researchText.triageMatches(matched); this.matchesBtn.setAttribute('aria-pressed', String(this.topicScope === 'matches'));
     this.allLibBtn.textContent = researchText.triageAllLibrary(tagged); this.allLibBtn.setAttribute('aria-pressed', String(this.topicScope === 'all'));
-    this.extractSeg.hidden = this.step !== 'extraction'; this.incOnlyBtn.textContent = researchText.triageIncludedToggle(inc); this.incOnlyBtn.setAttribute('aria-pressed', String(this.extractScope === 'included'));
-    this.extAllBtn.textContent = researchText.triageAllToggle(extAll); this.extAllBtn.setAttribute('aria-pressed', String(this.extractScope === 'all'));
+    this.screenSeg.hidden = this.step !== 'screening';
+    const scrLabels: Record<ReviewScreeningFilter, string> = {
+      all: researchText.triageAllToggle(counts.all), unscreened: researchText.triageUnscreenedToggle(counts.unscreened),
+      maybe: researchText.triageMaybeToggle(counts.maybe), yes: researchText.triageIncludedToggle(counts.yes), no: researchText.triageExcludedToggle(counts.no)
+    };
+    for (const [k, b] of this.screenBtns) { b.textContent = scrLabels[k]; b.setAttribute('aria-pressed', String(this.screenFilter === k)); }
+    this.extractSeg.hidden = this.step !== 'extraction';
+    const extLabels: Record<ReviewExtractScope, string> = {
+      included: researchText.triageIncludedToggle(counts.yes), non_excluded: researchText.triageNonExcludedToggle(counts.nonExcluded), all: researchText.triageAllToggle(counts.all)
+    };
+    for (const [k, b] of this.extractBtns) { b.textContent = extLabels[k]; b.setAttribute('aria-pressed', String(this.extractScope === k)); }
     this.rerankBtn.hidden = !hasQuery; this.rerankBtn.textContent = this.reranking ? researchText.triageReranking() : researchText.triageAiRerank(); this.rerankStopBtn.hidden = !this.reranking;
     this.includeTopBtn.hidden = this.step !== 'screening' || !hasQuery || matched === 0; this.includeTopBtn.textContent = matched > TOP_INCLUDE_CAP ? researchText.triageIncludeTop(TOP_INCLUDE_CAP) : researchText.triageIncludeMatches(matched);
     this.selMatchedBtn.hidden = !hasQuery || !this.selectableMatchedIds.length; this.selMatchedBtn.textContent = researchText.triageSelectMatched(this.selectableMatchedIds.length);
