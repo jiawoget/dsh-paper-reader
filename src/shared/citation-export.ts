@@ -1,8 +1,12 @@
 import type { DocumentInfo, ZoteroItem } from './types.js';
+import { hasIncompleteAuthors, normalizeInlineText, parseAuthors, resolveAuthors } from './citation-authors.js';
+
+export { hasIncompleteAuthors, parseAuthors };
 
 export interface CitationMetadata {
   title: string;
   authors?: string[];
+  incompleteAuthors?: boolean;
   venue?: string;
   year?: string;
   doi?: string;
@@ -22,8 +26,6 @@ const ARXIV_PATH_RE = new RegExp(`^\\/(?:abs|pdf|html|e-print|format)\\/(${ARXIV
 const ARXIV_DOI_RE = new RegExp(`^(?:https?:\\/\\/(?:dx\\.)?doi\\.org\\/|doi:\\s*)?10\\.48550\\/arxiv\\.(${ARXIV_ID_SOURCE})(?:v\\d+)?\\/?$`, 'i');
 const ARXIV_BARE_RE = new RegExp(`^(?:arxiv:\\s*)?(${ARXIV_ID_SOURCE})(?:v\\d+)?$`, 'i');
 const YEAR_RE = /(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/;
-const NAME_SUFFIX_RE = /^(?:jr\.?|sr\.?|ii|iii|iv|v|ph\.?d\.?|m\.?d\.?)$/i;
-const NOBILIARY_PARTICLE_RE = /^(?:van|von|de|del|della|di|da|du|la|le|der|den|ter|ten|dos|das)\b/i;
 const CONFERENCE_VENUE_RE = /\b(?:sosp|osdi|nsdi|sigcomm|sigmod|vldb|icml|neurips|nips|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|chi|uist|pldi|popl|icse|fse|ase|ccs|ndss|usenix|eurosys|asplos|isca|micro|hpca|sc|kdd|www|icde|pods|stoc|focs|soda|crypto|eurocrypt|proc(?:eedings)?|conf(?:erence)?|symp(?:osium)?|workshop|colloquium|congress)\b/i;
 const TITLE_STOPWORDS = new Set([
   'a', 'an', 'the', 'of', 'on', 'in', 'for', 'to', 'and', 'or', 'with',
@@ -84,7 +86,7 @@ const ZOTERO_RIS_TYPES: Record<string, string> = {
 function nonEmpty(value?: string | null): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
-  return trimmed && normalizeInline(trimmed) ? trimmed : undefined;
+  return trimmed && normalizeInlineText(trimmed) ? trimmed : undefined;
 }
 
 function cleanDoi(value?: string | null): string | undefined {
@@ -121,12 +123,8 @@ function fnv1aHex(seed: string): string {
   return hash.toString(16).padStart(8, '0');
 }
 
-function normalizeInline(value: string): string {
-  return value.replace(/[\r\n\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
 function escapeBibTeX(value: string): string {
-  return normalizeInline(value).replace(/[\\{}%&#_$~^]/g, ch => BIBTEX_ESCAPES[ch] ?? ch);
+  return normalizeInlineText(value).replace(/[\\{}%&#_$~^]/g, ch => BIBTEX_ESCAPES[ch] ?? ch);
 }
 
 function sanitizeBibTeXUrl(value: string): string {
@@ -142,57 +140,6 @@ function sanitizeBibTeXIdentifier(value: string): string {
   return value
     .replace(/[\r\n\t\u0000-\u001f\u007f\u0085\u2028\u2029{}\\]+/g, '')
     .trim();
-}
-
-function splitCommaAuthors(segment: string): string[] {
-  if (!segment.includes(',')) return [segment];
-  const parts = segment.split(/\s*,\s*/).map(part => part.trim()).filter(Boolean);
-  if (parts.length < 2) return parts;
-  if (parts.some(part => NAME_SUFFIX_RE.test(part))) return [segment];
-  if (NOBILIARY_PARTICLE_RE.test(parts[0])) return [segment];
-  const allMultiWord = parts.every(part => part.split(/\s+/).length >= 2);
-  return allMultiWord ? parts : [segment];
-}
-
-export function parseAuthors(raw?: string): string[] {
-  const cleaned = nonEmpty(raw)?.replace(/\s+/g, ' ');
-  if (!cleaned) return [];
-
-  let source = cleaned;
-  let trailingEtAl = false;
-  if (/,\s*et\s+al\.?$/i.test(source)) {
-    source = source.replace(/,\s*et\s+al\.?$/i, '').trim();
-    trailingEtAl = true;
-  }
-
-  let segments: string[];
-  if (source.includes(';')) {
-    segments = source.split(/\s*;\s*/);
-  } else if (source.includes('、')) {
-    segments = source.split(/\s*、\s*/);
-  } else {
-    segments = source
-      .split(/\s*,\s+and\s+|\s+and\s+|\s*,\s*&\s+|\s+&\s+/i)
-      .flatMap(segment => splitCommaAuthors(segment.trim()));
-  }
-
-  const authors: string[] = [];
-  for (const part of segments) {
-    const trimmed = part.trim().replace(/^,+|,+$/g, '').trim();
-    if (!trimmed) continue;
-    if (/^et\s+al\.?$/i.test(trimmed)) {
-      if (authors.length && !/\bet\s+al\.?$/i.test(authors[authors.length - 1])) {
-        authors[authors.length - 1] += ' et al.';
-      }
-      continue;
-    }
-    authors.push(trimmed);
-  }
-
-  if (trailingEtAl && authors.length && !/\bet\s+al\.?$/i.test(authors[authors.length - 1])) {
-    authors[authors.length - 1] += ' et al.';
-  }
-  return authors;
 }
 
 export function extractArxivId(url?: string, doi?: string): string | undefined {
@@ -240,8 +187,11 @@ export function extractYear(date?: string, venue?: string, createdAt?: string): 
 export function buildCitationMetadata(doc: DocumentInfo, zotero?: ZoteroItem | null): CitationMetadata {
   const isBook = Boolean(doc.book);
   const title = nonEmpty(zotero?.title) ?? nonEmpty(doc.paperTitle) ?? stripPdfExtension(doc.title) ?? 'Untitled';
+  const localAuthors = resolveAuthors(doc.authors, doc.authorList);
   const zoteroAuthors = parseAuthors(zotero?.creator);
-  const authors = zoteroAuthors.length ? zoteroAuthors : parseAuthors(doc.authors);
+  const authors = zoteroAuthors.length && (!localAuthors.length || !hasIncompleteAuthors(zoteroAuthors) || hasIncompleteAuthors(localAuthors))
+    ? zoteroAuthors : localAuthors;
+  const incompleteAuthors = hasIncompleteAuthors(authors);
   const venue = isBook ? undefined : nonEmpty(doc.venue);
   const publisher = nonEmpty(doc.publisher) ?? (isBook ? nonEmpty(doc.venue) : undefined);
   const year = extractYear(zotero?.date) ?? extractYear(doc.year, doc.venue);
@@ -255,6 +205,7 @@ export function buildCitationMetadata(doc: DocumentInfo, zotero?: ZoteroItem | n
   return {
     title,
     ...(authors.length ? { authors } : {}),
+    ...(incompleteAuthors ? { incompleteAuthors: true } : {}),
     ...(venue ? { venue } : {}),
     ...(year ? { year } : {}),
     ...(doi ? { doi } : {}),
@@ -305,7 +256,7 @@ function resolveBibTeXType(meta: CitationMetadata): string {
 function formatBibTeXAuthors(authors?: string[]): string | undefined {
   if (!authors?.length) return undefined;
   const formatted = authors
-    .map(author => normalizeInline(author ?? ''))
+    .map(author => normalizeInlineText(author ?? ''))
     .filter(Boolean)
     .map(author => {
       if (/\s+et\s+al\.?$/i.test(author)) {
@@ -385,11 +336,11 @@ export function formatRIS(meta: CitationMetadata): string {
   const type = resolveRISType(meta);
   const lines: string[] = [
     `TY  - ${type}`,
-    `TI  - ${normalizeInline(meta.title ?? '') || 'Untitled'}`
+    `TI  - ${normalizeInlineText(meta.title ?? '') || 'Untitled'}`
   ];
 
   for (const author of meta.authors ?? []) {
-    const value = normalizeInline(author);
+    const value = normalizeInlineText(author);
     if (value) lines.push(`AU  - ${value}`);
   }
 
@@ -398,37 +349,37 @@ export function formatRIS(meta: CitationMetadata): string {
 
   const venue = nonEmpty(meta.venue);
   if (venue) {
-    const cleanVenue = normalizeInline(venue);
+    const cleanVenue = normalizeInlineText(venue);
     if (cleanVenue) lines.push(`${type === 'JOUR' ? 'JO' : 'T2'}  - ${cleanVenue}`);
   }
 
   const publisher = nonEmpty(meta.publisher);
   if (publisher) {
-    const cleanPublisher = normalizeInline(publisher);
+    const cleanPublisher = normalizeInlineText(publisher);
     if (cleanPublisher) lines.push(`PB  - ${cleanPublisher}`);
   }
 
   const doi = cleanDoi(meta.doi);
   if (doi) {
-    const cleanDoiValue = normalizeInline(doi);
+    const cleanDoiValue = normalizeInlineText(doi);
     if (cleanDoiValue) lines.push(`DO  - ${cleanDoiValue}`);
   }
 
   const url = nonEmpty(meta.url);
   if (url) {
-    const cleanUrl = normalizeInline(url);
+    const cleanUrl = normalizeInlineText(url);
     if (cleanUrl) lines.push(`UR  - ${cleanUrl}`);
   }
 
   const arxivId = nonEmpty(meta.arxivId) ?? extractArxivId(meta.url, meta.doi);
   if (arxivId) {
-    const cleanArxiv = normalizeInline(arxivId);
+    const cleanArxiv = normalizeInlineText(arxivId);
     if (cleanArxiv) lines.push(`N1  - arXiv:${cleanArxiv}`);
   }
 
   const abstract = nonEmpty(meta.abstract);
   if (abstract) {
-    const cleanAbstract = normalizeInline(abstract);
+    const cleanAbstract = normalizeInlineText(abstract);
     if (cleanAbstract) lines.push(`AB  - ${cleanAbstract}`);
   }
 

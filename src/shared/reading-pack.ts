@@ -162,6 +162,7 @@ export function formatYamlFrontmatter(doc: DocumentInfo, zotero?: ReadingPackZot
   const push = (key: string, value?: string) => { const text = value ? yamlInline(value) : ''; if (text) lines.push(key + ': ' + yamlQuoted(text)); };
   const authors = (meta.authors ?? []).map(yamlInline).filter(Boolean);
   if (authors.length) lines.push('authors:', ...authors.map(author => '  - ' + yamlQuoted(author)));
+  if (meta.incompleteAuthors) lines.push('authors_incomplete: true');
   if (meta.year && /^\d{4}$/.test(meta.year)) lines.push('year: ' + meta.year);
   push('venue', meta.venue ?? meta.publisher);
   push('doi', meta.doi);
@@ -211,6 +212,9 @@ export function formatReadingPackMarkdown(doc: DocumentInfo, notes: ReadingPackN
     sectionTitle: doc.book ? page => doc.book?.sections[page - 1]?.title : undefined,
     isWeb: doc.kind === 'web' && !doc.book
   });
-  return [formatYamlFrontmatter(doc, zotero), '# ' + heading(meta.title), notesSection, highlightsSection, formatVocabularySection(vocabulary)]
+  const authorNotice = meta.incompleteAuthors
+    ? '> Incomplete author metadata: source record stores shorthand authors; verify the full author list before citing.'
+    : '';
+  return [formatYamlFrontmatter(doc, zotero), '# ' + heading(meta.title), authorNotice, notesSection, highlightsSection, formatVocabularySection(vocabulary)]
     .filter(Boolean).join('\n\n') + '\n';
 }

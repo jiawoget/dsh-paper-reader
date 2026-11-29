@@ -51,7 +51,8 @@
 .ref-meta-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 8px; }
 .ref-meta-head h1 { margin: 0; min-width: 0; flex: 1 1 180px; }
 .ref-meta-head .text-btn { flex: none; margin-top: 2px; font-size: 12px; }
-.ref-byline { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+.ref-byline { margin: 4px 0 8px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.citation-export-warning { margin: 8px 0 0; color: var(--warn); font-size: 12px; line-height: 1.45; }
 .ref-meta-form { display: grid; gap: 8px; margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-sunken); }
 .ref-meta-form .field { margin: 0; }
 .ref-meta-form .field span { font-size: 12px; color: var(--muted); }

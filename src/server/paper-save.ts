@@ -41,7 +41,8 @@ function arxivVersionSuffix(paper: GraphPaper): string {
 export async function saveGraphPaper(input: SaveGraphPaperInput, deps: SaveGraphPaperDeps): Promise<SaveGraphPaperResult> {
   const { paper } = input, mode: SavePaperMode = input.mode ?? 'auto';
   const title = single(paper.title, 'paper title', 250, true), topicTag = input.topicTag ? single(input.topicTag, 'topic tag', 40) : '', doi = cleanDoi(paper.doi);
-  const meta: DocMetadata = { paperTitle: title, authors: paper.authors.filter(Boolean).join('; ') || undefined, venue: paper.venue, year: paper.year ? String(paper.year) : undefined, doi, abstract: paper.abstract };
+  const authorList = paper.authors.map(a => a.trim()).filter(Boolean);
+  const meta: DocMetadata = { paperTitle: title, authors: authorList.join('; ') || undefined, ...(authorList.length ? { authorList } : {}), venue: paper.venue, year: paper.year ? String(paper.year) : undefined, doi, abstract: paper.abstract };
   const applyTag = (doc: DocumentInfo): DocumentInfo => {
     const prev = deps.store.listDocMeta(doc.id).get(doc.id);
     return !topicTag ? (prev ? { ...doc, meta: prev } : doc) : { ...doc, meta: deps.store.updateDocTriage({ docId: doc.id, tags: [...new Set([...(prev?.tags ?? []), topicTag])].slice(0, 50) }) };

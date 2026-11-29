@@ -1,3 +1,4 @@
+import { formatCompactAuthors } from '../../shared/citation-authors.js';
 import { computeScreeningStatus, type ExtractionCell, type ReviewBatchResult, type ReviewDecision, type ReviewExportFormat, type ReviewExtractMode, type ReviewTable } from '../../shared/review-types.js';
 import type { DocumentInfo, TopicRecord } from '../../shared/types.js';
 import { api, apiStream, downloadFile, el, icon, message, readerLabel as t, toast } from '../ui.js';
@@ -64,7 +65,7 @@ export function createReviewTableView(): ResearchViewModule {
     selected = null; selectedPaperId = docId; inspector.showPaper(doc, docs, topics); syncSplitAttr(); syncGridSelection();
   };
   const paperBtn = (doc: DocumentInfo) => {
-    const btn = el('button', 'rt-paper-btn'), m = [doc.authors, doc.year].filter(Boolean).join(' · ');
+    const btn = el('button', 'rt-paper-btn'), m = [formatCompactAuthors(doc.authors, doc.authorList), doc.year].filter(Boolean).join(' · ');
     btn.type = 'button'; btn.dataset.docId = doc.id; btn.title = researchText.paperSummary(); btn.setAttribute('aria-pressed', String(selectedPaperId === doc.id));
     btn.append(el('span', 'rt-paper-title', doc.paperTitle || doc.title), ...(m ? [el('span', 'rt-paper-meta', m)] : []));
     btn.addEventListener('click', () => openPaperDrawer(doc.id)); return btn;

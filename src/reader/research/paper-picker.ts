@@ -1,3 +1,4 @@
+import { formatCompactAuthors } from '../../shared/citation-authors.js';
 import { extractArxivId } from '../../shared/citation-export.js';
 import type { DocumentInfo, GraphPaper } from '../../shared/types.js';
 import { el } from '../ui.js';
@@ -18,12 +19,6 @@ interface PaperPickerOptions {
   externalSearch?: (query: string, signal: AbortSignal) => Promise<PaperPickerExternalResult>;
   onClose?: (refocus: boolean) => void;
 }
-
-const shortAuthors = (raw?: string): string => {
-  const s = (raw ?? '').trim(), parts = s ? (s.includes(';') ? s.split(';') : s.split(',')).map(p => p.trim()).filter(Boolean) : [];
-  const first = parts[0] ?? s, head = first.length > 36 ? first.slice(0, 35) + '…' : first;
-  return parts.length > 1 ? `${head} et al.` : head;
-};
 
 export function filterLibraryPapers(
   docs: readonly DocumentInfo[], query: string, cap = PAPER_PICKER_VISIBLE_CAP
@@ -115,7 +110,7 @@ export class PaperPicker {
     this.listEl.replaceChildren(); this.optionBtns = [];
     const optCls = this.opts.optionClass ?? 'pp-opt';
     for (const d of items) {
-      const full = d.paperTitle || d.title, meta = [shortAuthors(d.authors), d.year ?? ''].filter(Boolean).join(' · ');
+      const full = d.paperTitle || d.title, meta = [formatCompactAuthors(d.authors, d.authorList) ?? '', d.year ?? ''].filter(Boolean).join(' · ');
       const opt = mkBtn(`${optCls}${d.id === selected ? ' is-active' : ''}`, '', () => this.opts.onSelectDoc(d));
       opt.setAttribute('role', 'option'); opt.setAttribute('aria-selected', String(d.id === selected)); opt.dataset.docId = d.id;
       opt.append(el('span', `${optCls}-title`, full), ...(meta ? [el('span', `${optCls}-meta`, meta)] : []));

@@ -18,8 +18,9 @@ import { publicResource } from './public-resource.js';
 
 export const PDF_LIMIT = 80 * 1024 * 1024;
 const sampleDigest = '55b3b324d779a67c59dac2519445e3b07c14e6ff5c656fadb47a3d7b5997469e';
+const sampleAuthors = ['Woosuk Kwon', 'Zhuohan Li', 'Siyuan Zhuang', 'Ying Sheng', 'Lianmin Zheng', 'Cody Hao Yu', 'Joseph E. Gonzalez', 'Hao Zhang', 'Ion Stoica'];
 export const sample: DocumentInfo = {
-  id: 'pagedattention', kind: 'pdf', title: 'PagedAttention.pdf', authors: 'Kwon et al.', venue: 'SOSP 2023',
+  id: 'pagedattention', kind: 'pdf', title: 'PagedAttention.pdf', authors: sampleAuthors.join(', '), authorList: sampleAuthors, venue: 'SOSP 2023',
   paperTitle: 'Efficient Memory Management for Large Language Model Serving with PagedAttention',
   url: 'https://arxiv.org/abs/2309.06180', doi: '10.1145/3600006.3613165', defaultPage: 6
 };

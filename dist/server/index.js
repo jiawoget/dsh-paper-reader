@@ -9,6 +9,76 @@ import { existsSync as existsSync4 } from "node:fs";
 import path8 from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
+// src/shared/citation-authors.ts
+var NAME_SUFFIX_RE = /^(?:jr\.?|sr\.?|ii|iii|iv|v|ph\.?d\.?|m\.?d\.?)$/i;
+var NOBILIARY_PARTICLE_RE = /^(?:van|von|de|del|della|di|da|du|la|le|der|den|ter|ten|dos|das)\b/i;
+var INCOMPLETE_ET_AL_RE = /\bet\s+al\.?(?=$|[\s,;)\\\]])/i;
+var INCOMPLETE_AND_OTHERS_RE = /(?:^|[\s,;])and\s+others(?=$|[\s,;.)\]])/i;
+var OTHERS_ONLY_RE = /^others\.?$/i;
+var CJK_ET_AL_RE = /(?:^|[\s,，、;；]|[\u4e00-\u9fff]{2,})等人?$/;
+function normalizeInlineText(value) {
+  return value.replace(/[\r\n\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function splitCommaAuthors(segment) {
+  if (!segment.includes(",")) return [segment];
+  const parts = segment.split(/\s*,\s*/).map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return parts;
+  if (parts.some((part) => NAME_SUFFIX_RE.test(part))) return [segment];
+  if (NOBILIARY_PARTICLE_RE.test(parts[0])) return [segment];
+  const allMultiWord = parts.every((part) => part.split(/\s+/).length >= 2);
+  return allMultiWord ? parts : [segment];
+}
+function parseAuthors(raw) {
+  const cleaned = typeof raw === "string" ? normalizeInlineText(raw) : "";
+  if (!cleaned) return [];
+  let source2 = cleaned;
+  let trailingEtAl = false;
+  if (/,\s*et\s+al\.?$/i.test(source2)) {
+    source2 = source2.replace(/,\s*et\s+al\.?$/i, "").trim();
+    trailingEtAl = true;
+  }
+  let segments;
+  if (source2.includes(";")) {
+    segments = source2.split(/\s*;\s*/);
+  } else if (source2.includes("\u3001")) {
+    segments = source2.split(/\s*、\s*/);
+  } else {
+    segments = source2.split(/\s*,\s+and\s+|\s+and\s+|\s*,\s*&\s+|\s+&\s+/i).flatMap((segment) => splitCommaAuthors(segment.trim()));
+  }
+  const authors = [];
+  for (const part of segments) {
+    const trimmed = part.trim().replace(/^,+|,+$/g, "").trim();
+    if (!trimmed) continue;
+    if (/^et\s+al\.?$/i.test(trimmed)) {
+      if (authors.length && !/\bet\s+al\.?$/i.test(authors[authors.length - 1])) {
+        authors[authors.length - 1] += " et al.";
+      }
+      continue;
+    }
+    authors.push(trimmed);
+  }
+  if (trailingEtAl && authors.length && !/\bet\s+al\.?$/i.test(authors[authors.length - 1])) {
+    authors[authors.length - 1] += " et al.";
+  }
+  return authors;
+}
+function resolveAuthors(authors, authorList) {
+  if (authorList?.length) {
+    const cleaned = authorList.map((author) => normalizeInlineText(author ?? "")).filter(Boolean);
+    if (cleaned.length) return cleaned;
+  }
+  return parseAuthors(authors);
+}
+function hasIncompleteAuthors(authors) {
+  if (!authors) return false;
+  const items = typeof authors === "string" ? [authors] : authors;
+  return items.some((raw) => {
+    const text2 = normalizeInlineText(raw ?? "");
+    if (!text2) return false;
+    return INCOMPLETE_ET_AL_RE.test(text2) || INCOMPLETE_AND_OTHERS_RE.test(text2) || OTHERS_ONLY_RE.test(text2) || CJK_ET_AL_RE.test(text2);
+  });
+}
+
 // src/shared/citation-export.ts
 var ARXIV_NEW = "\\d{4}\\.\\d{4,5}";
 var ARXIV_OLD = "[a-z-]+(?:\\.[a-z]{2})?\\/\\d{7}";
@@ -17,8 +87,6 @@ var ARXIV_PATH_RE = new RegExp(`^\\/(?:abs|pdf|html|e-print|format)\\/(${ARXIV_I
 var ARXIV_DOI_RE = new RegExp(`^(?:https?:\\/\\/(?:dx\\.)?doi\\.org\\/|doi:\\s*)?10\\.48550\\/arxiv\\.(${ARXIV_ID_SOURCE})(?:v\\d+)?\\/?$`, "i");
 var ARXIV_BARE_RE = new RegExp(`^(?:arxiv:\\s*)?(${ARXIV_ID_SOURCE})(?:v\\d+)?$`, "i");
 var YEAR_RE = /(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/;
-var NAME_SUFFIX_RE = /^(?:jr\.?|sr\.?|ii|iii|iv|v|ph\.?d\.?|m\.?d\.?)$/i;
-var NOBILIARY_PARTICLE_RE = /^(?:van|von|de|del|della|di|da|du|la|le|der|den|ter|ten|dos|das)\b/i;
 var CONFERENCE_VENUE_RE = /\b(?:sosp|osdi|nsdi|sigcomm|sigmod|vldb|icml|neurips|nips|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|chi|uist|pldi|popl|icse|fse|ase|ccs|ndss|usenix|eurosys|asplos|isca|micro|hpca|sc|kdd|www|icde|pods|stoc|focs|soda|crypto|eurocrypt|proc(?:eedings)?|conf(?:erence)?|symp(?:osium)?|workshop|colloquium|congress)\b/i;
 var TITLE_STOPWORDS = /* @__PURE__ */ new Set([
   "a",
@@ -105,7 +173,7 @@ var ZOTERO_RIS_TYPES = {
 function nonEmpty(value) {
   if (typeof value !== "string") return void 0;
   const trimmed = value.trim();
-  return trimmed && normalizeInline(trimmed) ? trimmed : void 0;
+  return trimmed && normalizeInlineText(trimmed) ? trimmed : void 0;
 }
 function cleanDoi(value) {
   const raw = nonEmpty(value);
@@ -130,60 +198,14 @@ function fnv1aHex(seed) {
   }
   return hash3.toString(16).padStart(8, "0");
 }
-function normalizeInline(value) {
-  return value.replace(/[\r\n\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
-}
 function escapeBibTeX(value) {
-  return normalizeInline(value).replace(/[\\{}%&#_$~^]/g, (ch) => BIBTEX_ESCAPES[ch] ?? ch);
+  return normalizeInlineText(value).replace(/[\\{}%&#_$~^]/g, (ch) => BIBTEX_ESCAPES[ch] ?? ch);
 }
 function sanitizeBibTeXUrl(value) {
   return value.replace(/[\r\n\t\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, "").trim().replace(/\\/g, "%5C").replace(/\{/g, "%7B").replace(/\}/g, "%7D");
 }
 function sanitizeBibTeXIdentifier(value) {
   return value.replace(/[\r\n\t\u0000-\u001f\u007f\u0085\u2028\u2029{}\\]+/g, "").trim();
-}
-function splitCommaAuthors(segment) {
-  if (!segment.includes(",")) return [segment];
-  const parts = segment.split(/\s*,\s*/).map((part) => part.trim()).filter(Boolean);
-  if (parts.length < 2) return parts;
-  if (parts.some((part) => NAME_SUFFIX_RE.test(part))) return [segment];
-  if (NOBILIARY_PARTICLE_RE.test(parts[0])) return [segment];
-  const allMultiWord = parts.every((part) => part.split(/\s+/).length >= 2);
-  return allMultiWord ? parts : [segment];
-}
-function parseAuthors(raw) {
-  const cleaned = nonEmpty(raw)?.replace(/\s+/g, " ");
-  if (!cleaned) return [];
-  let source2 = cleaned;
-  let trailingEtAl = false;
-  if (/,\s*et\s+al\.?$/i.test(source2)) {
-    source2 = source2.replace(/,\s*et\s+al\.?$/i, "").trim();
-    trailingEtAl = true;
-  }
-  let segments;
-  if (source2.includes(";")) {
-    segments = source2.split(/\s*;\s*/);
-  } else if (source2.includes("\u3001")) {
-    segments = source2.split(/\s*、\s*/);
-  } else {
-    segments = source2.split(/\s*,\s+and\s+|\s+and\s+|\s*,\s*&\s+|\s+&\s+/i).flatMap((segment) => splitCommaAuthors(segment.trim()));
-  }
-  const authors = [];
-  for (const part of segments) {
-    const trimmed = part.trim().replace(/^,+|,+$/g, "").trim();
-    if (!trimmed) continue;
-    if (/^et\s+al\.?$/i.test(trimmed)) {
-      if (authors.length && !/\bet\s+al\.?$/i.test(authors[authors.length - 1])) {
-        authors[authors.length - 1] += " et al.";
-      }
-      continue;
-    }
-    authors.push(trimmed);
-  }
-  if (trailingEtAl && authors.length && !/\bet\s+al\.?$/i.test(authors[authors.length - 1])) {
-    authors[authors.length - 1] += " et al.";
-  }
-  return authors;
 }
 function extractArxivId(url, doi) {
   const rawUrl = nonEmpty(url);
@@ -227,8 +249,10 @@ function extractYear(date, venue, createdAt) {
 function buildCitationMetadata(doc, zotero) {
   const isBook = Boolean(doc.book);
   const title = nonEmpty(zotero?.title) ?? nonEmpty(doc.paperTitle) ?? stripPdfExtension(doc.title) ?? "Untitled";
+  const localAuthors = resolveAuthors(doc.authors, doc.authorList);
   const zoteroAuthors = parseAuthors(zotero?.creator);
-  const authors = zoteroAuthors.length ? zoteroAuthors : parseAuthors(doc.authors);
+  const authors = zoteroAuthors.length && (!localAuthors.length || !hasIncompleteAuthors(zoteroAuthors) || hasIncompleteAuthors(localAuthors)) ? zoteroAuthors : localAuthors;
+  const incompleteAuthors = hasIncompleteAuthors(authors);
   const venue = isBook ? void 0 : nonEmpty(doc.venue);
   const publisher = nonEmpty(doc.publisher) ?? (isBook ? nonEmpty(doc.venue) : void 0);
   const year = extractYear(zotero?.date) ?? extractYear(doc.year, doc.venue);
@@ -241,6 +265,7 @@ function buildCitationMetadata(doc, zotero) {
   return {
     title,
     ...authors.length ? { authors } : {},
+    ...incompleteAuthors ? { incompleteAuthors: true } : {},
     ...venue ? { venue } : {},
     ...year ? { year } : {},
     ...doi ? { doi } : {},
@@ -282,7 +307,7 @@ function resolveBibTeXType(meta) {
 }
 function formatBibTeXAuthors(authors) {
   if (!authors?.length) return void 0;
-  const formatted = authors.map((author) => normalizeInline(author ?? "")).filter(Boolean).map((author) => {
+  const formatted = authors.map((author) => normalizeInlineText(author ?? "")).filter(Boolean).map((author) => {
     if (/\s+et\s+al\.?$/i.test(author)) {
       const base = author.replace(/\s+et\s+al\.?$/i, "").trim();
       return base ? `${escapeBibTeX(base)} and others` : "others";
@@ -345,42 +370,42 @@ function formatRIS(meta) {
   const type = resolveRISType(meta);
   const lines = [
     `TY  - ${type}`,
-    `TI  - ${normalizeInline(meta.title ?? "") || "Untitled"}`
+    `TI  - ${normalizeInlineText(meta.title ?? "") || "Untitled"}`
   ];
   for (const author of meta.authors ?? []) {
-    const value = normalizeInline(author);
+    const value = normalizeInlineText(author);
     if (value) lines.push(`AU  - ${value}`);
   }
   const year = extractYear(meta.year);
   if (year) lines.push(`PY  - ${year}`);
   const venue = nonEmpty(meta.venue);
   if (venue) {
-    const cleanVenue = normalizeInline(venue);
+    const cleanVenue = normalizeInlineText(venue);
     if (cleanVenue) lines.push(`${type === "JOUR" ? "JO" : "T2"}  - ${cleanVenue}`);
   }
   const publisher = nonEmpty(meta.publisher);
   if (publisher) {
-    const cleanPublisher = normalizeInline(publisher);
+    const cleanPublisher = normalizeInlineText(publisher);
     if (cleanPublisher) lines.push(`PB  - ${cleanPublisher}`);
   }
   const doi = cleanDoi(meta.doi);
   if (doi) {
-    const cleanDoiValue = normalizeInline(doi);
+    const cleanDoiValue = normalizeInlineText(doi);
     if (cleanDoiValue) lines.push(`DO  - ${cleanDoiValue}`);
   }
   const url = nonEmpty(meta.url);
   if (url) {
-    const cleanUrl = normalizeInline(url);
+    const cleanUrl = normalizeInlineText(url);
     if (cleanUrl) lines.push(`UR  - ${cleanUrl}`);
   }
   const arxivId = nonEmpty(meta.arxivId) ?? extractArxivId(meta.url, meta.doi);
   if (arxivId) {
-    const cleanArxiv = normalizeInline(arxivId);
+    const cleanArxiv = normalizeInlineText(arxivId);
     if (cleanArxiv) lines.push(`N1  - arXiv:${cleanArxiv}`);
   }
   const abstract = nonEmpty(meta.abstract);
   if (abstract) {
-    const cleanAbstract = normalizeInline(abstract);
+    const cleanAbstract = normalizeInlineText(abstract);
     if (cleanAbstract) lines.push(`AB  - ${cleanAbstract}`);
   }
   lines.push("ER  - ");
@@ -2139,6 +2164,11 @@ function optionalDoi(value) {
   }
   return DOI_RE2.test(decoded) && !/\\/.test(decoded) && !/(?:^|\/)\.\.(?:\/|$)/.test(decoded) ? decoded : void 0;
 }
+function optionalAuthorList(value) {
+  if (!Array.isArray(value)) return void 0;
+  const list = value.slice(0, 200).map((a) => optionalText(a, 250)).filter((a) => Boolean(a));
+  return list.length ? list : void 0;
+}
 function sanitizeDocMeta(input) {
   const out = {};
   const entries = [
@@ -2151,12 +2181,18 @@ function sanitizeDocMeta(input) {
     ["abstract", optionalText(input.abstract, 8e3, true)]
   ];
   for (const [k, v] of entries) if (v) out[k] = v;
+  const authorList = optionalAuthorList(input.authorList);
+  if (authorList) {
+    out.authorList = authorList;
+    if (!out.authors) out.authors = authorList.join("; ").slice(0, 2e3);
+  }
   return out;
 }
 function missingDocMeta(existing, incoming) {
   const patch = {};
   if (incoming) {
     for (const k of META_KEYS) if (!existing[k] && incoming[k]) patch[k] = incoming[k];
+    if (!existing.authors && !existing.authorList && incoming.authorList?.length) patch.authorList = incoming.authorList;
   }
   return patch;
 }
@@ -2172,9 +2208,14 @@ function applyMetaPatch(saved, input) {
   if (input.authors !== void 0) {
     if (Array.isArray(input.authors)) {
       if (input.authors.length > 200 || !input.authors.every((a) => typeof a === "string")) bad("Invalid authors format.");
-      assign("authors", input.authors.map((a) => optionalText(a, 250)).filter(Boolean).join("; ").slice(0, 2e3) || void 0);
-    } else if (typeof input.authors === "string") assign("authors", optionalText(input.authors, 2e3));
-    else bad("Invalid authors format.");
+      const list = optionalAuthorList(input.authors);
+      assign("authors", list ? list.join("; ").slice(0, 2e3) : void 0);
+      if (list) saved.authorList = list;
+      else delete saved.authorList;
+    } else if (typeof input.authors === "string") {
+      assign("authors", optionalText(input.authors, 2e3));
+      delete saved.authorList;
+    } else bad("Invalid authors format.");
   }
   if (input.year !== void 0) {
     if (typeof input.year !== "string") bad("Enter a valid 4-digit year.");
@@ -2851,11 +2892,13 @@ async function publicResource(raw, kind, options) {
 // src/server/library.ts
 var PDF_LIMIT = 80 * 1024 * 1024;
 var sampleDigest = "55b3b324d779a67c59dac2519445e3b07c14e6ff5c656fadb47a3d7b5997469e";
+var sampleAuthors = ["Woosuk Kwon", "Zhuohan Li", "Siyuan Zhuang", "Ying Sheng", "Lianmin Zheng", "Cody Hao Yu", "Joseph E. Gonzalez", "Hao Zhang", "Ion Stoica"];
 var sample = {
   id: "pagedattention",
   kind: "pdf",
   title: "PagedAttention.pdf",
-  authors: "Kwon et al.",
+  authors: sampleAuthors.join(", "),
+  authorList: sampleAuthors,
   venue: "SOSP 2023",
   paperTitle: "Efficient Memory Management for Large Language Model Serving with PagedAttention",
   url: "https://arxiv.org/abs/2309.06180",
@@ -6422,6 +6465,7 @@ var pickMeta = ({ paperTitle, authors, venue, year, doi, publisher, abstract }) 
 var mergeMeta = (p, f, doi) => ({
   paperTitle: p.paperTitle ?? f.paperTitle,
   authors: p.authors ?? f.authors,
+  authorList: p.authors || p.authorList ? p.authorList : f.authorList,
   venue: p.venue ?? f.venue,
   year: p.year ?? f.year,
   doi: p.doi ?? f.doi ?? doi,
@@ -7396,7 +7440,8 @@ function arxivVersionSuffix(paper) {
 async function saveGraphPaper(input, deps) {
   const { paper } = input, mode = input.mode ?? "auto";
   const title = single(paper.title, "paper title", 250, true), topicTag = input.topicTag ? single(input.topicTag, "topic tag", 40) : "", doi = cleanDoi2(paper.doi);
-  const meta = { paperTitle: title, authors: paper.authors.filter(Boolean).join("; ") || void 0, venue: paper.venue, year: paper.year ? String(paper.year) : void 0, doi, abstract: paper.abstract };
+  const authorList = paper.authors.map((a) => a.trim()).filter(Boolean);
+  const meta = { paperTitle: title, authors: authorList.join("; ") || void 0, ...authorList.length ? { authorList } : {}, venue: paper.venue, year: paper.year ? String(paper.year) : void 0, doi, abstract: paper.abstract };
   const applyTag = (doc) => {
     const prev = deps.store.listDocMeta(doc.id).get(doc.id);
     return !topicTag ? prev ? { ...doc, meta: prev } : doc : { ...doc, meta: deps.store.updateDocTriage({ docId: doc.id, tags: [.../* @__PURE__ */ new Set([...prev?.tags ?? [], topicTag])].slice(0, 50) }) };
@@ -8436,6 +8481,7 @@ function formatYamlFrontmatter(doc, zotero) {
   };
   const authors = (meta.authors ?? []).map(yamlInline).filter(Boolean);
   if (authors.length) lines.push("authors:", ...authors.map((author) => "  - " + yamlQuoted(author)));
+  if (meta.incompleteAuthors) lines.push("authors_incomplete: true");
   if (meta.year && /^\d{4}$/.test(meta.year)) lines.push("year: " + meta.year);
   push("venue", meta.venue ?? meta.publisher);
   push("doi", meta.doi);
@@ -10095,7 +10141,8 @@ function createServices({ root, ctx, fetchImpl = globalThis.fetch, openObsidian 
         const full = d.id === "pagedattention" ? d : await documents.get(d.id).catch(() => d), meta = metas.get(full.id);
         return meta ? { ...full, meta } : full;
       }));
-      return { format, filename: `paper-reader-library.${format === "bibtex" ? "bib" : format}`, content: exportBulkRefs(fullDocs, format), count: fullDocs.length };
+      const incompleteAuthorIds = fullDocs.filter((d) => buildCitationMetadata(d).incompleteAuthors).map((d) => d.id);
+      return { format, filename: `paper-reader-library.${format === "bibtex" ? "bib" : format}`, content: exportBulkRefs(fullDocs, format), count: fullDocs.length, ...incompleteAuthorIds.length ? { incompleteAuthorIds } : {} };
     },
     "library.progress.save": (input) => withDoc(input.docId, () => ({ meta: database.saveDocProgress(input) })),
     "library.triage": (input) => withDoc(input.docId, () => ({ meta: database.updateDocTriage(input) })),
