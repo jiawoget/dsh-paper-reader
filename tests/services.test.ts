@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { extractAbstractFromText } from '../src/server/doc-abstract.js';
 import { createServices, type ServiceOptions } from '../src/server/services.js';
 import { Library } from '../src/server/library.js';
 
@@ -364,4 +365,47 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
   assert.equal((await act('library.search', { query: 'sparse attention' })).hits.some(h => h.kind === 'mark' && h.id === liveId && h.quote === 'sparse attention'), true);
   assert.equal((await act('library.search', { query: 'tombstone-secret' })).hits.length, 0);
   for (const jsonKey of ['yellow', 'quote']) assert.equal((await act('library.search', { query: jsonKey })).hits.some(h => h.kind === 'mark'), false);
+});
+
+test('library.abstract resolves metadata, extracts PagedAttention and web abstracts, persists metadata, and returns none when absent', async t => {
+  assert.equal(extractAbstractFromText('Title\nAbstract—We design a sparse KV cache kernel for long-context inference.\nIndex Terms—Attention, GPU'), 'We design a sparse KV cache kernel for long-context inference.');
+  assert.equal(extractAbstractFromText('论文标题\n摘要：本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。\n关键词：大语言模型'), '本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。');
+  assert.equal(extractAbstractFromText('摘要\n本文研究了大模型长上下文推理的显存调度问题并给出分页算法。\n1 引言\n正文内容。'), '本文研究了大模型长上下文推理的显存调度问题并给出分页算法。');
+  assert.equal(extractAbstractFromText('摘 要\n本研究针对键值缓存碎片化提出轻量级页表管理方案。\n一、绪论\n背景介绍。'), '本研究针对键值缓存碎片化提出轻量级页表管理方案。');
+  assert.equal(extractAbstractFromText('Abstract\n1 Introduction\nAbstract\nReal abstract paragraph after a table of contents header.\n1 Introduction\nBody.'), 'Real abstract paragraph after a table of contents header.');
+  assert.equal(extractAbstractFromText('Abstract algebra studies groups, rings, and fields in mathematics.'), null);
+
+  const { act } = await setup(t);
+  assert.equal((await act('library.list')).docs.find(d => d.id === 'pagedattention')?.abstract, undefined);
+
+  const sampleAbs = await act('library.abstract', { docId: 'pagedattention' });
+  assert.equal(sampleAbs.docId, 'pagedattention');
+  assert.equal(sampleAbs.source, 'page_text');
+  assert.ok(sampleAbs.abstract?.startsWith('High throughput serving of large language models (LLMs)'));
+  assert.ok(sampleAbs.abstract?.includes('PagedAttention') && sampleAbs.abstract?.includes('vLLM') && !sampleAbs.abstract?.includes('1 Introduction'));
+
+  await act('pages.index', { docId: 'pagedattention' });
+  assert.deepEqual(await act('library.abstract', { docId: 'pagedattention' }), sampleAbs);
+
+  const metaDoc = (await act('library.createAbstract', { title: 'Saved Metadata Paper', abstract: 'Authoritative abstract saved directly in metadata.' })).doc;
+  assert.equal((await act('library.list')).docs.find(d => d.id === metaDoc.id)?.abstract, undefined);
+  assert.deepEqual(await act('library.abstract', { docId: metaDoc.id }), { docId: metaDoc.id, abstract: 'Authoritative abstract saved directly in metadata.', source: 'metadata' });
+
+  const webWithAbs = (await act('web.import', {
+    title: 'Web Preprint With Abstract', url: 'https://example.org/preprint-abs',
+    paragraphs: ['Web Preprint With Abstract', 'Abstract', 'We present a unified benchmark for retrieval augmented generation across long papers.', '1 Introduction', 'Body text.']
+  })).doc;
+  const firstWeb = await act('library.abstract', { docId: webWithAbs.id });
+  assert.deepEqual(firstWeb, { docId: webWithAbs.id, abstract: 'We present a unified benchmark for retrieval augmented generation across long papers.', source: 'page_text' });
+  assert.equal((await act('library.abstract', { docId: webWithAbs.id })).source, 'metadata');
+  assert.equal((await act('library.get', { id: webWithAbs.id })).doc.abstract, firstWeb.abstract);
+  assert.ok((await act('library.exportRefs', { docIds: [webWithAbs.id], format: 'bibtex' })).content.includes('unified benchmark for retrieval augmented generation'));
+
+  const plainWeb = (await act('web.import', { title: 'Plain Notes Without Abstract', url: 'https://example.org/plain-notes', paragraphs: ['Just a short informal note with no abstract heading at all.'] })).doc;
+  assert.deepEqual(await act('library.abstract', { docId: plainWeb.id }), { docId: plainWeb.id, abstract: null, source: 'none' });
+  const emptyAbs = (await act('library.createAbstract', { title: 'Empty Abstract Record' })).doc;
+  assert.deepEqual(await act('library.abstract', { docId: emptyAbs.id }), { docId: emptyAbs.id, abstract: null, source: 'none' });
+
+  await assert.rejects(act('library.abstract', { docId: '' }), { status: 400 });
+  await assert.rejects(act('library.abstract', { docId: 'pdf-' + '0'.repeat(64) }), { status: 404 });
 });

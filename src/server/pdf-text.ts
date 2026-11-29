@@ -11,14 +11,15 @@ function normalizePdfText(items: ReadonlyArray<unknown>): string {
     .trim();
 }
 
-export async function extractPdfPages(bytes: Buffer | Uint8Array): Promise<DocPageRecord[]> {
+export async function extractPdfPages(bytes: Buffer | Uint8Array, maxPages?: number): Promise<DocPageRecord[]> {
   const data = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
   const task = pdfjs.getDocument({ data, useSystemFonts: true, disableFontFace: true, verbosity: 0 });
   let doc: Awaited<typeof task.promise> | undefined;
   try {
     doc = await task.promise;
     const pages: DocPageRecord[] = [];
-    for (let page = 1; page <= doc.numPages; page++) {
+    const total = maxPages ? Math.min(doc.numPages, maxPages) : doc.numPages;
+    for (let page = 1; page <= total; page++) {
       const pdfPage = await doc.getPage(page);
       try { pages.push({ page, text: normalizePdfText((await pdfPage.getTextContent()).items) }); }
       finally { pdfPage.cleanup(); }

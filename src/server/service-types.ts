@@ -176,6 +176,7 @@ export interface ServiceResults {
   state: Entries & { settings: PublicSettings };
   'library.list': Operations['library.list'][1];
   'library.get': Operations['library.get'][1];
+  'library.abstract': Operations['library.abstract'][1];
   'library.rename': Operations['library.rename'][1];
   'library.updateMeta': Operations['library.updateMeta'][1];
   'library.delete': Operations['library.delete'][1];
