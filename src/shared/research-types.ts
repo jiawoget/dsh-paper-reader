@@ -98,7 +98,8 @@ export type LibraryChatPreset = 'compare_methods' | 'innovation_gaps' | 'limitat
 export interface LibraryCitationRef {
   key: string; docId: string; authorLabel: string; year: string; page?: number; quote: string; title: string; kind: 'pdf' | 'web' | 'abstract';
 }
-export interface LibraryChatMessage { role: 'user' | 'assistant'; content: string }
+export interface LibraryChatSource { docId: string; kind: 'fulltext' | 'abstract'; title: string }
+export interface LibraryChatMessage { role: 'user' | 'assistant'; content: string; scopeDocIds?: string[] }
 export interface PaperCardsInput { docIds: string[]; refresh?: boolean; questionModel?: QuestionModel | null }
 export interface PaperCardsResult { cards: PaperCard[]; truncatedCount: number; generatedCount: number }
 export interface LibraryChatInput {
@@ -106,4 +107,5 @@ export interface LibraryChatInput {
 }
 export interface LibraryChatResult {
   answer: string; citations: LibraryCitationRef[]; truncatedCount: number; usedDocIds: string[]; usedAbstractOnlyIds: string[];
+  scopeDocIds?: string[]; sources?: LibraryChatSource[];
 }

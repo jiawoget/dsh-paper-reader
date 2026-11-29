@@ -1,4 +1,8 @@
-import type { LibraryChatMessage, LibraryChatPreset, LibraryCitationRef } from '../../shared/research-types.js';
+import {
+  buildCrossPaperNote, buildScopedHistory, canonicalScopeDocIds, LibraryChatBranchStore, resolveSaveCandidates,
+  type ChatScopeBranch, type ChatTurn
+} from '../../shared/library-chat-branches.js';
+import type { LibraryChatPreset, LibraryChatSource, LibraryCitationRef } from '../../shared/research-types.js';
 import { abstractOnlyLabel } from '../abstract-view.js';
 import { answerMarkdown } from '../answer-markdown.js';
 import { bindChatComposer, copyAnswerButton, createSendStopPair, createStreamSlot } from '../chat-stream.js';
@@ -9,12 +13,10 @@ import { LibraryChatScope, type ScopeSavedState } from './library-chat-scope.js'
 import { isAbortError, mkBtn } from './paper-intake.js';
 import type { ResearchShellContext, ResearchViewModule } from './state.js';
 
-interface SavedNoteRef { noteId: string; updatedAt: string; docId: string; page: number }
-interface ChatTurn {
-  id: string; question: string; preset?: LibraryChatPreset; answer: string; citations: LibraryCitationRef[];
-  usedDocIds: string[]; usedAbstractOnlyIds: string[]; truncatedCount: number; stopped?: boolean; savedNote?: SavedNoteRef;
+interface SavedLibraryChatState {
+  branches?: ChatScopeBranch[]; activeScopeKey?: string; turns?: ChatTurn[];
+  draft: string; logScrollTop: number; scope: ScopeSavedState;
 }
-interface SavedLibraryChatState { turns: ChatTurn[]; draft: string; logScrollTop: number; scope: ScopeSavedState }
 
 const MAX_SCOPE = 30;
 const PRESETS: readonly { id: LibraryChatPreset; label: () => string }[] = [
@@ -66,18 +68,19 @@ export function createLibraryChatView(): ResearchViewModule {
   let ctrl: AbortController | null = null, events: AbortController | null = null, hideTimer: ReturnType<typeof setTimeout> | undefined;
   let shell: ResearchShellContext | undefined, scope: LibraryChatScope | undefined, viewEl: HTMLElement | undefined, logEl: HTMLElement | undefined, popoverEl: HTMLElement | undefined;
   let scopePillBtn: HTMLButtonElement | undefined, scopeToggleBtn: HTMLButtonElement | undefined, clearBtn: HTMLButtonElement | undefined;
-  let capBannerEl: HTMLElement | undefined, errorBannerEl: HTMLElement | undefined, emptyScopeEl: HTMLElement | undefined;
+  let branchBarEl: HTMLElement | undefined, capBannerEl: HTMLElement | undefined, errorBannerEl: HTMLElement | undefined, emptyScopeEl: HTMLElement | undefined;
   let inputEl: HTMLTextAreaElement | undefined, sendStop: ReturnType<typeof createSendStopPair> | undefined, streamSlot: ReturnType<typeof createStreamSlot> | undefined;
   let modelPicker: ReturnType<NonNullable<ResearchShellContext['createModelPicker']>> | undefined;
-  let turns: ChatTurn[] = [], draft = '', streamText = '', activeQuestion = '';
-  const savingTurns = new Set<string>();
+  let draft = '', streamText = '', activeQuestion = '';
+  const branchStore = new LibraryChatBranchStore(), savingTurns = new Set<string>();
+  const activeTurns = () => branchStore.getActiveTurns();
 
   const cancelHide = () => { if (hideTimer !== undefined) { clearTimeout(hideTimer); hideTimer = undefined; } };
   const hidePopover = () => { cancelHide(); if (popoverEl) popoverEl.hidden = true; };
   const scheduleHide = () => { cancelHide(); hideTimer = setTimeout(() => { hideTimer = undefined; if (popoverEl) popoverEl.hidden = true; }, 140); };
   const abortStream = () => { ++reqSeq; ctrl?.abort(); ctrl = null; pending = false; streamSlot?.cancel(); };
   const canSubmit = () => !pending && Boolean(scope?.getSelectedDocs().length) && Boolean(inputEl?.value.trim());
-  const findCitation = (turnId?: string, key?: string) => turns.find(x => x.id === turnId)?.citations.find(c => c.key === key);
+  const findCitation = (turnId?: string, key?: string) => activeTurns().find(x => x.id === turnId)?.citations.find(c => c.key === key);
 
   const showPopover = (btn: HTMLButtonElement) => {
     const ref = findCitation(btn.dataset.turnId, btn.dataset.citeKey); if (!ref || !popoverEl) return;
@@ -89,6 +92,29 @@ export function createLibraryChatView(): ResearchViewModule {
     const r = btn.getBoundingClientRect(), pw = popoverEl.offsetWidth, ph = popoverEl.offsetHeight;
     popoverEl.style.left = `${Math.max(8, Math.min(r.left, innerWidth - pw - 8))}px`;
     popoverEl.style.top = `${r.top >= ph + 12 ? r.top - ph - 8 : Math.max(8, Math.min(r.bottom + 8, innerHeight - ph - 8))}px`;
+  };
+
+  const renderBranchBar = () => {
+    if (!branchBarEl) return;
+    const saved = branchStore.listSavedBranches(), activeKey = branchStore.getActiveKey(), sel = scope?.getSelectedDocs() ?? [];
+    const show = saved.length >= 2 || (saved.length === 1 && saved[0].key !== activeKey);
+    branchBarEl.hidden = !show; if (!show) return;
+    const byId = new Map((scope?.getAllDocs() ?? []).map(d => [d.id, d.paperTitle || d.title])), hasActive = saved.some(b => b.key === activeKey);
+    const allSets = [...(sel.length && !hasActive ? [sel.map(d => d.id)] : []), ...saved.map(b => b.scopeDocIds)].map(ids => new Set(ids));
+    const leadFor = (ids: readonly string[], titles: ReadonlyMap<string, string>) => {
+      const pick = ids.find(id => allSets.some(s => !s.has(id))) ?? ids[0], raw = (pick ? (titles.get(pick) ?? byId.get(pick)) : '') ?? '';
+      return raw.length > 16 ? `${raw.slice(0, 15).trimEnd()}…` : raw;
+    };
+    const chip = (label: string, full: string, active: boolean, run: () => void) => {
+      const b = mkBtn('btn lc-branch-btn', label, run);
+      b.setAttribute('aria-pressed', String(active)); b.disabled = pending || active; b.title = full; b.ariaLabel = `${label}: ${full}`; branchBarEl!.append(b);
+    };
+    branchBarEl.replaceChildren();
+    if (sel.length && !hasActive) chip(researchText.lcBranchChip(leadFor(sel.map(d => d.id), byId), sel.length, 0), sel.map(d => d.paperTitle || d.title).join(', '), true, () => {});
+    for (const b of saved) chip(researchText.lcBranchChip(leadFor(b.scopeDocIds, new Map(b.turns[0]?.sources.map(s => [s.docId, s.title]) ?? [])), b.scopeDocIds.length, b.turns.length), b.turns[0]?.sources.map(s => s.title).join(', ') || b.scopeDocIds.map(id => byId.get(id) ?? id).join(', '), b.key === activeKey, () => {
+      if (pending) return;
+      scope?.setSelectedIds(b.scopeDocIds); if (branchStore.getActiveKey() !== b.key) { branchStore.activateBranchKey(b.key); renderLog(); }
+    });
   };
 
   const syncHeader = () => {
@@ -104,31 +130,28 @@ export function createLibraryChatView(): ResearchViewModule {
       if (!capBannerEl.hidden) capBannerEl.textContent = t(`${sel.length} papers selected — analyzing the first ${MAX_SCOPE} papers. Narrow the scope panel to prioritize specific papers.`, `已选 ${sel.length} 篇文献——将优先分析前 ${MAX_SCOPE} 篇，可在右侧范围面板进一步筛选。`);
     }
     if (emptyScopeEl) emptyScopeEl.hidden = sel.length > 0 || !all.length;
-    if (clearBtn) clearBtn.hidden = !turns.length || pending;
+    if (clearBtn) clearBtn.hidden = !activeTurns().length || pending;
+    renderBranchBar();
     for (const chip of logEl?.querySelectorAll<HTMLButtonElement>('.lc-preset-chip') ?? []) chip.disabled = pending || !sel.length;
     sendStop?.sync(pending, canSubmit());
   };
 
-  const dropSavedNotes = (drop: (docId: string) => boolean) => {
-    const stale = turns.filter(x => x.savedNote && drop(x.savedNote.docId));
-    if (stale.length) { for (const x of stale) x.savedNote = undefined; if (mounted) renderLog(); }
-  };
   const undoNote = async (turn: ChatTurn) => {
-    const live = turns.find(x => x.id === turn.id), saved = (live ?? turn).savedNote; if (!saved || savingTurns.has(turn.id)) return;
+    const live = activeTurns().find(x => x.id === turn.id), saved = (live ?? turn).savedNote; if (!saved || savingTurns.has(turn.id)) return;
     savingTurns.add(turn.id); renderLog();
     try { await api('note.delete', { id: saved.noteId, expectedUpdatedAt: saved.updatedAt }); turn.savedNote = undefined; if (live) live.savedNote = undefined; shell?.refreshNotebook?.(saved.docId); toast(t('Removed saved note.', '已撤销存入笔记。')); }
     catch (err) { toast(message(err)); } finally { savingTurns.delete(turn.id); if (mounted) renderLog(); }
   };
   const saveToNotes = async (turn: ChatTurn) => {
     if (savingTurns.has(turn.id) || turn.savedNote) return;
-    const byId = new Map((scope?.getAllDocs() ?? []).map(d => [d.id, d])), firstCite = turn.citations.find(c => byId.has(c.docId));
-    const target = (firstCite ? byId.get(firstCite.docId) : undefined) ?? turn.usedDocIds.map(id => byId.get(id)).find(Boolean) ?? scope?.getSelectedDocs()[0];
+    const candidates = resolveSaveCandidates(turn, scope?.getAllDocs() ?? [], scope?.getSelectedDocs() ?? []);
+    const target = candidates.find(d => d.id === turn.targetDocId) ?? candidates[0];
     if (!target) { toast(t('No target paper available to save this note.', '未找到可存入笔记的目标文献。')); return; }
-    const page = firstCite?.page ?? 1; savingTurns.add(turn.id); renderLog();
+    const built = buildCrossPaperNote(turn, target, t('en', 'zh') === 'zh'); savingTurns.add(turn.id); renderLog();
     try {
-      const { note } = await api('note.save', { docId: target.id, title: target.paperTitle || target.title, page, anchor: '', label: t('Library Chat', '文献库对话'), sourceUrl: sourceUrl(target.id, page), quote: turn.question.slice(0, 220), text: turn.answer });
-      turn.savedNote = { noteId: note.id, updatedAt: note.updatedAt, docId: target.id, page }; shell?.refreshNotebook?.(target.id);
-      toast(t('Saved to Notes.', '已存入笔记。'), [{ label: t('View', '查看'), run: () => shell?.inspectInReader({ docId: target.id, page, openNotes: true }) }, { label: undoLabel(), run: () => undoNote(turn) }]);
+      const { note } = await api('note.save', { docId: target.id, title: target.paperTitle || target.title, page: built.page, anchor: '', label: built.label, sourceUrl: sourceUrl(target.id, built.page), quote: built.quote, text: built.text });
+      turn.savedNote = { noteId: note.id, updatedAt: note.updatedAt, docId: target.id, page: built.page }; shell?.refreshNotebook?.(target.id);
+      toast(t('Saved to Notes.', '已存入笔记。'), [{ label: t('View', '查看'), run: () => shell?.inspectInReader({ docId: target.id, page: built.page, openNotes: true }) }, { label: undoLabel(), run: () => undoNote(turn) }]);
     } catch (err) { toast(message(err)); } finally { savingTurns.delete(turn.id); if (mounted) renderLog(); }
   };
 
@@ -137,7 +160,9 @@ export function createLibraryChatView(): ResearchViewModule {
     uRow.append(el('span', 'lc-speaker', t('You', '我')), el('p', 'lc-user-text', turn.question));
     const aHead = el('div', 'lc-turn-head'), body = el('div', 'lc-answer-body');
     aHead.append(el('span', 'lc-speaker', t('Library Chat', '文献库对话')));
+    if (turn.sources.length) { const sp = el('span', 'lc-turn-scope', researchText.lcTurnScope(turn.sources.length)); sp.title = turn.sources.map(s => s.kind === 'abstract' ? `${s.title} (${abstractOnlyLabel()})` : s.title).join('\n'); aHead.append(sp); }
     if (turn.usedAbstractOnlyIds.length) aHead.append(el('span', 'abstract-badge', t(`${turn.usedAbstractOnlyIds.length} Abstract only`, `含 ${turn.usedAbstractOnlyIds.length} 篇仅摘要`)));
+    if (turn.truncatedCount > 0) aHead.append(el('span', 'lc-turn-cap', researchText.lcTurnCapped(MAX_SCOPE, turn.truncatedCount)));
     body.dir = 'auto'; body.innerHTML = answerMarkdown(turn.answer, 0);
     const unmatched = enrichCitations(body, turn.id, turn.citations);
     aRow.append(aHead, body);
@@ -148,6 +173,14 @@ export function createLibraryChatView(): ResearchViewModule {
     }
     if (turn.stopped) { const cue = el('div', 'lc-stopped-bar', t('Stopped · partial response', '已停止 · 保留已生成内容')); cue.setAttribute('role', 'status'); aRow.append(cue); }
     const actions = el('div', 'lc-turn-actions'), busy = savingTurns.has(turn.id);
+    const candidates = resolveSaveCandidates(turn, scope?.getAllDocs() ?? [], scope?.getSelectedDocs() ?? []);
+    if (!turn.savedNote && candidates.length > 1) {
+      const selEl = el('select', 'lc-save-target'); selEl.ariaLabel = researchText.lcSaveTargetLabel(); selEl.disabled = busy;
+      for (const d of candidates) selEl.add(new Option((d.paperTitle || d.title) + (d.kind === 'abstract' ? ` (${abstractOnlyLabel()})` : ''), d.id));
+      selEl.value = candidates.some(d => d.id === turn.targetDocId) ? turn.targetDocId! : candidates[0].id;
+      turn.targetDocId = selEl.value; selEl.addEventListener('change', () => { turn.targetDocId = selEl.value; });
+      actions.append(selEl);
+    }
     const saveBtn = mkBtn(`btn lc-save-note${turn.savedNote ? ' is-saved' : ''}`, turn.savedNote ? t('✓ Saved', '✓ 已存入') : t('Save to Notes', '存入笔记'), () => { void saveToNotes(turn); });
     saveBtn.disabled = busy || Boolean(turn.savedNote); if (turn.savedNote) saveBtn.dataset.saved = 'true';
     actions.append(saveBtn);
@@ -159,7 +192,7 @@ export function createLibraryChatView(): ResearchViewModule {
 
   const renderLog = () => {
     if (!logEl) return;
-    const prevTop = logEl.scrollTop; hidePopover(); logEl.replaceChildren();
+    const prevTop = logEl.scrollTop, turns = activeTurns(); hidePopover(); logEl.replaceChildren();
     if (!turns.length && !pending) {
       const box = el('div', 'lc-welcome'), chips = el('div', 'lc-presets');
       for (const p of PRESETS) { const b = mkBtn('btn lc-preset-chip', p.label(), () => { void runChat(p.label(), p.id); }); b.dataset.preset = p.id; chips.append(b); }
@@ -178,33 +211,37 @@ export function createLibraryChatView(): ResearchViewModule {
     syncHeader(); if (!pending) logEl.scrollTop = prevTop;
   };
 
+  const handleScopeChange = () => { if (!pending && branchStore.setActiveScope((scope?.getSelectedDocs() ?? []).map(d => d.id))) { errorText = ''; renderLog(); } else syncHeader(); };
+
   const runChat = async (questionText: string, preset?: LibraryChatPreset) => {
     const q = questionText.trim(), sel = scope?.getSelectedDocs() ?? []; if (pending || !q || !sel.length) return;
-    const usedIds = sel.slice(0, MAX_SCOPE).map(d => d.id), absIds = sel.slice(0, MAX_SCOPE).filter(d => d.kind === 'abstract').map(d => d.id);
-    const history: LibraryChatMessage[] = turns.slice(-5).flatMap(x => [{ role: 'user' as const, content: x.question }, { role: 'assistant' as const, content: x.answer }]);
+    const reqScopeIds = canonicalScopeDocIds(sel.map(d => d.id)), effectiveSel = sel.slice(0, MAX_SCOPE);
+    const usedIds = effectiveSel.map(d => d.id), absIds = effectiveSel.filter(d => d.kind === 'abstract').map(d => d.id);
+    const fallbackSources: LibraryChatSource[] = effectiveSel.map(d => ({ docId: d.id, kind: d.kind === 'abstract' ? 'abstract' : 'fulltext', title: d.paperTitle || d.title }));
+    branchStore.setActiveScope(reqScopeIds); const history = buildScopedHistory(activeTurns(), usedIds);
     const seq = ++reqSeq; ctrl = new AbortController(); pending = true; errorText = ''; streamText = ''; activeQuestion = q;
     if (!preset && inputEl) { inputEl.value = ''; draft = ''; }
     renderLog(); if (logEl) logEl.scrollTop = logEl.scrollHeight;
     try {
       const res = await apiStream('library.chat', { docIds: sel.map(d => d.id), ...(preset ? { preset } : { question: q }), history, questionModel: shell?.currentQuestionModel?.() ?? null }, delta => { if (mounted && seq === reqSeq) { streamText += delta; streamSlot?.push(streamText); } }, ctrl.signal);
       if (!mounted || seq !== reqSeq) return;
-      streamSlot?.finish(); pending = false; ctrl = null;
-      turns.push({ id: crypto.randomUUID(), question: q, preset, answer: res.answer, citations: res.citations ?? [], usedDocIds: res.usedDocIds ?? usedIds, usedAbstractOnlyIds: res.usedAbstractOnlyIds ?? absIds, truncatedCount: res.truncatedCount ?? 0 });
+      streamSlot?.finish(); pending = false; ctrl = null; const used = res.usedDocIds ?? usedIds;
+      branchStore.recordTurn(reqScopeIds, { id: crypto.randomUUID(), question: q, preset, answer: res.answer, citations: res.citations ?? [], usedDocIds: used, usedAbstractOnlyIds: res.usedAbstractOnlyIds ?? absIds, scopeDocIds: canonicalScopeDocIds(res.scopeDocIds ?? used), sources: res.sources ?? fallbackSources, truncatedCount: res.truncatedCount ?? 0 });
     } catch (err) {
       if (!mounted || seq !== reqSeq) return;
       const aborted = isAbortError(err) || Boolean(ctrl?.signal.aborted); streamSlot?.finish(); pending = false; ctrl = null;
-      if (streamText.trim()) turns.push({ id: crypto.randomUUID(), question: q, preset, answer: streamText, citations: [], usedDocIds: usedIds, usedAbstractOnlyIds: absIds, truncatedCount: Math.max(0, sel.length - MAX_SCOPE), stopped: true });
+      if (streamText.trim()) branchStore.recordTurn(reqScopeIds, { id: crypto.randomUUID(), question: q, preset, answer: streamText, citations: [], usedDocIds: usedIds, usedAbstractOnlyIds: absIds, scopeDocIds: canonicalScopeDocIds(usedIds), sources: fallbackSources, truncatedCount: Math.max(0, sel.length - MAX_SCOPE), stopped: true });
       else if (!preset && inputEl && !inputEl.value) { inputEl.value = q; draft = q; }
       if (!aborted) { errorText = message(err); toast(errorText); }
     }
-    renderLog(); if (logEl) logEl.scrollTop = logEl.scrollHeight;
+    branchStore.setActiveScope((scope?.getSelectedDocs() ?? []).map(d => d.id)); renderLog(); if (logEl) logEl.scrollTop = logEl.scrollHeight;
   };
 
   const loadLibrary = async (initTopic?: string) => {
     const seq = ++loadSeq;
     try {
       const [{ docs }, { topics }] = await Promise.all([api('library.list', {}), api('topics.list', {}).catch(() => ({ topics: [] }))]);
-      if (mounted && seq === loadSeq) { const valid = new Set(docs.map(d => d.id)); scope?.setDocs(docs, initTopic, topics); dropSavedNotes(id => !valid.has(id)); }
+      if (mounted && seq === loadSeq) { const valid = new Set(docs.map(d => d.id)); scope?.setDocs(docs, initTopic, topics); if (branchStore.dropSavedNotes(id => !valid.has(id)) || (!pending && activeTurns().length)) renderLog(); }
     } catch (err) { if (mounted && seq === loadSeq) toast(message(err)); }
   };
 
@@ -215,9 +252,10 @@ export function createLibraryChatView(): ResearchViewModule {
       viewEl = el('section', 'lc-view'); viewEl.ariaLabel = t('Library Chat', '文献库对话');
       const chatPane = el('div', 'lc-chat-pane'), head = el('header', 'lc-head'), headRight = el('div', 'lc-head-actions'), toggleScope = () => { scope?.setOpen(!scope.isOpen()); syncHeader(); };
       scopePillBtn = mkBtn('btn lc-scope-pill', '', toggleScope); scopePillBtn.ariaLabel = t('Selected paper scope', '已选文献范围');
-      clearBtn = mkBtn('text-btn lc-clear-btn', t('Clear', '清空'), () => { turns = []; errorText = ''; renderLog(); }); clearBtn.hidden = true;
+      clearBtn = mkBtn('text-btn lc-clear-btn', t('Clear', '清空'), () => { branchStore.clearActive(); errorText = ''; renderLog(); }); clearBtn.hidden = true;
       scopeToggleBtn = mkBtn('btn lc-scope-toggle', t('Scope', '文献范围'), toggleScope);
       headRight.append(clearBtn, scopeToggleBtn); head.append(el('h1', 'lc-title', t('Library Chat', '文献库对话')), scopePillBtn, headRight);
+      branchBarEl = el('div', 'lc-branch-bar'); branchBarEl.setAttribute('role', 'group'); branchBarEl.ariaLabel = researchText.lcBranchesLabel(); branchBarEl.hidden = true;
       capBannerEl = el('div', 'lc-cap-banner'); capBannerEl.setAttribute('role', 'status'); capBannerEl.hidden = true;
       errorBannerEl = el('div', 'lc-error-banner'); errorBannerEl.setAttribute('role', 'alert'); errorBannerEl.hidden = true;
       logEl = el('div', 'lc-log'); logEl.setAttribute('role', 'log'); logEl.setAttribute('aria-live', 'polite'); logEl.tabIndex = 0;
@@ -238,9 +276,9 @@ export function createLibraryChatView(): ResearchViewModule {
       modelPicker = ctx.createModelPicker?.();
       if (modelPicker) { const bar = el('div', 'lc-composer-bar'); bar.append(modelPicker.button); form.append(emptyScopeEl, bar, row); }
       else form.append(emptyScopeEl, row);
-      chatPane.append(head, capBannerEl, errorBannerEl, logEl, form);
+      chatPane.append(head, branchBarEl, capBannerEl, errorBannerEl, logEl, form);
       scope = new LibraryChatScope({
-        onChange: syncHeader, onClose: () => { syncHeader(); scopeToggleBtn?.focus({ preventScroll: true }); },
+        onChange: handleScopeChange, onClose: () => { syncHeader(); scopeToggleBtn?.focus({ preventScroll: true }); },
         onOpenDoc: docId => { void shell?.inspectInReader({ docId, page: 1 }).catch(err => toast(message(err))); },
         onAttachRow: (rowEl, doc) => shell?.paperFloatBar?.attach(rowEl, { doc, inLibrary: true })
       });
@@ -251,13 +289,13 @@ export function createLibraryChatView(): ResearchViewModule {
     },
     unmount() { mounted = false; ++loadSeq; events?.abort(); events = null; abortStream(); hidePopover(); modelPicker?.destroy(); modelPicker = undefined; scope = undefined; streamSlot = undefined; },
     saveState: (): SavedLibraryChatState => ({
-      turns: turns.map(x => ({ ...x })), draft: inputEl?.value ?? draft, logScrollTop: logEl?.scrollTop ?? 0,
+      ...branchStore.save(), draft: inputEl?.value ?? draft, logScrollTop: logEl?.scrollTop ?? 0,
       scope: scope?.saveState() ?? { selectedIds: [], filter: '', open: true, collapsedSections: [], collapsedGroups: [], scrollTop: 0 }
     }),
     restoreState(raw) {
       if (!raw || typeof raw !== 'object') return;
       const s = raw as SavedLibraryChatState; restored = true; abortStream(); errorText = '';
-      turns = Array.isArray(s.turns) ? s.turns.map(x => ({ ...x })) : []; draft = s.draft ?? '';
+      branchStore.restore(s, s.scope?.selectedIds ?? []); draft = s.draft ?? '';
       if (inputEl) inputEl.value = draft; if (s.scope) scope?.restoreState(s.scope);
       renderLog(); if (logEl) logEl.scrollTop = s.logScrollTop ?? 0;
     },
@@ -266,6 +304,6 @@ export function createLibraryChatView(): ResearchViewModule {
       if (scope?.isOpen() && innerWidth <= 1080) { scope.setOpen(false); syncHeader(); scopeToggleBtn?.focus({ preventScroll: true }); return true; }
       return false;
     },
-    onDocumentMutated(docId, deleted) { if (deleted) { scope?.removeDoc(docId); dropSavedNotes(id => id === docId); } if (mounted) void loadLibrary(); }
+    onDocumentMutated(docId, deleted) { if (deleted) { scope?.removeDoc(docId); if (branchStore.dropSavedNotes(id => id === docId) && mounted) renderLog(); } if (mounted) void loadLibrary(); }
   };
 }
