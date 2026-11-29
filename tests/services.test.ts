@@ -370,6 +370,9 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
 test('library.abstract resolves metadata, extracts PagedAttention and web abstracts, persists metadata, and returns none when absent', async t => {
   assert.equal(extractAbstractFromText('Title\nAbstract—We design a sparse KV cache kernel for long-context inference.\nIndex Terms—Attention, GPU'), 'We design a sparse KV cache kernel for long-context inference.');
   assert.equal(extractAbstractFromText('论文标题\n摘要：本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。\n关键词：大语言模型'), '本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。');
+  assert.equal(extractAbstractFromText('摘要\n本文研究了大模型长上下文推理的显存调度问题并给出分页算法。\n1 引言\n正文内容。'), '本文研究了大模型长上下文推理的显存调度问题并给出分页算法。');
+  assert.equal(extractAbstractFromText('摘 要\n本研究针对键值缓存碎片化提出轻量级页表管理方案。\n一、绪论\n背景介绍。'), '本研究针对键值缓存碎片化提出轻量级页表管理方案。');
+  assert.equal(extractAbstractFromText('Abstract\n1 Introduction\nAbstract\nReal abstract paragraph after a table of contents header.\n1 Introduction\nBody.'), 'Real abstract paragraph after a table of contents header.');
   assert.equal(extractAbstractFromText('Abstract algebra studies groups, rings, and fields in mathematics.'), null);
 
   const { act } = await setup(t);

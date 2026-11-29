@@ -7335,7 +7335,7 @@ async function importLocalFile(deps, input) {
 // src/server/doc-abstract.ts
 var START_SOLO = /^(?:abstract|a\s+b\s+s\s+t\s+r\s+a\s+c\s+t|摘\s*要)\s*[:：.—–-]?\s*$/iu;
 var START_INLINE = /^(?:abstract|摘\s*要)\s*[:：.—–-]+\s*(\S.*)$/iu;
-var STOP_KNOWN = /^(?:(?:1(?:\.0)?|I|一)\s*[.、)]?\s*(?:introduction|background|overview|motivation|preliminaries|related\s+work|problem|引言|绪论|前言|背景)\b|(?:keywords?|key\s+words|index\s+terms|ccs\s+concepts|categories\s+and\s+subject|general\s+terms|关键词|关键字|中图分类号)(?:\s*[:：.—–-]|\s*$)|(?:introduction|background|引言|绪论)\s*$|acm\s+reference\s+format|permission\s+to\s+make\s+digital|©\s*\d{4}\b)/iu;
+var STOP_KNOWN = /^(?:(?:1(?:\.0)?|I|一)\s*[.、)]?\s*(?:(?:introduction|background|overview|motivation|preliminaries|related\s+work|problem)\b|引言|绪论|前言|背景)|(?:keywords?|key\s+words|index\s+terms|ccs\s+concepts|categories\s+and\s+subject|general\s+terms|关键词|关键字|中图分类号)(?:\s*[:：.—–-]|\s*$)|(?:introduction|background|引言|绪论)\s*$|acm\s+reference\s+format|permission\s+to\s+make\s+digital|©\s*\d{4}\b)/iu;
 var STOP_HEADING = /^(?:1(?:\.0)?\.?|I\.)\s+(?:[A-Z]{2,}|[A-Z][a-z]+)(?:\s+(?:[A-Z][A-Za-z0-9-]*|and|of|the|in|for|on|to|with|a|an)){0,5}$/u;
 var MAX_ABSTRACT_CHARS = 3500;
 function trimAbstract(text2) {
@@ -7366,7 +7366,13 @@ function extractAbstractFromText(text2) {
       }
       continue;
     }
-    if (STOP_KNOWN.test(line) || STOP_HEADING.test(line)) break;
+    if (STOP_KNOWN.test(line) || STOP_HEADING.test(line)) {
+      if (!body.length) {
+        started = false;
+        continue;
+      }
+      break;
+    }
     body.push(line);
     charCount += line.length + 1;
     if (charCount > MAX_ABSTRACT_CHARS + 300) break;
