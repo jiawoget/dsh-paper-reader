@@ -68,7 +68,8 @@ Every feature, fix, or cleanup task must follow these steps in order. Do not pus
 - **Replace and delete in the same PR:** Delete obsolete implementations and legacy CSS rules instead of leaving compatibility shims, feature flags, commented-out code, or another CSS override layer.
 - **Preserve behavior & assertions:** Preserve existing user-visible behavior and passing tests unless the task explicitly changes behavior. Never weaken or delete test assertions merely to make a failing test pass.
 - **Do not bypass quality gates:** Never introduce `any`, `as unknown as`, `eslint-disable`, `@ts-ignore`, skipped tests, or `TODO` placeholders.
-- **No comments in new/modified code:** Write self-documenting code with zero added comments in newly written or modified lines (leave untouched pre-existing comments as-is).
+- **Formatting & readability:** Format TypeScript with Prettier (`npm run format` / `npm run format:check`, `printWidth: 120`, single statement per line). Never horizontally pack/golf multiple statements onto one line to dodge file-size limits.
+- **Why-only comments:** Keep code self-documenting and avoid narration/What comments; concise Why-only comments explaining non-obvious invariants, security boundaries, or host compatibility are allowed using explicit tags (`// INVARIANT:`, `// SECURITY:`, `// COMPAT:`, `// WHY:`). Leave untouched pre-existing comments as-is.
 - **Bilingual & theme parity:** Any user-facing UI change must stay consistent across EN/ZH locales, Light/Dark themes, and `prefers-reduced-motion`.
 
 ### 3. Local Verification & Mandatory Dual-Agent PR Review Gate
@@ -80,6 +81,7 @@ Before merging (and before opening/finalizing a PR), complete **automated verifi
 Run locally and verify every check passes:
 
 ```sh
+npm run format:check
 npm run typecheck
 npm run build
 npm run check -- --diff origin/main --strict-diff
@@ -124,7 +126,7 @@ If an E2E suite cannot run due to a genuine environment blocker, stop and report
    - **R1 — Zero Copy-Paste & No Scope Excuses:** Any `>= 8` lines of cross-file duplicated logic in `src/` or `tests/`, or any `new Function(...)` string-injected test helper, is an automatic **REJECT**. Narrow PR scope **never** excuses copy-paste — extracting a shared helper module is always allowed and required.
    - **R2 — File Size Ceilings & Ratchet:**
      - New `src/**/*.ts` files must be `<= 350` lines; new `tests/**/*.ts` files must be `<= 500` lines.
-     - Existing oversized files (`app.ts`, `pdf-view.ts`, `notebook.ts`, `selection-chat.ts`, `selection-card.ts`, `panels.ts`, `reader-store.ts`, `citation-export.ts`, `reading-desk.css`, and oversized E2E files) are on a **ratchet**: net growth `> +10` lines without splitting or deleting legacy code is **REJECT**.
+     - Existing oversized files (`app.ts`, `pdf-view.ts`, `notebook.ts`, `selection-chat.ts`, `selection-card.ts`, `panels.ts`, `reader-store.ts`, `citation-export.ts`, `reading-desk.css`, `research-workspace.css`, and oversized E2E files) are on a **ratchet**: net growth `> +10` lines without splitting or deleting legacy code is **REJECT**.
      - No pseudo-minified CSS lines (`> 240` characters on a single line).
      - Never justify a large file by citing another existing large file (*normalization of deviance*).
    - **R3 — PR Diff Budget & Test-to-Prod Ratio:**
