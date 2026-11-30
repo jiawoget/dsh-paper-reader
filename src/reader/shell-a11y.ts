@@ -3,7 +3,12 @@ import type { ResearchViewId } from './research/labels.js';
 
 export const THEME_COLORS = { light: '#ffffff', dark: '#16181f' } as const;
 const WORKSPACE_VIEW_IDS: readonly ResearchViewId[] = [
-  'deep-search', 'citation-map', 'citations', 'review-table', 'field-trends', 'library-chat'
+  'deep-search',
+  'citation-map',
+  'citations',
+  'review-table',
+  'field-trends',
+  'library-chat'
 ];
 
 interface ThemeMetaDoc {
@@ -16,7 +21,11 @@ interface ThemeMetaDoc {
 
 export function syncThemeColorMeta(theme: 'light' | 'dark', doc: ThemeMetaDoc = document): void {
   let meta = doc.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (!meta) { meta = doc.createElement('meta'); meta.name = 'theme-color'; doc.head.append(meta); }
+  if (!meta) {
+    meta = doc.createElement('meta');
+    meta.name = 'theme-color';
+    doc.head.append(meta);
+  }
   const computed = doc.defaultView?.getComputedStyle(doc.documentElement).getPropertyValue('--paper').trim();
   meta.content = computed || THEME_COLORS[theme];
 }
@@ -52,7 +61,9 @@ export function buildSourceLinkHref(
   return target.href;
 }
 
-export function parseWorkspaceHash(hash: string): { mode: 'research'; view: ResearchViewId } | { mode: 'reader' } | null {
+export function parseWorkspaceHash(
+  hash: string
+): { mode: 'research'; view: ResearchViewId } | { mode: 'reader' } | null {
   const raw = hash.replace(/^#/, '').trim();
   if (!raw || raw === 'reader') return { mode: 'reader' };
   if (raw === 'research' || raw === 'research/') return { mode: 'research', view: 'deep-search' };

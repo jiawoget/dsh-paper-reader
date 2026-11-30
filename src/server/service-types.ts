@@ -1,11 +1,26 @@
 import path from 'node:path';
 import { DEFAULT_TARGET_LANGUAGE, parseTargetLanguage } from '../shared/languages.js';
-import type { ArxivFormat, ChatExchange, Collection, JournalNote, LocalTranslationDiagnostic, NotebookSnapshot, Operations, QuestionModel, Settings, ZoteroStatus, ZoteroItem as ReaderZoteroItem } from '../shared/types.js';
+import type {
+  ArxivFormat,
+  ChatExchange,
+  Collection,
+  JournalNote,
+  LocalTranslationDiagnostic,
+  NotebookSnapshot,
+  Operations,
+  QuestionModel,
+  Settings,
+  ZoteroStatus,
+  ZoteroItem as ReaderZoteroItem
+} from '../shared/types.js';
 
 export class ServiceError extends Error {
-  readonly status: number; readonly diagnostic?: LocalTranslationDiagnostic;
+  readonly status: number;
+  readonly diagnostic?: LocalTranslationDiagnostic;
   constructor(status: number, message: string, diagnostic?: LocalTranslationDiagnostic) {
-    super(message); this.status = status; this.diagnostic = diagnostic;
+    super(message);
+    this.status = status;
+    this.diagnostic = diagnostic;
   }
 }
 
@@ -17,7 +32,13 @@ export function inputObject(value: unknown): Input {
   if (!isObject(value)) throw new ServiceError(400, 'Request parameters must be an object.');
   return value;
 }
-export function stringValue(value: unknown, name: string, limit: number, required = false, preserveWhitespace = false): string {
+export function stringValue(
+  value: unknown,
+  name: string,
+  limit: number,
+  required = false,
+  preserveWhitespace = false
+): string {
   if (value === undefined || value === null) {
     if (!required) return '';
   }
@@ -37,7 +58,9 @@ export function address(value: unknown, required = false): string {
   try {
     const url = new URL(raw);
     if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url.href;
-  } catch { /* Return the field's validation error. */ }
+  } catch {
+    /* Return the field's validation error. */
+  }
   throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
 }
 export function onLoopback(url: URL): boolean {
@@ -51,7 +74,8 @@ function modelBase(value: unknown): string {
   return url.href.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
 }
 export function pageNumber(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new ServiceError(400, 'The page number must be a positive integer.');
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
+    throw new ServiceError(400, 'The page number must be a positive integer.');
   return value;
 }
 export function readArxivFormat(value: unknown): ArxivFormat {
@@ -89,10 +113,21 @@ export interface PrivateSettings {
   arxivFormat?: ArxivFormat;
 }
 export const initialSettings: Readonly<PrivateSettings> = {
-  baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: '',
-  targetLanguage: DEFAULT_TARGET_LANGUAGE, glossary: '', customPrompts: '', vaultPath: '',
-  zoteroLibraryId: '', zoteroLibraryType: 'user', zoteroApiKey: '',
-  openAlexEmail: '', openAlexApiKey: '', semanticScholarApiKey: '', ncbiApiKey: '', arxivFormat: 'html'
+  baseUrl: 'https://api.deepseek.com',
+  model: 'deepseek-flash',
+  apiKey: '',
+  targetLanguage: DEFAULT_TARGET_LANGUAGE,
+  glossary: '',
+  customPrompts: '',
+  vaultPath: '',
+  zoteroLibraryId: '',
+  zoteroLibraryType: 'user',
+  zoteroApiKey: '',
+  openAlexEmail: '',
+  openAlexApiKey: '',
+  semanticScholarApiKey: '',
+  ncbiApiKey: '',
+  arxivFormat: 'html'
 };
 export function zoteroModeFor(settings: PrivateSettings): 'desktop' | 'web' {
   return !settings.zoteroLibraryId || settings.zoteroMode === 'desktop' ? 'desktop' : 'web';
@@ -110,7 +145,10 @@ function updatedSecret(current: string, submitted: unknown, clear: unknown): str
   return submitted;
 }
 export function mergeSettings(current: PrivateSettings, input: Input): PrivateSettings {
-  const baseUrl = input.baseUrl === undefined ? current.baseUrl : modelBase(input.baseUrl === '' ? initialSettings.baseUrl : input.baseUrl);
+  const baseUrl =
+    input.baseUrl === undefined
+      ? current.baseUrl
+      : modelBase(input.baseUrl === '' ? initialSettings.baseUrl : input.baseUrl);
   const model = single(input.model ?? current.model, 'model name', 250, true);
   const vault = single(input.vaultPath ?? current.vaultPath, 'Obsidian vault directory', 4096);
   if (vault && (!path.isAbsolute(vault) || path.resolve(vault) === path.parse(path.resolve(vault)).root)) {
@@ -123,21 +161,41 @@ export function mergeSettings(current: PrivateSettings, input: Input): PrivateSe
   if (zoteroMode !== 'web' && zoteroMode !== 'desktop') throw new ServiceError(400, 'Choose a Zotero connection.');
   if (id && !/^[1-9]\d*$/.test(id)) throw new ServiceError(400, 'The Zotero library ID must be a positive integer.');
   const sameOrigin = new URL(current.baseUrl).origin === new URL(baseUrl).origin;
-  const targetLanguage = input.targetLanguage === undefined ? current.targetLanguage : readTargetLanguage(input.targetLanguage);
-  const glossary = input.glossary === undefined ? current.glossary : readMultilinePref(input.glossary, 'glossary', 'Glossary contains invalid control characters.');
-  const customPrompts = input.customPrompts === undefined ? current.customPrompts : readMultilinePref(input.customPrompts, 'custom prompts', 'Custom prompts contain invalid control characters.');
+  const targetLanguage =
+    input.targetLanguage === undefined ? current.targetLanguage : readTargetLanguage(input.targetLanguage);
+  const glossary =
+    input.glossary === undefined
+      ? current.glossary
+      : readMultilinePref(input.glossary, 'glossary', 'Glossary contains invalid control characters.');
+  const customPrompts =
+    input.customPrompts === undefined
+      ? current.customPrompts
+      : readMultilinePref(input.customPrompts, 'custom prompts', 'Custom prompts contain invalid control characters.');
   const openAlexEmail = single(input.openAlexEmail ?? current.openAlexEmail ?? '', 'OpenAlex email', 254);
-  if (openAlexEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(openAlexEmail)) throw new ServiceError(400, 'Enter a valid email address for OpenAlex polite pool.');
-  const arxivFormat = input.arxivFormat === undefined ? (current.arxivFormat ?? 'html') : readArxivFormat(input.arxivFormat);
+  if (openAlexEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(openAlexEmail))
+    throw new ServiceError(400, 'Enter a valid email address for OpenAlex polite pool.');
+  const arxivFormat =
+    input.arxivFormat === undefined ? (current.arxivFormat ?? 'html') : readArxivFormat(input.arxivFormat);
   return {
     questionModel: input.questionModel === undefined ? current.questionModel : readQuestionModel(input.questionModel),
-    model, baseUrl, apiKey: updatedSecret(sameOrigin ? current.apiKey : '', input.apiKey, input.clearApiKey),
-    targetLanguage, glossary, customPrompts,
-    vaultPath: vault ? path.resolve(vault) : '', zoteroLibraryType: type, zoteroLibraryId: id, zoteroMode,
+    model,
+    baseUrl,
+    apiKey: updatedSecret(sameOrigin ? current.apiKey : '', input.apiKey, input.clearApiKey),
+    targetLanguage,
+    glossary,
+    customPrompts,
+    vaultPath: vault ? path.resolve(vault) : '',
+    zoteroLibraryType: type,
+    zoteroLibraryId: id,
+    zoteroMode,
     zoteroApiKey: updatedSecret(current.zoteroApiKey, input.zoteroApiKey ?? input.zoteroKey, input.clearZoteroKey),
     openAlexEmail,
     openAlexApiKey: updatedSecret(current.openAlexApiKey ?? '', input.openAlexApiKey, input.clearOpenAlexApiKey),
-    semanticScholarApiKey: updatedSecret(current.semanticScholarApiKey ?? '', input.semanticScholarApiKey, input.clearSemanticScholarApiKey),
+    semanticScholarApiKey: updatedSecret(
+      current.semanticScholarApiKey ?? '',
+      input.semanticScholarApiKey,
+      input.clearSemanticScholarApiKey
+    ),
     ncbiApiKey: updatedSecret(current.ncbiApiKey ?? '', input.ncbiApiKey, input.clearNcbiApiKey),
     arxivFormat
   };
@@ -148,17 +206,34 @@ export function readQuestionModel(value: unknown): QuestionModel | undefined {
   const data = inputObject(value);
   const provider = single(data.provider, 'DSH provider', 1024, true);
   const model = single(data.model, 'DSH model', 1024, true);
-  return { provider, model, ...(data.reasoningEffort !== undefined && {
-    reasoningEffort: single(data.reasoningEffort, 'reasoning effort', 1024, true)
-  }) };
+  return {
+    provider,
+    model,
+    ...(data.reasoningEffort !== undefined && {
+      reasoningEffort: single(data.reasoningEffort, 'reasoning effort', 1024, true)
+    })
+  };
 }
 
 export type EntryKind = 'note' | 'word' | 'history';
-export interface Entry extends JournalNote { meaning: string; context: string }
-export interface Entries { notes: Entry[]; vocabulary: Entry[]; history: Entry[] }
-export interface ZoteroCollection extends Collection { parentCollection: string | null }
+export interface Entry extends JournalNote {
+  meaning: string;
+  context: string;
+}
+export interface Entries {
+  notes: Entry[];
+  vocabulary: Entry[];
+  history: Entry[];
+}
+export interface ZoteroCollection extends Collection {
+  parentCollection: string | null;
+}
 export interface ZoteroItem extends ReaderZoteroItem {
-  doi: string; url: string; type: string; creator: string; date: string;
+  doi: string;
+  url: string;
+  type: string;
+  creator: string;
+  date: string;
 }
 export interface ServiceResults {
   'ai.models': Operations['ai.models'][1];
@@ -239,7 +314,7 @@ export interface ServiceResults {
   'note.delete': { id: string; deleted: boolean };
   'notebook.get': NotebookSnapshot;
   'notebook.write': NotebookSnapshot;
-  'notebook.open': { uri:string };
+  'notebook.open': { uri: string };
   'vocab.save': { word: Entry };
   'vocab.delete': { id: string; deleted: boolean };
   'history.add': { entry: Entry };

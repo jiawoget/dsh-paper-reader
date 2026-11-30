@@ -7,7 +7,16 @@ import { syncBuiltinESMExports } from 'node:module';
 const output = process.env.PAPER_READER_E2E_PUBLISHER_LOG;
 if (!output) throw new Error('The end-to-end publisher log path is missing.');
 
-const tracedHosts = new Set(['openstax.org', 'research.google', 'storage.googleapis.com', 'arxiv.org', 'export.arxiv.org', 'doi.org', 'dx.doi.org', 'api.crossref.org']);
+const tracedHosts = new Set([
+  'openstax.org',
+  'research.google',
+  'storage.googleapis.com',
+  'arxiv.org',
+  'export.arxiv.org',
+  'doi.org',
+  'dx.doi.org',
+  'api.crossref.org'
+]);
 function log(raw: string, method: string, accept: string) {
   const url = URL.parse(raw);
   if (!url || !tracedHosts.has(url.hostname)) return;
@@ -22,7 +31,9 @@ channel('http.client.request.start').subscribe(event => {
   log(String(url), request.method, String(request.getHeader('accept') ?? ''));
 });
 channel('undici:request:create').subscribe(event => {
-  const { request } = event as { request: { origin: string; path: string; method: string; headers: string[] | string } };
+  const { request } = event as {
+    request: { origin: string; path: string; method: string; headers: string[] | string };
+  };
   const headers = typeof request.headers === 'string' ? request.headers : request.headers.join(':');
   const original = /^x-reader-e2e-original-url:\s*(https?:\/\/[^\r\n]+)$/im.exec(headers)?.[1];
   log(original ?? request.origin + request.path, request.method, /^accept:\s*([^\r\n]+)$/im.exec(headers)?.[1] ?? '');
@@ -31,7 +42,8 @@ channel('undici:request:create').subscribe(event => {
 const fixtureOrigin = process.env.PAPER_READER_E2E_PUBLISHER_FIXTURE;
 if (fixtureOrigin) {
   const fixture = new URL(fixtureOrigin);
-  if (fixture.protocol !== 'http:' || fixture.hostname !== '127.0.0.1') throw new Error('The publisher fixture must stay on loopback.');
+  if (fixture.protocol !== 'http:' || fixture.hostname !== '127.0.0.1')
+    throw new Error('The publisher fixture must stay on loopback.');
   const bypass = [process.env.NO_PROXY || process.env.no_proxy, ...tracedHosts].filter(Boolean).join(',');
   process.env.NO_PROXY = process.env.no_proxy = bypass;
   const get = http.get;
@@ -51,8 +63,12 @@ if (fixtureOrigin) {
         // Only the disposable fixture socket skips the production public-address DNS lookup.
         delete options.lookup;
         options.headers = { ...options.headers, 'x-reader-e2e-original-url': target.href };
-        return Reflect.apply(method === 'get' ? get : request, http, [new URL(target.pathname + target.search, fixture), options, ...args]);
-      }) as typeof transport[typeof method];
+        return Reflect.apply(method === 'get' ? get : request, http, [
+          new URL(target.pathname + target.search, fixture),
+          options,
+          ...args
+        ]);
+      }) as (typeof transport)[typeof method];
     }
   }
   syncBuiltinESMExports();

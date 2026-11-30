@@ -36,9 +36,19 @@ async function echoProvider() {
       requests.push(blocks);
       const translations = Object.fromEntries(blocks.map(block => [block.id, block.text]));
       response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: {
-        role: 'assistant', content: JSON.stringify({ translations })
-      } }] }));
+      response.end(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({ translations })
+              }
+            }
+          ]
+        })
+      );
     } catch (error) {
       errors.push(String(error));
       response.writeHead(400).end();
@@ -48,17 +58,26 @@ async function echoProvider() {
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  return { model, requests, errors, url: 'http://127.0.0.1:' + address.port + '/v1',
-    close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) };
+  return {
+    model,
+    requests,
+    errors,
+    url: 'http://127.0.0.1:' + address.port + '/v1',
+    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
+  };
 }
 
 async function newPdf(page: Page, lines: readonly string[] = sentences): Promise<Buffer> {
   const source = await page.context().newPage();
   try {
-    await source.setContent('<style>@page{size:letter;margin:1in}body{margin:0;font:16pt Arial}p+p{break-before:page}</style>'
-      + lines.map(sentence => '<p>' + sentence + '</p>').join(''));
+    await source.setContent(
+      '<style>@page{size:letter;margin:1in}body{margin:0;font:16pt Arial}p+p{break-before:page}</style>' +
+        lines.map(sentence => '<p>' + sentence + '</p>').join('')
+    );
     return await source.pdf({ preferCSSPageSize: true });
-  } finally { await source.close(); }
+  } finally {
+    await source.close();
+  }
 }
 
 function sheet(reader: FrameLocator | Page, side: 'Original' | 'Simplified Chinese', number: number): Locator {
@@ -78,19 +97,27 @@ async function inkPixels(sheet: Locator): Promise<number> {
 }
 
 function painted(sheet: Locator): Promise<Translations> {
-  return sheet.locator('.pdf-translated-text[lang="zh-CN"][data-block-id]:visible').evaluateAll(nodes =>
-    Object.fromEntries(nodes.map(node => [node.getAttribute('data-block-id')!, (node.textContent || '').trim()])));
+  return sheet
+    .locator('.pdf-translated-text[lang="zh-CN"][data-block-id]:visible')
+    .evaluateAll(nodes =>
+      Object.fromEntries(nodes.map(node => [node.getAttribute('data-block-id')!, (node.textContent || '').trim()]))
+    );
 }
 
 function cache(reader: FrameLocator, docId: string, page: number): Promise<Translations> {
-  return reader.locator('body').evaluate(async (body, payload) => {
-    const response = await fetch(new URL('../action', body.ownerDocument.baseURI), {
-      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ op: 'translation.get', payload })
-    });
-    if (!response.ok) throw new Error('Translation cache read failed with HTTP ' + response.status + '.');
-    return (await response.json()).translations;
-  }, { docId, page });
+  return reader.locator('body').evaluate(
+    async (body, payload) => {
+      const response = await fetch(new URL('../action', body.ownerDocument.baseURI), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ op: 'translation.get', payload })
+      });
+      if (!response.ok) throw new Error('Translation cache read failed with HTTP ' + response.status + '.');
+      return (await response.json()).translations;
+    },
+    { docId, page }
+  );
 }
 
 function resultFor(response: Response, docId: string, number: number): boolean {
@@ -107,10 +134,15 @@ function gate() {
 async function started(signal: Promise<void>, description: string): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   try {
-    await Promise.race([signal, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(description + ' did not request a translation.')), 25_000);
-    })]);
-  } finally { clearTimeout(timer); }
+    await Promise.race([
+      signal,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(description + ' did not request a translation.')), 25_000);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function chineseProvider() {
@@ -130,20 +162,36 @@ async function chineseProvider() {
     };
     const translations = Object.fromEntries(blocks.map(block => [block.id, translate(block.text)]));
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: {
-      role: 'assistant', content: JSON.stringify({ translations })
-    } }] }));
+    response.end(
+      JSON.stringify({
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              role: 'assistant',
+              content: JSON.stringify({ translations })
+            }
+          }
+        ]
+      })
+    );
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  return { model, url: 'http://127.0.0.1:' + address.port + '/v1',
-    close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) };
+  return {
+    model,
+    url: 'http://127.0.0.1:' + address.port + '/v1',
+    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
+  };
 }
 
 await withHost(async host => {
-  const browser = await chromium.launch({ executablePath: host.executable, headless: process.env.PAPER_READER_HEADED !== '1' });
+  const browser = await chromium.launch({
+    executablePath: host.executable,
+    headless: process.env.PAPER_READER_HEADED !== '1'
+  });
   const faulty = await echoProvider();
   const fallback = localTranslationAvailable() ? undefined : await chineseProvider();
   const gates = [gate(), gate()];
@@ -159,26 +207,36 @@ await withHost(async host => {
     await reader.getByRole('button', { name: 'More actions' }).click();
     await reader.getByRole('button', { name: 'Connections', exact: true }).click();
     const dialog = reader.getByRole('dialog');
-    const urlField = dialog.getByLabel('API base URL'), modelField = dialog.getByLabel('Model', { exact: true });
+    const urlField = dialog.getByLabel('API base URL'),
+      modelField = dialog.getByLabel('Model', { exact: true });
     const saveConn = async (url: string, model: string) => {
-      await urlField.fill(url); await modelField.fill(model);
+      await urlField.fill(url);
+      await modelField.fill(model);
       await dialog.getByRole('button', { name: 'Save connections' }).click();
       await dialog.waitFor({ state: 'hidden' });
     };
-    const originalUrl = await urlField.inputValue(), originalModel = await modelField.inputValue();
+    const originalUrl = await urlField.inputValue(),
+      originalModel = await modelField.inputValue();
     await saveConn(faulty.url, faulty.model);
 
     await reader.getByRole('button', { name: 'Open library' }).click();
-    const [picker] = await Promise.all([page.waitForEvent('filechooser'),
-      reader.getByRole('button', { name: 'Open file' }).click()]);
-    const [failure] = await Promise.all([page.waitForResponse(response => resultFor(response, docId, 1), { timeout: 40_000 }),
-      picker.setFiles({ name: 'Translation recovery field notes.pdf', mimeType: 'application/pdf', buffer: pdf })]);
+    const [picker] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      reader.getByRole('button', { name: 'Open file' }).click()
+    ]);
+    const [failure] = await Promise.all([
+      page.waitForResponse(response => resultFor(response, docId, 1), { timeout: 40_000 }),
+      picker.setFiles({ name: 'Translation recovery field notes.pdf', mimeType: 'application/pdf', buffer: pdf })
+    ]);
     await dialog.waitFor({ state: 'hidden' });
     assert.ok(!failure.ok(), 'The model response is valid JSON but repeats the English source.');
     const failureMessage: string = (await failure.json()).error;
     assert.match(failureMessage, /English|untranslated/i);
     assert.deepEqual(faulty.errors, []);
-    assert.deepEqual(faulty.requests.map(blocks => clean(blocks.map(block => block.text).join(' '))), [sentences[0]]);
+    assert.deepEqual(
+      faulty.requests.map(blocks => clean(blocks.map(block => block.text).join(' '))),
+      [sentences[0]]
+    );
     const status = reader.locator('.pdf-translation-state');
     await reader.locator('.pdf-translation-state[data-state="error"]').waitFor();
     assert.equal(await status.locator('.pdf-status-message').innerText(), failureMessage);
@@ -188,10 +246,17 @@ await withHost(async host => {
     const target = sheet(reader, 'Simplified Chinese', 1);
     assert.equal(clean(await original.locator('.pdf-native-text').innerText()), sentences[0]);
     assert.deepEqual(await painted(target), {});
-    assert.equal(await target.locator('.pdf-native-text').count(), 0, 'The target must not expose English selection text.');
+    assert.equal(
+      await target.locator('.pdf-native-text').count(),
+      0,
+      'The target must not expose English selection text.'
+    );
     const sourceInk = await inkPixels(original);
     const targetInk = await inkPixels(target);
-    assert.ok(sourceInk > 150 && targetInk < sourceInk * 0.1, 'The failed, text-only page must mask the original raster glyphs.');
+    assert.ok(
+      sourceInk > 150 && targetInk < sourceInk * 0.1,
+      'The failed, text-only page must mask the original raster glyphs.'
+    );
     assert.deepEqual(await cache(reader, docId, 1), {}, 'An echoed PDF translation must never be cached.');
 
     await status.getByRole('button', { name: 'Connections', exact: true }).click();
@@ -209,7 +274,10 @@ await withHost(async host => {
           const number = Number(body.payload.page);
           requestedPages.push(number);
           const hold = gates[number - 1];
-          if (hold) { hold.started.resolve(); await hold.release.promise; }
+          if (hold) {
+            hold.started.resolve();
+            await hold.release.promise;
+          }
         }
       }
       await route.continue();
@@ -232,7 +300,9 @@ await withHost(async host => {
     const firstText = Object.values(firstMap).join(' ');
     assert.match(firstText, /\u82f9\u679c/u, 'The recovered first page must translate the apple trees.');
     assert.match(firstText, /37/, 'The first page must retain the number of trees.');
-    await second.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await second.evaluate(
+      () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    );
     assert.deepEqual(await painted(second), {}, 'The late page-one response must not paint on page two.');
     assert.deepEqual(await cache(reader, docId, 1), firstMap);
     assert.deepEqual(await cache(reader, docId, 2), {});
@@ -264,48 +334,82 @@ await withHost(async host => {
     assert.equal(faulty.requests.length, 1);
 
     await page.context().unroute('**/api/paper-reader/action');
-    const onlineProvider = fallback ?? await chineseProvider();
+    const onlineProvider = fallback ?? (await chineseProvider());
     try {
       await reader.getByRole('button', { name: 'More actions' }).click();
       await reader.getByRole('button', { name: 'Connections', exact: true }).click();
       await saveConn(originalUrl, originalModel);
 
-      const localPdf = await newPdf(page, localFailSentences), localDocId = 'pdf-' + createHash('sha256').update(localPdf).digest('hex');
-      const fakeModelDir = '/opt/dsh/.runtime/mt-weights/opus-mt-en-zh', installCmd = 'dsh plugin --profile web exec paper-reader-install-model';
+      const localPdf = await newPdf(page, localFailSentences),
+        localDocId = 'pdf-' + createHash('sha256').update(localPdf).digest('hex');
+      const fakeModelDir = '/opt/dsh/.runtime/mt-weights/opus-mt-en-zh',
+        installCmd = 'dsh plugin --profile web exec paper-reader-install-model';
       const loadFailMsg = 'The local translation model could not load. Verify the installed weights and CPU runtime.';
-      let loadFail503Count = 0, injectLoadFail = true;
+      let loadFail503Count = 0,
+        injectLoadFail = true;
       await page.context().route('**/api/paper-reader/action', async route => {
-        const req = route.request(), body = req.method() === 'POST' && injectLoadFail ? req.postDataJSON() : null;
+        const req = route.request(),
+          body = req.method() === 'POST' && injectLoadFail ? req.postDataJSON() : null;
         if (body?.op === 'state') {
-          const upstream = await route.fetch(), payload = await upstream.json();
-          payload.settings.localTranslationAvailable = true; delete payload.settings.localTranslationDiagnostic;
-          await route.fulfill({ response: upstream, json: payload }); return;
+          const upstream = await route.fetch(),
+            payload = await upstream.json();
+          payload.settings.localTranslationAvailable = true;
+          delete payload.settings.localTranslationDiagnostic;
+          await route.fulfill({ response: upstream, json: payload });
+          return;
         }
         if (body?.op === 'translation.page' && body.payload.docId === localDocId) {
           loadFail503Count++;
-          await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: loadFailMsg, diagnostic: { kind: 'load_failed', modelDir: fakeModelDir, installCommand: installCmd, detail: loadFailMsg } }) });
+          await route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              error: loadFailMsg,
+              diagnostic: {
+                kind: 'load_failed',
+                modelDir: fakeModelDir,
+                installCommand: installCmd,
+                detail: loadFailMsg
+              }
+            })
+          });
           return;
         }
         await route.continue();
       });
 
       await reader.getByRole('button', { name: 'Open library' }).click();
-      const [localPicker] = await Promise.all([page.waitForEvent('filechooser'), reader.getByRole('button', { name: 'Open file' }).click()]);
+      const [localPicker] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        reader.getByRole('button', { name: 'Open file' }).click()
+      ]);
       await localPicker.setFiles({ name: 'Local model diagnostic.pdf', mimeType: 'application/pdf', buffer: localPdf });
       await dialog.waitFor({ state: 'hidden' });
       const diagBanner = reader.locator('.pdf-translation-state[data-diagnostic="local-translation"]');
       await diagBanner.waitFor({ state: 'visible', timeout: 20_000 });
-      assert.equal(clean(await sheet(reader, 'Original', 1).locator('.pdf-native-text').innerText()), localFailSentences[0]);
-      assert.ok(await reader.locator('#paperScroll').evaluate(node => node.scrollHeight >= node.clientHeight && node.clientHeight > 100));
+      assert.equal(
+        clean(await sheet(reader, 'Original', 1).locator('.pdf-native-text').innerText()),
+        localFailSentences[0]
+      );
+      assert.ok(
+        await reader
+          .locator('#paperScroll')
+          .evaluate(node => node.scrollHeight >= node.clientHeight && node.clientHeight > 100)
+      );
       assert.match(await diagBanner.locator('.tr-diag-title').innerText(), /Local translation model unavailable/);
       assert.equal(await diagBanner.locator('[data-field="modelDir"]').innerText(), fakeModelDir);
       assert.equal(await diagBanner.locator('[data-field="installCommand"]').innerText(), installCmd);
       await diagBanner.getByRole('button', { name: 'Copy install command' }).waitFor({ state: 'visible' });
       assert.equal(loadFail503Count, 1);
 
-      await reader.getByRole('button', { name: 'Next page' }).click(); await diagBanner.waitFor({ state: 'visible' });
-      assert.equal(clean(await sheet(reader, 'Original', 2).locator('.pdf-native-text').innerText()), localFailSentences[1]);
-      await reader.getByRole('button', { name: 'Previous page' }).click(); await diagBanner.waitFor({ state: 'visible' });
+      await reader.getByRole('button', { name: 'Next page' }).click();
+      await diagBanner.waitFor({ state: 'visible' });
+      assert.equal(
+        clean(await sheet(reader, 'Original', 2).locator('.pdf-native-text').innerText()),
+        localFailSentences[1]
+      );
+      await reader.getByRole('button', { name: 'Previous page' }).click();
+      await diagBanner.waitFor({ state: 'visible' });
       assert.equal(loadFail503Count, 1, 'Page navigation must not trigger repeated 503 storms.');
 
       await diagBanner.getByRole('button', { name: 'Switch to online LLM' }).click();
@@ -313,7 +417,10 @@ await withHost(async host => {
       await saveConn(onlineProvider.url, onlineProvider.model);
       injectLoadFail = false;
       await diagBanner.getByRole('button', { name: 'Retry translation' }).click();
-      await sheet(reader, 'Simplified Chinese', 1).locator('.pdf-translated-text:visible').first().waitFor({ timeout: 20_000 });
+      await sheet(reader, 'Simplified Chinese', 1)
+        .locator('.pdf-translated-text:visible')
+        .first()
+        .waitFor({ timeout: 20_000 });
       await diagBanner.waitFor({ state: 'hidden' });
       assert.match(Object.values(await painted(sheet(reader, 'Simplified Chinese', 1))).join(' '), /天文台|19/);
     } finally {
@@ -321,10 +428,20 @@ await withHost(async host => {
       if (onlineProvider !== fallback) await onlineProvider.close();
     }
     assert.deepEqual(browserErrors, []);
-    console.log('PASS PDF recovery: the English echo returned HTTP ' + failure.status() + ' and left an empty cache. '
-      + 'Original and failed target rasters contained ' + sourceInk + ' and ' + targetInk + ' dark pixels. '
-      + 'After connection repair, ' + (fallback ? 'two controlled translation requests' : 'two real inference requests') + ' translated 37 apple trees and 84 passengers. '
-      + 'The late first response stayed off page two, and reopening restored the exact saved text without another request.');
+    console.log(
+      'PASS PDF recovery: the English echo returned HTTP ' +
+        failure.status() +
+        ' and left an empty cache. ' +
+        'Original and failed target rasters contained ' +
+        sourceInk +
+        ' and ' +
+        targetInk +
+        ' dark pixels. ' +
+        'After connection repair, ' +
+        (fallback ? 'two controlled translation requests' : 'two real inference requests') +
+        ' translated 37 apple trees and 84 passengers. ' +
+        'The late first response stayed off page two, and reopening restored the exact saved text without another request.'
+    );
   } finally {
     for (const hold of gates) hold.release.resolve();
     await browser.close();

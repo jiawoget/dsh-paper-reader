@@ -66,8 +66,16 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
     const group = el('div', 'selection-highlight-group');
     group.setAttribute('role', 'group');
     group.ariaLabel = label('Highlight', '高亮');
-    const highlightBtn = button(label('Highlight', '高亮'), () => opts.onHighlight!('yellow'), 'btn selection-highlight', 'edit');
-    const highlightHint = label('Highlight only: mark passage in color without opening a note', '仅高亮：用颜色标记选段，不新建笔记');
+    const highlightBtn = button(
+      label('Highlight', '高亮'),
+      () => opts.onHighlight!('yellow'),
+      'btn selection-highlight',
+      'edit'
+    );
+    const highlightHint = label(
+      'Highlight only: mark passage in color without opening a note',
+      '仅高亮：用颜色标记选段，不新建笔记'
+    );
     highlightBtn.title = highlightHint;
     highlightBtn.setAttribute('aria-description', highlightHint);
     group.append(highlightBtn);
@@ -120,24 +128,39 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   const reposition = (opening = false): void => {
     if (!opening && !menu.matches(':popover-open')) return;
     const trigger = more.getBoundingClientRect();
-    if (!trigger.width && !trigger.height) { if (!opening) closeMenu(false); return; }
+    if (!trigger.width && !trigger.height) {
+      if (!opening) closeMenu(false);
+      return;
+    }
     const width = menu.offsetWidth || 184;
     const height = menu.offsetHeight || 160;
     const spaceBelow = innerHeight - trigger.bottom - 12;
     const spaceAbove = trigger.top - 12;
-    const top = spaceBelow >= height || spaceBelow >= spaceAbove
-      ? Math.min(trigger.bottom + 4, innerHeight - height - 8)
-      : trigger.top - height - 4;
+    const top =
+      spaceBelow >= height || spaceBelow >= spaceAbove
+        ? Math.min(trigger.bottom + 4, innerHeight - height - 8)
+        : trigger.top - height - 4;
     menu.style.left = Math.max(8, Math.min(trigger.right - width, innerWidth - width - 8)) + 'px';
     menu.style.top = Math.max(8, top) + 'px';
   };
   const item = (text: string, run: () => unknown, glyph: Glyph, extra = '') =>
-    button(text, () => { closeMenu(false); return run(); }, 'selection-more-item' + (extra ? ' ' + extra : ''), glyph);
+    button(
+      text,
+      () => {
+        closeMenu(false);
+        return run();
+      },
+      'selection-more-item' + (extra ? ' ' + extra : ''),
+      glyph
+    );
 
   if (opts.onSaveWord) menu.append(item(label('Save word', '收藏词语'), opts.onSaveWord, 'star'));
   if (opts.onRetranslate) menu.append(item(label('Re-translate passage', '重译此段'), opts.onRetranslate, 'refresh'));
   const link = item(label('Insert passage link', '引用到笔记'), opts.onInsertLink, 'arrow');
-  const linkHint = label('Insert citation link at cursor in Notes without creating a new note', '仅在笔记光标处插入引文链接，不新建独立笔记');
+  const linkHint = label(
+    'Insert citation link at cursor in Notes without creating a new note',
+    '仅在笔记光标处插入引文链接，不新建独立笔记'
+  );
   link.title = linkHint;
   link.setAttribute('aria-description', linkHint);
   menu.append(link, item(label('Locate', '定位选段'), opts.onLocate, 'pin'));
@@ -146,7 +169,9 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   language.append(languageCaption);
   menu.append(language);
 
-  menu.addEventListener('beforetoggle', event => { if (event.newState === 'open') reposition(true); });
+  menu.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open') reposition(true);
+  });
   menu.addEventListener('toggle', () => {
     const open = menu.matches(':popover-open');
     more.setAttribute('aria-expanded', String(open));
@@ -165,10 +190,18 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
     const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])'));
     if (!items.length) return;
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === 'ArrowDown' ? (index + 1) % items.length
-      : event.key === 'ArrowUp' ? (index <= 0 ? items.length - 1 : index - 1)
-      : event.key === 'Home' ? 0
-      : event.key === 'End' ? items.length - 1 : -1;
+    const next =
+      event.key === 'ArrowDown'
+        ? (index + 1) % items.length
+        : event.key === 'ArrowUp'
+          ? index <= 0
+            ? items.length - 1
+            : index - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? items.length - 1
+              : -1;
     if (next < 0) return;
     event.preventDefault();
     items[next].focus({ preventScroll: true });
@@ -177,7 +210,9 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   const syncLanguage = (narrow: boolean, comparing: boolean, hasWorkspace: boolean): void => {
     language.hidden = (!narrow && comparing) || hasWorkspace;
     const destination = narrow
-      ? (comparing ? label('Show original', '查看原文') : label('Show translation', '查看译文'))
+      ? comparing
+        ? label('Show original', '查看原文')
+        : label('Show translation', '查看译文')
       : label('Open bilingual view', '打开双语对照');
     if (languageCaption.textContent !== destination) languageCaption.textContent = destination;
   };
@@ -195,15 +230,20 @@ export class SelectionWorkspace {
   get currentQuestion(): DiscussionRef | undefined {
     const ref = this.recent;
     const state = ref && this.discussions.get(ref.thread);
-    return ref?.source.docId === this.app.doc.id && state && (state.turns.length || state.pending || state.failure || state.stopped)
-      ? ref : undefined;
+    return ref?.source.docId === this.app.doc.id &&
+      state &&
+      (state.turns.length || state.pending || state.failure || state.stopped)
+      ? ref
+      : undefined;
   }
 
   open(item: SelectionContext, thread: string, closeChat: () => void, previous?: DiscussionRef) {
     this.close();
     const selection = selectionKey(item);
     const state: ChatState = this.discussions.get(thread) ?? {
-      turns: [], activeDraft: 'paper', drafts: new Map([['paper', { text: '' }]])
+      turns: [],
+      activeDraft: 'paper',
+      drafts: new Map([['paper', { text: '' }]])
     };
     this.discussions.set(thread, state);
     const noteState = this.notesBySelection.get(selection) ?? {};
@@ -214,9 +254,21 @@ export class SelectionWorkspace {
         this.active.chat.renderQuote();
       }
     });
-    const chat = new SelectionChat(this.app, item, thread, state, notes, () => {
-      if (this.active?.thread === thread) this.active.chat.render();
-    }, closeChat, () => { this.recent = { source: chatSource(item), thread }; }, previous);
+    const chat = new SelectionChat(
+      this.app,
+      item,
+      thread,
+      state,
+      notes,
+      () => {
+        if (this.active?.thread === thread) this.active.chat.render();
+      },
+      closeChat,
+      () => {
+        this.recent = { source: chatSource(item), thread };
+      },
+      previous
+    );
     const actions = el('div', 'card-actions');
     actions.append(chat.action);
     if (item.hit.regionText === undefined) actions.append(notes.action);
@@ -231,7 +283,10 @@ export class SelectionWorkspace {
       meaning: () => state.meanings?.[selection + item.hit.side]
     };
   }
-  refresh(): void { this.active?.notes.refresh(); this.active?.chat.refresh(); }
+  refresh(): void {
+    this.active?.notes.refresh();
+    this.active?.chat.refresh();
+  }
   exchangeDeleted(thread: string, requestId: string): void {
     const state = this.discussions.get(thread);
     if (!state) return;
@@ -242,7 +297,13 @@ export class SelectionWorkspace {
       state.answerActions?.clear();
     }
     if (this.active?.thread === thread) this.active.chat.resetLog();
-    else if (!state.turns.length && !state.pending && !state.failure && !state.stopped && ![...state.drafts.values()].some(draft => draft.text))
+    else if (
+      !state.turns.length &&
+      !state.pending &&
+      !state.failure &&
+      !state.stopped &&
+      ![...state.drafts.values()].some(draft => draft.text)
+    )
       this.discussions.delete(thread);
   }
   close(): void {
@@ -252,7 +313,13 @@ export class SelectionWorkspace {
     chat.destroy();
     if (!this.notesBySelection.get(selection)?.draft) this.notesBySelection.delete(selection);
     const state = this.discussions.get(thread)!;
-    if (!state.turns.length && !state.pending && !state.failure && !state.stopped && ![...state.drafts.values()].some(draft => draft.text))
+    if (
+      !state.turns.length &&
+      !state.pending &&
+      !state.failure &&
+      !state.stopped &&
+      ![...state.drafts.values()].some(draft => draft.text)
+    )
       this.discussions.delete(thread);
     this.active = undefined;
   }

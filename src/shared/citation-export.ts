@@ -22,20 +22,58 @@ export interface CitationMetadata {
 const ARXIV_NEW = '\\d{4}\\.\\d{4,5}';
 const ARXIV_OLD = '[a-z-]+(?:\\.[a-z]{2})?\\/\\d{7}';
 const ARXIV_ID_SOURCE = `(?:${ARXIV_NEW}|${ARXIV_OLD})`;
-const ARXIV_PATH_RE = new RegExp(`^\\/(?:abs|pdf|html|e-print|format)\\/(${ARXIV_ID_SOURCE})(?:v\\d+)?(?:\\.pdf)?\\/?$`, 'i');
-const ARXIV_DOI_RE = new RegExp(`^(?:https?:\\/\\/(?:dx\\.)?doi\\.org\\/|doi:\\s*)?10\\.48550\\/arxiv\\.(${ARXIV_ID_SOURCE})(?:v\\d+)?\\/?$`, 'i');
+const ARXIV_PATH_RE = new RegExp(
+  `^\\/(?:abs|pdf|html|e-print|format)\\/(${ARXIV_ID_SOURCE})(?:v\\d+)?(?:\\.pdf)?\\/?$`,
+  'i'
+);
+const ARXIV_DOI_RE = new RegExp(
+  `^(?:https?:\\/\\/(?:dx\\.)?doi\\.org\\/|doi:\\s*)?10\\.48550\\/arxiv\\.(${ARXIV_ID_SOURCE})(?:v\\d+)?\\/?$`,
+  'i'
+);
 const ARXIV_BARE_RE = new RegExp(`^(?:arxiv:\\s*)?(${ARXIV_ID_SOURCE})(?:v\\d+)?$`, 'i');
 const YEAR_RE = /(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/;
-const CONFERENCE_VENUE_RE = /\b(?:sosp|osdi|nsdi|sigcomm|sigmod|vldb|icml|neurips|nips|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|chi|uist|pldi|popl|icse|fse|ase|ccs|ndss|usenix|eurosys|asplos|isca|micro|hpca|sc|kdd|www|icde|pods|stoc|focs|soda|crypto|eurocrypt|proc(?:eedings)?|conf(?:erence)?|symp(?:osium)?|workshop|colloquium|congress)\b/i;
+const CONFERENCE_VENUE_RE =
+  /\b(?:sosp|osdi|nsdi|sigcomm|sigmod|vldb|icml|neurips|nips|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|chi|uist|pldi|popl|icse|fse|ase|ccs|ndss|usenix|eurosys|asplos|isca|micro|hpca|sc|kdd|www|icde|pods|stoc|focs|soda|crypto|eurocrypt|proc(?:eedings)?|conf(?:erence)?|symp(?:osium)?|workshop|colloquium|congress)\b/i;
 const TITLE_STOPWORDS = new Set([
-  'a', 'an', 'the', 'of', 'on', 'in', 'for', 'to', 'and', 'or', 'with',
-  'by', 'from', 'at', 'as', 'into', 'about', 'via', 'using', 'towards', 'toward'
+  'a',
+  'an',
+  'the',
+  'of',
+  'on',
+  'in',
+  'for',
+  'to',
+  'and',
+  'or',
+  'with',
+  'by',
+  'from',
+  'at',
+  'as',
+  'into',
+  'about',
+  'via',
+  'using',
+  'towards',
+  'toward'
 ]);
 
 const LATIN_FOLD: Record<string, string> = {
-  'ß': 'ss', 'ø': 'o', 'Ø': 'o', 'ł': 'l', 'Ł': 'l',
-  'æ': 'ae', 'Æ': 'ae', 'œ': 'oe', 'Œ': 'oe',
-  'ð': 'd', 'Ð': 'd', 'þ': 'th', 'Þ': 'th', 'đ': 'd', 'Đ': 'd'
+  ß: 'ss',
+  ø: 'o',
+  Ø: 'o',
+  ł: 'l',
+  Ł: 'l',
+  æ: 'ae',
+  Æ: 'ae',
+  œ: 'oe',
+  Œ: 'oe',
+  ð: 'd',
+  Ð: 'd',
+  þ: 'th',
+  Þ: 'th',
+  đ: 'd',
+  Đ: 'd'
 };
 
 const BIBTEX_ESCAPES: Record<string, string> = {
@@ -45,8 +83,8 @@ const BIBTEX_ESCAPES: Record<string, string> = {
   '%': '\\%',
   '&': '\\&',
   '#': '\\#',
-  '_': '\\_',
-  '$': '\\$',
+  _: '\\_',
+  $: '\\$',
   '~': '\\textasciitilde{}',
   '^': '\\textasciicircum{}'
 };
@@ -137,9 +175,7 @@ function sanitizeBibTeXUrl(value: string): string {
 }
 
 function sanitizeBibTeXIdentifier(value: string): string {
-  return value
-    .replace(/[\r\n\t\u0000-\u001f\u007f\u0085\u2028\u2029{}\\]+/g, '')
-    .trim();
+  return value.replace(/[\r\n\t\u0000-\u001f\u007f\u0085\u2028\u2029{}\\]+/g, '').trim();
 }
 
 export function extractArxivId(url?: string, doi?: string): string | undefined {
@@ -189,8 +225,11 @@ export function buildCitationMetadata(doc: DocumentInfo, zotero?: ZoteroItem | n
   const title = nonEmpty(zotero?.title) ?? nonEmpty(doc.paperTitle) ?? stripPdfExtension(doc.title) ?? 'Untitled';
   const localAuthors = resolveAuthors(doc.authors, doc.authorList);
   const zoteroAuthors = parseAuthors(zotero?.creator);
-  const authors = zoteroAuthors.length && (!localAuthors.length || !hasIncompleteAuthors(zoteroAuthors) || hasIncompleteAuthors(localAuthors))
-    ? zoteroAuthors : localAuthors;
+  const authors =
+    zoteroAuthors.length &&
+    (!localAuthors.length || !hasIncompleteAuthors(zoteroAuthors) || hasIncompleteAuthors(localAuthors))
+      ? zoteroAuthors
+      : localAuthors;
   const incompleteAuthors = hasIncompleteAuthors(authors);
   const venue = isBook ? undefined : nonEmpty(doc.venue);
   const publisher = nonEmpty(doc.publisher) ?? (isBook ? nonEmpty(doc.venue) : undefined);
@@ -227,7 +266,9 @@ export function buildCiteKey(meta: CitationMetadata): string {
     const surname = withoutEtAl.includes(',')
       ? withoutEtAl.split(',')[0].trim()
       : (withoutEtAl.split(/\s+/).at(-1) ?? '');
-    authorPart = foldAscii(surname).replace(/[^a-z0-9]+/g, '').slice(0, 24);
+    authorPart = foldAscii(surname)
+      .replace(/[^a-z0-9]+/g, '')
+      .slice(0, 24);
   }
 
   const yearPart = extractYear(meta.year) ?? '';
@@ -281,10 +322,15 @@ export function formatBibTeX(meta: CitationMetadata): string {
   const venue = meta.venue ? escapeBibTeX(meta.venue) : '';
   if (venue) {
     const fieldName =
-      type === 'inproceedings' || type === 'incollection' ? 'booktitle' :
-      type === 'article' ? 'journal' :
-      type === 'techreport' ? 'institution' :
-      type === 'phdthesis' ? 'school' : 'howpublished';
+      type === 'inproceedings' || type === 'incollection'
+        ? 'booktitle'
+        : type === 'article'
+          ? 'journal'
+          : type === 'techreport'
+            ? 'institution'
+            : type === 'phdthesis'
+              ? 'school'
+              : 'howpublished';
     fields.push([fieldName, venue]);
   }
 
@@ -334,10 +380,7 @@ function resolveRISType(meta: CitationMetadata): string {
 
 export function formatRIS(meta: CitationMetadata): string {
   const type = resolveRISType(meta);
-  const lines: string[] = [
-    `TY  - ${type}`,
-    `TI  - ${normalizeInlineText(meta.title ?? '') || 'Untitled'}`
-  ];
+  const lines: string[] = [`TY  - ${type}`, `TI  - ${normalizeInlineText(meta.title ?? '') || 'Untitled'}`];
 
   for (const author of meta.authors ?? []) {
     const value = normalizeInlineText(author);

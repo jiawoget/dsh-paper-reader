@@ -21,8 +21,10 @@ export const TARGET_LANGUAGE_PRESETS: readonly TargetLanguagePreset[] = [
   { id: 'Spanish', labelEn: 'Spanish', labelZh: '西班牙语', bcp47: 'es', slug: 'es' }
 ];
 
-const simplifiedChinesePattern = /^(?:simplified chinese|chinese(?:\s*\(simplified\))?|zh(?:[-_](?:cn|hans)(?:[-_]cn)?)?)$/i;
-const traditionalChinesePattern = /^(?:traditional chinese|chinese(?:\s*\(traditional\))?|zh[-_](?:tw|hk|mo|hant)(?:[-_](?:tw|hk|mo))?)$/i;
+const simplifiedChinesePattern =
+  /^(?:simplified chinese|chinese(?:\s*\(simplified\))?|zh(?:[-_](?:cn|hans)(?:[-_]cn)?)?)$/i;
+const traditionalChinesePattern =
+  /^(?:traditional chinese|chinese(?:\s*\(traditional\))?|zh[-_](?:tw|hk|mo|hant)(?:[-_](?:tw|hk|mo))?)$/i;
 const controlChars = /[\u0000-\u001f\u007f]/;
 
 export function targetsSimplifiedChinese(language: string): boolean {

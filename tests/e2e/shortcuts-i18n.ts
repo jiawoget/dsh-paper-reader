@@ -21,11 +21,23 @@ const defaultScope: ErrorScope = { allowZotero503: true, allowExpected404: true 
 async function assertShortcutsDialogContrast(dialog: Locator, label: string): Promise<void> {
   const samples = await dialog.evaluate((): (RawElementSample & { tag: string })[] => {
     const darkRoot = document.documentElement.dataset.theme === 'dark';
-    return [...document.querySelectorAll('#shortcutsDialog h2, #shortcutsDialog h3, #shortcutsDialog th, #shortcutsDialog td, #shortcutsDialog kbd')].map(el => {
+    return [
+      ...document.querySelectorAll(
+        '#shortcutsDialog h2, #shortcutsDialog h3, #shortcutsDialog th, #shortcutsDialog td, #shortcutsDialog kbd'
+      )
+    ].map(el => {
       const layers: string[] = [];
-      for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement) layers.push(getComputedStyle(cur).backgroundColor);
+      for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement)
+        layers.push(getComputedStyle(cur).backgroundColor);
       const s = getComputedStyle(el);
-      return { tag: el.tagName, fg: s.color, layers, darkRoot, fontSize: parseFloat(s.fontSize) || 0, colorScheme: s.colorScheme };
+      return {
+        tag: el.tagName,
+        fg: s.color,
+        layers,
+        darkRoot,
+        fontSize: parseFloat(s.fontSize) || 0,
+        colorScheme: s.colorScheme
+      };
     });
   });
   for (const s of samples) {
@@ -40,8 +52,14 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
   try {
     // 1. Desktop en-US shortcuts on PDF, OpenStax book, and web article
     const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
-    const pageErrors: string[] = [], consoleErrors: string[] = [];
-    const page = await openReaderPage(context, host, '?doc=pagedattention&page=6', { tag: 'F6', scope: defaultScope, pageErrors, consoleErrors });
+    const pageErrors: string[] = [],
+      consoleErrors: string[] = [];
+    const page = await openReaderPage(context, host, '?doc=pagedattention&page=6', {
+      tag: 'F6',
+      scope: defaultScope,
+      pageErrors,
+      consoleErrors
+    });
 
     const paperScroll = page.locator('#paperScroll');
     await paperScroll.focus();
@@ -50,7 +68,10 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
     await dialog.waitFor({ state: 'visible' });
     assert.equal(await dialog.evaluate(el => (el as HTMLDialogElement).open), true);
     await dialog.getByRole('heading', { name: 'Keyboard shortcuts', exact: true }).waitFor();
-    assert.ok(await dialog.locator('table.shortcuts-table').count() >= 4, 'Shortcuts dialog should render grouped semantic tables.');
+    assert.ok(
+      (await dialog.locator('table.shortcuts-table').count()) >= 4,
+      'Shortcuts dialog should render grouped semantic tables.'
+    );
 
     await assertShortcutsDialogContrast(dialog, 'Light');
 
@@ -59,7 +80,11 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
     assert.equal(await dialog.evaluate(el => (el as HTMLDialogElement).open), true);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'paperScroll', 'Escape must restore focus to prior element.');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      'paperScroll',
+      'Escape must restore focus to prior element.'
+    );
 
     // T1-F6-02: #more -> Keyboard shortcuts opens modal; Close button restores focus to #more
     await page.locator('#more').click();
@@ -67,7 +92,11 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
     await dialog.waitFor({ state: 'visible' });
     await page.locator('#closeShortcuts').click();
     await dialog.waitFor({ state: 'hidden' });
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'more', 'Close button must restore focus to #more.');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      'more',
+      'Close button must restore focus to #more.'
+    );
 
     // T1-F6-03 & T2-F6-06: Shift++, =, - zoom stepping & clamping at Fit width (1) and 200% (2)
     await paperScroll.focus();
@@ -87,7 +116,10 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
     await page.keyboard.press('-');
     assert.equal(await zoom.inputValue(), '1');
     await page.keyboard.press('-');
-    assert.equal(await zoom.inputValue(), '0.75'); await page.keyboard.press('-'); assert.equal(await zoom.inputValue(), '0.75', 'Zoom must clamp at 75%.'); await page.keyboard.press('=');
+    assert.equal(await zoom.inputValue(), '0.75');
+    await page.keyboard.press('-');
+    assert.equal(await zoom.inputValue(), '0.75', 'Zoom must clamp at 75%.');
+    await page.keyboard.press('=');
 
     // T1-F6-04: b, n, c toggle bilingual, Notes (twice to prove repeat toggle works after focus moves to #notesTab!), Contents
     const reader = page.locator('#reader');
@@ -102,13 +134,21 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
     assert.equal(await reader.getAttribute('data-notebook-open'), 'true');
     assert.equal(await page.locator('#notesTab').getAttribute('aria-selected'), 'true');
     await page.keyboard.press('n');
-    assert.equal(await reader.getAttribute('data-notebook-open'), 'false', 'Pressing n a second time must toggle Notes closed even when #notesTab had focus.');
+    assert.equal(
+      await reader.getAttribute('data-notebook-open'),
+      'false',
+      'Pressing n a second time must toggle Notes closed even when #notesTab had focus.'
+    );
 
     await page.keyboard.press('c');
     assert.equal(await reader.getAttribute('data-notebook-open'), 'true');
     assert.equal(await page.locator('#contentsTab').getAttribute('aria-selected'), 'true');
     await page.keyboard.press('c');
-    assert.equal(await reader.getAttribute('data-notebook-open'), 'false', 'Pressing c a second time must toggle Contents closed.');
+    assert.equal(
+      await reader.getAttribute('data-notebook-open'),
+      'false',
+      'Pressing c a second time must toggle Contents closed.'
+    );
 
     // T1-F6-05 & T2-F6-05: ArrowRight / ArrowLeft PDF pagination + clamps at page 1 & page 16
     await paperScroll.focus();
@@ -145,8 +185,10 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
     assert.equal(await zoom.inputValue(), '1');
     await page.keyboard.press('Control+ArrowLeft');
     assert.equal(await page.locator('#pageCount').innerText(), '16 / 16');
-    await page.keyboard.press('Alt+ArrowLeft'); await page.waitForFunction(() => document.getElementById('pageCount')?.textContent === '1 / 16');
-    await page.keyboard.press('Alt+ArrowRight'); await page.waitForFunction(() => document.getElementById('pageCount')?.textContent === '16 / 16');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await page.waitForFunction(() => document.getElementById('pageCount')?.textContent === '1 / 16');
+    await page.keyboard.press('Alt+ArrowRight');
+    await page.waitForFunction(() => document.getElementById('pageCount')?.textContent === '16 / 16');
 
     // T2-F6-03: Suppression when #pageJump popover or libraryDialog is open
     await page.locator('#pageCount').click();
@@ -212,7 +254,7 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
       data: { op: 'web.open', payload: { url: bookRoot + sections.start.slug } }
     });
     assert.equal(bookRes.status(), 200);
-    const { doc: bookDoc } = await bookRes.json() as { doc: { id: string; book: { sections: { title: string }[] } } };
+    const { doc: bookDoc } = (await bookRes.json()) as { doc: { id: string; book: { sections: { title: string }[] } } };
     await page.goto(host.origin + appPath + '?doc=' + bookDoc.id + '&page=1', { waitUntil: 'domcontentloaded' });
     await page.locator('#loading').waitFor({ state: 'hidden' });
     await page.locator('#paperScroll').focus();
@@ -231,7 +273,9 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
     assert.equal(await page.locator('#docMeta').innerText(), bookDoc.book.sections[0].title);
     // Clamp at last section
     const lastSection = String(bookDoc.book.sections.length);
-    await page.goto(host.origin + appPath + '?doc=' + bookDoc.id + '&page=' + lastSection, { waitUntil: 'domcontentloaded' });
+    await page.goto(host.origin + appPath + '?doc=' + bookDoc.id + '&page=' + lastSection, {
+      waitUntil: 'domcontentloaded'
+    });
     await page.locator('#loading').waitFor({ state: 'hidden' });
     await page.locator('#paperScroll').focus();
     await page.keyboard.press('ArrowRight');
@@ -239,10 +283,17 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
 
     // T2-F6-04: Non-book web article ArrowLeft / ArrowRight is safe no-op (zero pageerror)
     const webRes = await context.request.post(host.origin + '/api/paper-reader/action', {
-      data: { op: 'web.import', payload: { title: 'Plain Web Article', url: 'https://example.org/plain-article', paragraphs: ['First paragraph.', 'Second paragraph.'] } }
+      data: {
+        op: 'web.import',
+        payload: {
+          title: 'Plain Web Article',
+          url: 'https://example.org/plain-article',
+          paragraphs: ['First paragraph.', 'Second paragraph.']
+        }
+      }
     });
     assert.equal(webRes.status(), 200);
-    const { doc: webDoc } = await webRes.json() as { doc: { id: string } };
+    const { doc: webDoc } = (await webRes.json()) as { doc: { id: string } };
     await page.goto(host.origin + appPath + '?doc=' + webDoc.id, { waitUntil: 'domcontentloaded' });
     await page.locator('#loading').waitFor({ state: 'hidden' });
     await page.locator('#paperScroll').focus();
@@ -262,8 +313,14 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
       isMobile: true,
       hasTouch: true
     });
-    const mPageErrors: string[] = [], mConsoleErrors: string[] = [];
-    const mPage = await openReaderPage(mobileDark, host, '?doc=pagedattention&page=6', { tag: 'F6-mobile', scope: defaultScope, pageErrors: mPageErrors, consoleErrors: mConsoleErrors });
+    const mPageErrors: string[] = [],
+      mConsoleErrors: string[] = [];
+    const mPage = await openReaderPage(mobileDark, host, '?doc=pagedattention&page=6', {
+      tag: 'F6-mobile',
+      scope: defaultScope,
+      pageErrors: mPageErrors,
+      consoleErrors: mConsoleErrors
+    });
     assert.equal(await mPage.evaluate(() => document.documentElement.dataset.theme), 'dark');
     await mPage.locator('#more').click();
     await mPage.locator('#menu').getByRole('button', { name: '快捷键', exact: true }).click();
@@ -273,37 +330,65 @@ async function testF6Shortcuts(host: HostFixture): Promise<void> {
       const closeRect = document.getElementById('closeShortcuts')!.getBoundingClientRect();
       return {
         overflow: document.documentElement.scrollWidth - innerWidth,
-        dialogOverflow: document.getElementById('shortcutsDialog')!.scrollWidth - document.getElementById('shortcutsDialog')!.clientWidth,
+        dialogOverflow:
+          document.getElementById('shortcutsDialog')!.scrollWidth -
+          document.getElementById('shortcutsDialog')!.clientWidth,
         closeWidth: closeRect.width,
         closeHeight: closeRect.height
       };
     });
     assert.ok(mobileAudit.overflow <= 1, `Mobile page horizontal overflow: ${mobileAudit.overflow}`);
-    assert.ok(mobileAudit.dialogOverflow <= 1, `Shortcuts dialog horizontal overflow at 390x844: ${mobileAudit.dialogOverflow}`);
-    assert.ok(mobileAudit.closeWidth >= 44 && mobileAudit.closeHeight >= 44, `Mobile closeShortcuts target < 44px: ${mobileAudit.closeWidth}x${mobileAudit.closeHeight}`);
+    assert.ok(
+      mobileAudit.dialogOverflow <= 1,
+      `Shortcuts dialog horizontal overflow at 390x844: ${mobileAudit.dialogOverflow}`
+    );
+    assert.ok(
+      mobileAudit.closeWidth >= 44 && mobileAudit.closeHeight >= 44,
+      `Mobile closeShortcuts target < 44px: ${mobileAudit.closeWidth}x${mobileAudit.closeHeight}`
+    );
     await assertShortcutsDialogContrast(mDialog, 'Dark');
     assert.deepEqual(mPageErrors, []);
     assert.deepEqual(mConsoleErrors, []);
     await mobileDark.close();
-    console.log('PASS F6: shortcuts modal (light/dark/390x844), Shift+?/?/Shift++/=/-, b/n/c repeat toggles, PDF & OpenStax Arrow nav, web no-op, suppression guards.');
-  } finally { await browser.close(); }
+    console.log(
+      'PASS F6: shortcuts modal (light/dark/390x844), Shift+?/?/Shift++/=/-, b/n/c repeat toggles, PDF & OpenStax Arrow nav, web no-op, suppression guards.'
+    );
+  } finally {
+    await browser.close();
+  }
 }
 
 async function testImeEscapeGuards(host: HostFixture): Promise<void> {
   const browser = await chromium.launch({ executablePath: host.executable });
   try {
     const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
-    const pageErrors: string[] = [], consoleErrors: string[] = [];
-    const page = await openReaderPage(context, host, '?doc=pagedattention&page=6', { tag: 'IME', scope: defaultScope, pageErrors, consoleErrors });
+    const pageErrors: string[] = [],
+      consoleErrors: string[] = [];
+    const page = await openReaderPage(context, host, '?doc=pagedattention&page=6', {
+      tag: 'IME',
+      scope: defaultScope,
+      pageErrors,
+      consoleErrors
+    });
     const reader = page.locator('#reader');
 
     const dispatchImeEscapes = async (selector: string): Promise<void> => {
       const checked = await page.locator(selector).evaluate(target => {
         const el = target as HTMLElement;
         el.focus();
-        const evComposing = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+        const evComposing = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          isComposing: true,
+          bubbles: true,
+          cancelable: true
+        });
         el.dispatchEvent(evComposing);
-        const evKeyCode229 = new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true, cancelable: true });
+        const evKeyCode229 = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true
+        });
         el.dispatchEvent(evKeyCode229);
         return { isComposing: evComposing.isComposing, keyCode229: evKeyCode229.keyCode };
       });
@@ -318,13 +403,24 @@ async function testImeEscapeGuards(host: HostFixture): Promise<void> {
     await cmContent.waitFor({ state: 'visible' });
     await cmContent.click();
     await dispatchImeEscapes('.cm-content');
-    assert.equal(await reader.getAttribute('data-notebook-open'), 'true', 'IME Escape in Notes CodeMirror editor must not close sidebar.');
+    assert.equal(
+      await reader.getAttribute('data-notebook-open'),
+      'true',
+      'IME Escape in Notes CodeMirror editor must not close sidebar.'
+    );
     await page.keyboard.press('Escape');
-    assert.equal(await reader.getAttribute('data-notebook-open'), 'false', 'Normal Escape in Notes CodeMirror editor must still close sidebar.');
+    assert.equal(
+      await reader.getAttribute('data-notebook-open'),
+      'false',
+      'Normal Escape in Notes CodeMirror editor must still close sidebar.'
+    );
 
     // (b) Selection Card chat composer (#card .chat-composer textarea)
     await page.locator('#readText').click();
-    await page.getByRole('region', { name: '本页正文' }).getByRole('button', { name: /选中此段 · 左栏 · 块表$/ }).click();
+    await page
+      .getByRole('region', { name: '本页正文' })
+      .getByRole('button', { name: /选中此段 · 左栏 · 块表$/ })
+      .click();
     const card = page.locator('#card');
     await card.waitFor({ state: 'visible' });
     await card.getByRole('button', { name: '提问', exact: true }).click();
@@ -333,9 +429,17 @@ async function testImeEscapeGuards(host: HostFixture): Promise<void> {
     assert.equal(await card.getAttribute('data-workspace'), 'chat');
     await dispatchImeEscapes('#card .chat-composer textarea');
     assert.equal(await card.isVisible(), true, 'IME Escape in Selection Card chat composer must keep card open.');
-    assert.equal(await card.getAttribute('data-workspace'), 'chat', 'IME Escape in Selection Card chat composer must keep chat workspace open.');
+    assert.equal(
+      await card.getAttribute('data-workspace'),
+      'chat',
+      'IME Escape in Selection Card chat composer must keep chat workspace open.'
+    );
     await page.keyboard.press('Escape');
-    assert.equal(await card.getAttribute('data-workspace'), null, 'Normal Escape must exit Selection Card chat workspace.');
+    assert.equal(
+      await card.getAttribute('data-workspace'),
+      null,
+      'Normal Escape must exit Selection Card chat workspace.'
+    );
     await page.keyboard.press('Escape');
     await card.waitFor({ state: 'hidden' });
     await page.locator('#readText').click();
@@ -358,8 +462,12 @@ async function testImeEscapeGuards(host: HostFixture): Promise<void> {
     assert.deepEqual(pageErrors, [], 'IME Escape test pageerrors: ' + pageErrors.join('; '));
     assert.deepEqual(consoleErrors, [], 'IME Escape test console errors: ' + consoleErrors.join('; '));
     await context.close();
-    console.log('PASS IME Escape guards: Notes (.cm-content), Selection Card chat composer, and Marks popover ignore composing Escape and dismiss on normal Escape.');
-  } finally { await browser.close(); }
+    console.log(
+      'PASS IME Escape guards: Notes (.cm-content), Selection Card chat composer, and Marks popover ignore composing Escape and dismiss on normal Escape.'
+    );
+  } finally {
+    await browser.close();
+  }
 }
 
 async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
@@ -367,8 +475,14 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
   try {
     // 1. zh-CN full sweep across topbar, all 4 sidebar tabs, all 4 modals, selection card/notes/chat, Paper chat, empty & error states
     const zhCtx = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
-    const zhPageErrors: string[] = [], zhConsoleErrors: string[] = [];
-    const zhPage = await openReaderPage(zhCtx, host, '?doc=pagedattention&page=6', { tag: 'F7-zh', scope: defaultScope, pageErrors: zhPageErrors, consoleErrors: zhConsoleErrors });
+    const zhPageErrors: string[] = [],
+      zhConsoleErrors: string[] = [];
+    const zhPage = await openReaderPage(zhCtx, host, '?doc=pagedattention&page=6', {
+      tag: 'F7-zh',
+      scope: defaultScope,
+      pageErrors: zhPageErrors,
+      consoleErrors: zhConsoleErrors
+    });
 
     assert.equal(await zhPage.evaluate(() => document.documentElement.lang), 'zh-CN');
     assert.equal(await zhPage.locator('#mobileRail').getAttribute('aria-label'), '打开笔记');
@@ -380,15 +494,12 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
 
     // Open sidebar and inspect all 4 tabs
     await zhPage.locator('#mobileRail').click();
-    assert.deepEqual(
-      await zhPage.locator('.rail-head [role="tab"]').allInnerTexts(),
-      ['目录', '笔记', '标记', '文献']
-    );
+    assert.deepEqual(await zhPage.locator('.rail-head [role="tab"]').allInnerTexts(), ['目录', '笔记', '标记', '文献']);
     assert.equal(await zhPage.locator('.highlight-preference').isVisible(), false);
-    assert.deepEqual(
-      await zhPage.locator('#highlightDisplay option').allTextContents(),
-      ['随笔记显示', '仅在标记中显示']
-    );
+    assert.deepEqual(await zhPage.locator('#highlightDisplay option').allTextContents(), [
+      '随笔记显示',
+      '仅在标记中显示'
+    ]);
     assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Notes tab');
 
     await zhPage.getByText('阅读提示', { exact: true }).click();
@@ -424,17 +535,26 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     await zhPage.locator('#parallel').click();
     await zhPage.locator('#translationMode').selectOption('passage');
     const translationInfo = (await zhPage.locator('#translationInfo').innerText()).trim();
-    assert.equal(translationInfo, '左栏 · 块表', `Expected localized #translationInfo in Active passage mode, got: ${translationInfo}`);
+    assert.equal(
+      translationInfo,
+      '左栏 · 块表',
+      `Expected localized #translationInfo in Active passage mode, got: ${translationInfo}`
+    );
     await zhPage.locator('#translationMode').selectOption('page');
     await zhPage.locator('#originalMode').click();
 
     // Open Page text (#readText) and verify every .passage-pick[aria-label] & #card .selection-location has zero English leaks
     await zhPage.locator('#readText').click();
-    const pickLabels = await zhPage.locator('.passage-pick').evaluateAll(els => els.map(el => el.getAttribute('aria-label') || ''));
+    const pickLabels = await zhPage
+      .locator('.passage-pick')
+      .evaluateAll(els => els.map(el => el.getAttribute('aria-label') || ''));
     assert.ok(pickLabels.length >= 6, `Expected passage-pick buttons in #readText, got ${pickLabels.length}`);
     for (const pickLabel of pickLabels) {
-      assert.doesNotMatch(pickLabel, /\b(?:Figure|Left column|Section|Block tables|Batching|Decoding|Parallel|Memory)\b/i,
-        `Untranslated sampleAreas label in .passage-pick[aria-label]: ${pickLabel}`);
+      assert.doesNotMatch(
+        pickLabel,
+        /\b(?:Figure|Left column|Section|Block tables|Batching|Decoding|Parallel|Memory)\b/i,
+        `Untranslated sampleAreas label in .passage-pick[aria-label]: ${pickLabel}`
+      );
     }
     assert.ok(pickLabels.some(l => l.includes('图 6')));
     assert.ok(pickLabels.some(l => l.includes('左栏 · 块表')));
@@ -442,12 +562,18 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     assert.ok(pickLabels.some(l => l.includes('第 4.4 节 · 并行采样')));
 
     const card = zhPage.locator('#card');
-    await zhPage.getByRole('region', { name: '本页正文' }).getByRole('button', { name: /选中此段 · 图 6$/ }).click();
+    await zhPage
+      .getByRole('region', { name: '本页正文' })
+      .getByRole('button', { name: /选中此段 · 图 6$/ })
+      .click();
     await card.waitFor({ state: 'visible' });
     assert.equal((await card.locator('.selection-location').innerText()).trim(), '第 6 页 · 图 6');
     await zhPage.keyboard.press('Escape');
 
-    await zhPage.getByRole('region', { name: '本页正文' }).getByRole('button', { name: /选中此段 · 左栏 · 块表$/ }).click();
+    await zhPage
+      .getByRole('region', { name: '本页正文' })
+      .getByRole('button', { name: /选中此段 · 左栏 · 块表$/ })
+      .click();
     await card.waitFor({ state: 'visible' });
     assert.equal((await card.locator('.selection-location').innerText()).trim(), '第 6 页 · 左栏 · 块表');
     assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Selection card');
@@ -462,10 +588,15 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     await zhPage.locator('#readText').click();
 
     // Verify page 7 Marks .source-chip does not duplicate "第 7 页 · " prefix
-    await zhPage.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=7', { waitUntil: 'domcontentloaded' });
+    await zhPage.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=7', {
+      waitUntil: 'domcontentloaded'
+    });
     await zhPage.locator('#loading').waitFor({ state: 'hidden' });
     await zhPage.locator('#readText').click();
-    await zhPage.getByRole('region', { name: '本页正文' }).getByRole('button', { name: /选中此段 · 第 7 页 · 第 2 段$/ }).click();
+    await zhPage
+      .getByRole('region', { name: '本页正文' })
+      .getByRole('button', { name: /选中此段 · 第 7 页 · 第 2 段$/ })
+      .click();
     await card.waitFor({ state: 'visible' });
     assert.equal((await card.locator('.selection-location').innerText()).trim(), '第 7 页 · 第 2 段');
     await card.getByRole('button', { name: '高亮', exact: true }).click();
@@ -478,7 +609,9 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     await zhPage.locator('.annotation-editor').getByRole('button', { name: '移除标记', exact: true }).click();
     await zhPage.locator('#closeRail').click();
     await zhPage.locator('#readText').click();
-    await zhPage.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6', { waitUntil: 'domcontentloaded' });
+    await zhPage.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6', {
+      waitUntil: 'domcontentloaded'
+    });
     await zhPage.locator('#loading').waitFor({ state: 'hidden' });
 
     // All 4 modals in zh-CN: Library (+ invalid URL error), Connections, Vocabulary & history, Shortcuts
@@ -491,7 +624,9 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     assert.ok((await sampleRow.innerText()).includes('16 页'), 'Expected 16 页 in zh-CN Library row');
     await modal.getByRole('button', { name: '打开网页', exact: true }).click();
     await modal.getByLabel('网页地址', { exact: true }).fill('ftp://invalid.example');
-    await modal.locator('#library-url-form').evaluate(form => (form as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true })));
+    await modal
+      .locator('#library-url-form')
+      .evaluate(form => (form as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true })));
     await modal.getByText('请输入以 http 或 https 开头的网页地址。', { exact: true }).waitFor();
     assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Library modal');
     await zhPage.locator('#closeDialog').click();
@@ -558,14 +693,24 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     await jaPage.locator('#mobileRail').click();
     const jaStrings = await collectChromeStrings(jaPage);
     for (const item of jaStrings) {
-      assert.equal(/\p{Script=Han}/u.test(item.text), false, `ja-JP chrome leaked Chinese in ${item.source}: ${item.text}`);
+      assert.equal(
+        /\p{Script=Han}/u.test(item.text),
+        false,
+        `ja-JP chrome leaked Chinese in ${item.source}: ${item.text}`
+      );
     }
     await jaCtx.close();
 
     // 4. en-US full terminology sweep (T1-F8-01, T1-F8-03, T2-F8-01..05)
     const enCtx = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
-    const enPageErrors: string[] = [], enConsoleErrors: string[] = [];
-    const enPage = await openReaderPage(enCtx, host, '?doc=pagedattention&page=6', { tag: 'F8-en', scope: defaultScope, pageErrors: enPageErrors, consoleErrors: enConsoleErrors });
+    const enPageErrors: string[] = [],
+      enConsoleErrors: string[] = [];
+    const enPage = await openReaderPage(enCtx, host, '?doc=pagedattention&page=6', {
+      tag: 'F8-en',
+      scope: defaultScope,
+      pageErrors: enPageErrors,
+      consoleErrors: enConsoleErrors
+    });
     assert.equal(await enPage.evaluate(() => document.documentElement.lang), 'en');
     assert.equal(await enPage.locator('#mobileRail').getAttribute('aria-label'), 'Show notes');
     assert.equal(await enPage.locator('#rail').getAttribute('aria-label'), 'Reading notes');
@@ -575,15 +720,14 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     assert.equal(await enPage.locator('.paper-chat').getAttribute('aria-label'), 'Paper chat');
 
     await enPage.locator('#mobileRail').click();
-    assert.deepEqual(
-      await enPage.locator('.rail-head [role="tab"]').allInnerTexts(),
-      ['Contents', 'Notes', 'Marks', 'Reference']
-    );
+    assert.deepEqual(await enPage.locator('.rail-head [role="tab"]').allInnerTexts(), [
+      'Contents',
+      'Notes',
+      'Marks',
+      'Reference'
+    ]);
     assert.equal(await enPage.locator('.highlight-preference').isVisible(), false);
-    assert.deepEqual(
-      await enPage.locator('#highlightDisplay option').allTextContents(),
-      ['In Notes', 'In Marks only']
-    );
+    assert.deepEqual(await enPage.locator('#highlightDisplay option').allTextContents(), ['In Notes', 'In Marks only']);
     assertNoEnBannedTerms(await collectChromeStrings(enPage), 'en-US Notes tab');
 
     await enPage.locator('#annotationsTab').click();
@@ -619,14 +763,20 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     assert.deepEqual(enConsoleErrors, []);
     await enCtx.close();
 
-    console.log('PASS F7 & F8: complete EN/ZH/bare-zh/ja-JP i18n and strict Marks/Paper chat/Notes terminology unification verified with 0 leaks.');
-  } finally { await browser.close(); }
+    console.log(
+      'PASS F7 & F8: complete EN/ZH/bare-zh/ja-JP i18n and strict Marks/Paper chat/Notes terminology unification verified with 0 leaks.'
+    );
+  } finally {
+    await browser.close();
+  }
 }
 
 async function testExtensionLocale(host: HostFixture, locale: 'zh-CN' | 'en-US'): Promise<void> {
   const articleServer = createServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><html><head><title>Locale Probe</title></head><body><article><h1>Locale Probe</h1><p><span id="term">PagedAttention</span> manages virtual KV blocks across requests.</p></article></body></html>');
+    res.end(
+      '<!doctype html><html><head><title>Locale Probe</title></head><body><article><h1>Locale Probe</h1><p><span id="term">PagedAttention</span> manages virtual KV blocks across requests.</p></article></body></html>'
+    );
   });
   await new Promise<void>(resolve => articleServer.listen(0, '127.0.0.1', resolve));
   const address = articleServer.address();
@@ -638,17 +788,26 @@ async function testExtensionLocale(host: HostFixture, locale: 'zh-CN' | 'en-US')
     executablePath: host.executable,
     headless: true,
     locale,
-    env: { ...process.env, LANG: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8', LC_ALL: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8' },
+    env: {
+      ...process.env,
+      LANG: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8',
+      LC_ALL: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8'
+    },
     viewport: { width: 1280, height: 800 },
     ignoreDefaultArgs: ['--disable-extensions'],
-    args: ['--lang=' + locale, '--enable-unsafe-extension-debugging', '--no-proxy-server', '--host-resolver-rules=MAP locale-probe.test 127.0.0.1']
+    args: [
+      '--lang=' + locale,
+      '--enable-unsafe-extension-debugging',
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP locale-probe.test 127.0.0.1'
+    ]
   });
   try {
     const cdp = await context.browser()!.newBrowserCDPSession();
     const { id } = await cdp.send('Extensions.loadUnpacked', { path: extensionPath });
     await cdp.detach();
 
-    const page = context.pages()[0] ?? await context.newPage();
+    const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(articleUrl, { waitUntil: 'domcontentloaded' });
     const popup = await openToolbar(page, id);
     const popupLang = await popup.evaluate(() => document.documentElement.lang, null);
@@ -658,8 +817,14 @@ async function testExtensionLocale(host: HostFixture, locale: 'zh-CN' | 'en-US')
       document.querySelector<HTMLInputElement>('#origin')!.value = origin;
       document.querySelector('form')!.requestSubmit();
     }, host.origin);
-    await until(() => popup.evaluate(() => /address was saved|地址已保存/.test(document.querySelector('#message')?.textContent ?? ''), null),
-      'Extension popup did not save origin.');
+    await until(
+      () =>
+        popup.evaluate(
+          () => /address was saved|地址已保存/.test(document.querySelector('#message')?.textContent ?? ''),
+          null
+        ),
+      'Extension popup did not save origin.'
+    );
     await popup.click('#toggle');
     await popup.detach();
 
@@ -695,17 +860,24 @@ await writeFile(logFile, '', { flag: 'wx' });
 try {
   const fixture = await startPublisherFixture();
   try {
-    await withHost(async host => {
-      await testF6Shortcuts(host);
-      await testImeEscapeGuards(host);
-      await testF7AndF8I18nAndTerminology(host);
-      await testExtensionLocale(host, 'zh-CN');
-      await testExtensionLocale(host, 'en-US');
-      console.log('PASS extension locale consistency: zh-CN & en-US popup + shadow-DOM card verified.');
-    }, {
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + preload].filter(Boolean).join(' '),
-      PAPER_READER_E2E_PUBLISHER_FIXTURE: fixture.origin,
-      PAPER_READER_E2E_PUBLISHER_LOG: logFile
-    });
-  } finally { await fixture.close(); }
-} finally { await rm(logFile, { force: true }); }
+    await withHost(
+      async host => {
+        await testF6Shortcuts(host);
+        await testImeEscapeGuards(host);
+        await testF7AndF8I18nAndTerminology(host);
+        await testExtensionLocale(host, 'zh-CN');
+        await testExtensionLocale(host, 'en-US');
+        console.log('PASS extension locale consistency: zh-CN & en-US popup + shadow-DOM card verified.');
+      },
+      {
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + preload].filter(Boolean).join(' '),
+        PAPER_READER_E2E_PUBLISHER_FIXTURE: fixture.origin,
+        PAPER_READER_E2E_PUBLISHER_LOG: logFile
+      }
+    );
+  } finally {
+    await fixture.close();
+  }
+} finally {
+  await rm(logFile, { force: true });
+}

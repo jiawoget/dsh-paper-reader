@@ -199,8 +199,8 @@ git pull --ff-only
 
 - [ ] Dedicated branch created from latest `main`
 - [ ] Clean implementation: reused existing helpers, deleted obsolete code/CSS, zero unapproved deps, zero `3080` interference
-- [ ] Local verification passed (`npm run typecheck`, `npm run build`, `npm run check -- --diff origin/main --strict-diff`, `npm test`, `npm run check:ux-smoke` on UI PRs, parallel E2E via `npm run test:e2e`)
+- [ ] Local verification passed (`npm run format:check`, `npm run typecheck`, `npm run build`, `npm run check -- --diff origin/main --strict-diff`, `npm test`, `npm run check:ux-smoke` on UI PRs, parallel E2E via `npm run test:e2e`)
 - [ ] **Live-Data Judge** (`APPROVE`): `impeccable` per-interaction scores + exploratory headless browser testing across desktop/mobile, EN/ZH, Light/Dark, and dynamic states
-- [ ] **Code Quality Reviewer** (`APPROVE`): 6-item Anti-Bloat Scorecard, zero copy-paste/AI slop/dead code/added comments, ratchet & diff budgets respected, adversarial logic/security checks passed
+- [ ] **Code Quality Reviewer** (`APPROVE`): 6-item Anti-Bloat Scorecard, zero copy-paste/AI slop/dead code/non-why added comments, ratchet & diff budgets respected, adversarial logic/security checks passed
 - [ ] Iter 2+ followed delta-scoped re-verification (no re-running already-`APPROVE`d reviewers or identical same-SHA E2E batches)
 - [ ] PR opened and squash-merged inline into `main` (`--squash --delete-branch`) and local `main` synced

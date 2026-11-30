@@ -1,8 +1,10 @@
 /** Prefer the selected occurrence, even when the same term appears twice in a paragraph. */
 export function textRange(node: Node | null | undefined, quote: string, offset?: number): Range | null {
   if (!(node instanceof Text) || !quote) return null;
-  const at = offset !== undefined && Number.isSafeInteger(offset) && offset >= 0 && node.data.startsWith(quote, offset)
-    ? offset : node.data.indexOf(quote);
+  const at =
+    offset !== undefined && Number.isSafeInteger(offset) && offset >= 0 && node.data.startsWith(quote, offset)
+      ? offset
+      : node.data.indexOf(quote);
   if (at < 0) return null;
   const range = node.ownerDocument.createRange();
   range.setStart(node, at);

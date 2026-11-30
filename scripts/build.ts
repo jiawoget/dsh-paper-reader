@@ -9,7 +9,13 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(project, 'dist');
 const webOut = path.join(out, 'web');
 const watching = process.argv.includes('--watch');
-const defaults: BuildOptions = { absWorkingDir: project, bundle: true, logLevel: 'warning', target: 'es2022', legalComments: 'eof' };
+const defaults: BuildOptions = {
+  absWorkingDir: project,
+  bundle: true,
+  logLevel: 'warning',
+  target: 'es2022',
+  legalComments: 'eof'
+};
 const browser: BuildOptions = { ...defaults, platform: 'browser', minify: true };
 const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8')) as { version: string };
 const mathAssets = path.join(project, 'node_modules/katex/dist');
@@ -20,13 +26,15 @@ async function buildWebCssAndHtml(): Promise<void> {
   const linkRe = /^[ \t]*<link rel="stylesheet" href="\.\/([^"]+)">[ \t]*\r?\n/gm;
   const sheets: string[] = [];
   for (const match of html.matchAll(linkRe)) sheets.push(match[1]);
-  const parts = await Promise.all(sheets.map(async rel => {
-    if (rel === 'katex/katex.min.css') {
-      const katexCss = await readFile(path.join(mathAssets, 'katex.min.css'), 'utf8');
-      return katexCss.replace(/url\(fonts\//g, 'url(./katex/fonts/');
-    }
-    return readFile(path.join(project, 'public', rel), 'utf8');
-  }));
+  const parts = await Promise.all(
+    sheets.map(async rel => {
+      if (rel === 'katex/katex.min.css') {
+        const katexCss = await readFile(path.join(mathAssets, 'katex.min.css'), 'utf8');
+        return katexCss.replace(/url\(fonts\//g, 'url(./katex/fonts/');
+      }
+      return readFile(path.join(project, 'public', rel), 'utf8');
+    })
+  );
   const minified = await transform(parts.join('\n'), { loader: 'css', minify: true });
   await writeFile(path.join(webOut, 'reader.bundle.css'), minified.code, 'utf8');
   const cssHash = shortHash(minified.code);
@@ -43,7 +51,10 @@ async function buildWebCssAndHtml(): Promise<void> {
     placed = true;
     return preloadTags;
   });
-  rewritten = rewritten.replace('<script type="module" src="./app.js"></script>', `<script type="module" src="./app.js${appQuery}"></script>`);
+  rewritten = rewritten.replace(
+    '<script type="module" src="./app.js"></script>',
+    `<script type="module" src="./app.js${appQuery}"></script>`
+  );
   await writeFile(path.join(webOut, 'index.html'), rewritten, 'utf8');
 }
 
@@ -53,7 +64,8 @@ async function copyStatic(): Promise<void> {
     cp(path.join(project, 'public/assets'), path.join(webOut, 'assets'), { recursive: true }),
     cp(path.join(project, 'extension'), path.join(out, 'extension'), { recursive: true }),
     cp(path.join(mathAssets, 'fonts'), path.join(webOut, 'katex/fonts'), {
-      recursive: true, filter: file => path.extname(file) === '' || file.endsWith('.woff2')
+      recursive: true,
+      filter: file => path.extname(file) === '' || file.endsWith('.woff2')
     })
   ]);
   for (const entry of await readdir(webOut)) {
@@ -72,21 +84,64 @@ await rm(path.join(webOut, 'chunks'), { recursive: true, force: true });
 await copyStatic();
 
 const targets: BuildOptions[] = [
-  { ...defaults, entryPoints: ['src/server/index.ts', 'src/server/local-translation-worker.ts', 'scripts/install-translation-model.ts'], entryNames: '[name]', outdir: 'dist/server', platform: 'node', format: 'esm', packages: 'external', target: 'node24' },
+  {
+    ...defaults,
+    entryPoints: [
+      'src/server/index.ts',
+      'src/server/local-translation-worker.ts',
+      'scripts/install-translation-model.ts'
+    ],
+    entryNames: '[name]',
+    outdir: 'dist/server',
+    platform: 'node',
+    format: 'esm',
+    packages: 'external',
+    target: 'node24'
+  },
   { ...browser, entryPoints: ['src/client/dsh.ts'], outfile: 'dist/client.js', format: 'iife' },
-  { ...browser, entryPoints: ['src/reader/app.ts'], outdir: 'dist/web', entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]', splitting: true, format: 'esm',
+  {
+    ...browser,
+    entryPoints: ['src/reader/app.ts'],
+    outdir: 'dist/web',
+    entryNames: '[name]',
+    chunkNames: 'chunks/[name]-[hash]',
+    splitting: true,
+    format: 'esm',
     plugins: [
-      { name: 'local-pdfjs', setup(b) { b.onResolve({ filter: /^pdfjs-dist(?:\/build\/pdf\.mjs)?$/ }, () => ({ path: '/api/paper-reader/vendor/pdf.mjs', external: true })); } },
-      { name: 'web-html-manifest', setup(b) { b.onEnd(async result => { if (!result.errors.length) await buildWebCssAndHtml(); }); } }
-    ] },
-  { ...browser, entryPoints: ['src/extension/background.ts', 'src/extension/content.ts', 'src/extension/popup.ts'], outdir: 'dist/extension', format: 'iife' },
+      {
+        name: 'local-pdfjs',
+        setup(b) {
+          b.onResolve({ filter: /^pdfjs-dist(?:\/build\/pdf\.mjs)?$/ }, () => ({
+            path: '/api/paper-reader/vendor/pdf.mjs',
+            external: true
+          }));
+        }
+      },
+      {
+        name: 'web-html-manifest',
+        setup(b) {
+          b.onEnd(async result => {
+            if (!result.errors.length) await buildWebCssAndHtml();
+          });
+        }
+      }
+    ]
+  },
+  {
+    ...browser,
+    entryPoints: ['src/extension/background.ts', 'src/extension/content.ts', 'src/extension/popup.ts'],
+    outdir: 'dist/extension',
+    format: 'iife'
+  }
 ];
 
 if (watching) {
   const contexts = await Promise.all(targets.map(options => context(options)));
   await Promise.all(contexts.map(ctx => ctx.watch()));
   for (const dir of ['public', 'extension']) {
-    watch(path.join(project, dir), { recursive: true }, () => { void copyStatic().then(buildWebCssAndHtml).catch(console.error); });
+    watch(path.join(project, dir), { recursive: true }, () => {
+      void copyStatic().then(buildWebCssAndHtml).catch(console.error);
+    });
   }
   console.log('Watching DSH Paper Reader sources and static assets…');
 } else {

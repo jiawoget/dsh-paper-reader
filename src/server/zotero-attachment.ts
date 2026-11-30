@@ -13,7 +13,11 @@ async function localFile(url: URL): Promise<Buffer | null> {
   // Only Zotero's authenticated-by-instance loopback /file response can identify a local attachment.
   if (url.protocol !== 'file:' || url.hostname || url.search || url.hash) return null;
   let filename: string;
-  try { filename = fileURLToPath(url); } catch { return null; }
+  try {
+    filename = fileURLToPath(url);
+  } catch {
+    return null;
+  }
   if (process.platform === 'win32' && (!/^[a-z]:[\\/]/i.test(filename) || filename.slice(2).includes(':'))) return null;
   const file = await open(filename, 'r').catch(error => {
     if (isObject(error) && ['ENOENT', 'EACCES', 'EPERM'].includes(String(error.code))) return null;
@@ -35,7 +39,9 @@ async function localFile(url: URL): Promise<Buffer | null> {
       position += bytesRead;
     }
     return bytes;
-  } finally { await file.close(); }
+  } finally {
+    await file.close();
+  }
 }
 
 function storageUrl(url: URL): boolean {
@@ -46,7 +52,11 @@ function storageUrl(url: URL): boolean {
   return Boolean(storage && (storage[1] || url.pathname.startsWith('/zoterofilestorage/')));
 }
 
-export async function readZoteroPdf(connection: ZoteroConnection, fetcher: Fetcher, key: string): Promise<Buffer | null> {
+export async function readZoteroPdf(
+  connection: ZoteroConnection,
+  fetcher: Fetcher,
+  key: string
+): Promise<Buffer | null> {
   let response = await connection.request('/items/' + key + '/file', { redirect: 'manual' });
   if (response.status >= 300 && response.status < 400) {
     const location = URL.parse(response.headers.get('location') ?? '');
@@ -57,12 +67,19 @@ export async function readZoteroPdf(connection: ZoteroConnection, fetcher: Fetch
     // A signed storage URL is anonymous. The library credential belongs solely to api.zotero.org.
     response = await send(fetcher, location.href, {}, 'Zotero file storage', 45_000);
   }
-  if ([400, 401, 403, 404, 410].includes(response.status)) { await response.body?.cancel(); return null; }
+  if ([400, 401, 403, 404, 410].includes(response.status)) {
+    await response.body?.cancel();
+    return null;
+  }
   if (!response.ok) throw providerFailure('Zotero file storage', response.status);
-  if (Number(response.headers.get('content-length')) > PDF_LIMIT) { await response.body?.cancel(); oversized(); }
+  if (Number(response.headers.get('content-length')) > PDF_LIMIT) {
+    await response.body?.cancel();
+    oversized();
+  }
   let bytes: Buffer;
-  try { bytes = await boundedResponseBytes(response, PDF_LIMIT); }
-  catch (error) {
+  try {
+    bytes = await boundedResponseBytes(response, PDF_LIMIT);
+  } catch (error) {
     if (error instanceof Error && error.message === 'Response exceeds size limit.') oversized();
     throw new ServiceError(502, 'The Zotero PDF download was interrupted. Open it again.');
   }

@@ -13,10 +13,30 @@ interface SourceActions {
   sourceUrl?: string;
   onLink(anchor: HTMLAnchorElement, url: URL): void;
 }
-export function articleContent(owner: Document, format: ArticleBlock | undefined, text: string, actions: SourceActions): HTMLElement {
+export function articleContent(
+  owner: Document,
+  format: ArticleBlock | undefined,
+  text: string,
+  actions: SourceActions
+): HTMLElement {
   const kind = format?.kind;
-  const element = owner.createElement(kind && /^h[1-6]$/.test(kind) ? kind : kind === 'pre' ? 'pre' : kind === 'quote' ? 'blockquote' :
-    kind === 'caption' ? 'figcaption' : kind === 'image' ? 'figure' : kind === 'table' ? 'div' : kind === 'notes' ? 'aside' : 'p');
+  const element = owner.createElement(
+    kind && /^h[1-6]$/.test(kind)
+      ? kind
+      : kind === 'pre'
+        ? 'pre'
+        : kind === 'quote'
+          ? 'blockquote'
+          : kind === 'caption'
+            ? 'figcaption'
+            : kind === 'image'
+              ? 'figure'
+              : kind === 'table'
+                ? 'div'
+                : kind === 'notes'
+                  ? 'aside'
+                  : 'p'
+  );
   if (kind) element.dataset.kind = kind;
   if (kind === 'notes') {
     const noteLabel = researchText.speakerNotes();
@@ -32,15 +52,22 @@ export function articleContent(owner: Document, format: ArticleBlock | undefined
     if (actions.bookPage) params.set('page', String(actions.bookPage));
     image.src = '/api/paper-reader/article-image?' + params;
     const url = articleUrl(actions.sourceUrl);
-    image.addEventListener('error', () => {
-      const fallback = owner.createElement(url ? 'a' : 'span');
-      fallback.textContent = label('View illustration on original webpage', '去原网页查看插图');
-      if (url && fallback instanceof HTMLAnchorElement) {
-        const id = format.ids?.[0]; if (id) url.hash = id;
-        fallback.href = url.href; fallback.target = '_blank'; fallback.rel = 'noopener noreferrer';
-      }
-      image.replaceWith(fallback);
-    }, { once: true });
+    image.addEventListener(
+      'error',
+      () => {
+        const fallback = owner.createElement(url ? 'a' : 'span');
+        fallback.textContent = label('View illustration on original webpage', '去原网页查看插图');
+        if (url && fallback instanceof HTMLAnchorElement) {
+          const id = format.ids?.[0];
+          if (id) url.hash = id;
+          fallback.href = url.href;
+          fallback.target = '_blank';
+          fallback.rel = 'noopener noreferrer';
+        }
+        image.replaceWith(fallback);
+      },
+      { once: true }
+    );
     element.append(image);
   } else if (kind === 'table' && format?.cells) {
     const table = owner.createElement('table');
@@ -63,10 +90,23 @@ export function articleContent(owner: Document, format: ArticleBlock | undefined
       if (span.kind === 'math' && span.value) {
         try {
           // Native MathML keeps subscripts and fractions legible at either pane width.
-          renderMath(span.value, part, { output: 'mathml', displayMode: kind === 'equation', throwOnError: true, trust: false, strict: 'ignore', maxSize: 12, maxExpand: 500 });
+          renderMath(span.value, part, {
+            output: 'mathml',
+            displayMode: kind === 'equation',
+            throwOnError: true,
+            trust: false,
+            strict: 'ignore',
+            maxSize: 12,
+            maxExpand: 500
+          });
           const math = part.querySelector('math');
-          if (math) { part.replaceChildren(math); part.dataset.articleText = content; }
-        } catch { part.textContent = content; }
+          if (math) {
+            part.replaceChildren(math);
+            part.dataset.articleText = content;
+          }
+        } catch {
+          part.textContent = content;
+        }
       } else if (part instanceof HTMLAnchorElement && span.value) {
         const url = span.value.startsWith('#') ? new URL(span.value, 'https://local.invalid/') : articleUrl(span.value);
         if (url) actions.onLink(part, url);
@@ -79,23 +119,35 @@ export function articleContent(owner: Document, format: ArticleBlock | undefined
   return element;
 }
 
-interface WordRun { node: Node; start: number; end: number }
+interface WordRun {
+  node: Node;
+  start: number;
+  end: number;
+}
 function runsIn(content: HTMLElement): WordRun[] {
   const runs: WordRun[] = [];
   let start = 0;
   function walk(node: Node): void {
-    const length = node instanceof Text ? node.length :
-      node instanceof HTMLElement && node.dataset.articleText !== undefined ? node.dataset.articleText.length : 0;
-    if (length) { runs.push({ node, start, end: start + length }); start += length; }
-    else for (const child of node.childNodes) walk(child);
+    const length =
+      node instanceof Text
+        ? node.length
+        : node instanceof HTMLElement && node.dataset.articleText !== undefined
+          ? node.dataset.articleText.length
+          : 0;
+    if (length) {
+      runs.push({ node, start, end: start + length });
+      start += length;
+    } else for (const child of node.childNodes) walk(child);
   }
   walk(content);
   return runs;
 }
 function boundary(range: Range, run: WordRun, offset: number, edge: 'start' | 'end'): void {
   if (run.node instanceof Text) {
-    if (edge === 'start') range.setStart(run.node, offset - run.start); else range.setEnd(run.node, offset - run.start);
-  } else if (edge === 'start') range.setStartBefore(run.node); else range.setEndAfter(run.node);
+    if (edge === 'start') range.setStart(run.node, offset - run.start);
+    else range.setEnd(run.node, offset - run.start);
+  } else if (edge === 'start') range.setStartBefore(run.node);
+  else range.setEndAfter(run.node);
 }
 
 export function rangeInArticle(content: HTMLElement, text: string, quote: string, offset?: number): Range | null {
@@ -104,23 +156,31 @@ export function rangeInArticle(content: HTMLElement, text: string, quote: string
   if (start < 0) return null;
   const runs = runsIn(content);
   const end = start + quote.length;
-  const first = runs.find(run => run.end > start), last = runs.find(run => run.end >= end);
+  const first = runs.find(run => run.end > start),
+    last = runs.find(run => run.end >= end);
   if (!first || !last) return null;
   const range = content.ownerDocument.createRange();
-  boundary(range, first, start, 'start'); boundary(range, last, end, 'end');
+  boundary(range, first, start, 'start');
+  boundary(range, last, end, 'end');
   return range;
 }
 
-export function selectedArticleText(selection: Range, content: HTMLElement, text: string): { range: Range; offset: number; text: string } | undefined {
+export function selectedArticleText(
+  selection: Range,
+  content: HTMLElement,
+  text: string
+): { range: Range; offset: number; text: string } | undefined {
   if (!selection.intersectsNode(content)) return;
   const matches = runsIn(content).filter(run => selection.intersectsNode(run.node));
-  const first = matches[0], last = matches.at(-1);
+  const first = matches[0],
+    last = matches.at(-1);
   if (!first || !last) return;
   const start = first.node === selection.startContainer ? first.start + selection.startOffset : first.start;
   const end = last.node === selection.endContainer ? last.start + selection.endOffset : last.end;
   const value = text.slice(start, end);
   if (!value.trim()) return;
   const range = content.ownerDocument.createRange();
-  boundary(range, first, start, 'start'); boundary(range, last, end, 'end');
+  boundary(range, first, start, 'start');
+  boundary(range, last, end, 'end');
   return { range, text: value, offset: start };
 }

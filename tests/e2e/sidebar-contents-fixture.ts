@@ -23,22 +23,34 @@ export function outlinePdf(kind: 'bookmarked' | 'plain' | 'scan'): Buffer {
   const font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
   const pages = Array.from({ length: kind === 'scan' ? 1 : 3 }, (_, index) => {
     const page = index + 1;
-    const content = kind === 'scan'
-      ? 'q 400 0 0 280 75 1020 cm BI /W 32 /H 12 /CS /G /BPC 1 /F /AHx ID\n' +
-        ('003807fffc7ffe00'.repeat(6)) + '>\nEI Q'
-      : [
-        ...printedHeadings.filter(heading => heading.page === page).flatMap((heading, index) => [
-          text(85, heading.y, 22 - 4 * index, heading.text),
-          text(85, heading.y - 35, 13, 'This passage describes the observations recorded for this part of the study.'),
-          text(85, heading.y - 55, 13, 'The observations were then compared across a separate set of samples.')
-        ]),
-        text(85, 87, 13, 'End of the source page.'),
-        text(85, 65, 11, 'Source page ' + page)
-      ].join('\n');
+    const content =
+      kind === 'scan'
+        ? 'q 400 0 0 280 75 1020 cm BI /W 32 /H 12 /CS /G /BPC 1 /F /AHx ID\n' +
+          '003807fffc7ffe00'.repeat(6) +
+          '>\nEI Q'
+        : [
+            ...printedHeadings
+              .filter(heading => heading.page === page)
+              .flatMap((heading, index) => [
+                text(85, heading.y, 22 - 4 * index, heading.text),
+                text(
+                  85,
+                  heading.y - 35,
+                  13,
+                  'This passage describes the observations recorded for this part of the study.'
+                ),
+                text(85, heading.y - 55, 13, 'The observations were then compared across a separate set of samples.')
+              ]),
+            text(85, 87, 13, 'End of the source page.'),
+            text(85, 65, 11, 'Source page ' + page)
+          ].join('\n');
     const stream = add('<< /Length ' + Buffer.byteLength(content) + ' >>\nstream\n' + content + '\nendstream');
-    return add(`<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox [0 0 612 1500] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${stream} 0 R >>`);
+    return add(
+      `<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox [0 0 612 1500] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${stream} 0 R >>`
+    );
   });
-  objects[pagesRoot - 1] = `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map(page => page + ' 0 R').join(' ')}] >>`;
+  objects[pagesRoot - 1] =
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map(page => page + ' 0 R').join(' ')}] >>`;
   let catalogEntries = '';
   if (kind === 'bookmarked') {
     const outline = add('');
@@ -47,10 +59,14 @@ export function outlinePdf(kind: 'bookmarked' | 'plain' | 'scan'): Buffer {
     const controls = add('');
     const results = add('');
     objects[outline - 1] = `<< /Type /Outlines /First ${opening} 0 R /Last ${results} 0 R /Count 4 >>`;
-    objects[opening - 1] = `<< /Title (${bookmarkTitles[0]}) /Parent ${outline} 0 R /Next ${design} 0 R /Dest [${pages[0]} 0 R /Fit] >>`;
-    objects[design - 1] = `<< /Title (${bookmarkTitles[1]}) /Parent ${outline} 0 R /Prev ${opening} 0 R /Next ${results} 0 R /First ${controls} 0 R /Last ${controls} 0 R /Count 1 /Dest (design-start) >>`;
-    objects[controls - 1] = `<< /Title (${bookmarkTitles[2]}) /Parent ${design} 0 R /Dest [${pages[1]} 0 R /XYZ 85 497 null] >>`;
-    objects[results - 1] = `<< /Title (${bookmarkTitles[3]}) /Parent ${outline} 0 R /Prev ${design} 0 R /Dest [${pages[2]} 0 R /Fit] >>`;
+    objects[opening - 1] =
+      `<< /Title (${bookmarkTitles[0]}) /Parent ${outline} 0 R /Next ${design} 0 R /Dest [${pages[0]} 0 R /Fit] >>`;
+    objects[design - 1] =
+      `<< /Title (${bookmarkTitles[1]}) /Parent ${outline} 0 R /Prev ${opening} 0 R /Next ${results} 0 R /First ${controls} 0 R /Last ${controls} 0 R /Count 1 /Dest (design-start) >>`;
+    objects[controls - 1] =
+      `<< /Title (${bookmarkTitles[2]}) /Parent ${design} 0 R /Dest [${pages[1]} 0 R /XYZ 85 497 null] >>`;
+    objects[results - 1] =
+      `<< /Title (${bookmarkTitles[3]}) /Parent ${outline} 0 R /Prev ${design} 0 R /Dest [${pages[2]} 0 R /Fit] >>`;
     catalogEntries = ` /Outlines ${outline} 0 R /Names << /Dests << /Names [(design-start) [${pages[1]} 0 R /XYZ 85 1387 null]] >> >>`;
   }
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesRoot} 0 R${catalogEntries} >>`;
@@ -91,22 +107,32 @@ export async function startOutlineModel() {
         response.writeHead(422).end();
         return;
       }
-      const input: { pageCount: number; pages: { page: number; lines: { id: string; text: string }[] }[] } =
-        JSON.parse(envelope.messages[1].content);
+      const input: { pageCount: number; pages: { page: number; lines: { id: string; text: string }[] }[] } = JSON.parse(
+        envelope.messages[1].content
+      );
       const entries = printedHeadings.flatMap(heading => {
-        const line = input.pages.find(page => page.page === heading.page)?.lines.find(item => item.text === heading.text);
+        const line = input.pages
+          .find(page => page.page === heading.page)
+          ?.lines.find(item => item.text === heading.text);
         return line ? [{ id: line.id, level: heading.level, text: heading.text }] : [];
       });
       calls.push({ pages: input.pages.map(page => page.page), matched: entries.map(entry => entry.text) });
       response.setHeader('Content-Type', 'application/json');
       if (input.pageCount !== 3 || entries.length !== printedHeadings.length) {
-        response.writeHead(422).end(JSON.stringify({ error: { message: 'The fixture did not receive each printed PDF heading.' } }));
+        response
+          .writeHead(422)
+          .end(JSON.stringify({ error: { message: 'The fixture did not receive each printed PDF heading.' } }));
         return;
       }
-      const selection = calls.length === 1 ? [{ id: 'not-a-source-line', level: 1 }] : entries.map(({ id, level }) => ({ id, level }));
-      response.end(JSON.stringify({
-        choices: [{ message: { role: 'assistant', content: JSON.stringify({ entries: selection }) }, finish_reason: 'stop' }]
-      }));
+      const selection =
+        calls.length === 1 ? [{ id: 'not-a-source-line', level: 1 }] : entries.map(({ id, level }) => ({ id, level }));
+      response.end(
+        JSON.stringify({
+          choices: [
+            { message: { role: 'assistant', content: JSON.stringify({ entries: selection }) }, finish_reason: 'stop' }
+          ]
+        })
+      );
     } catch {
       response.writeHead(400).end();
     }
@@ -116,9 +142,14 @@ export async function startOutlineModel() {
     server.listen(0, '127.0.0.1', resolve);
   });
   const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('The outline model fixture did not bind a loopback port.');
+  if (!address || typeof address === 'string')
+    throw new Error('The outline model fixture did not bind a loopback port.');
   return {
-    baseUrl: 'http://127.0.0.1:' + address.port + '/v1', key, model, calls, received: () => received,
-    close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
+    key,
+    model,
+    calls,
+    received: () => received,
+    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
   };
 }

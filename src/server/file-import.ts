@@ -11,15 +11,29 @@ import type { ReaderStore } from './reader-store.js';
 import { replaceDocPages } from './research-store.js';
 import { parseWebArticle } from './web-article.js';
 
-interface LocalImportDeps { library: Library; store: ReaderStore }
-interface LocalFileInput { filename: string; bytes: Buffer; contentType?: string; url?: string; meta?: DocMetadata }
+interface LocalImportDeps {
+  library: Library;
+  store: ReaderStore;
+}
+interface LocalFileInput {
+  filename: string;
+  bytes: Buffer;
+  contentType?: string;
+  url?: string;
+  meta?: DocMetadata;
+}
 interface FormatHandler {
   limit: number;
-  run: (deps: LocalImportDeps, input: LocalFileInput, filename: string) => Promise<{ opened: OpenDocument; pdfBytes?: Buffer }>;
+  run: (
+    deps: LocalImportDeps,
+    input: LocalFileInput,
+    filename: string
+  ) => Promise<{ opened: OpenDocument; pdfBytes?: Buffer }>;
 }
 
 const UNSUPPORTED_MESSAGE = 'Unsupported file type. Choose a PDF, PPTX, DOCX, Markdown (.md), or HTML (.html) file.';
-const LEGACY_PPT_MESSAGE = 'Legacy binary .ppt files are not supported directly. Save or export as .pptx or PDF, then import again. / 暂不支持旧版二进制 .ppt 格式，请另存或导出为 .pptx 或 PDF 后再导入。';
+const LEGACY_PPT_MESSAGE =
+  'Legacy binary .ppt files are not supported directly. Save or export as .pptx or PDF, then import again. / 暂不支持旧版二进制 .ppt 格式，请另存或导出为 .pptx 或 PDF 后再导入。';
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PDF_MAGIC = Buffer.from('%PDF-');
@@ -63,7 +77,14 @@ const FORMAT_HANDLERS: Record<string, FormatHandler> = {
     limit: HTML_LIMIT,
     async run({ library }, input, filename) {
       const parsed = parsePptxBuffer(input.bytes, filename);
-      return { opened: await importShardedBook(library, { title: parsed.title, ...(parsed.authors ? { authors: parsed.authors } : {}), sharded: parsed.sharded, media: parsed.media }) };
+      return {
+        opened: await importShardedBook(library, {
+          title: parsed.title,
+          ...(parsed.authors ? { authors: parsed.authors } : {}),
+          sharded: parsed.sharded,
+          media: parsed.media
+        })
+      };
     }
   },
   '.docx': {
@@ -77,7 +98,13 @@ const FORMAT_HANDLERS: Record<string, FormatHandler> = {
 
 export function resolveImportFilename(headers: Headers, params: URLSearchParams): string {
   const raw = (headers.get('x-filename') || '').trim();
-  if (raw) { try { return decodeURIComponent(raw); } catch { return raw; } }
+  if (raw) {
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
   return (params.get('filename') || params.get('title') || '').trim();
 }
 
@@ -85,8 +112,19 @@ function resolveExtension(filename: string, contentType?: string): string {
   const ext = path.extname(filename.trim()).toLowerCase();
   if (ext) return ext;
   const mime = (contentType || '').split(';')[0].trim().toLowerCase();
-  return mime === 'application/pdf' ? '.pdf' : mime === PPTX_MIME ? '.pptx' : mime === DOCX_MIME ? '.docx' : mime === 'application/vnd.ms-powerpoint' ? '.ppt'
-    : mime === 'text/markdown' || mime === 'text/x-markdown' ? '.md' : mime === 'text/html' || mime === 'application/xhtml+xml' ? '.html' : '';
+  return mime === 'application/pdf'
+    ? '.pdf'
+    : mime === PPTX_MIME
+      ? '.pptx'
+      : mime === DOCX_MIME
+        ? '.docx'
+        : mime === 'application/vnd.ms-powerpoint'
+          ? '.ppt'
+          : mime === 'text/markdown' || mime === 'text/x-markdown'
+            ? '.md'
+            : mime === 'text/html' || mime === 'application/xhtml+xml'
+              ? '.html'
+              : '';
 }
 
 function getHandler(filename: string, contentType?: string): { ext: string; handler: FormatHandler } {
@@ -103,7 +141,11 @@ export function fileImportLimit(filename: string, contentType?: string): number 
 
 async function indexImported(deps: LocalImportDeps, doc: DocumentInfo, pdfBytes?: Buffer): Promise<void> {
   try {
-    const pages = await extractDocumentPages(doc, pdfBytes, doc.book ? page => deps.library.cachedSection(doc, page) : undefined);
+    const pages = await extractDocumentPages(
+      doc,
+      pdfBytes,
+      doc.book ? page => deps.library.cachedSection(doc, page) : undefined
+    );
     if (pages.length && deps.library.hasSync(doc.id)) deps.store.withDb(true, db => replaceDocPages(db, doc.id, pages));
   } catch {}
 }
@@ -111,7 +153,8 @@ async function indexImported(deps: LocalImportDeps, doc: DocumentInfo, pdfBytes?
 export async function importLocalFile(deps: LocalImportDeps, input: LocalFileInput): Promise<OpenDocument> {
   const filename = path.basename(input.filename.trim());
   const { ext, handler } = getHandler(filename, input.contentType);
-  if (input.bytes.length > handler.limit) fail(ext === '.pdf' ? 'Choose a PDF of up to 80 MB.' : 'Choose a file of up to 32 MB.', 413);
+  if (input.bytes.length > handler.limit)
+    fail(ext === '.pdf' ? 'Choose a PDF of up to 80 MB.' : 'Choose a file of up to 32 MB.', 413);
   if (!input.bytes.length) fail('The file is empty.', 400);
   const { opened, pdfBytes } = await handler.run(deps, input, filename || `Document${ext}`);
   await indexImported(deps, opened.doc, pdfBytes);

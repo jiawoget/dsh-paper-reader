@@ -22,7 +22,11 @@ const mixedQuestion = '把这句原文和图 6 放在一起看，块表属于谁
 const mixedAnswer = '每个请求用自己的块表查找物理块。';
 const readerText = '看原文时先独立思考。\n\n这里预留下一条阅读记录。';
 
-interface ModelPart { type: string; text?: string; image_url?: { url?: string } }
+interface ModelPart {
+  type: string;
+  text?: string;
+  image_url?: { url?: string };
+}
 interface ModelRequest {
   question: string;
   text?: string;
@@ -31,50 +35,89 @@ interface ModelRequest {
 }
 
 async function discussionModel(hold: boolean) {
-  const key = randomUUID(), model = 'discussion-continuity-fixture';
-  const replies = new Map([[question, answer], [followup, followupAnswer], [textQuestion, textAnswer], [mixedQuestion, mixedAnswer]]);
-  const gates = new Map([question, followup].map(value => [value, {
-    reached: Promise.withResolvers<ModelRequest>(), release: Promise.withResolvers<void>()
-  }]));
+  const key = randomUUID(),
+    model = 'discussion-continuity-fixture';
+  const replies = new Map([
+    [question, answer],
+    [followup, followupAnswer],
+    [textQuestion, textAnswer],
+    [mixedQuestion, mixedAnswer]
+  ]);
+  const gates = new Map(
+    [question, followup].map(value => [
+      value,
+      {
+        reached: Promise.withResolvers<ModelRequest>(),
+        release: Promise.withResolvers<void>()
+      }
+    ])
+  );
   const calls: ModelRequest[] = [];
   const server = createServer(async (request, response) => {
-    if (request.url !== '/v1/chat/completions' || request.method !== 'POST') { response.writeHead(404).end(); return; }
-    if (request.headers.authorization !== 'Bearer ' + key) { response.writeHead(403).end(); return; }
+    if (request.url !== '/v1/chat/completions' || request.method !== 'POST') {
+      response.writeHead(404).end();
+      return;
+    }
+    if (request.headers.authorization !== 'Bearer ' + key) {
+      response.writeHead(403).end();
+      return;
+    }
     try {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        model: string; messages: { role: string; content: string | ModelPart[] }[]
+        model: string;
+        messages: { role: string; content: string | ModelPart[] }[];
       };
       const input = envelope.messages.find(message => message.role === 'user')?.content;
       const json = typeof input === 'string' ? input : input?.find(part => part.type === 'text')?.text;
-      if (envelope.model !== model || !json) { response.writeHead(400).end(); return; }
+      if (envelope.model !== model || !json) {
+        response.writeHead(400).end();
+        return;
+      }
       const image = Array.isArray(input) ? input.find(part => part.type === 'image_url')?.image_url?.url : undefined;
       const payload = { ...JSON.parse(json), image } as ModelRequest;
       const reply = replies.get(payload.question);
-      if (!reply || ((payload.question !== textQuestion) !== Boolean(image?.startsWith('data:image/png;base64,')))) {
-        response.writeHead(422).end(); return;
+      if (!reply || (payload.question !== textQuestion) !== Boolean(image?.startsWith('data:image/png;base64,'))) {
+        response.writeHead(422).end();
+        return;
       }
       calls.push(payload);
       const gate = gates.get(payload.question);
       gate?.reached.resolve(payload);
       if (hold && gate) await gate.release.promise;
       response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }] }));
-    } catch { response.writeHead(400).end(); }
+      response.end(
+        JSON.stringify({ choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }] })
+      );
+    } catch {
+      response.writeHead(400).end();
+    }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  return { key, model, calls, gates, origin: 'http://127.0.0.1:' + address.port,
-    close: () => new Promise<void>(resolve => {
-      for (const gate of gates.values()) gate.release.resolve();
-      server.close(() => resolve());
-      server.closeAllConnections();
-    }) };
+  return {
+    key,
+    model,
+    calls,
+    gates,
+    origin: 'http://127.0.0.1:' + address.port,
+    close: () =>
+      new Promise<void>(resolve => {
+        for (const gate of gates.values()) gate.release.resolve();
+        server.close(() => resolve());
+        server.closeAllConnections();
+      })
+  };
 }
 
-async function action<K extends keyof Operations>(page: Page, host: HostFixture, op: K, payload: Operations[K][0]): Promise<Operations[K][1]> {
+async function action<K extends keyof Operations>(
+  page: Page,
+  host: HostFixture,
+  op: K,
+  payload: Operations[K][0]
+): Promise<Operations[K][1]> {
   const response = await page.request.post(host.origin + '/api/paper-reader/action', { data: { op, payload } });
   assert.ok(response.ok(), op + ' returned HTTP ' + response.status());
   return response.json();
@@ -86,9 +129,9 @@ async function drawCrop(page: Page, figureNumber = 6, intent = '提问'): Promis
   await figure.scrollIntoViewIfNeeded();
   const area = await figure.boundingBox();
   assert.ok(area, 'The figure being captured must be visible.');
-  await page.mouse.move(area.x + area.width * .08, area.y + area.height * .18);
+  await page.mouse.move(area.x + area.width * 0.08, area.y + area.height * 0.18);
   await page.mouse.down();
-  await page.mouse.move(area.x + area.width * .59, area.y + area.height * .75, { steps: 12 });
+  await page.mouse.move(area.x + area.width * 0.59, area.y + area.height * 0.75, { steps: 12 });
   await page.mouse.up();
   await page.locator('.pdf-capture-actions').getByRole('button', { name: intent, exact: true }).click();
 }
@@ -97,12 +140,17 @@ async function visibleClick(page: Page, locator: Locator): Promise<void> {
   // The PDF adds interactive overlays above the raster. Choose an actual exposed point.
   const point = await locator.evaluate(element => {
     const area = element.getBoundingClientRect();
-    for (const horizontal of [.03, .97, .06, .93, .12, .88]) {
-      for (const vertical of [.10, .19, .27, .40, .58, .72, .86]) {
-        const x = area.left + area.width * horizontal, y = area.top + area.height * vertical;
+    for (const horizontal of [0.03, 0.97, 0.06, 0.93, 0.12, 0.88]) {
+      for (const vertical of [0.1, 0.19, 0.27, 0.4, 0.58, 0.72, 0.86]) {
+        const x = area.left + area.width * horizontal,
+          y = area.top + area.height * vertical;
         const target = document.elementFromPoint(x, y);
-        if (target?.closest('#paperScroll') && !target.closest('[data-block-id], #card, button, #rail') &&
-          target.closest('#original, #translated') === element.closest('#original, #translated')) return { x, y };
+        if (
+          target?.closest('#paperScroll') &&
+          !target.closest('[data-block-id], #card, button, #rail') &&
+          target.closest('#original, #translated') === element.closest('#original, #translated')
+        )
+          return { x, y };
       }
     }
     return undefined;
@@ -122,7 +170,7 @@ async function dragText(page: Page, run: Locator, words: string): Promise<void> 
     range.setStart(node, index);
     range.setEnd(node, index + phrase.length);
     const bounds = range.getBoundingClientRect();
-    return { left: bounds.left + .4, right: bounds.right - .4, y: bounds.top + bounds.height / 2 };
+    return { left: bounds.left + 0.4, right: bounds.right - 0.4, y: bounds.top + bounds.height / 2 };
   }, words);
   await page.mouse.move(points.left, points.y);
   await page.mouse.down();
@@ -131,7 +179,9 @@ async function dragText(page: Page, run: Locator, words: string): Promise<void> 
 }
 
 async function afterPaint(page: Page): Promise<void> {
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.evaluate(
+    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  );
 }
 
 const evidenceLabel = process.argv[2] ?? '回归';
@@ -150,32 +200,47 @@ await withHost(async host => {
     page.setDefaultTimeout(12_000);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    const photo = (name: string) => page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
+    const photo = (name: string) =>
+      page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
     const chat = page.locator('.selection-chat:visible');
     const card = page.locator('#card');
     const history = page.getByRole('region', { name: '全文问答' });
     const figure = page.locator('#original .pdf-figure[data-block-id="figure-6"]');
-    const sourceRun = (words: string) => page.locator('#original .pdf-native-text [data-block-id="block-tables"]').filter({ hasText: words }).first();
-    const translated = page.locator('#translated .pdf-translated-text[data-block-id="block-tables"]').filter({ hasText: /逻辑/ });
+    const sourceRun = (words: string) =>
+      page.locator('#original .pdf-native-text [data-block-id="block-tables"]').filter({ hasText: words }).first();
+    const translated = page
+      .locator('#translated .pdf-translated-text[data-block-id="block-tables"]')
+      .filter({ hasText: /逻辑/ });
     const getBook = () => action(page, host, 'notebook.get', { docId, title, sourceUrl: entry });
     const getHistory = () => action(page, host, 'chat.history', { docId });
     const questionRow = (value: string) => history.locator('.paper-chat-question').filter({ hasText: value });
     const answerRow = (value: string) => history.locator('.paper-chat-reply').filter({ hasText: value });
     const showHistory = async () => {
-      if (!(await history.getByRole('textbox').isVisible())) await history.getByRole('button', { name: '全文问答', exact: true }).click();
+      if (!(await history.getByRole('textbox').isVisible()))
+        await history.getByRole('button', { name: '全文问答', exact: true }).click();
     };
     await page.goto(host.authenticatedUrl);
     await action(page, host, 'settings.save', { baseUrl: model.origin + '/v1', apiKey: model.key, model: model.model });
     if (sameReply) {
       const book = await getBook();
-      await action(page, host, 'notebook.write', { docId, title, sourceUrl: entry, expectedRevision: book.revision, markdown: readerText });
+      await action(page, host, 'notebook.write', {
+        docId,
+        title,
+        sourceUrl: entry,
+        expectedRevision: book.revision,
+        markdown: readerText
+      });
     }
     await page.goto(entry);
     await figure.waitFor();
     const browserScript = await page.request.get(host.origin + '/api/paper-reader/app/app.js');
     assert.ok(browserScript.ok());
-    const browserDigest = createHash('sha256').update(await browserScript.body()).digest('hex');
-    const serverDigest = createHash('sha256').update(await readFile('dist/server/index.js')).digest('hex');
+    const browserDigest = createHash('sha256')
+      .update(await browserScript.body())
+      .digest('hex');
+    const serverDigest = createHash('sha256')
+      .update(await readFile('dist/server/index.js'))
+      .digest('hex');
     console.log(JSON.stringify({ chrome: browser.version(), browserDigest, serverDigest }));
     let highlight: Locator | undefined;
     if (baselineProbes) {
@@ -190,14 +255,30 @@ await withHost(async host => {
     await field.fill(question);
     if (!baselineProbes) {
       await visibleClick(page, page.locator('#original .pdf-raster'));
-      assert.equal(await field.inputValue(), question, 'The first unsent screenshot question must survive a blank-paper click.');
+      assert.equal(
+        await field.inputValue(),
+        question,
+        'The first unsent screenshot question must survive a blank-paper click.'
+      );
       await sourceRun(words).click();
-      assert.equal(await field.inputValue(), question, 'A click on ordinary English text must preserve the first unsent screenshot question.');
+      assert.equal(
+        await field.inputValue(),
+        question,
+        'A click on ordinary English text must preserve the first unsent screenshot question.'
+      );
       await figure.click();
-      assert.equal(await field.inputValue(), question, 'A casual figure click must preserve the first unsent screenshot question.');
+      assert.equal(
+        await field.inputValue(),
+        question,
+        'A casual figure click must preserve the first unsent screenshot question.'
+      );
       await page.locator('#parallel').click();
       await translated.click();
-      assert.equal(await field.inputValue(), question, 'A click on translated text must preserve the first unsent screenshot question.');
+      assert.equal(
+        await field.inputValue(),
+        question,
+        'A click on translated text must preserve the first unsent screenshot question.'
+      );
       await page.locator('#originalMode').click();
       await page.reload();
       await page.locator('#loading').waitFor({ state: 'hidden' });
@@ -205,7 +286,11 @@ await withHost(async host => {
       await history.locator('summary').filter({ hasText: '未发送的追问' }).click();
       await history.getByRole('button', { name: new RegExp(question) }).click();
       await field.waitFor();
-      assert.equal(await field.inputValue(), question, 'A first question must remain recoverable in the same tab before any answer exists.');
+      assert.equal(
+        await field.inputValue(),
+        question,
+        'A first question must remain recoverable in the same tab before any answer exists.'
+      );
       assert.equal(model.calls.length, 0);
       assert.deepEqual((await getHistory()).exchanges, []);
       await photo('00-刷新后找回未发送的首问');
@@ -216,9 +301,13 @@ await withHost(async host => {
       await figure.click();
       await chat.getByText('正在回答…', { exact: true }).waitFor();
       const first = model.gates.get(question)!;
-      await Promise.race([first.reached.promise, page.waitForTimeout(12_000).then(() => {
-        if (!model.calls.some(call => call.question === question)) throw Error('The loopback model did not receive the first screenshot.');
-      })]);
+      await Promise.race([
+        first.reached.promise,
+        page.waitForTimeout(12_000).then(() => {
+          if (!model.calls.some(call => call.question === question))
+            throw Error('The loopback model did not receive the first screenshot.');
+        })
+      ]);
       first.release.resolve();
     }
     await chat.getByText(answer, { exact: true }).waitFor();
@@ -242,16 +331,24 @@ await withHost(async host => {
         node.scrollTo({ top: 185, left: 32, behavior: 'instant' });
         document.getElementById('translated')?.scrollTo({ top: 113, behavior: 'instant' });
       });
-      const position = () => paper.evaluate(node => ({ page: new URL(location.href).searchParams.get('page'),
-        mode: document.getElementById('reader')?.dataset.readingMode,
-        translationScope: document.getElementById('reader')?.dataset.translationView,
-        top: node.scrollTop, left: node.scrollLeft,
-        translationTop: document.getElementById('translated')?.scrollTop }));
+      const position = () =>
+        paper.evaluate(node => ({
+          page: new URL(location.href).searchParams.get('page'),
+          mode: document.getElementById('reader')?.dataset.readingMode,
+          translationScope: document.getElementById('reader')?.dataset.translationView,
+          top: node.scrollTop,
+          left: node.scrollLeft,
+          translationTop: document.getElementById('translated')?.scrollTop
+        }));
       const before = await position();
       console.log(JSON.stringify({ before }));
       assert.equal(before.mode, 'bilingual');
       assert.ok(before.top > 0);
-      if (returnInColumn) assert.ok(before.translationTop && before.translationTop > 0, 'The selected translated column must have measurable independent scroll.');
+      if (returnInColumn)
+        assert.ok(
+          before.translationTop && before.translationTop > 0,
+          'The selected translated column must have measurable independent scroll.'
+        );
       await photo('02-跳转前第7页双语位置');
       await history.getByRole('button', { name: '继续问这张截图', exact: true }).click();
       await page.waitForURL(url => url.searchParams.get('page') === '6');
@@ -264,8 +361,11 @@ await withHost(async host => {
       await page.waitForFunction(({ top, left, translationTop }) => {
         const reader = document.getElementById('paperScroll')!;
         const translation = document.getElementById('translated')!;
-        return Math.abs(reader.scrollTop - top) <= 1 && Math.abs(reader.scrollLeft - left) <= 1 &&
-          Math.abs(translation.scrollTop - (translationTop ?? 0)) <= 1;
+        return (
+          Math.abs(reader.scrollTop - top) <= 1 &&
+          Math.abs(reader.scrollLeft - left) <= 1 &&
+          Math.abs(translation.scrollTop - (translationTop ?? 0)) <= 1
+        );
       }, before);
       const after = await position();
       assert.equal(after.mode, before.mode);
@@ -290,16 +390,19 @@ await withHost(async host => {
       console.log('从图 8 回图 6 核对，返回同一追问及停笔处。');
       await chat.getByRole('button', { name: '移除刚加入的材料' }).click();
       await page.waitForURL(url => url.searchParams.get('page') === '6');
-      await chat.getByText(answer, {exact:true}).waitFor();
+      await chat.getByText(answer, { exact: true }).waitFor();
       await dragText(page, sourceRun(words), words);
       await card.getByRole('button', { name: '接着问', exact: true }).click();
       await field.fill(mixedQuestion);
       await field.press('Enter');
-      await chat.getByText(mixedAnswer, {exact:true}).waitFor();
+      await chat.getByText(mixedAnswer, { exact: true }).waitFor();
       const mixed = model.calls.at(-1)!;
       assert.equal(mixed.image, model.calls[0].image);
       assert.equal(mixed.text, words);
-      assert.deepEqual(mixed.history, [{role:'user',content:question},{role:'assistant',content:answer}]);
+      assert.deepEqual(mixed.history, [
+        { role: 'user', content: question },
+        { role: 'assistant', content: answer }
+      ]);
       console.log('选原文接着问：同一问题带上所选文字和图 6 的原始截图。');
       return;
     }
@@ -315,8 +418,10 @@ await withHost(async host => {
       const repliesInBook = async () => (await getBook()).markdown.split(answer).length - 1;
       assert.equal(await repliesInBook(), 1);
       const savedMarkdown = (await getBook()).markdown;
-      assert.ok(savedMarkdown.indexOf(firstParagraph) < savedMarkdown.indexOf(answer) &&
-        savedMarkdown.indexOf(answer) < savedMarkdown.indexOf(secondParagraph));
+      assert.ok(
+        savedMarkdown.indexOf(firstParagraph) < savedMarkdown.indexOf(answer) &&
+          savedMarkdown.indexOf(answer) < savedMarkdown.indexOf(secondParagraph)
+      );
       await chat.getByRole('button', { name: '收起讨论', exact: true }).click();
       await showHistory();
       const archived = answerRow(answer);
@@ -330,7 +435,11 @@ await withHost(async host => {
       const storedCopies = await repliesInBook();
       console.log(JSON.stringify({ duplicateControl, storedCopies }));
       await photo('02-同轮从截图与全文两处核对');
-      assert.equal(storedCopies, 1, 'The same reply must not be inserted twice when switching from its discussion to its archive.');
+      assert.equal(
+        storedCopies,
+        1,
+        'The same reply must not be inserted twice when switching from its discussion to its archive.'
+      );
       assert.ok((await getBook()).markdown.includes('reply=' + original.requestId));
       await page.reload();
       await page.locator('#loading').waitFor({ state: 'hidden' });
@@ -343,12 +452,20 @@ await withHost(async host => {
       const link = new URL((await reference.getAttribute('href'))!);
       assert.equal(link.searchParams.get('reply'), original.requestId);
       assert.equal(link.searchParams.get('anchor'), originalSource.anchor);
-      assert.equal(await reference.innerText(), 'p. 6 · 图 6', 'The saved screenshot citation identifies the printed figure.');
+      assert.equal(
+        await reference.innerText(),
+        'p. 6 · 图 6',
+        'The saved screenshot citation identifies the printed figure.'
+      );
       const editor = page.getByRole('textbox', { name: '笔记 Markdown' });
       await editor.click();
       await page.keyboard.press('Control+Home');
-      const wrote = page.waitForResponse(response => response.request().method() === 'POST' &&
-        response.url().endsWith('/api/paper-reader/action') && response.request().postDataJSON()?.op === 'notebook.write');
+      const wrote = page.waitForResponse(
+        response =>
+          response.request().method() === 'POST' &&
+          response.url().endsWith('/api/paper-reader/action') &&
+          response.request().postDataJSON()?.op === 'notebook.write'
+      );
       const addedByReader = '自己的新增记录。';
       await page.keyboard.insertText(addedByReader);
       assert.ok((await wrote).ok());
@@ -363,7 +480,13 @@ await withHost(async host => {
       await archived.getByRole('button', { name: '继续问这张截图', exact: true }).click();
       await chat.getByRole('button', { name: '记入笔记', exact: true }).waitFor();
       const legacy = savedMarkdown.replace('[p. 6 · 图 6]', '[p. 6 · 截图选区]');
-      await action(page, host, 'notebook.write', { docId, title, sourceUrl: entry, expectedRevision: (await getBook()).revision, markdown: legacy });
+      await action(page, host, 'notebook.write', {
+        docId,
+        title,
+        sourceUrl: entry,
+        expectedRevision: (await getBook()).revision,
+        markdown: legacy
+      });
       const fresh = await browser.newPage({ locale: 'zh-CN' });
       await fresh.goto(host.authenticatedUrl);
       await fresh.goto(entry);
@@ -430,7 +553,10 @@ await withHost(async host => {
       await highlight.scrollIntoViewIfNeeded();
       const visibleHighlight = await highlight.boundingBox();
       assert.ok(visibleHighlight);
-      await page.mouse.click(visibleHighlight.x + visibleHighlight.width * .5, visibleHighlight.y + visibleHighlight.height * .5);
+      await page.mouse.click(
+        visibleHighlight.x + visibleHighlight.width * 0.5,
+        visibleHighlight.y + visibleHighlight.height * 0.5
+      );
       await page.locator('.annotation-editor').waitFor();
       console.log('点实际已有高亮后截图讨论：' + String(await dockStatus()));
       await page.getByRole('button', { name: '关闭标记', exact: true }).click();
@@ -459,12 +585,21 @@ await withHost(async host => {
     const row = answerRow(answer);
     await row.getByText(answer, { exact: true }).waitFor();
     const storedQuestion = questionRow(question);
-    console.log(JSON.stringify({ historyLabel: await storedQuestion.innerText(), historyReply: await row.innerText(),
-      historyReplyButtons: await row.getByRole('button').allTextContents(), pageErrors: errors }));
+    console.log(
+      JSON.stringify({
+        historyLabel: await storedQuestion.innerText(),
+        historyReply: await row.innerText(),
+        historyReplyButtons: await row.getByRole('button').allTextContents(),
+        pageErrors: errors
+      })
+    );
     await photo('03-刷新后翻到全文历史');
 
     const save = row.getByRole('button', { name: '记入笔记', exact: true });
-    assert.ok(await save.isVisible(), 'A saved screenshot answer must offer direct notebook saving from the history after reload.');
+    assert.ok(
+      await save.isVisible(),
+      'A saved screenshot answer must offer direct notebook saving from the history after reload.'
+    );
     const before = await getBook();
     await dragText(page, row.locator('.paper-answer p'), sentence);
     await row.getByRole('button', { name: '记下选句', exact: true }).click();
@@ -482,14 +617,20 @@ await withHost(async host => {
     const book = await getBook();
     assert.ok(book.markdown.includes(answer));
     assert.ok(book.markdown.includes(originalSource.anchor));
-    assert.equal((new URL(page.url())).searchParams.get('page'), '7', 'Saving from history should not take the reader to the screenshot page.');
+    assert.equal(
+      new URL(page.url()).searchParams.get('page'),
+      '7',
+      'Saving from history should not take the reader to the screenshot page.'
+    );
     await row.getByRole('button', { name: '查看', exact: true }).click();
     const savedLink = page.locator('#rail .notebook-passage-link').filter({ hasText: 'p. 6' });
     const href = new URL((await savedLink.getAttribute('href'))!);
     assert.equal(href.searchParams.get('anchor'), originalSource.anchor);
     await photo('05-全文历史直接存全答与回链');
     await savedLink.click();
-    await page.waitForURL(url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === originalSource.anchor);
+    await page.waitForURL(
+      url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === originalSource.anchor
+    );
     await page.locator('#original .pdf-region-marker').waitFor();
     if (await page.locator('#closeRail').isVisible()) await page.locator('#closeRail').click();
     await page.locator('#next').click();
@@ -501,14 +642,22 @@ await withHost(async host => {
     await page.waitForURL(url => url.searchParams.get('page') === '6');
     const image = chat.locator('img');
     assert.equal(await image.getAttribute('src'), model.calls[0].image);
-    assert.equal(model.calls.length, 1, 'The history resume control should restore the discussion without a new model request.');
+    assert.equal(
+      model.calls.length,
+      1,
+      'The history resume control should restore the discussion without a new model request.'
+    );
     await photo('06-从跨页历史恢复原截图');
     await field.fill(followup);
     await field.press('Enter');
     await chat.getByText('正在回答…', { exact: true }).waitFor();
     const subsequent = model.gates.get(followup)!;
-    const sendResponse = page.waitForResponse(response => response.request().method() === 'POST' &&
-      response.url().endsWith('/api/paper-reader/action') && response.request().postDataJSON()?.payload?.question === followup);
+    const sendResponse = page.waitForResponse(
+      response =>
+        response.request().method() === 'POST' &&
+        response.url().endsWith('/api/paper-reader/action') &&
+        response.request().postDataJSON()?.payload?.question === followup
+    );
     await dragText(page, sourceRun(words), words);
     await card.getByRole('button', { name: '单独提问', exact: true }).click();
     await field.fill(textQuestion);
@@ -518,7 +667,10 @@ await withHost(async host => {
     assert.ok((await sendResponse).ok());
     const resumed = await subsequent.reached.promise;
     assert.equal(resumed.image, model.calls[0].image);
-    assert.deepEqual(resumed.history, [{ role: 'user', content: question }, { role: 'assistant', content: answer }]);
+    assert.deepEqual(resumed.history, [
+      { role: 'user', content: question },
+      { role: 'assistant', content: answer }
+    ]);
     assert.equal(model.calls.find(call => call.question === textQuestion)?.text, words);
     assert.deepEqual(model.calls.find(call => call.question === textQuestion)?.history, []);
     const turns = (await getHistory()).exchanges;
@@ -548,6 +700,11 @@ await withHost(async host => {
     assert.ok((await getBook()).markdown.includes(ownNote));
     assert.deepEqual(errors, []);
     await photo('09-恢复原文讨论后写个人笔记');
-    console.log('PASS first-question draft, delayed PNG, passive reading clicks, direct history excerpt and undo, notebook crop link, and independent text history and notes.');
-  } finally { await browser.close(); await model.close(); }
+    console.log(
+      'PASS first-question draft, delayed PNG, passive reading clicks, direct history excerpt and undo, notebook crop link, and independent text history and notes.'
+    );
+  } finally {
+    await browser.close();
+    await model.close();
+  }
 });

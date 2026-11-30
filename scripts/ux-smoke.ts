@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { withHost } from '../tests/e2e/host.js';
 import { openReaderPage } from '../tests/e2e/helpers/reader.js';
-import { assertDesktopChromeCraft, assertMobileChromeBudget, assertMobilePanelTargets } from '../tests/e2e/helpers/dom-probes.js';
+import {
+  assertDesktopChromeCraft,
+  assertMobileChromeBudget,
+  assertMobilePanelTargets
+} from '../tests/e2e/helpers/dom-probes.js';
 
 async function run(): Promise<void> {
   const started = Date.now();
@@ -11,9 +15,13 @@ async function run(): Promise<void> {
     try {
       for (const colorScheme of ['light', 'dark'] as const) {
         const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme, locale: 'en-US' });
-        const pageErrors: string[] = [], consoleErrors: string[] = [];
+        const pageErrors: string[] = [],
+          consoleErrors: string[] = [];
         const page = await openReaderPage(ctx, host, '?doc=pagedattention&page=6', {
-          tag: `ux-smoke-${colorScheme}`, scope: { allowZotero503: true }, pageErrors, consoleErrors
+          tag: `ux-smoke-${colorScheme}`,
+          scope: { allowZotero503: true },
+          pageErrors,
+          consoleErrors
         });
         await assertDesktopChromeCraft(page);
         await page.setViewportSize({ width: 390, height: 844 });
@@ -38,7 +46,9 @@ async function run(): Promise<void> {
       await browser.close();
     }
   });
-  console.log(`PASS ux-smoke (desktop 1024-1440px + mobile 390x844 light/dark) in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  console.log(
+    `PASS ux-smoke (desktop 1024-1440px + mobile 390x844 light/dark) in ${((Date.now() - started) / 1000).toFixed(1)}s`
+  );
 }
 
 run().catch(error => {

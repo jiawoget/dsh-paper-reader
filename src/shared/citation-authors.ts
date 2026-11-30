@@ -6,12 +6,18 @@ const OTHERS_ONLY_RE = /^others\.?$/i;
 const CJK_ET_AL_RE = /(?:^|[\s,，、;；]|[\u4e00-\u9fff]{2,})等人?$/;
 
 export function normalizeInlineText(value: string): string {
-  return value.replace(/[\r\n\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/[\r\n\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function splitCommaAuthors(segment: string): string[] {
   if (!segment.includes(',')) return [segment];
-  const parts = segment.split(/\s*,\s*/).map(part => part.trim()).filter(Boolean);
+  const parts = segment
+    .split(/\s*,\s*/)
+    .map(part => part.trim())
+    .filter(Boolean);
   if (parts.length < 2) return parts;
   if (parts.some(part => NAME_SUFFIX_RE.test(part))) return [segment];
   if (NOBILIARY_PARTICLE_RE.test(parts[0])) return [segment];
@@ -43,7 +49,10 @@ export function parseAuthors(raw?: string): string[] {
 
   const authors: string[] = [];
   for (const part of segments) {
-    const trimmed = part.trim().replace(/^,+|,+$/g, '').trim();
+    const trimmed = part
+      .trim()
+      .replace(/^,+|,+$/g, '')
+      .trim();
     if (!trimmed) continue;
     if (/^et\s+al\.?$/i.test(trimmed)) {
       if (authors.length && !/\bet\s+al\.?$/i.test(authors[authors.length - 1])) {
@@ -74,7 +83,12 @@ export function hasIncompleteAuthors(authors?: string | readonly string[] | null
   return items.some(raw => {
     const text = normalizeInlineText(raw ?? '');
     if (!text) return false;
-    return INCOMPLETE_ET_AL_RE.test(text) || INCOMPLETE_AND_OTHERS_RE.test(text) || OTHERS_ONLY_RE.test(text) || CJK_ET_AL_RE.test(text);
+    return (
+      INCOMPLETE_ET_AL_RE.test(text) ||
+      INCOMPLETE_AND_OTHERS_RE.test(text) ||
+      OTHERS_ONLY_RE.test(text) ||
+      CJK_ET_AL_RE.test(text)
+    );
   });
 }
 

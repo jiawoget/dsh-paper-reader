@@ -3,7 +3,8 @@ import type { ArxivFormat } from './types.js';
 
 export type IntakeInputKind = 'arxiv-id' | 'arxiv-abs' | 'arxiv-html' | 'arxiv-pdf' | 'doi' | 'pdf-url' | 'web-url';
 export type IntakeCarrier = 'html' | 'pdf';
-export type IntakeFallbackReason = 'arxiv-html-unavailable' | 'arxiv-pdf-unavailable' | 'arxiv-abs-fallback' | 'doi-pdf-unavailable';
+export type IntakeFallbackReason =
+  'arxiv-html-unavailable' | 'arxiv-pdf-unavailable' | 'arxiv-abs-fallback' | 'doi-pdf-unavailable';
 export interface IntakeMetadata {
   inputKind: IntakeInputKind;
   preferred?: IntakeCarrier;
@@ -12,14 +13,24 @@ export interface IntakeMetadata {
 }
 
 export type AcademicTarget =
-  | { kind: 'arxiv'; id: string; versionedId: string; htmlUrl: string; absUrl: string; pdfUrl: string; explicitFormat?: ArxivFormat }
+  | {
+      kind: 'arxiv';
+      id: string;
+      versionedId: string;
+      htmlUrl: string;
+      absUrl: string;
+      pdfUrl: string;
+      explicitFormat?: ArxivFormat;
+    }
   | { kind: 'doi'; doi: string; url: string }
   | { kind: 'url'; url: string };
 
 const ARXIV_URL_RE = /^\/(abs|pdf|html)\/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?\/?$/i;
 const DOI_RE = /^10\.\d{4,9}\/[^\s<>"]+$/i;
 const arxiv = (id: string, versionedId: string, explicitFormat?: ArxivFormat): AcademicTarget => ({
-  kind: 'arxiv', id, versionedId,
+  kind: 'arxiv',
+  id,
+  versionedId,
   htmlUrl: 'https://arxiv.org/html/' + versionedId,
   absUrl: 'https://arxiv.org/abs/' + versionedId,
   pdfUrl: 'https://arxiv.org/pdf/' + versionedId + '.pdf',
@@ -28,9 +39,13 @@ const arxiv = (id: string, versionedId: string, explicitFormat?: ArxivFormat): A
 
 function doiTarget(raw: string): AcademicTarget | null {
   let decoded = raw;
-  try { decoded = decodeURIComponent(raw); } catch {}
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {}
   const doi = decoded.replace(/[.,;]+$/, '').trim();
-  return DOI_RE.test(doi) && !/\\/.test(decoded) && !/(?:^|\/)\.\.(?:\/|$)/.test(decoded) ? { kind: 'doi', doi, url: 'https://doi.org/' + encodeURI(doi) } : null;
+  return DOI_RE.test(doi) && !/\\/.test(decoded) && !/(?:^|\/)\.\.(?:\/|$)/.test(decoded)
+    ? { kind: 'doi', doi, url: 'https://doi.org/' + encodeURI(doi) }
+    : null;
 }
 
 export function parseAcademicInput(raw: unknown): AcademicTarget | null {
@@ -46,7 +61,8 @@ export function parseAcademicInput(raw: unknown): AcademicTarget | null {
     if (/(?:^|\.)arxiv\.org$/i.test(url.hostname)) {
       const m = ARXIV_URL_RE.exec(url.pathname);
       if (!m) return { kind: 'url', url: url.href };
-      const seg = m[1].toLowerCase(), versionedId = m[2].toLowerCase();
+      const seg = m[1].toLowerCase(),
+        versionedId = m[2].toLowerCase();
       const fmt: ArxivFormat | undefined = seg === 'pdf' ? 'pdf' : seg === 'html' ? 'html' : undefined;
       return arxiv(extractArxivId(url.href) ?? versionedId.replace(/v\d+$/, ''), versionedId, fmt);
     }

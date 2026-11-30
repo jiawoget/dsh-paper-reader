@@ -32,7 +32,11 @@ function cacheControlFor(url: string, requestUrl: string, hash: string): string 
   return 'private, no-cache';
 }
 
-export function createStaticAssetHandler(url: string, file: string, contentType: string): (req: Request) => Promise<Response> {
+export function createStaticAssetHandler(
+  url: string,
+  file: string,
+  contentType: string
+): (req: Request) => Promise<Response> {
   let cached: CachedAsset | undefined;
   return async req => {
     const info = await stat(file);

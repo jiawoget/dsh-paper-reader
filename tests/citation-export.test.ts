@@ -49,8 +49,15 @@ function assertLatexBalancedBraces(bibtex: string): void {
 }
 
 const PAGED_ATTENTION_AUTHORS = [
-  'Woosuk Kwon', 'Zhuohan Li', 'Siyuan Zhuang', 'Ying Sheng', 'Lianmin Zheng',
-  'Cody Hao Yu', 'Joseph E. Gonzalez', 'Hao Zhang', 'Ion Stoica'
+  'Woosuk Kwon',
+  'Zhuohan Li',
+  'Siyuan Zhuang',
+  'Ying Sheng',
+  'Lianmin Zheng',
+  'Cody Hao Yu',
+  'Joseph E. Gonzalez',
+  'Hao Zhang',
+  'Ion Stoica'
 ];
 
 test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered authors and deterministic citekey', () => {
@@ -68,7 +75,9 @@ test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered 
   const bib = formatBibTeX(meta);
   assertBalancedBraces(bib);
   assert.ok(bib.startsWith('@inproceedings{kwon2023efficient,\n'), bib);
-  assert.ok(bib.includes('  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},'));
+  assert.ok(
+    bib.includes('  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},')
+  );
   assert.ok(bib.includes(`  author = {${PAGED_ATTENTION_AUTHORS.join(' and ')}},`), bib);
   assert.equal(bib.includes('and others'), false);
   assert.ok(bib.includes('  booktitle = {SOSP 2023},'));
@@ -83,7 +92,10 @@ test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered 
   const lines = ris.split('\n');
   assert.equal(lines[0], 'TY  - CONF');
   assert.ok(lines.includes('TI  - Efficient Memory Management for Large Language Model Serving with PagedAttention'));
-  assert.deepEqual(lines.filter(line => line.startsWith('AU  - ')), PAGED_ATTENTION_AUTHORS.map(a => `AU  - ${a}`));
+  assert.deepEqual(
+    lines.filter(line => line.startsWith('AU  - ')),
+    PAGED_ATTENTION_AUTHORS.map(a => `AU  - ${a}`)
+  );
   assert.ok(lines.includes('PY  - 2023'));
   assert.ok(lines.includes('T2  - SOSP 2023'));
   assert.ok(lines.includes('DO  - 10.1145/3600006.3613165'));
@@ -105,20 +117,39 @@ test('hasIncompleteAuthors flags legacy shorthand records without fabricating au
   assert.equal(hasIncompleteAuthors('Carsten Rother; Alex Metal'), false);
   assert.equal(hasIncompleteAuthors(undefined), false);
 
-  const legacy: DocumentInfo = { id: 'pdf-' + 'f'.repeat(64), kind: 'pdf', title: 'legacy.pdf', authors: 'Smith et al.', year: '2021' };
+  const legacy: DocumentInfo = {
+    id: 'pdf-' + 'f'.repeat(64),
+    kind: 'pdf',
+    title: 'legacy.pdf',
+    authors: 'Smith et al.',
+    year: '2021'
+  };
   const legacyMeta = buildCitationMetadata(legacy);
   assert.deepEqual(legacyMeta.authors, ['Smith et al.']);
   assert.equal(legacyMeta.incompleteAuthors, true);
   assert.ok(formatBibTeX(legacyMeta).includes('  author = {Smith and others},'));
   assert.ok(formatRIS(legacyMeta).includes('AU  - Smith et al.\n'));
 
-  const withAuthorList: DocumentInfo = { id: 'pdf-' + '9'.repeat(64), kind: 'pdf', title: 'ordered.pdf', authors: 'Kwon et al.', authorList: PAGED_ATTENTION_AUTHORS };
+  const withAuthorList: DocumentInfo = {
+    id: 'pdf-' + '9'.repeat(64),
+    kind: 'pdf',
+    title: 'ordered.pdf',
+    authors: 'Kwon et al.',
+    authorList: PAGED_ATTENTION_AUTHORS
+  };
   const orderedMeta = buildCitationMetadata(withAuthorList);
   assert.deepEqual(orderedMeta.authors, PAGED_ATTENTION_AUTHORS);
   assert.equal(orderedMeta.incompleteAuthors, undefined);
   assert.equal(formatFullAuthors('Kwon et al.', PAGED_ATTENTION_AUTHORS), PAGED_ATTENTION_AUTHORS.join(', '));
 
-  const shorthandZotero: ZoteroItem = { key: 'Z1', title: sample.paperTitle ?? '', type: 'conferencePaper', creator: 'Kwon et al.', date: '2023', collections: [] };
+  const shorthandZotero: ZoteroItem = {
+    key: 'Z1',
+    title: sample.paperTitle ?? '',
+    type: 'conferencePaper',
+    creator: 'Kwon et al.',
+    date: '2023',
+    collections: []
+  };
   const keptLocal = buildCitationMetadata(sample, shorthandZotero);
   assert.deepEqual(keptLocal.authors, PAGED_ATTENTION_AUTHORS);
   assert.equal(Boolean(keptLocal.incompleteAuthors), false);
@@ -174,7 +205,11 @@ test('T2-F3-02: BibTeX escapes all 10 LaTeX special characters without double-es
   };
   const bib = formatBibTeX(meta);
   assertBalancedBraces(bib);
-  assert.ok(bib.includes('100\\% Fast \\& \\#1\\_Model \\$x\\textasciicircum{}2 \\textasciitilde{} y \\textbackslash{}path \\textbraceleft{}in\\textbraceright{} \\textbraceright{} , author = \\textbraceleft{}Injected'));
+  assert.ok(
+    bib.includes(
+      '100\\% Fast \\& \\#1\\_Model \\$x\\textasciicircum{}2 \\textasciitilde{} y \\textbackslash{}path \\textbraceleft{}in\\textbraceright{} \\textbraceright{} , author = \\textbraceleft{}Injected'
+    )
+  );
   // Ensure no double-escaping of \textbackslash{} into \textbackslash\textbraceleft{}\textbraceright{}
   assert.equal(bib.includes('\\textbackslash\\textbraceleft{}'), false);
   // Verbatim URL preserves &, _, %, #, ~ while percent-encoding { and }
@@ -260,7 +295,12 @@ test('T2-F3-06: buildCiteKey folds diacritics and extended Latin and hashes pure
   assert.match(nordic, /^[a-z0-9]+$/);
   assert.equal(nordic, 'ostergaard2022aether');
 
-  const cjkOne: CitationMetadata = { id: 'doc-1', title: '大语言模型推理优化研究', authors: ['张三', '李四'], year: '2025' };
+  const cjkOne: CitationMetadata = {
+    id: 'doc-1',
+    title: '大语言模型推理优化研究',
+    authors: ['张三', '李四'],
+    year: '2025'
+  };
   const cjkTwo: CitationMetadata = { id: 'doc-2', title: '分布式缓存调度算法', authors: ['王五'], year: '2025' };
   const keyOneA = buildCiteKey(cjkOne);
   const keyOneB = buildCiteKey(cjkOne);
@@ -297,13 +337,23 @@ test('entry types map accurately across OpenStax book, journal, conference, web,
   assert.ok(formatRIS(bookMeta).startsWith('TY  - BOOK\n'));
   assert.ok(formatRIS(bookMeta).includes('PB  - OpenStax'));
 
-  const journalMeta: CitationMetadata = { title: 'Attention Patterns', authors: ['Ada Lovelace'], venue: 'Nature Machine Intelligence', year: '2024', kind: 'web' };
+  const journalMeta: CitationMetadata = {
+    title: 'Attention Patterns',
+    authors: ['Ada Lovelace'],
+    venue: 'Nature Machine Intelligence',
+    year: '2024',
+    kind: 'web'
+  };
   assert.ok(formatBibTeX(journalMeta).startsWith('@article{'));
   assert.ok(formatBibTeX(journalMeta).includes('  journal = {Nature Machine Intelligence},'));
   assert.ok(formatRIS(journalMeta).startsWith('TY  - JOUR\n'));
   assert.ok(formatRIS(journalMeta).includes('JO  - Nature Machine Intelligence'));
 
-  const webMeta: CitationMetadata = { title: 'Technical Blog Post', url: 'https://research.example.org/post', kind: 'web' };
+  const webMeta: CitationMetadata = {
+    title: 'Technical Blog Post',
+    url: 'https://research.example.org/post',
+    kind: 'web'
+  };
   assert.ok(formatBibTeX(webMeta).startsWith('@misc{'));
   assert.ok(formatRIS(webMeta).startsWith('TY  - ELEC\n'));
 
@@ -486,13 +536,46 @@ test('regression: Object.prototype property names in zoteroType fall back safely
 
 test('parsePdfMetadata extracts PDF Info, XMP, D:YYYY dates, page-1 arXiv/DOI, and filters placeholders', () => {
   assert.deepEqual(
-    parsePdfMetadata({ Title: 'Attention Is All You Need', Author: 'Vaswani, Ashish', Subject: 'NeurIPS', CreationDate: 'D:20170612153000Z' }, null, 'arXiv:1706.03762v7 [cs.CL] 2 Aug 2023\nDOI:\n10.48550/arXiv.1706.03762.'),
-    { paperTitle: 'Attention Is All You Need', authors: 'Vaswani, Ashish', venue: 'NeurIPS', year: '2017', doi: '10.48550/arXiv.1706.03762', url: 'https://arxiv.org/abs/1706.03762' }
+    parsePdfMetadata(
+      {
+        Title: 'Attention Is All You Need',
+        Author: 'Vaswani, Ashish',
+        Subject: 'NeurIPS',
+        CreationDate: 'D:20170612153000Z'
+      },
+      null,
+      'arXiv:1706.03762v7 [cs.CL] 2 Aug 2023\nDOI:\n10.48550/arXiv.1706.03762.'
+    ),
+    {
+      paperTitle: 'Attention Is All You Need',
+      authors: 'Vaswani, Ashish',
+      venue: 'NeurIPS',
+      year: '2017',
+      doi: '10.48550/arXiv.1706.03762',
+      url: 'https://arxiv.org/abs/1706.03762'
+    }
   );
-  const xmp = new Map<string, unknown>([['dc:title', 'XMP Paper'], ['dc:creator', ['Ada Lovelace', 'Charles Babbage']], ['prism:publicationname', 'Nature'], ['xmp:createdate', '2025-01-05']]);
-  assert.deepEqual(parsePdfMetadata({ Title: 'Untitled', Subject: 'arXiv:2501.00001' }, { get: k => xmp.get(k) }, ''), { paperTitle: 'XMP Paper', authors: 'Ada Lovelace; Charles Babbage', venue: 'Nature', year: '2025', url: 'https://arxiv.org/abs/2501.00001' });
+  const xmp = new Map<string, unknown>([
+    ['dc:title', 'XMP Paper'],
+    ['dc:creator', ['Ada Lovelace', 'Charles Babbage']],
+    ['prism:publicationname', 'Nature'],
+    ['xmp:createdate', '2025-01-05']
+  ]);
+  assert.deepEqual(parsePdfMetadata({ Title: 'Untitled', Subject: 'arXiv:2501.00001' }, { get: k => xmp.get(k) }, ''), {
+    paperTitle: 'XMP Paper',
+    authors: 'Ada Lovelace; Charles Babbage',
+    venue: 'Nature',
+    year: '2025',
+    url: 'https://arxiv.org/abs/2501.00001'
+  });
   const ph = parsePdfMetadata({ Title: 'Slide 1' }, null, 'Preprint arXiv:2403.09999v1 [cs.LG] 15 Mar 2024');
-  assert.equal(ph.paperTitle, undefined); assert.equal(ph.year, '2024'); assert.equal(ph.url, 'https://arxiv.org/abs/2403.09999');
-  assert.deepEqual(parsePdfMetadata(null, null, 'doi:10.1145/\n3600006.3613165 arXiv:2309.\n06180'), { doi: '10.1145/3600006.3613165', url: 'https://arxiv.org/abs/2309.06180', year: '2023' });
+  assert.equal(ph.paperTitle, undefined);
+  assert.equal(ph.year, '2024');
+  assert.equal(ph.url, 'https://arxiv.org/abs/2403.09999');
+  assert.deepEqual(parsePdfMetadata(null, null, 'doi:10.1145/\n3600006.3613165 arXiv:2309.\n06180'), {
+    doi: '10.1145/3600006.3613165',
+    url: 'https://arxiv.org/abs/2309.06180',
+    year: '2023'
+  });
   assert.equal(parsePdfMetadata(null, null, 'arXiv:hep-th/9901001v1 [hep-th] 1 Jan 1999').year, '1999');
 });

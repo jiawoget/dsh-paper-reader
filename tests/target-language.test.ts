@@ -59,11 +59,28 @@ test('curated target language presets have unique ids, labels, BCP-47 tags, and 
 });
 
 test('targetsSimplifiedChinese, BCP-47 lookup, and labels distinguish presets and custom languages', () => {
-  for (const value of ['Simplified Chinese', 'simplified chinese', 'Chinese', 'Chinese (Simplified)', 'zh', 'zh-CN', 'zh-Hans']) {
+  for (const value of [
+    'Simplified Chinese',
+    'simplified chinese',
+    'Chinese',
+    'Chinese (Simplified)',
+    'zh',
+    'zh-CN',
+    'zh-Hans'
+  ]) {
     assert.equal(targetsSimplifiedChinese(value), true, value);
     assert.equal(targetLanguageBcp47(value), 'zh-CN', value);
   }
-  for (const value of ['Traditional Chinese', 'zh-TW', 'zh-Hant', 'Japanese', 'English', 'French', 'Esperanto', 'Portuguese']) {
+  for (const value of [
+    'Traditional Chinese',
+    'zh-TW',
+    'zh-Hant',
+    'Japanese',
+    'English',
+    'French',
+    'Esperanto',
+    'Portuguese'
+  ]) {
     assert.equal(targetsSimplifiedChinese(value), false, value);
   }
   assert.equal(targetLanguageBcp47('Traditional Chinese'), 'zh-TW');
@@ -80,7 +97,21 @@ test('parseTargetLanguage enforces trimming, 64-char limit, and raw-input contro
   const maxLen = 'A'.repeat(64);
   assert.deepEqual(parseTargetLanguage(maxLen), { ok: true, value: maxLen });
 
-  for (const bad of ['', '   ', '   \t ', 'A'.repeat(65), 'Japanese\n', 'Ja\npanese', 'Japanese\r', 'Japanese\0', 'Japanese\x7f', null, undefined, 123, {}]) {
+  for (const bad of [
+    '',
+    '   ',
+    '   \t ',
+    'A'.repeat(65),
+    'Japanese\n',
+    'Ja\npanese',
+    'Japanese\r',
+    'Japanese\0',
+    'Japanese\x7f',
+    null,
+    undefined,
+    123,
+    {}
+  ]) {
     const parsed = parseTargetLanguage(bad);
     assert.equal(parsed.ok, false, 'Expected rejection for: ' + JSON.stringify(bad));
   }
@@ -152,10 +183,17 @@ test('settings.save persists preset/custom targetLanguage, rejects invalid value
   // Legacy prefs JSON without targetLanguage defaults cleanly to Simplified Chinese.
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
   try {
-    db.prepare('INSERT OR REPLACE INTO prefs VALUES(1, ?)').run(JSON.stringify({
-      baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: '',
-      vaultPath: '', zoteroLibraryId: '', zoteroLibraryType: 'user', zoteroApiKey: ''
-    }));
+    db.prepare('INSERT OR REPLACE INTO prefs VALUES(1, ?)').run(
+      JSON.stringify({
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-flash',
+        apiKey: '',
+        vaultPath: '',
+        zoteroLibraryId: '',
+        zoteroLibraryType: 'user',
+        zoteroApiKey: ''
+      })
+    );
   } finally {
     db.close();
   }
@@ -170,10 +208,46 @@ test('Library partitions translation caches per target language, preserves legac
   const pageBlocks = [{ id: 'p1', text: 'The system allocates memory blocks dynamically.' }];
 
   let calls = 0;
-  const zh = await library.translate(doc.id, 1, pageBlocks, async () => { calls++; return { p1: '系统动态分配内存块。' }; }, 'Simplified Chinese');
-  const ja = await library.translate(doc.id, 1, pageBlocks, async () => { calls++; return { p1: 'システムはメモリブロックを動的に割り当てます。' }; }, 'Japanese');
-  const fr = await library.translate(doc.id, 1, pageBlocks, async () => { calls++; return { p1: 'Le système alloue dynamiquement des blocs mémoire.' }; }, 'French');
-  const pt = await library.translate(doc.id, 1, pageBlocks, async () => { calls++; return { p1: 'O sistema aloca blocos de memória dinamicamente.' }; }, 'Portuguese');
+  const zh = await library.translate(
+    doc.id,
+    1,
+    pageBlocks,
+    async () => {
+      calls++;
+      return { p1: '系统动态分配内存块。' };
+    },
+    'Simplified Chinese'
+  );
+  const ja = await library.translate(
+    doc.id,
+    1,
+    pageBlocks,
+    async () => {
+      calls++;
+      return { p1: 'システムはメモリブロックを動的に割り当てます。' };
+    },
+    'Japanese'
+  );
+  const fr = await library.translate(
+    doc.id,
+    1,
+    pageBlocks,
+    async () => {
+      calls++;
+      return { p1: 'Le système alloue dynamiquement des blocs mémoire.' };
+    },
+    'French'
+  );
+  const pt = await library.translate(
+    doc.id,
+    1,
+    pageBlocks,
+    async () => {
+      calls++;
+      return { p1: 'O sistema aloca blocos de memória dinamicamente.' };
+    },
+    'Portuguese'
+  );
 
   assert.equal(calls, 4);
   assert.equal(zh.p1, '系统动态分配内存块。');
@@ -190,18 +264,40 @@ test('Library partitions translation caches per target language, preserves legac
   assert.deepEqual(JSON.parse(await readFile(path.join(baseDir, '1.json'), 'utf8')), zh);
 
   // Switching back to Simplified Chinese hits legacy 1.json with zero repeat translate calls.
-  const cachedZh = await library.translate(doc.id, 1, pageBlocks, async () => { calls++; return { p1: 'unexpected' }; }, 'Simplified Chinese');
+  const cachedZh = await library.translate(
+    doc.id,
+    1,
+    pageBlocks,
+    async () => {
+      calls++;
+      return { p1: 'unexpected' };
+    },
+    'Simplified Chinese'
+  );
   assert.deepEqual(cachedZh, zh);
   assert.equal(calls, 4);
   assert.deepEqual(await library.translations(doc.id, 1, 'Japanese'), ja);
   assert.deepEqual(await library.translations(doc.id, 1, 'French'), fr);
 
   // Web articles isolate per language as well.
-  const web = await library.importWeb({ url: 'https://example.org/paper', title: 'Example', paragraphs: ['Memory blocks scale efficiently.'] });
+  const web = await library.importWeb({
+    url: 'https://example.org/paper',
+    title: 'Example',
+    paragraphs: ['Memory blocks scale efficiently.']
+  });
   const webBlocks = [{ id: 'p-1', text: 'Memory blocks scale efficiently.' }];
-  await library.translate(web.id, 1, webBlocks, async () => ({ 'p-1': 'Les blocs mémoire montent en charge efficacement.' }), 'French');
+  await library.translate(
+    web.id,
+    1,
+    webBlocks,
+    async () => ({ 'p-1': 'Les blocs mémoire montent en charge efficacement.' }),
+    'French'
+  );
   await library.translate(web.id, 1, webBlocks, async () => ({ 'p-1': '内存块可以高效扩展。' }), 'Simplified Chinese');
-  assert.equal((await library.translations(web.id, 1, 'French'))['p-1'], 'Les blocs mémoire montent en charge efficacement.');
+  assert.equal(
+    (await library.translations(web.id, 1, 'French'))['p-1'],
+    'Les blocs mémoire montent en charge efficacement.'
+  );
   assert.equal((await library.translations(web.id, 1, 'Simplified Chinese'))['p-1'], '内存块可以高效扩展。');
 
   // Deleting a document removes legacy and all language-partitioned cache files.
@@ -229,9 +325,18 @@ test('Chinese quality checks and local OPUS-MT fallback are strictly gated on Si
   }
 
   // Simplified Chinese still rejects English echo and decoder loops.
-  await assert.rejects(library.translate(doc.id, 1, blocks, async () => ({ prose: englishSentence }), 'Simplified Chinese'), { status: 502 });
   await assert.rejects(
-    library.translate(doc.id, 1, blocks, async () => ({ prose: '结果表明。' + '重复词，'.repeat(12) }), 'Simplified Chinese'),
+    library.translate(doc.id, 1, blocks, async () => ({ prose: englishSentence }), 'Simplified Chinese'),
+    { status: 502 }
+  );
+  await assert.rejects(
+    library.translate(
+      doc.id,
+      1,
+      blocks,
+      async () => ({ prose: '结果表明。' + '重复词，'.repeat(12) }),
+      'Simplified Chinese'
+    ),
     { status: 502 }
   );
 
@@ -239,9 +344,12 @@ test('Chinese quality checks and local OPUS-MT fallback are strictly gated on Si
   let modelReply = englishSentence;
   const act = createServices({
     root,
-    fetchImpl: async () => Response.json({
-      choices: [{ message: { content: JSON.stringify({ translations: { prose: modelReply } }) }, finish_reason: 'stop' }]
-    })
+    fetchImpl: async () =>
+      Response.json({
+        choices: [
+          { message: { content: JSON.stringify({ translations: { prose: modelReply } }) }, finish_reason: 'stop' }
+        ]
+      })
   });
   await act('settings.save', { baseUrl: 'http://127.0.0.1:8123/v1', model: 'fixture', targetLanguage: 'English' });
   const enResult = await act('ai.blocks', { blocks, documentKind: 'pdf' });
@@ -293,7 +401,10 @@ test('ReaderModel propagates settings.targetLanguage into passage and block prom
 
   // ai.blocks uses settings.targetLanguage when request omits targetLanguage.
   await act('settings.save', { targetLanguage: 'Japanese' });
-  const blockResult = await act('ai.blocks', { blocks: [{ id: 'p1', text: 'Blocks scale linearly.' }], documentKind: 'pdf' });
+  const blockResult = await act('ai.blocks', {
+    blocks: [{ id: 'p1', text: 'Blocks scale linearly.' }],
+    documentKind: 'pdf'
+  });
   assert.equal(blockResult.translations.p1, '日本語訳: ブロック');
   assert.match(prompts.at(-1)!, /Translate each passage in full into Japanese\./);
 });
@@ -315,13 +426,19 @@ test('Settings.glossary persists, validates, injects matched terms into prompts,
       return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
     }
   });
-  await act('settings.save', { baseUrl: 'http://127.0.0.1:8125/v1', model: 'fixture', glossary: 'KV cache = 键值缓存\r\nPagedAttention\r\nUnused = 不出现' });
+  await act('settings.save', {
+    baseUrl: 'http://127.0.0.1:8125/v1',
+    model: 'fixture',
+    glossary: 'KV cache = 键值缓存\r\nPagedAttention\r\nUnused = 不出现'
+  });
   assert.equal((await act('state')).settings.glossary, 'KV cache = 键值缓存\nPagedAttention\nUnused = 不出现');
   await assert.rejects(act('settings.save', { glossary: 'a'.repeat(8001) }), { status: 400 });
   await assert.rejects(act('settings.save', { glossary: 'bad\u0007term' }), { status: 400 });
 
   await act('ai.blocks', { blocks: [{ id: 'p1', text: 'PagedAttention optimizes KV cache.' }], documentKind: 'pdf' });
-  assert.ok(prompts.at(-1)!.includes('KV cache => 键值缓存') && prompts.at(-1)!.includes('PagedAttention (keep unchanged)'));
+  assert.ok(
+    prompts.at(-1)!.includes('KV cache => 键值缓存') && prompts.at(-1)!.includes('PagedAttention (keep unchanged)')
+  );
   assert.ok(!prompts.at(-1)!.includes('Unused'));
 
   await act('ai', { mode: 'translate', text: 'No glossary hits here.', context: '' });
@@ -332,6 +449,9 @@ test('Settings.glossary persists, validates, injects matched terms into prompts,
   incomplete = true;
   await assert.rejects(
     act('ai.blocks', { blocks: [{ id: 'p1', text: 'PagedAttention optimizes KV cache.' }], documentKind: 'pdf' }),
-    (error: unknown) => error instanceof Error && (error as Error & { status?: number }).status === 502 && !/incomplete batch|invalid ID/i.test(error.message)
+    (error: unknown) =>
+      error instanceof Error &&
+      (error as Error & { status?: number }).status === 502 &&
+      !/incomplete batch|invalid ID/i.test(error.message)
   );
 });

@@ -7,11 +7,32 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { createServices } from '../src/server/services.js';
 import type { PaperAnnotation } from '../src/shared/annotations.js';
-import { ANNOTATION_COLORS, colorMeaning, filterAnnotations, hasActiveMarksFilter, highlightColorLabel, highlightDotAriaLabel, highlightName } from '../src/reader/annotation-colors.js';
+import {
+  ANNOTATION_COLORS,
+  colorMeaning,
+  filterAnnotations,
+  hasActiveMarksFilter,
+  highlightColorLabel,
+  highlightDotAriaLabel,
+  highlightName
+} from '../src/reader/annotation-colors.js';
 
-const paper = { docId: 'pagedattention', title: 'PagedAttention', sourceUrl:
-  'http://localhost:29812/api/paper-reader/app/index.html?doc=pagedattention&page=6&anchor=fig6&rangeStart=4&rangeEnd=10&endAnchor=fig6&rangeTail=blocks' };
-const highlight = { ...paper, page: 6, anchor: 'fig6', label: 'Figure 6', kind: 'highlight', color: 'yellow', quote: 'blocks', text: '' };
+const paper = {
+  docId: 'pagedattention',
+  title: 'PagedAttention',
+  sourceUrl:
+    'http://localhost:29812/api/paper-reader/app/index.html?doc=pagedattention&page=6&anchor=fig6&rangeStart=4&rangeEnd=10&endAnchor=fig6&rangeTail=blocks'
+};
+const highlight = {
+  ...paper,
+  page: 6,
+  anchor: 'fig6',
+  label: 'Figure 6',
+  kind: 'highlight',
+  color: 'yellow',
+  quote: 'blocks',
+  text: ''
+};
 async function setup(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-annotations-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -23,7 +44,11 @@ test('a v2 notebook written before annotations retains its note IDs, links and M
   const { note } = await act('note.save', { ...highlight, text: 'Original note' });
   const book = await act('notebook.get', paper);
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
-  try { db.exec('DROP TABLE annotations'); } finally { db.close(); }
+  try {
+    db.exec('DROP TABLE annotations');
+  } finally {
+    db.close();
+  }
   const reopen = createServices({ root });
   const { annotation } = await reopen('annotation.save', { ...highlight, id: randomUUID() });
   assert.deepEqual((await reopen('annotation.list', paper)).annotations, [annotation]);
@@ -42,17 +67,34 @@ test('paper-scoped highlights and margin pins survive reopening without touching
   assert.ok(initial.path);
   const initialFile = await readFile(initial.path, 'utf8');
   const mark = { ...highlight, id: randomUUID() };
-  const pin = { ...mark, id: randomUUID(), kind: 'pin', color: 'purple', point: { x: 0, y: 1 }, quote: '', text: 'Where is block 7?' };
+  const pin = {
+    ...mark,
+    id: randomUUID(),
+    kind: 'pin',
+    color: 'purple',
+    point: { x: 0, y: 1 },
+    quote: '',
+    text: 'Where is block 7?'
+  };
   const saved = (await act('annotation.save', mark)).annotation;
   const savedPin = (await act('annotation.save', pin)).annotation;
   assert.deepEqual(saved, { ...mark, createdAt: saved.createdAt, updatedAt: saved.createdAt });
   assert.deepEqual(savedPin, { ...pin, createdAt: savedPin.createdAt, updatedAt: savedPin.createdAt });
   const reopen = createServices({ root });
   const all = (await reopen('annotation.list', paper)).annotations;
-  assert.deepEqual(new Map(all.map(a => [a.id, a])), new Map([[mark.id, saved], [pin.id, savedPin]]));
+  assert.deepEqual(
+    new Map(all.map(a => [a.id, a])),
+    new Map([
+      [mark.id, saved],
+      [pin.id, savedPin]
+    ])
+  );
   assert.deepEqual(await reopen('annotation.list', { docId: 'other' }), { annotations: [] });
   await assert.rejects(reopen('annotation.save', { ...pin, docId: 'other' }), { status: 409 });
-  assert.deepEqual(await reopen('annotation.delete', { id: pin.id, docId: 'other', expectedUpdatedAt: savedPin.updatedAt }), { deleted: false });
+  assert.deepEqual(
+    await reopen('annotation.delete', { id: pin.id, docId: 'other', expectedUpdatedAt: savedPin.updatedAt }),
+    { deleted: false }
+  );
   await reopen('annotation.delete', { id: pin.id, docId: pin.docId, expectedUpdatedAt: savedPin.updatedAt });
   assert.equal(await readFile(initial.path, 'utf8'), initialFile);
   assert.deepEqual((await reopen('state')).notes, []);
@@ -96,10 +138,17 @@ test('invalid pin positions, kinds, colors and creation IDs cannot enter the ann
   const { act } = await setup(t);
   const mark = { ...highlight, id: randomUUID() };
   for (const changes of [
-    { kind: 'pin' }, { kind: 'pin', point: { x: 1.1, y: 0 } }, { kind: 'pin', point: { x: -0.1, y: 0.5 } },
-    { kind: 'pin', point: { x: '0.5', y: 0.1 } }, { kind: 'other' }, { color: 'blue' }, { id: 'invalid' },
-    { page: 0 }, { sourceUrl: 'javascript:void(0)' }
-  ]) await assert.rejects(act('annotation.save', { ...mark, ...changes }), { status: 400 });
+    { kind: 'pin' },
+    { kind: 'pin', point: { x: 1.1, y: 0 } },
+    { kind: 'pin', point: { x: -0.1, y: 0.5 } },
+    { kind: 'pin', point: { x: '0.5', y: 0.1 } },
+    { kind: 'other' },
+    { color: 'blue' },
+    { id: 'invalid' },
+    { page: 0 },
+    { sourceUrl: 'javascript:void(0)' }
+  ])
+    await assert.rejects(act('annotation.save', { ...mark, ...changes }), { status: 400 });
   assert.deepEqual(await act('annotation.list', paper), { annotations: [] });
 });
 
@@ -108,21 +157,47 @@ test('multi-color highlights persist and annotation-colors filters and formats E
   const saved: PaperAnnotation[] = [];
   for (const [index, color] of ANNOTATION_COLORS.entries()) {
     const { annotation } = await act('annotation.save', {
-      ...highlight, id: randomUUID(), color, quote: 'quote-' + color, text: 'note-' + index, label: 'Block ' + index
+      ...highlight,
+      id: randomUUID(),
+      color,
+      quote: 'quote-' + color,
+      text: 'note-' + index,
+      label: 'Block ' + index
     });
     saved.push(annotation);
   }
-  const pin = (await act('annotation.save', {
-    ...highlight, id: randomUUID(), kind: 'pin', color: 'purple', point: { x: 0.2, y: 0.3 }, quote: '', text: 'Margin question', label: 'Figure 6'
-  })).annotation;
+  const pin = (
+    await act('annotation.save', {
+      ...highlight,
+      id: randomUUID(),
+      kind: 'pin',
+      color: 'purple',
+      point: { x: 0.2, y: 0.3 },
+      quote: '',
+      text: 'Margin question',
+      label: 'Figure 6'
+    })
+  ).annotation;
   const listed = (await act('annotation.list', paper)).annotations;
   assert.deepEqual(new Set(listed.filter(a => a.kind === 'highlight').map(a => a.color)), new Set(ANNOTATION_COLORS));
-  const translatedOf = (n: PaperAnnotation) => n.color === 'green' ? '逻辑块方法' : n.quote;
+  const translatedOf = (n: PaperAnnotation) => (n.color === 'green' ? '逻辑块方法' : n.quote);
   assert.equal(filterAnnotations(listed, { kind: 'all', color: 'all', query: '' }, translatedOf).length, 4);
-  assert.deepEqual(filterAnnotations(listed, { kind: 'all', color: 'purple', query: '' }, translatedOf).map(a => a.id), [saved[2].id]);
-  assert.deepEqual(filterAnnotations(listed, { kind: 'pin', color: 'green', query: '' }, translatedOf).map(a => a.id), [pin.id]);
-  assert.deepEqual(filterAnnotations(listed, { kind: 'all', color: 'all', query: '  逻辑块方法 ' }, translatedOf).map(a => a.id), [saved[1].id]);
-  assert.deepEqual(filterAnnotations(listed, { kind: 'all', color: 'all', query: 'figure 6' }, translatedOf).map(a => a.id), [pin.id]);
+  assert.deepEqual(
+    filterAnnotations(listed, { kind: 'all', color: 'purple', query: '' }, translatedOf).map(a => a.id),
+    [saved[2].id]
+  );
+  assert.deepEqual(
+    filterAnnotations(listed, { kind: 'pin', color: 'green', query: '' }, translatedOf).map(a => a.id),
+    [pin.id]
+  );
+  assert.deepEqual(
+    filterAnnotations(listed, { kind: 'all', color: 'all', query: '  逻辑块方法 ' }, translatedOf).map(a => a.id),
+    [saved[1].id]
+  );
+  assert.deepEqual(
+    filterAnnotations(listed, { kind: 'all', color: 'all', query: 'figure 6' }, translatedOf).map(a => a.id),
+    [pin.id]
+  );
   assert.deepEqual(filterAnnotations(listed, { kind: 'all', color: 'all', query: 'unmatched' }, translatedOf), []);
   assert.equal(hasActiveMarksFilter({ kind: 'pin', color: 'green', query: '' }), false);
   assert.equal(hasActiveMarksFilter({ kind: 'pin', color: 'green', query: 'margin' }), true);

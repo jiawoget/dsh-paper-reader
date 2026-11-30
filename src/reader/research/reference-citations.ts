@@ -1,4 +1,8 @@
-import { coverageFromTallies, formatCitationCoverageSummary, formatStanceCount } from '../../shared/citation-coverage.js';
+import {
+  coverageFromTallies,
+  formatCitationCoverageSummary,
+  formatStanceCount
+} from '../../shared/citation-coverage.js';
 import type { CitationStance, CitationSummary } from '../../shared/citation-stance-types.js';
 import type { DocumentInfo } from '../../shared/types.js';
 import { api, el, isZhLocale, readerLabel as t, safeWeb, type ReaderPort } from '../ui.js';
@@ -27,17 +31,21 @@ let summarySeq = 0;
 
 export function mountReferenceCitations(app: ReaderPort, doc: DocumentInfo, parent: HTMLElement): void {
   if (!app.openResearchWorkspace) return;
-  const openCitations = (stance?: CitationStance) => app.openResearchWorkspace?.('citations', { docId: doc.id, ...(stance ? { stance } : {}) });
+  const openCitations = (stance?: CitationStance) =>
+    app.openResearchWorkspace?.('citations', { docId: doc.id, ...(stance ? { stance } : {}) });
   const section = el('section', 'ref-cit-box');
   section.setAttribute('aria-label', researchViewName('citations'));
-  const head = el('div', 'ref-cit-head'), heading = el('h3', '', researchViewName('citations'));
-  const localTag = el('span', 'ref-cit-local'); localTag.hidden = true;
+  const head = el('div', 'ref-cit-head'),
+    heading = el('h3', '', researchViewName('citations'));
+  const localTag = el('span', 'ref-cit-local');
+  localTag.hidden = true;
   head.append(heading, localTag);
   const body = el('div', 'ref-cit-body');
   const actions = el('div', 'ref-cit-actions');
   const allBtn = mkBtn('btn ref-cit-all', t('⤢ All citations', '⤢ 查看全部引用分析'), () => openCitations());
   const sciteLink = el('a', 'btn ref-cit-scite', 'Scite ↗');
-  sciteLink.target = '_blank'; sciteLink.rel = 'noopener noreferrer';
+  sciteLink.target = '_blank';
+  sciteLink.rel = 'noopener noreferrer';
   sciteLink.ariaLabel = t('Open Scite report', '打开 Scite 报告');
   sciteLink.hidden = true;
   actions.append(allBtn, sciteLink);
@@ -46,22 +54,33 @@ export function mountReferenceCitations(app: ReaderPort, doc: DocumentInfo, pare
   parent.append(section);
 
   const renderSummary = (summary: CitationSummary) => {
-    const { tallies } = summary, zh = isZhLocale();
+    const { tallies } = summary,
+      zh = isZhLocale();
     const cov = summary.coverage ?? coverageFromTallies(tallies, summary.hasCachedExternal);
     localTag.hidden = tallies.localBackCitations <= 0;
-    if (!localTag.hidden) localTag.textContent = t(`★ ${tallies.localBackCitations} local`, `★ ${tallies.localBackCitations} 本地反引`);
+    if (!localTag.hidden)
+      localTag.textContent = t(`★ ${tallies.localBackCitations} local`, `★ ${tallies.localBackCitations} 本地反引`);
     const href = safeWeb(summary.sciteUrl);
     sciteLink.hidden = !href;
     if (href) sciteLink.href = href;
     const row = el('div', 'ref-cit-tallies');
-    const totalBtn = mkBtn('ref-cit-pill', t(`Total ${tallies.citationStatements}`, `总计 ${tallies.citationStatements}`), () => openCitations());
+    const totalBtn = mkBtn(
+      'ref-cit-pill',
+      t(`Total ${tallies.citationStatements}`, `总计 ${tallies.citationStatements}`),
+      () => openCitations()
+    );
     totalBtn.dataset.stance = 'all';
     totalBtn.ariaLabel = totalBtn.title = formatCitationCoverageSummary(cov, zh);
     row.append(totalBtn);
     for (const item of STANCE_ITEMS) {
       if (item.key === 'unclassified') continue;
-      const count = tallies[item.key], disp = formatStanceCount(item.key, count, cov, zh);
-      const btn = mkBtn(`ref-cit-pill${!disp.pending && count === 0 ? ' is-zero' : ''}`, `${item.icon} ${t(item.en, item.zh)} ${disp.text}`, () => openCitations(count > 0 ? item.key : undefined));
+      const count = tallies[item.key],
+        disp = formatStanceCount(item.key, count, cov, zh);
+      const btn = mkBtn(
+        `ref-cit-pill${!disp.pending && count === 0 ? ' is-zero' : ''}`,
+        `${item.icon} ${t(item.en, item.zh)} ${disp.text}`,
+        () => openCitations(count > 0 ? item.key : undefined)
+      );
       btn.dataset.stance = item.key;
       if (disp.pending) btn.dataset.pending = 'true';
       btn.ariaLabel = btn.title = `${t(item.en, item.zh)}: ${disp.detail}`;
@@ -71,11 +90,13 @@ export function mountReferenceCitations(app: ReaderPort, doc: DocumentInfo, pare
   };
 
   const seq = ++summarySeq;
-  void api('citations.summary', { docId: doc.id }).then(summary => {
-    if (seq !== summarySeq || !section.isConnected || app.doc.id !== doc.id) return;
-    renderSummary(summary);
-  }).catch(() => {
-    if (seq !== summarySeq || !section.isConnected || app.doc.id !== doc.id) return;
-    body.replaceChildren();
-  });
+  void api('citations.summary', { docId: doc.id })
+    .then(summary => {
+      if (seq !== summarySeq || !section.isConnected || app.doc.id !== doc.id) return;
+      renderSummary(summary);
+    })
+    .catch(() => {
+      if (seq !== summarySeq || !section.isConnected || app.doc.id !== doc.id) return;
+      body.replaceChildren();
+    });
 }

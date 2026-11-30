@@ -65,20 +65,32 @@ Second overview body.
 
 Third overview body.`;
 
-  const { doc } = await importLocalFile({ library, store }, { filename: 'ignored_name.md', bytes: Buffer.from(md, 'utf8') });
+  const { doc } = await importLocalFile(
+    { library, store },
+    { filename: 'ignored_name.md', bytes: Buffer.from(md, 'utf8') }
+  );
   assert.ok(doc.id.startsWith('web-'));
   assert.equal(doc.title, 'FlashAttention Study Notes');
   assert.equal(doc.authors, 'Ada Lovelace');
   assert.equal(doc.year, '2025');
   assert.equal(doc.doi, '10.1145/3600006.3613165');
   assert.equal(doc.url, undefined);
-  assert.equal(doc.paragraphs?.some(p => p.includes('FlashAttention Study Notes')), false);
+  assert.equal(
+    doc.paragraphs?.some(p => p.includes('FlashAttention Study Notes')),
+    false
+  );
 
   const blocks = Object.values(doc.articleLayout ?? {});
-  assert.deepEqual(blocks.filter(b => /^h[1-6]$/.test(b.kind)).flatMap(b => b.ids ?? []), ['overview', 'overview-1', 'overview-2']);
+  assert.deepEqual(
+    blocks.filter(b => /^h[1-6]$/.test(b.kind)).flatMap(b => b.ids ?? []),
+    ['overview', 'overview-1', 'overview-2']
+  );
   assert.ok(blocks.some(b => b.kind === 'p' && b.spans?.some(s => s.kind === 'math' && s.value === 'a^2 + b^2 = c^2')));
   const equations = blocks.filter(b => b.kind === 'equation');
-  assert.deepEqual(equations.map(e => e.spans?.[0]?.value), ['E = m c^2', '\\sum_{i=1}^{n} x_i']);
+  assert.deepEqual(
+    equations.map(e => e.spans?.[0]?.value),
+    ['E = m c^2', '\\sum_{i=1}^{n} x_i']
+  );
   for (const kind of ['pre', 'equation', 'table'] as const) {
     assert.ok(blocks.some(b => b.kind === kind));
     assert.equal(unchangedArticleBlock(kind), true);
@@ -87,8 +99,14 @@ Third overview body.`;
   assert.ok(blocks.some(b => b.kind === 'quote') && blocks.some(b => b.kind === 'list'));
   assert.equal((await act('pages.search', { query: 'SRAM tiling', docIds: [doc.id] })).hits[0]?.page, 1);
 
-  assert.equal(parseMarkdownArticle('# First Heading Title\n\nBody.', 'fallback_stem.markdown').title, 'First Heading Title');
-  assert.equal(parseMarkdownArticle('Plain paragraph without headings.', 'my_research-notes.markdown').title, 'my research notes');
+  assert.equal(
+    parseMarkdownArticle('# First Heading Title\n\nBody.', 'fallback_stem.markdown').title,
+    'First Heading Title'
+  );
+  assert.equal(
+    parseMarkdownArticle('Plain paragraph without headings.', 'my_research-notes.markdown').title,
+    'my research notes'
+  );
 });
 
 test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anchors, indexes FTS, and cascades delete', async t => {
@@ -96,27 +114,51 @@ test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anc
   t.after(() => rm(root, { recursive: true, force: true }));
   const { library, store, act } = makeLocalDeps(root);
 
-  const lines = ['---', 'title: Distributed Systems Field Guide', '---', '', '# Chapter 1 Introduction', '', 'MD_EARLY_TOKEN See [Jump to Target](#target-section).', ''];
-  for (let i = 1; i <= 55; i++) lines.push(`Intro paragraph ${i} discussing consensus logs and quorum replication.`, '');
+  const lines = [
+    '---',
+    'title: Distributed Systems Field Guide',
+    '---',
+    '',
+    '# Chapter 1 Introduction',
+    '',
+    'MD_EARLY_TOKEN See [Jump to Target](#target-section).',
+    ''
+  ];
+  for (let i = 1; i <= 55; i++)
+    lines.push(`Intro paragraph ${i} discussing consensus logs and quorum replication.`, '');
   lines.push('## Target Section', '', 'MD_TARGET_TOKEN Raft leader election and log compaction invariants.', '');
   for (let i = 1; i <= 55; i++) lines.push(`Target paragraph ${i} explaining snapshot transfer and term safety.`, '');
   lines.push('# Chapter 2 Storage Engine', '', 'MD_TAIL_TOKEN Log-structured merge trees with Bloom filters.', '');
   for (let i = 1; i <= 45; i++) lines.push(`Storage paragraph ${i} detailing compaction throughput.`, '');
 
-  const { doc } = await importLocalFile({ library, store }, { filename: 'guide.markdown', bytes: Buffer.from(lines.join('\n'), 'utf8') });
+  const { doc } = await importLocalFile(
+    { library, store },
+    { filename: 'guide.markdown', bytes: Buffer.from(lines.join('\n'), 'utf8') }
+  );
   assert.ok(doc.id.startsWith('book-') && doc.book && doc.book.sections.length >= 3 && doc.url === undefined);
   assert.equal(doc.title, 'Distributed Systems Field Guide');
 
   const targetPage = doc.book.anchorPages?.['target-section'];
   assert.ok(targetPage && targetPage > 1);
-  assert.ok(Object.values(doc.articleLayout ?? {}).flatMap(b => b.spans ?? []).some(s => s.kind === 'link' && s.value === '#target-section'));
+  assert.ok(
+    Object.values(doc.articleLayout ?? {})
+      .flatMap(b => b.spans ?? [])
+      .some(s => s.kind === 'link' && s.value === '#target-section')
+  );
   for (let p = 1; p <= doc.book.sections.length; p++) {
     const sec = library.cachedSection(doc, p);
-    assert.ok(sec?.paragraphs?.length && sec.paragraphs.length <= 120 && sec.paragraphs.reduce((n, s) => n + s.length, 0) <= 80_000);
+    assert.ok(
+      sec?.paragraphs?.length &&
+        sec.paragraphs.length <= 120 &&
+        sec.paragraphs.reduce((n, s) => n + s.length, 0) <= 80_000
+    );
   }
   assert.equal((await act('pages.search', { query: 'MD_EARLY_TOKEN', docIds: [doc.id] })).hits[0]?.page, 1);
   assert.equal((await act('pages.search', { query: 'MD_TARGET_TOKEN', docIds: [doc.id] })).hits[0]?.page, targetPage);
-  assert.equal((await act('pages.search', { query: 'MD_TAIL_TOKEN', docIds: [doc.id] })).hits[0]?.page, doc.book.sections.length);
+  assert.equal(
+    (await act('pages.search', { query: 'MD_TAIL_TOKEN', docIds: [doc.id] })).hits[0]?.page,
+    doc.book.sections.length
+  );
   assert.equal((await act('book.pages', { docId: doc.id })).pages.length, doc.book.sections.length);
 
   const secDir = path.join(root, 'documents', 'book-sections', doc.id);
@@ -139,7 +181,9 @@ test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, a
   for (let c = 1; c <= 6; c++) {
     chunks.push(`<section id="ch-${c}"><h1>Chapter ${c} GPU Kernels</h1>`);
     if (c === 3) {
-      chunks.push('<p>LOCAL_HTML_MID_TOKEN Cooperative launch notes.</p><pre><code>__global__ void scale(float *a) { a[threadIdx.x] *= 2.0f; }</code></pre><table><tr><th>Arch</th><th>SM</th></tr><tr><td>Hopper</td><td>9.0</td></tr></table>');
+      chunks.push(
+        '<p>LOCAL_HTML_MID_TOKEN Cooperative launch notes.</p><pre><code>__global__ void scale(float *a) { a[threadIdx.x] *= 2.0f; }</code></pre><table><tr><th>Arch</th><th>SM</th></tr><tr><td>Hopper</td><td>9.0</td></tr></table>'
+      );
     }
     for (let p = 1; p <= 240; p++) chunks.push(`<p>Ch${c}P${p}: ${filler}</p>`);
     chunks.push('</section>');
@@ -153,26 +197,69 @@ test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, a
   const midHit = (await act('pages.search', { query: 'LOCAL_HTML_MID_TOKEN', docIds: [doc.id] })).hits[0];
   assert.ok(midHit && midHit.page > 1);
   assert.equal((await act('pages.search', { query: 'LOCAL_CHROME_LEAK', docIds: [doc.id] })).hits.length, 0);
-  const midKinds = new Set(Object.values(library.cachedSection(doc, midHit.page)?.articleLayout ?? {}).map(b => b.kind));
+  const midKinds = new Set(
+    Object.values(library.cachedSection(doc, midHit.page)?.articleLayout ?? {}).map(b => b.kind)
+  );
   assert.equal(midKinds.has('pre') && midKinds.has('table'), true);
 
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'huge.md', bytes: Buffer.alloc(HTML_LIMIT + 1, 65) }), { status: 413 });
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'malware.exe', bytes: Buffer.from('MZ') }), { status: 415 });
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'bin.md', bytes: Buffer.from([0, 1, 2, 3]) }), { status: 415 });
+  await assert.rejects(
+    importLocalFile({ library, store }, { filename: 'huge.md', bytes: Buffer.alloc(HTML_LIMIT + 1, 65) }),
+    { status: 413 }
+  );
+  await assert.rejects(importLocalFile({ library, store }, { filename: 'malware.exe', bytes: Buffer.from('MZ') }), {
+    status: 415
+  });
+  await assert.rejects(importLocalFile({ library, store }, { filename: 'bin.md', bytes: Buffer.from([0, 1, 2, 3]) }), {
+    status: 415
+  });
 
   const prevHome = process.env.PAPER_READER_HOME;
   process.env.PAPER_READER_HOME = root;
-  t.after(() => { if (prevHome === undefined) delete process.env.PAPER_READER_HOME; else process.env.PAPER_READER_HOME = prevHome; });
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.PAPER_READER_HOME;
+    else process.env.PAPER_READER_HOME = prevHome;
+  });
   const routes = new Map<string, (req: Request) => Promise<Response>>();
-  apply({ connection: { fetch: { register(r: { path: string; fetch(req: Request): Promise<Response> }) { routes.set(r.path, r.fetch); } } }, inject: () => () => {} });
+  apply({
+    connection: {
+      fetch: {
+        register(r: { path: string; fetch(req: Request): Promise<Response> }) {
+          routes.set(r.path, r.fetch);
+        }
+      }
+    },
+    inject: () => () => {}
+  });
   const importRoute = routes.get('/api/paper-reader/import-file')!;
-  const mdResp = await importRoute(new Request('http://dsh.internal/api/paper-reader/import-file', {
-    method: 'POST', headers: { 'x-filename': encodeURIComponent('Quick Note.md'), 'content-type': 'text/markdown' }, body: '# Quick Note\n\nHTTP route markdown body.'
-  }));
+  const mdResp = await importRoute(
+    new Request('http://dsh.internal/api/paper-reader/import-file', {
+      method: 'POST',
+      headers: { 'x-filename': encodeURIComponent('Quick Note.md'), 'content-type': 'text/markdown' },
+      body: '# Quick Note\n\nHTTP route markdown body.'
+    })
+  );
   assert.equal(mdResp.status, 200);
   assert.equal(((await mdResp.json()) as { doc: { title: string } }).doc.title, 'Quick Note');
-  assert.equal((await importRoute(new Request('http://dsh.internal/api/paper-reader/import-file?filename=bad.exe', { method: 'POST', body: 'x' }))).status, 415);
-  assert.equal((await importRoute(new Request('http://dsh.internal/api/paper-reader/import-file?filename=big.html', { method: 'POST', headers: { 'content-length': String(HTML_LIMIT + 10) }, body: '<p>x</p>' }))).status, 413);
+  assert.equal(
+    (
+      await importRoute(
+        new Request('http://dsh.internal/api/paper-reader/import-file?filename=bad.exe', { method: 'POST', body: 'x' })
+      )
+    ).status,
+    415
+  );
+  assert.equal(
+    (
+      await importRoute(
+        new Request('http://dsh.internal/api/paper-reader/import-file?filename=big.html', {
+          method: 'POST',
+          headers: { 'content-length': String(HTML_LIMIT + 10) },
+          body: '<p>x</p>'
+        })
+      )
+    ).status,
+    413
+  );
 });
 
 test('local Markdown and HTML preserve external http(s) links/images, local #anchor with <base>, and %PDF- prose', async t => {
@@ -180,23 +267,77 @@ test('local Markdown and HTML preserve external http(s) links/images, local #anc
   t.after(() => rm(root, { recursive: true, force: true }));
   const { library, store } = makeLocalDeps(root);
 
-  const md = '# PDF Notes\n\nEvery PDF starts with `%PDF-1.7`. See [good](https://example.com/ok), [xss](javascript:alert(1)), [data](data:text/html,hi), and [file](file:///etc/passwd).\n\n![pic](https://example.com/pic.png)\n\n![bad](data:image/png;base64,AA==)\n';
-  const { doc: mdDoc } = await importLocalFile({ library, store }, { filename: 'pdf-spec-notes.md', bytes: Buffer.from(md, 'utf8') });
+  const md =
+    '# PDF Notes\n\nEvery PDF starts with `%PDF-1.7`. See [good](https://example.com/ok), [xss](javascript:alert(1)), [data](data:text/html,hi), and [file](file:///etc/passwd).\n\n![pic](https://example.com/pic.png)\n\n![bad](data:image/png;base64,AA==)\n';
+  const { doc: mdDoc } = await importLocalFile(
+    { library, store },
+    { filename: 'pdf-spec-notes.md', bytes: Buffer.from(md, 'utf8') }
+  );
   const mdBlocks = Object.values(mdDoc.articleLayout ?? {});
-  assert.deepEqual(mdBlocks.flatMap(b => b.spans ?? []).filter(s => s.kind === 'link').map(s => s.value), ['https://example.com/ok']);
-  assert.deepEqual(mdBlocks.filter(b => b.kind === 'image').map(b => b.image?.url), ['https://example.com/pic.png']);
+  assert.deepEqual(
+    mdBlocks
+      .flatMap(b => b.spans ?? [])
+      .filter(s => s.kind === 'link')
+      .map(s => s.value),
+    ['https://example.com/ok']
+  );
+  assert.deepEqual(
+    mdBlocks.filter(b => b.kind === 'image').map(b => b.image?.url),
+    ['https://example.com/pic.png']
+  );
 
-  const html = '<!doctype html><html><head><title>Local HTML</title></head><body><article><p><a href="https://example.org/x">ext</a> <a href="javascript:alert(1)">bad</a> <a href="data:text/html,x">bad2</a> <a href="file:///etc/passwd">bad3</a></p><img src="https://example.org/ok.png" alt="okpic"><img src="./local.png" alt="rel"><img src="data:image/png;base64,AA==" alt="badimg"></article></body></html>';
-  const { doc: htmlDoc } = await importLocalFile({ library, store }, { filename: 'links.html', bytes: Buffer.from(html, 'utf8') });
+  const html =
+    '<!doctype html><html><head><title>Local HTML</title></head><body><article><p><a href="https://example.org/x">ext</a> <a href="javascript:alert(1)">bad</a> <a href="data:text/html,x">bad2</a> <a href="file:///etc/passwd">bad3</a></p><img src="https://example.org/ok.png" alt="okpic"><img src="./local.png" alt="rel"><img src="data:image/png;base64,AA==" alt="badimg"></article></body></html>';
+  const { doc: htmlDoc } = await importLocalFile(
+    { library, store },
+    { filename: 'links.html', bytes: Buffer.from(html, 'utf8') }
+  );
   const htmlBlocks = Object.values(htmlDoc.articleLayout ?? {});
-  assert.deepEqual(htmlBlocks.flatMap(b => b.spans ?? []).filter(s => s.kind === 'link').map(s => s.value), ['https://example.org/x']);
-  assert.deepEqual(htmlBlocks.filter(b => b.kind === 'image').map(b => b.image?.url), ['https://example.org/ok.png']);
+  assert.deepEqual(
+    htmlBlocks
+      .flatMap(b => b.spans ?? [])
+      .filter(s => s.kind === 'link')
+      .map(s => s.value),
+    ['https://example.org/x']
+  );
+  assert.deepEqual(
+    htmlBlocks.filter(b => b.kind === 'image').map(b => b.image?.url),
+    ['https://example.org/ok.png']
+  );
 
-  const baseHtml = '<!doctype html><html><head><base href="https://example.org/docs/"></head><body><article><h1 id="anchor">Top</h1><p><a href="#anchor">jump</a> <a href="https://example.org/out">out</a></p></article></body></html>';
-  const { doc: baseDoc } = await importLocalFile({ library, store }, { filename: 'with-base.html', bytes: Buffer.from(baseHtml, 'utf8') });
-  assert.deepEqual(Object.values(baseDoc.articleLayout ?? {}).flatMap(b => b.spans ?? []).filter(s => s.kind === 'link').map(s => s.value), ['#anchor', 'https://example.org/out']);
+  const baseHtml =
+    '<!doctype html><html><head><base href="https://example.org/docs/"></head><body><article><h1 id="anchor">Top</h1><p><a href="#anchor">jump</a> <a href="https://example.org/out">out</a></p></article></body></html>';
+  const { doc: baseDoc } = await importLocalFile(
+    { library, store },
+    { filename: 'with-base.html', bytes: Buffer.from(baseHtml, 'utf8') }
+  );
+  assert.deepEqual(
+    Object.values(baseDoc.articleLayout ?? {})
+      .flatMap(b => b.spans ?? [])
+      .filter(s => s.kind === 'link')
+      .map(s => s.value),
+    ['#anchor', 'https://example.org/out']
+  );
 
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'fake.md', bytes: Buffer.from('%PDF-1.4\n1 0 obj\n', 'utf8') }), { status: 415 });
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'bom-fake.md', bytes: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('%PDF-1.7\n', 'utf8')]) }), { status: 415 });
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'empty-body.md', bytes: Buffer.from('---\ntitle: Only Frontmatter\n---\n   \n', 'utf8') }), /No readable text was found in this document\./);
+  await assert.rejects(
+    importLocalFile({ library, store }, { filename: 'fake.md', bytes: Buffer.from('%PDF-1.4\n1 0 obj\n', 'utf8') }),
+    { status: 415 }
+  );
+  await assert.rejects(
+    importLocalFile(
+      { library, store },
+      {
+        filename: 'bom-fake.md',
+        bytes: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('%PDF-1.7\n', 'utf8')])
+      }
+    ),
+    { status: 415 }
+  );
+  await assert.rejects(
+    importLocalFile(
+      { library, store },
+      { filename: 'empty-body.md', bytes: Buffer.from('---\ntitle: Only Frontmatter\n---\n   \n', 'utf8') }
+    ),
+    /No readable text was found in this document\./
+  );
 });

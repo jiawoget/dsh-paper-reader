@@ -27,8 +27,11 @@ await withHost(async host => {
   const model = await modelFixture(answer, 'Block table');
   try {
     for (const mobile of [false, true]) {
-      const context = await browser.newContext({ locale: 'zh-CN', hasTouch: mobile, viewport: mobile
-        ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+      const context = await browser.newContext({
+        locale: 'zh-CN',
+        hasTouch: mobile,
+        viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }
+      });
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
       const errors: Error[] = [];
@@ -37,25 +40,42 @@ await withHost(async host => {
       const entry = host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6';
       const endpoint = host.origin + '/api/paper-reader/action';
       const book = async (): Promise<NotebookSnapshot> => {
-        const reply = await page.request.post(endpoint, { data: { op: 'notebook.get',
-          payload: { docId: 'pagedattention', title: 'PagedAttention.pdf', sourceUrl: entry } } });
+        const reply = await page.request.post(endpoint, {
+          data: {
+            op: 'notebook.get',
+            payload: { docId: 'pagedattention', title: 'PagedAttention.pdf', sourceUrl: entry }
+          }
+        });
         assert.ok(reply.ok());
         return reply.json();
       };
       const write = async (markdown: string) => {
-        const reply = await page.request.post(endpoint, { data: { op: 'notebook.write', payload: {
-          docId: 'pagedattention', title: 'PagedAttention.pdf', sourceUrl: entry,
-          expectedRevision: (await book()).revision, markdown } } });
+        const reply = await page.request.post(endpoint, {
+          data: {
+            op: 'notebook.write',
+            payload: {
+              docId: 'pagedattention',
+              title: 'PagedAttention.pdf',
+              sourceUrl: entry,
+              expectedRevision: (await book()).revision,
+              markdown
+            }
+          }
+        });
         assert.ok(reply.ok());
       };
-      const configured = await page.request.post(endpoint, { data: { op: 'settings.save',
-        payload: { baseUrl: model.origin + '/v1', apiKey: model.key, model: model.model } } });
+      const configured = await page.request.post(endpoint, {
+        data: { op: 'settings.save', payload: { baseUrl: model.origin + '/v1', apiKey: model.key, model: model.model } }
+      });
       assert.ok(configured.ok());
       const oldLink = '[p6-1234abcd]: <' + entry + '&anchor=block-tables>\n\n';
       const original = (mobile ? oldLink : '') + '先读图。再核对图注。';
       await write(original);
       await page.goto(entry);
-      const run = page.locator('#original .pdf-native-text [data-block-id="figure-6"]').filter({ hasText: 'Block table' }).first();
+      const run = page
+        .locator('#original .pdf-native-text [data-block-id="figure-6"]')
+        .filter({ hasText: 'Block table' })
+        .first();
       await run.waitFor();
       if (!mobile) {
         await page.getByRole('button', { name: '打开笔记' }).click();
@@ -91,7 +111,10 @@ await withHost(async host => {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const dock = (await page.locator('#selectionDock').boundingBox())!;
       const send = (await chat.getByRole('button', { name: '发送' }).boundingBox())!;
-      assert.ok(send.y + send.height <= dock.y + dock.height + 1, 'The complete composer must fit within the discussion.');
+      assert.ok(
+        send.y + send.height <= dock.y + dock.height + 1,
+        'The complete composer must fit within the discussion.'
+      );
       await chat.getByRole('button', { name: '查看', exact: true }).click();
       if (!mobile) {
         const line = page.locator('#rail .cm-line').getByText('先读图。', { exact: true });
@@ -132,8 +155,9 @@ await withHost(async host => {
         await turns.first().getByText('已记入').waitFor();
         const external = '\n\n另一个窗口的补记。';
         await write((await book()).markdown + external);
-        const refreshed = page.waitForResponse(response => response.url() === endpoint &&
-          response.request().postDataJSON()?.op === 'notebook.get');
+        const refreshed = page.waitForResponse(
+          response => response.url() === endpoint && response.request().postDataJSON()?.op === 'notebook.get'
+        );
         await page.evaluate(() => window.dispatchEvent(new Event('focus')));
         await refreshed;
         await turns.last().getByRole('button', { name: '撤销' }).click();
@@ -163,7 +187,13 @@ await withHost(async host => {
       const address = new URL((await discussion.getAttribute('href'))!);
       const replyId = href.searchParams.get('reply');
       assert.ok(replyId);
-      assert.deepEqual([...address.searchParams], [['doc', 'pagedattention'], ['discussion', replyId]]);
+      assert.deepEqual(
+        [...address.searchParams],
+        [
+          ['doc', 'pagedattention'],
+          ['discussion', replyId]
+        ]
+      );
       if (mobile) await discussion.tap();
       else {
         await source.press('Tab');
@@ -177,6 +207,9 @@ await withHost(async host => {
       assert.deepEqual(errors, []);
       await context.close();
     }
-  } finally { await browser.close(); await model.close(); }
+  } finally {
+    await browser.close();
+    await model.close();
+  }
 });
 console.log('PASS discussion excerpts in the desktop and mobile reader.');

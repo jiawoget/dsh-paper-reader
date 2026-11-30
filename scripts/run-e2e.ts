@@ -1,16 +1,39 @@
 import { spawn } from 'node:child_process';
 
 const DEFAULT_SUITES = [
-  'test:extension', 'test:extension-journeys', 'test:browser', 'test:integrations',
-  'test:reader-selection', 'test:passage-links', 'test:reading-layout', 'test:reading-modes',
-  'test:annotations', 'test:selection-note-draft', 'test:selection-note-discussion',
-  'test:discussion-excerpt', 'test:notebook-scenarios', 'test:region-discussion',
-  'test:article-capture', 'test:discussion-continuity', 'test:discussion-recovery',
-  'test:reading-a-question', 'test:reader-journey-edges', 'test:paper-chat',
-  'test:zotero-desktop', 'test:web-zotero', 'test:book-reading', 'test:sidebar-contents',
-  'test:target-language', 'test:citation-export', 'test:dark-theme-a11y',
-  'test:shortcuts-i18n', 'test:collections-delete-hygiene', 'test:tier3-cross-feature',
-  'test:tier4-real-world', 'test:research-workspace', 'test:research-citations'
+  'test:extension',
+  'test:extension-journeys',
+  'test:browser',
+  'test:integrations',
+  'test:reader-selection',
+  'test:passage-links',
+  'test:reading-layout',
+  'test:reading-modes',
+  'test:annotations',
+  'test:selection-note-draft',
+  'test:selection-note-discussion',
+  'test:discussion-excerpt',
+  'test:notebook-scenarios',
+  'test:region-discussion',
+  'test:article-capture',
+  'test:discussion-continuity',
+  'test:discussion-recovery',
+  'test:reading-a-question',
+  'test:reader-journey-edges',
+  'test:paper-chat',
+  'test:zotero-desktop',
+  'test:web-zotero',
+  'test:book-reading',
+  'test:sidebar-contents',
+  'test:target-language',
+  'test:citation-export',
+  'test:dark-theme-a11y',
+  'test:shortcuts-i18n',
+  'test:collections-delete-hygiene',
+  'test:tier3-cross-feature',
+  'test:tier4-real-world',
+  'test:research-workspace',
+  'test:research-citations'
 ];
 
 interface SuiteResult {
@@ -29,7 +52,9 @@ function runSuite(suite: string): Promise<SuiteResult> {
       windowsHide: true
     });
     let output = '';
-    const append = (chunk: Buffer) => { output = (output + chunk.toString('utf8')).slice(-32_768); };
+    const append = (chunk: Buffer) => {
+      output = (output + chunk.toString('utf8')).slice(-32_768);
+    };
     child.stdout.on('data', append);
     child.stderr.on('data', append);
     child.once('error', error => resolve({ suite, ok: false, ms: Date.now() - started, output: String(error) }));
@@ -65,7 +90,9 @@ async function main(): Promise<void> {
     for (const fail of failures) {
       console.error(`\n--- ${fail.suite} ---\n${fail.output.trim()}`);
     }
-    console.error(`\nE2E FAILED: ${suites.length - failures.length}/${suites.length} passed (${failures.length} failed) in ${totalSec}s [concurrency=${limit}]`);
+    console.error(
+      `\nE2E FAILED: ${suites.length - failures.length}/${suites.length} passed (${failures.length} failed) in ${totalSec}s [concurrency=${limit}]`
+    );
     process.exit(1);
   }
   console.log(`E2E PASS: ${suites.length}/${suites.length} passed in ${totalSec}s [concurrency=${limit}]`);

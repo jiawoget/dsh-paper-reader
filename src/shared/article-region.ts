@@ -14,8 +14,17 @@ export function readArticleLocation(location: string): ArticleRegion | undefined
   const match = /^(source|translation|both)-p-([1-9]\d*)-p-([1-9]\d*)-(\d+)-(\d+)-(\d+)-(\d+)$/u.exec(location);
   if (!match) return;
   const [start, end, left, top, right, bottom] = match.slice(2).map(Number);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end ||
-      left >= right || right > 10_000 || top > 10_000 || bottom > 10_000 || (start === end && top >= bottom)) return;
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start > end ||
+    left >= right ||
+    right > 10_000 ||
+    top > 10_000 ||
+    bottom > 10_000 ||
+    (start === end && top >= bottom)
+  )
+    return;
   return { side: match[1] as ArticleRegion['side'], start: 'p-' + start, end: 'p-' + end, left, top, right, bottom };
 }
 

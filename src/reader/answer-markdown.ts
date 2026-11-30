@@ -6,7 +6,9 @@ import { readerLabel as label } from './ui.js';
 
 const mathOptions: KatexOptions = { throwOnError: false, trust: false, maxSize: 20, maxExpand: 1000 };
 const markdown = new MarkdownIt({ html: false }).use(cjkFriendly).use(katex, {
-  ...mathOptions, delimiters: 'all', mathFence: true
+  ...mathOptions,
+  delimiters: 'all',
+  mathFence: true
 });
 
 // Models sometimes put display delimiters beside prose on the same line. The standard
@@ -38,11 +40,13 @@ markdown.renderer.rules.link_open = (tokens, index, options, _env, renderer) => 
 };
 markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
 
-const citeParenRe = /([(\uFF08])(?:(pp?\.\s*|pp?\s+|pages?\s+)(\d+(?:\s*[-–—]\s*\d+)?(?:\s*[,;]\s*(?:pp?\.\s*|pp?\s+)?\d+(?:\s*[-–—]\s*\d+)?)*)|(第\s*)(\d+(?:\s*[-–—~～至到]\s*\d+)?(?:\s*[,，、]\s*\d+(?:\s*[-–—~～至到]\s*\d+)?)*)(\s*页))([)\uFF09])/giu;
+const citeParenRe =
+  /([(\uFF08])(?:(pp?\.\s*|pp?\s+|pages?\s+)(\d+(?:\s*[-–—]\s*\d+)?(?:\s*[,;]\s*(?:pp?\.\s*|pp?\s+)?\d+(?:\s*[-–—]\s*\d+)?)*)|(第\s*)(\d+(?:\s*[-–—~～至到]\s*\d+)?(?:\s*[,，、]\s*\d+(?:\s*[-–—~～至到]\s*\d+)?)*)(\s*页))([)\uFF09])/giu;
 
 function parseCitePage(part: string, maxPage: number): number | undefined {
   const m = /^(?:pp?\.\s*|pp?\s+)?(\d+)(?:\s*[-–—~～至到]\s*(\d+))?$/iu.exec(part.trim());
-  const start = m ? Number(m[1]) : 0, end = m?.[2] ? Number(m[2]) : start;
+  const start = m ? Number(m[1]) : 0,
+    end = m?.[2] ? Number(m[2]) : start;
   if (Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start && end <= maxPage) return start;
 }
 
@@ -58,18 +62,36 @@ markdown.core.ruler.after('inline', 'page_citations', state => {
   };
   for (const block of state.tokens) {
     if (block.type !== 'inline' || !block.children?.length) continue;
-    let linkDepth = 0, changed = false;
+    let linkDepth = 0,
+      changed = false;
     const next: typeof block.children = [];
     for (const token of block.children) {
-      if (token.type === 'link_open') { linkDepth++; next.push(token); continue; }
-      if (token.type === 'link_close') { linkDepth = Math.max(0, linkDepth - 1); next.push(token); continue; }
-      if (token.type !== 'text' || linkDepth > 0) { next.push(token); continue; }
+      if (token.type === 'link_open') {
+        linkDepth++;
+        next.push(token);
+        continue;
+      }
+      if (token.type === 'link_close') {
+        linkDepth = Math.max(0, linkDepth - 1);
+        next.push(token);
+        continue;
+      }
+      if (token.type !== 'text' || linkDepth > 0) {
+        next.push(token);
+        continue;
+      }
       let last = 0;
       citeParenRe.lastIndex = 0;
       for (const m of token.content.matchAll(citeParenRe)) {
-        const index = m.index!, full = m[0], open = m[1], close = m[7];
-        const prefix = m[2] ?? m[4] ?? '', items = m[3] ?? m[5] ?? '', suffix = m[6] ?? '';
-        const segs = items.split(/(\s*[,;，、]\s*)/u), pages = segs.map((s, i) => i % 2 === 0 ? parseCitePage(s, maxPage) : undefined);
+        const index = m.index!,
+          full = m[0],
+          open = m[1],
+          close = m[7];
+        const prefix = m[2] ?? m[4] ?? '',
+          items = m[3] ?? m[5] ?? '',
+          suffix = m[6] ?? '';
+        const segs = items.split(/(\s*[,;，、]\s*)/u),
+          pages = segs.map((s, i) => (i % 2 === 0 ? parseCitePage(s, maxPage) : undefined));
         if (!pages.some(Boolean)) continue;
         changed = true;
         emit(next, 'text', token.content.slice(last, index));
@@ -81,7 +103,8 @@ markdown.core.ruler.after('inline', 'page_citations', state => {
         }
         last = index + full.length;
       }
-      if (last > 0) emit(next, 'text', token.content.slice(last)); else next.push(token);
+      if (last > 0) emit(next, 'text', token.content.slice(last));
+      else next.push(token);
     }
     if (changed) block.children = next;
   }
@@ -99,7 +122,8 @@ export function selectedAnswer(log: HTMLElement): { body: HTMLElement; text: str
   const selection = document.getSelection();
   if (!selection?.rangeCount || selection.isCollapsed) return;
   const range = selection.getRangeAt(0);
-  const bodyAt = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.selection-prose');
+  const bodyAt = (node: Node) =>
+    (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.selection-prose');
   const body = bodyAt(range.startContainer);
   if (!body || body !== bodyAt(range.endContainer) || !log.contains(body)) return;
   const text = excerptFromAnswer(range);
@@ -113,7 +137,8 @@ function excerptFromAnswer(selected: Range): string {
     const element = node instanceof Element ? node : node.parentElement;
     return element?.closest('.katex-display') ?? element?.closest('.katex');
   }
-  const startMath = mathAt(range.startContainer), endMath = mathAt(range.endContainer);
+  const startMath = mathAt(range.startContainer),
+    endMath = mathAt(range.endContainer);
   if (startMath) range.setStartBefore(startMath);
   if (endMath) range.setEndAfter(endMath);
   const fragment = range.cloneContents();
@@ -123,5 +148,8 @@ function excerptFromAnswer(selected: Range): string {
   }
   for (const br of fragment.querySelectorAll('br')) br.replaceWith('\n');
   for (const block of fragment.querySelectorAll('p,li,pre,blockquote,h1,h2,h3,h4,h5,h6,tr')) block.append('\n');
-  return (fragment.textContent ?? '').replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n').trim();
+  return (fragment.textContent ?? '')
+    .replace(/[ \t]+\n/gu, '\n')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim();
 }

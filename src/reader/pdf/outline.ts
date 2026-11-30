@@ -1,21 +1,44 @@
 import { isValidExplicitDest } from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy, StructTreeNode, TextContent } from 'pdfjs-dist/types/src/display/api.js';
-import { maxOutlineLineLength, maxOutlineLinesPerPage, type PdfOutlineEntry, type PdfOutlineLine,
-  type PdfOutlinePage } from '../../shared/pdf-outline.js';
+import {
+  maxOutlineLineLength,
+  maxOutlineLinesPerPage,
+  type PdfOutlineEntry,
+  type PdfOutlineLine,
+  type PdfOutlinePage
+} from '../../shared/pdf-outline.js';
 import { printedLines, sameTextFlow } from './extract.js';
 
 type Viewport = ReturnType<PDFPageProxy['getViewport']>;
 type Bookmark = Awaited<ReturnType<PDFDocumentProxy['getOutline']>>[number];
 const fraction = (value: number) => Math.max(0, Math.min(1, value));
-const cleanText = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, '').replace(/\s+/gu, ' ').trim();
-const clipLine = (text: string, length = maxOutlineLineLength) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/u, '');
+const cleanText = (text: string) =>
+  text
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+const clipLine = (text: string, length = maxOutlineLineLength) =>
+  text.slice(0, length).replace(/[\uD800-\uDBFF]$/u, '');
 const yieldToReader = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
-export interface PdfLinkDestination { page: number; top?: number }
-export interface PdfDestCache { pages: Map<string, number>; viewports: Map<number, Viewport> }
+export interface PdfLinkDestination {
+  page: number;
+  top?: number;
+}
+export interface PdfDestCache {
+  pages: Map<string, number>;
+  viewports: Map<number, Viewport>;
+}
 
 export function destinationTop(view: Viewport, dest: unknown[]): number | undefined {
-  const [, kind, first, second, third, fourth] = dest as [unknown, { name: string }, number | null, number | null, number, number];
+  const [, kind, first, second, third, fourth] = dest as [
+    unknown,
+    { name: string },
+    number | null,
+    number | null,
+    number,
+    number
+  ];
   const [left, bottom, right, top] = view.viewBox;
   const y = (x: number, y: number) => view.convertToViewportPoint(x, y)[1] / view.height;
   switch (kind.name) {
@@ -37,7 +60,9 @@ export function destinationTop(view: Viewport, dest: unknown[]): number | undefi
 }
 
 export async function resolvePdfDestination(
-  pdf: PDFDocumentProxy, rawDest: string | unknown[], cache?: PdfDestCache
+  pdf: PDFDocumentProxy,
+  rawDest: string | unknown[],
+  cache?: PdfDestCache
 ): Promise<PdfLinkDestination | undefined> {
   const dest = typeof rawDest === 'string' ? await pdf.getDestination(rawDest) : rawDest;
   if (!dest || !isValidExplicitDest(dest) || dest.slice(2).some(n => n != null && !Number.isFinite(n))) return;
@@ -46,7 +71,7 @@ export async function resolvePdfDestination(
   if (typeof ref === 'number') index = ref;
   else {
     const key = ref.num + 'R' + ref.gen;
-    index = cache?.pages.get(key) ?? await pdf.getPageIndex(ref);
+    index = cache?.pages.get(key) ?? (await pdf.getPageIndex(ref));
     cache?.pages.set(key, index);
   }
   if (!Number.isInteger(index) || index < 0 || index >= pdf.numPages) return;
@@ -80,8 +105,11 @@ export async function readPdfOutline(pdf: PDFDocumentProxy, signal?: AbortSignal
     signal?.throwIfAborted();
     const { node, level } = pending.pop()!;
     let entry: PdfOutlineEntry | undefined;
-    try { entry = await resolve(node, level); }
-    catch { signal?.throwIfAborted(); } // A broken bookmark can still contain working local destinations.
+    try {
+      entry = await resolve(node, level);
+    } catch {
+      signal?.throwIfAborted();
+    } // A broken bookmark can still contain working local destinations.
     if (entry) result.push(entry);
     for (let i = (node.items?.length ?? 0) - 1; i >= 0; i--) {
       pending.push({ node: node.items[i], level: entry ? level + 1 : level });
@@ -121,16 +149,25 @@ function headingRuns(tree: StructTreeNode | null, content: TextContent): Map<num
   return indices;
 }
 
-const numbered = /^(?:(?:\d{1,3}(?:\.\d{1,3})*[.)]?|[A-Z]\.\d+(?:\.\d+)*|[IVXLCDM]+[.)]|[A-Z][.)])\s+(?!\p{Ll})\p{L}|第\s*[\d一二三四五六七八九十百千万〇零两]+\s*[章节篇卷部講讲回]|[一二三四五六七八九十]+、)/u;
-const chapter = /^(?:chapter|part|book|unit|section|lecture|appendix)\s+(?:\d|[a-z]\b|[ivxlcdm]+\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b)/iu;
-const named = /^(?:abstract|introduction|background|contents|table of contents|preface|foreword|methods?|methodology|related work|results?|discussion|limitations|conclusions?|acknowledg(?:e)?ments?|references|bibliography|appendix|index|摘要|目录|目次|序言|前言|绪论|引言|结论|结语|参考文献|附录|索引)\s*[.:：]?$/iu;
+const numbered =
+  /^(?:(?:\d{1,3}(?:\.\d{1,3})*[.)]?|[A-Z]\.\d+(?:\.\d+)*|[IVXLCDM]+[.)]|[A-Z][.)])\s+(?!\p{Ll})\p{L}|第\s*[\d一二三四五六七八九十百千万〇零两]+\s*[章节篇卷部講讲回]|[一二三四五六七八九十]+、)/u;
+const chapter =
+  /^(?:chapter|part|book|unit|section|lecture|appendix)\s+(?:\d|[a-z]\b|[ivxlcdm]+\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b)/iu;
+const named =
+  /^(?:abstract|introduction|background|contents|table of contents|preface|foreword|methods?|methodology|related work|results?|discussion|limitations|conclusions?|acknowledg(?:e)?ments?|references|bibliography|appendix|index|摘要|目录|目次|序言|前言|绪论|引言|结论|结语|参考文献|附录|索引)\s*[.:：]?$/iu;
 
 const encoder = new TextEncoder();
 const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 // Leave room for document metadata and the action envelope within the server's 5 MiB JSON limit.
 const evidenceBytes = 4 * 1024 * 1024;
 
-function pageEvidence(content: TextContent, view: Viewport, tree: StructTreeNode | null, page: number, byteBudget: number): PdfOutlinePage {
+function pageEvidence(
+  content: TextContent,
+  view: Viewport,
+  tree: StructTreeNode | null,
+  page: number,
+  byteBudget: number
+): PdfOutlinePage {
   const { lines, bodySize } = printedLines(content, view);
   const tagged = headingRuns(tree, content);
   const fontWeights = new Map<string, number>();
@@ -144,30 +181,51 @@ function pageEvidence(content: TextContent, view: Viewport, tree: StructTreeNode
     const text = cleanText(row.text);
     const markedRun = tagged.size ? row.runs.find(run => tagged.has(run.index)) : undefined;
     const heading = markedRun && tagged.get(markedRun.index);
-    if (!text || !(heading || /\p{L}/u.test(text)) || !Number.isFinite(row.box.y) || row.box.y > view.height ||
-      row.box.y + row.box.height < 0 || row.box.x > view.width || row.box.x + row.box.width < 0) continue;
+    if (
+      !text ||
+      !(heading || /\p{L}/u.test(text)) ||
+      !Number.isFinite(row.box.y) ||
+      row.box.y > view.height ||
+      row.box.y + row.box.height < 0 ||
+      row.box.x > view.width ||
+      row.box.x + row.box.width < 0
+    )
+      continue;
     if (heading && heading === previousHeading && wrapped) {
-      const space = /[-‐]$/u.test(wrapped.text) || (/\p{Script=Han}$/u.test(wrapped.text) && /^\p{Script=Han}/u.test(text)) ? '' : ' ';
+      const space =
+        /[-‐]$/u.test(wrapped.text) || (/\p{Script=Han}$/u.test(wrapped.text) && /^\p{Script=Han}/u.test(text))
+          ? ''
+          : ' ';
       wrapped.text = clipLine(wrapped.text + space + text);
       continue;
     }
     previousHeading = heading;
     const short = text.length <= maxOutlineLineLength && !/[.!?。！？,，;；‐-]$/u.test(text);
     const section = named.test(text) || (short && (numbered.test(text) || chapter.test(text)));
-    const distinctFont = row.size >= bodySize * .94 && row.runs.every(run => run.text.fontName !== bodyFont);
+    const distinctFont = row.size >= bodySize * 0.94 && row.runs.every(run => run.text.fontName !== bodyFont);
     const previous = lines[index - 1];
     const words = text.match(/[\p{L}\p{M}]{2,}/gu) ?? [];
     const phrase = words.length >= 3 || /\p{Script=Han}{5}/u.test(text);
     const math = /[\p{Sm}\u{1D400}-\u{1D7FF}]/u.test(text) && !phrase;
     const continuous = sameTextFlow(previous, row) || sameTextFlow(row, lines[index + 1]);
-    const display = short && !math && words.length > 0 && (row.size > bodySize * 1.13 || distinctFont) &&
+    const display =
+      short &&
+      !math &&
+      words.length > 0 &&
+      (row.size > bodySize * 1.13 || distinctFont) &&
       (row.size > bodySize * 1.5 || (!continuous && /^[\p{Lu}\p{Lt}\p{Lo}“‘「《]/u.test(text)));
     const prominent = heading || section || display;
     // Keep a little prose when the typography is uniform, including openings after a column break.
     const opening = !previous || row.box.y < previous.box.y - row.size || row.box.y - previous.box.y > row.size * 1.7;
-    const priority = (heading ? 100 : section ? 80 : display ? 55 : 0)
-      + (opening ? 8 : 0) + (phrase ? 6 : 0) + (row.size >= bodySize * .9 ? 3 : -4);
-    const line: PdfOutlineLine = { text: clipLine(text), top: Math.round(fraction(row.box.y / view.height) * 10000) / 10000 };
+    const priority =
+      (heading ? 100 : section ? 80 : display ? 55 : 0) +
+      (opening ? 8 : 0) +
+      (phrase ? 6 : 0) +
+      (row.size >= bodySize * 0.9 ? 3 : -4);
+    const line: PdfOutlineLine = {
+      text: clipLine(text),
+      top: Math.round(fraction(row.box.y / view.height) * 10000) / 10000
+    };
     if (prominent) line.prominent = true;
     wrapped = heading ? line : undefined;
     ranked.push({ line, index, priority });
@@ -200,10 +258,14 @@ function pageEvidence(content: TextContent, view: Viewport, tree: StructTreeNode
 }
 
 /** Called on demand. Only the current page's PDF text and structure tree are kept during extraction. */
-export async function readOutlinePages(pdf: Pick<PDFDocumentProxy, 'numPages' | 'getPage'>, onProgress?: (done: number, total: number) => void,
-  signal?: AbortSignal): Promise<PdfOutlinePage[]> {
+export async function readOutlinePages(
+  pdf: Pick<PDFDocumentProxy, 'numPages' | 'getPage'>,
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<PdfOutlinePage[]> {
   signal?.throwIfAborted();
-  const pages: PdfOutlinePage[] = [], total = pdf.numPages;
+  const pages: PdfOutlinePage[] = [],
+    total = pdf.numPages;
   const byteBudget = Math.floor((evidenceBytes - 2) / total) - 1;
   if (byteBudget < 28) throw new Error('This PDF has too many pages for contents generation.');
   onProgress?.(0, total);
@@ -212,8 +274,10 @@ export async function readOutlinePages(pdf: Pick<PDFDocumentProxy, 'numPages' | 
     signal?.throwIfAborted();
     const page = await pdf.getPage(number);
     signal?.throwIfAborted();
-    const [content, tree] = await Promise.all([page.getTextContent({ includeMarkedContent: true }),
-      page.getStructTree().catch(() => null)]);
+    const [content, tree] = await Promise.all([
+      page.getTextContent({ includeMarkedContent: true }),
+      page.getStructTree().catch(() => null)
+    ]);
     signal?.throwIfAborted();
     pages.push(pageEvidence(content, page.getViewport({ scale: 1 }), tree, number, byteBudget));
     onProgress?.(number, total);
