@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { parseAcademicInput } from '../shared/academic-intake.js';
+import { computeCitationCoverage, computeCitationTallies } from '../shared/citation-coverage.js';
 import { extractArxivId } from '../shared/citation-export.js';
-import { VALID_CITATION_SECTIONS, VALID_CITATION_STANCES, type CitationDirection, type CitationReclassifyResult, type CitationReport, type CitationSection, type CitationStance, type CitationStatement, type CitationSummary, type CitationTallies, type CitationTargetInfo } from '../shared/citation-stance-types.js';
+import { VALID_CITATION_SECTIONS, VALID_CITATION_STANCES, type CitationCoverage, type CitationDirection, type CitationReclassifyResult, type CitationReport, type CitationSection, type CitationStance, type CitationStatement, type CitationSummary, type CitationTallies, type CitationTargetInfo } from '../shared/citation-stance-types.js';
 import type { DocPageRecord, DocumentInfo } from '../shared/types.js';
 import { arrOf, cachedFetch, cleanDoi, fetchJson, normTitle, paperIdentityKeys, parseEpmcItem, parseS2Paper, resolveAcademicPaper, s2Headers, type GraphContext } from './academic-graph.js';
 import type { Library } from './library.js';
@@ -218,15 +219,6 @@ export async function classifyCitationContexts(deps: { store: ReaderStore; model
   }
   return results;
 }
-function computeTallies(statements: readonly CitationStatement[]): CitationTallies {
-  const papers = new Set<string>(), c = { supporting: 0, extending: 0, contrasting: 0, mentioning: 0, unclassified: 0, localBackCitations: 0 };
-  for (const s of statements) {
-    papers.add(s.citingDoi ? 'doi:' + s.citingDoi.toLowerCase() : s.citingArxiv ? 'arxiv:' + s.citingArxiv.toLowerCase() : s.citingDocId ? 'doc:' + s.citingDocId : s.citingTitle ? 'title:' + normTitle(s.citingTitle) : s.citingKey.replace(/#\d+$/, ''));
-    if (s.source === 'local') c.localBackCitations++;
-    c[s.stance]++;
-  }
-  return { citingPapers: papers.size, citationStatements: statements.length, ...c };
-}
 async function resolveLocalTarget(deps: Pick<CitationDeps, 'library'>, input: Input, docs: readonly DocumentInfo[]): Promise<CitationTargetInfo> {
   const docId = input.docId !== undefined ? single(input.docId, 'document ID', 512, true) : undefined;
   const query = single(input.query, 'query', 500), rawDoi = single(input.doi, 'DOI', 250), rawArxiv = single(input.arxivId, 'arXiv ID', 64), rawTitle = single(input.title, 'title', 300), parsed = query ? parseAcademicInput(query) : undefined;
@@ -308,10 +300,11 @@ export async function analyzeCitations(deps: CitationDeps, input: Input, opts?: 
     if (statements.length) upsertCitationStances(db, statements);
     return listCitationStances(db, target.targetKey, direction);
   });
-  return { target, direction, tallies: computeTallies(finalList), statements: finalList, sciteUrl: target.sciteUrl, degraded: [...degraded], fromCache, offline: !fromCache && external.length === 0 && extDegraded };
+  const offline = !fromCache && external.length === 0 && extDegraded;
+  return { target, direction, tallies: computeCitationTallies(finalList), coverage: computeCitationCoverage(finalList, { offline, fromCache }), statements: finalList, sciteUrl: target.sciteUrl, degraded: [...degraded], fromCache, offline };
 }
 const hasTbl = (db: DatabaseSync | undefined, name: string): db is DatabaseSync => Boolean(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
-export async function readCachedCitations(deps: { library: Library; store?: ReaderStore; docs?: readonly DocumentInfo[]; withDb?: <T>(run: (db?: DatabaseSync) => T) => T }, input: Input): Promise<{ target: CitationTargetInfo; direction: CitationDirection; sciteUrl: string; tallies: CitationTallies; statements: CitationStatement[]; hasCachedExternal: boolean }> {
+export async function readCachedCitations(deps: { library: Library; store?: ReaderStore; docs?: readonly DocumentInfo[]; withDb?: <T>(run: (db?: DatabaseSync) => T) => T }, input: Input): Promise<{ target: CitationTargetInfo; direction: CitationDirection; sciteUrl: string; tallies: CitationTallies; coverage: CitationCoverage; statements: CitationStatement[]; hasCachedExternal: boolean }> {
   const direction = readDirection(input.direction), docs = deps.docs ?? await deps.library.list(), baseTarget = await resolveLocalTarget(deps, input, docs);
   const runDb = deps.withDb ?? (<T>(fn: (db?: DatabaseSync) => T) => deps.store!.withDb(false, db => fn(db)));
   const { cached, local, target } = runDb(db => {
@@ -321,16 +314,21 @@ export async function readCachedCitations(deps: { library: Library; store?: Read
   });
   const cachedByKey = new Map(cached.map(s => [s.citingKey, s])), merged = new Map(cached.filter(s => s.source !== 'local' || s.manualOverride).map(s => [s.citingKey, s]));
   for (const s of local) { const prev = cachedByKey.get(s.citingKey); merged.set(s.citingKey, prev && (prev.manualOverride || (prev.stance !== 'unclassified' && prev.context === s.context)) ? prev : s); }
-  const statements = [...merged.values()];
-  return { target, direction, sciteUrl: target.sciteUrl, tallies: computeTallies(statements), statements, hasCachedExternal: cached.some(s => s.source !== 'local') };
+  const statements = [...merged.values()], hasCachedExternal = cached.some(s => s.source !== 'local');
+  return { target, direction, sciteUrl: target.sciteUrl, tallies: computeCitationTallies(statements), coverage: computeCitationCoverage(statements, { hasCachedExternal }), statements, hasCachedExternal };
 }
 export async function summarizeCitations(deps: Pick<CitationDeps, 'store' | 'library'>, input: Input): Promise<CitationSummary> {
   const res = await readCachedCitations(deps, input);
-  return { targetKey: res.target.targetKey, tallies: res.tallies, sciteUrl: res.sciteUrl, hasCachedExternal: res.hasCachedExternal };
+  return { targetKey: res.target.targetKey, tallies: res.tallies, coverage: res.coverage, sciteUrl: res.sciteUrl, hasCachedExternal: res.hasCachedExternal };
 }
 export function reclassifyCitation(deps: Pick<CitationDeps, 'store'>, input: Input): CitationReclassifyResult {
   const targetKey = single(input.targetKey, 'target key', 512, true), direction = readDirection(input.direction), citingKey = single(input.citingKey, 'citing key', 512, true);
   if (typeof input.stance !== 'string' || !STANCE_SET.has(input.stance)) throw new ServiceError(400, 'Choose a valid citation stance.');
   const rationale = input.rationale === undefined ? undefined : single(input.rationale, 'rationale', 400);
-  return deps.store.withDb(true, db => { const updated = reclassifyCitationStance(db, targetKey, direction, citingKey, input.stance as CitationStance, rationale); if (!updated) throw new ServiceError(404, 'Citation statement not found.'); return { statement: updated, tallies: computeTallies(listCitationStances(db, targetKey, direction)) }; });
+  return deps.store.withDb(true, db => {
+    const updated = reclassifyCitationStance(db, targetKey, direction, citingKey, input.stance as CitationStance, rationale);
+    if (!updated) throw new ServiceError(404, 'Citation statement not found.');
+    const list = listCitationStances(db, targetKey, direction);
+    return { statement: updated, tallies: computeCitationTallies(list), coverage: computeCitationCoverage(list, { hasCachedExternal: list.some(s => s.source !== 'local') }) };
+  });
 }

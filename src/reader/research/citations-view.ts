@@ -1,6 +1,7 @@
+import { computeCitationCoverage, coverageFromTallies, formatCitationCoverageNote, formatCitationCoverageSummary, formatStanceCount } from '../../shared/citation-coverage.js';
 import type { CitationDirection, CitationReport, CitationStance, CitationStatement } from '../../shared/citation-stance-types.js';
 import type { DocumentInfo } from '../../shared/types.js';
-import { api, el, message, readerLabel as t, safeWeb, toast } from '../ui.js';
+import { api, el, isZhLocale, message, readerLabel as t, safeWeb, toast } from '../ui.js';
 import { citationAnalyzePayload, citationTargetTitle, CitationsWorkbench, emptyCitationTarget, hasCitationTarget, statementToGraphPaper, type CitationsTarget } from './citations-workbench.js';
 import { researchText, researchViewName } from './labels.js';
 import { formatDegradedSources, isAbortError, mkBtn, renderPaperActions, saveGraphPaper } from './paper-intake.js';
@@ -35,7 +36,7 @@ export function createCitationsView(): ResearchViewModule {
   let viewEl: HTMLElement | undefined, titleEl: HTMLElement | undefined, bylineEl: HTMLElement | undefined, workbench: CitationsWorkbench | undefined;
   let refreshBtn: HTMLButtonElement | undefined, sciteLink: HTMLAnchorElement | undefined, mobileFiltersBtn: HTMLButtonElement | undefined;
   let papersUnitEl: HTMLElement | undefined, stmtsUnitEl: HTMLElement | undefined, citedByBtn: HTMLButtonElement | undefined, refsBtn: HTMLButtonElement | undefined;
-  let bannerEl: HTMLElement | undefined, distBarEl: HTMLElement | undefined, facetsBackdrop: HTMLElement | undefined;
+  let bannerEl: HTMLElement | undefined, coverageEl: HTMLElement | undefined, coverageSummaryEl: HTMLElement | undefined, coverageNoteEl: HTMLElement | undefined, distBarEl: HTMLElement | undefined, facetsBackdrop: HTMLElement | undefined;
   let sectionSelect: HTMLSelectElement | undefined, sourceSelect: HTMLSelectElement | undefined, selfCheck: HTMLInputElement | undefined, yearSelect: HTMLSelectElement | undefined;
   let clearBtn: HTMLButtonElement | undefined, searchInput: HTMLInputElement | undefined, sortSelect: HTMLSelectElement | undefined;
   let matchCountEl: HTMLElement | undefined, statusEl: HTMLElement | undefined, listEl: HTMLElement | undefined;
@@ -83,21 +84,31 @@ export function createCitationsView(): ResearchViewModule {
     if (sciteLink) { const href = safeWeb(report?.sciteUrl); sciteLink.hidden = !href; if (href) sciteLink.href = href; }
     workbench?.sync();
     if (!bannerEl) return;
-    if (report?.offline) { bannerEl.hidden = false; bannerEl.dataset.kind = 'offline'; bannerEl.textContent = t('Offline mode — showing local library back-citations only. External sources are unavailable.', '离线模式 — 当前展示本地文献库反向引用，外部引文数据源暂不可用。'); return; }
-    const msg = report?.degraded.length ? [formatDegradedSources(report.degraded.filter(d => d !== 'llm')), report.degraded.includes('llm') ? t('AI stance classification unavailable; showing existing stances and raw contexts.', '立场分类服务暂不可用，当前保留已有分类与原文语境。') : ''].filter(Boolean).join(' ') : '';
+    const llmMsg = report?.degraded.includes('llm') ? t('AI stance classification unavailable; showing existing stances and raw contexts.', '立场分类服务暂不可用，当前保留已有分类与原文语境。') : '';
+    if (report?.offline) { bannerEl.hidden = false; bannerEl.dataset.kind = 'offline'; bannerEl.textContent = [t('Offline mode — showing local library back-citations only. External sources are unavailable.', '离线模式 — 当前展示本地文献库反向引用，外部引文数据源暂不可用。'), llmMsg].filter(Boolean).join(' '); return; }
+    const msg = report?.degraded.length ? [formatDegradedSources(report.degraded.filter(d => d !== 'llm')), llmMsg].filter(Boolean).join(' ') : '';
     bannerEl.hidden = !msg; bannerEl.dataset.kind = msg ? 'degraded' : ''; bannerEl.textContent = msg;
   };
   const syncTallies = () => {
-    const tl = report?.tallies ?? emptyTallies();
+    const tl = report?.tallies ?? emptyTallies(), cov = report ? (report.coverage ?? computeCitationCoverage(report.statements, { offline: report.offline, fromCache: report.fromCache })) : coverageFromTallies(emptyTallies(), false), zh = isZhLocale();
     if (papersUnitEl) papersUnitEl.textContent = direction === 'references' ? t(`Referenced Papers (${tl.citingPapers})`, `引文文献 (${tl.citingPapers})`) : t(`Citing Papers (${tl.citingPapers})`, `施引论文 (${tl.citingPapers})`);
     if (stmtsUnitEl) stmtsUnitEl.textContent = t(`Citation Statements (${tl.citationStatements})`, `引文语句 (${tl.citationStatements})`);
     const citedN = direction === 'cited_by' ? (report ? tl.citationStatements : null) : otherCount, refN = direction === 'references' ? (report ? tl.citationStatements : null) : otherCount;
     if (citedByBtn) { citedByBtn.textContent = citedN !== null ? t(`Cited by (${citedN})`, `被引 (${citedN})`) : t('Cited by', '被引'); citedByBtn.setAttribute('aria-pressed', String(direction === 'cited_by')); }
     if (refsBtn) { refsBtn.textContent = refN !== null ? t(`References (${refN})`, `参考文献 (${refN})`) : t('References', '参考文献'); refsBtn.setAttribute('aria-pressed', String(direction === 'references')); }
-    for (const item of STANCE_ITEMS) { const n = String(tl[item.key]); const tb = tallyBtns.get(item.key), fc = facetChecks.get(item.key); if (tb) tb.count.textContent = n; if (fc) fc.count.textContent = n; }
+    if (coverageEl && coverageSummaryEl && coverageNoteEl) {
+      coverageEl.hidden = !report; coverageEl.dataset.state = cov.coverageState; coverageEl.dataset.scope = cov.scope;
+      coverageSummaryEl.textContent = formatCitationCoverageSummary(cov, zh, direction);
+      const note = report ? formatCitationCoverageNote(cov, report.degraded, zh) : ''; coverageNoteEl.textContent = note; coverageNoteEl.hidden = !note;
+    }
+    for (const item of STANCE_ITEMS) {
+      const disp = formatStanceCount(item.key, tl[item.key], cov, zh), label = `${stanceText(item.key)}: ${disp.detail}`, tb = tallyBtns.get(item.key), fc = facetChecks.get(item.key);
+      if (tb) { tb.count.textContent = disp.text; tb.btn.dataset.pending = String(disp.pending); tb.btn.title = label; tb.btn.setAttribute('aria-label', label); }
+      if (fc) { fc.count.textContent = disp.text; fc.count.dataset.pending = String(disp.pending); fc.count.title = label; }
+    }
     if (!distBarEl) return;
     distBarEl.replaceChildren();
-    distBarEl.setAttribute('aria-label', t(`Stance distribution: ${STANCE_ITEMS.map(i => `${i.en} ${tl[i.key]}`).join(', ')}`, `引用立场分布：${STANCE_ITEMS.map(i => `${i.zh} ${tl[i.key]}`).join('，')}`));
+    distBarEl.setAttribute('aria-label', t(`Stance distribution: ${STANCE_ITEMS.map(i => `${i.en} ${formatStanceCount(i.key, tl[i.key], cov, false).text}`).join(', ')}`, `引用立场分布：${STANCE_ITEMS.map(i => `${i.zh} ${formatStanceCount(i.key, tl[i.key], cov, true).text}`).join('，')}`));
     for (const item of STANCE_ITEMS) {
       const n = tl[item.key]; if (!n || !tl.citationStatements) continue;
       const seg = el('span', 'cit-dist-seg'); seg.dataset.stance = item.key; seg.style.flex = `${n} 0 0`;
@@ -145,7 +156,7 @@ export function createCitationsView(): ResearchViewModule {
     const manualTag = el('span', 'cit-manual-tag', t('✎ Manual', '✎ 已人工确认')), rationale = el('span', 'cit-rationale', stmt.rationale);
     manualTag.hidden = !stmt.manualOverride; rationale.hidden = !stmt.rationale; stanceRow.append(badge, manualTag, rationale);
     const ctxBox = el('div', 'cit-card-ctx'), cleanCtx = stmt.context.trim();
-    if (!cleanCtx) ctxBox.append(el('p', 'cit-no-ctx', t('No context available — upstream source did not provide a citing snippet.', '暂无原文语境 — 上游数据源未提供引用原句。')));
+    if (!cleanCtx) ctxBox.append(el('p', 'cit-no-ctx', t('Context unavailable', '上游未提供引文语境')));
     else {
       const long = cleanCtx.length > SNIPPET_CAP, isExp = expandedKeys.has(stmt.citingKey), clip = () => cleanCtx.slice(0, SNIPPET_CAP).trimEnd() + '…';
       const ctxP = el('p', 'cit-ctx-text', long && !isExp ? clip() : cleanCtx); ctxBox.append(ctxP);
@@ -168,7 +179,9 @@ export function createCitationsView(): ResearchViewModule {
         if (!mounted || !report || report.target.targetKey !== stmt.targetKey || report.direction !== stmt.direction) return;
         if (report !== snap || !card.isConnected) { void loadReport(false); return; }
         const idx = report.statements.findIndex(x => x.citingKey === stmt.citingKey); if (idx >= 0) report.statements[idx] = res.statement;
-        stmt = res.statement; report.tallies = res.tallies; syncTallies();
+        stmt = res.statement; report.tallies = res.tallies;
+        report.coverage = res.coverage ? { ...res.coverage, scope: report.coverage?.scope ?? res.coverage.scope } : computeCitationCoverage(report.statements, { offline: report.offline, fromCache: report.fromCache });
+        syncTallies();
         if (!matchesFilters(stmt)) { removed = true; const scroll = listEl?.scrollTop ?? 0; renderList(); if (listEl) listEl.scrollTop = scroll; }
         else { card.dataset.stance = badge.dataset.stance = stmt.stance; badge.textContent = stanceBadge(stmt.stance); manualTag.hidden = !stmt.manualOverride; rationale.textContent = stmt.rationale; rationale.hidden = !stmt.rationale; }
       } catch (err) { if (!mounted || report !== snap) return; reclass.value = prev; toast(message(err)); }
@@ -258,12 +271,13 @@ export function createCitationsView(): ResearchViewModule {
       bannerEl = el('div', 'cit-banner'); bannerEl.setAttribute('role', 'status'); bannerEl.hidden = true; topEl.append(headRow);
 
       const bodyEl = el('div', 'cit-body'), talliesWrap = el('div', 'cit-tallies-wrap'), talliesRow = el('div', 'cit-tallies');
+      coverageEl = el('div', 'cit-coverage'); coverageEl.hidden = true; coverageSummaryEl = el('span', 'cit-coverage-summary'); coverageNoteEl = el('span', 'cit-coverage-note'); coverageNoteEl.hidden = true; coverageEl.append(coverageSummaryEl, coverageNoteEl);
       for (const item of STANCE_ITEMS) {
         const btn = mkBtn('cit-tally-btn', '', () => toggleStance(item.key)), cnt = el('strong', 'cit-tally-count', '0');
         btn.dataset.stance = item.key; btn.append(el('span', 'cit-tally-ico', item.icon), el('span', 'cit-tally-name', t(item.en, item.zh)), cnt);
         tallyBtns.set(item.key, { btn, count: cnt }); talliesRow.append(btn);
       }
-      distBarEl = el('div', 'cit-dist-bar'); distBarEl.setAttribute('role', 'img'); talliesWrap.append(talliesRow, distBarEl);
+      distBarEl = el('div', 'cit-dist-bar'); distBarEl.setAttribute('role', 'img'); talliesWrap.append(coverageEl, talliesRow, distBarEl);
 
       const splitEl = el('div', 'cit-split'), facetsEl = el('aside', 'cit-facets');
       const closeMobile = () => { mobileFiltersOpen = false; syncMobileFilters(); };

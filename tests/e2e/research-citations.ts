@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import type { CitationStance, CitationStatement, CitationTallies } from '../../src/shared/citation-stance-types.js';
+import { computeCitationCoverage, computeCitationTallies } from '../../src/shared/citation-coverage.js';
+import type { CitationStance, CitationStatement } from '../../src/shared/citation-stance-types.js';
 import { withHost } from './host.js';
 import { openReaderPage } from './helpers/reader.js';
 import { assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertNoZhEnglishLeaks, collectChromeStrings } from './helpers/i18n.js';
 
-const calcTallies = (list: CitationStatement[]): CitationTallies => {
-  const papers = new Set(list.map(s => s.citingDoi || s.citingDocId || s.citingTitle));
-  const c = { supporting: 0, extending: 0, contrasting: 0, mentioning: 0, unclassified: 0, localBackCitations: 0 };
-  for (const s of list) { if (s.source === 'local') c.localBackCitations++; c[s.stance]++; }
-  return { citingPapers: papers.size, citationStatements: list.length, ...c };
-};
 const mkStmt = (p: Partial<CitationStatement> & Pick<CitationStatement, 'citingKey' | 'source' | 'citingTitle' | 'stance'>): CitationStatement => ({
   targetKey: 'arxiv:2309.06180', direction: 'cited_by', docId: 'pagedattention', citingAuthors: ['Ada Lovelace'], section: 'Results',
   context: 'PagedAttention divides the KV cache into blocks.', rationale: 'Grounded snippet.', isInfluential: false, isSelfCitation: false, manualOverride: false, updatedAt: '2026-01-01T00:00:00Z', ...p
@@ -49,15 +44,15 @@ async function run(): Promise<void> {
       let forceOffline = false, delayReclass = false, releaseReclass = () => {};
       await page.route('**/api/paper-reader/action', async route => {
         const body = route.request().postDataJSON() as { op?: string; payload?: Record<string, unknown> };
-        if (body.op === 'citations.summary') { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ targetKey: target.targetKey, tallies: calcTallies(citedStmts), sciteUrl: target.sciteUrl, hasCachedExternal: true }) }); return; }
+        if (body.op === 'citations.summary') { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ targetKey: target.targetKey, tallies: computeCitationTallies(citedStmts), coverage: computeCitationCoverage(citedStmts, { hasCachedExternal: true }), sciteUrl: target.sciteUrl, hasCachedExternal: true }) }); return; }
         if (body.op === 'citations.analyze') {
           const dir = body.payload?.direction === 'references' ? 'references' : 'cited_by', list = dir === 'references' ? refStmts : (forceOffline ? citedStmts.filter(s => s.source === 'local') : citedStmts);
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ target, direction: dir, tallies: calcTallies(list), statements: list, sciteUrl: target.sciteUrl, degraded: forceOffline ? ['s2'] : [], fromCache: !forceOffline, offline: forceOffline }) }); return;
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ target, direction: dir, tallies: computeCitationTallies(list), coverage: computeCitationCoverage(list, { offline: forceOffline, fromCache: !forceOffline }), statements: list, sciteUrl: target.sciteUrl, degraded: forceOffline ? ['s2'] : [], fromCache: !forceOffline, offline: forceOffline }) }); return;
         }
         if (body.op === 'citations.reclassify') {
           if (delayReclass) { delayReclass = false; await new Promise<void>(r => { releaseReclass = r; }); }
           const row = citedStmts.find(s => s.citingKey === String(body.payload?.citingKey ?? '')); if (row) { row.stance = body.payload?.stance as CitationStance; row.manualOverride = true; }
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ statement: row, tallies: calcTallies(citedStmts) }) }); return;
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ statement: row, tallies: computeCitationTallies(citedStmts), coverage: computeCitationCoverage(citedStmts, { hasCachedExternal: true }) }) }); return;
         }
         if (body.op === 'graph.savePaper') {
           assert.equal(body.payload?.mode, 'auto');
@@ -74,6 +69,7 @@ async function run(): Promise<void> {
       assert.equal(await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view'), 'citations');
       assert.equal(await ws.locator('.cit-unit[data-unit="papers"]').innerText(), 'Citing Papers (4)');
       assert.equal(await ws.locator('.cit-unit[data-unit="statements"]').innerText(), 'Citation Statements (5)');
+      assert.ok(await ws.locator('.cit-coverage-summary').innerText() === '4 citing papers · 5 statements · 4/5 classified' && await ws.locator('.cit-coverage-note').innerText() === '1 missing upstream context');
       assert.equal(await ws.locator('.cit-tally-btn[data-stance="contrasting"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await ws.locator('.cit-facets input[data-stance="contrasting"]').isChecked(), true);
       assert.equal(await ws.locator('.cit-card').count(), 1); assert.equal(await ws.locator('.cit-scite-link').getAttribute('href'), target.sciteUrl);
@@ -94,7 +90,7 @@ async function run(): Promise<void> {
       const expBtn = ws.locator('.cit-card[data-stance="contrasting"] .cit-expand-btn'); await expBtn.focus(); await page.keyboard.press('Enter');
       assert.equal(await expBtn.getAttribute('aria-expanded'), 'true');
       assert.ok(await ws.evaluate(() => document.activeElement?.matches('.cit-expand-btn')));
-      assert.match(await ws.locator('.cit-card[data-stance="unclassified"] .cit-no-ctx').innerText(), /No context available/);
+      assert.match(await ws.locator('.cit-card[data-stance="unclassified"] .cit-no-ctx').innerText(), /Context unavailable/);
       assert.ok(await ws.evaluate(() => document.querySelector('.cit-facet-select[data-facet="source"]')!.getBoundingClientRect().width <= document.querySelector('.cit-facet-select[data-facet="section"]')!.getBoundingClientRect().width + 1));
       const saveCard = ws.locator('.cit-card[data-citing-key="s2:ext1"]'); await saveCard.locator('.cit-import-btn').click(); await saveCard.locator('.cit-open-btn').waitFor({ state: 'visible' });
       await ws.locator('.cit-card[data-citing-key="s2:ext1#1"] .cit-open-btn').waitFor({ state: 'visible' });
@@ -154,7 +150,7 @@ async function run(): Promise<void> {
       const extTarget = { targetKey: 'arxiv:1706.03762', title: 'Attention Is All You Need', authors: ['Ashish Vaswani'], year: 2017, arxivId: '1706.03762', sciteUrl: 'https://scite.ai/search?q=Attention' };
       const extStmts: CitationStatement[] = [mkStmt({ targetKey: extTarget.targetKey, docId: undefined, citingKey: 'oa:att1', source: 'openalex', citingTitle: 'BERT Pre-training', stance: 'extending', section: 'Introduction' })];
       const directDoiTarget = { targetKey: 'doi:10.1000/ext-direct', title: 'Direct DOI Benchmark Paper', authors: ['Grace Hopper'], year: 2024, doi: '10.1000/ext-direct', sciteUrl: 'https://scite.ai/reports/10.1000%2Fext-direct' };
-      const directDoiStmts: CitationStatement[] = [mkStmt({ targetKey: directDoiTarget.targetKey, docId: undefined, citingKey: 'oa:dir1', source: 'openalex', citingTitle: 'Followup on Direct DOI', stance: 'supporting', section: 'Results' })];
+      const directDoiStmts: CitationStatement[] = [mkStmt({ targetKey: directDoiTarget.targetKey, docId: undefined, citingKey: 'oa:dir1', source: 'openalex', citingTitle: 'Followup on Direct DOI', stance: 'unclassified', rationale: '', section: 'Results' }), mkStmt({ targetKey: directDoiTarget.targetKey, docId: undefined, citingKey: 'oa:dir2', source: 'openalex', citingTitle: 'Second Direct DOI Citer', stance: 'unclassified', rationale: '', section: 'Discussion' })];
       let resolveDocIds: string[] = [], summaryStale = false;
       const mapSeed = { id: 'W1', openAlexId: 'W1', title: 'PagedAttention: Efficient Memory Management', authors: ['Woosuk Kwon'], firstAuthor: 'Woosuk Kwon', lastAuthor: 'Woosuk Kwon', year: 2023, citationCount: 900, source: 'openalex', inLibrary: true, docId: 'pagedattention' };
       const mapAlt = { id: 'W9', openAlexId: 'W9', title: 'Adaptive Block Scheduling for Serving Pipelines', authors: ['Dana Park'], firstAuthor: 'Dana Park', lastAuthor: 'Dana Park', year: yr - 1, citationCount: 120, source: 'openalex', inLibrary: true, docId: localDocId };
@@ -164,17 +160,15 @@ async function run(): Promise<void> {
       const saveCalls: Record<string, unknown>[] = [], webOpenCalls: Record<string, unknown>[] = [];
       await page.route('**/api/paper-reader/action', async route => {
         const body = route.request().postDataJSON() as { op?: string; payload?: Record<string, unknown> };
-        if (body.op === 'citations.summary') {
-          const base = calcTallies(paperBStmts);
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ targetKey: paperBTarget.targetKey, tallies: summaryStale ? { ...base, contrasting: 1 } : base, sciteUrl: paperBTarget.sciteUrl, hasCachedExternal: true }) });
-          return;
-        }
+        if (body.op === 'citations.summary') { const base = computeCitationTallies(paperBStmts); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ targetKey: paperBTarget.targetKey, tallies: summaryStale ? { ...base, contrasting: 1 } : base, coverage: computeCitationCoverage(paperBStmts, { hasCachedExternal: true }), sciteUrl: paperBTarget.sciteUrl, hasCachedExternal: true }) }); return; }
         if (body.op === 'citations.analyze') {
           const isB = body.payload?.docId === localDocId, isExt = body.payload?.arxivId === '1706.03762', isDir = body.payload?.doi === '10.1000/ext-direct';
-          const list = isDir ? directDoiStmts : isExt ? extStmts : isB ? paperBStmts : citedStmts.filter(s => s.stance !== 'contrasting');
-          const tgt = isDir ? directDoiTarget : isExt ? extTarget : isB ? paperBTarget : target;
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ target: tgt, direction: 'cited_by', tallies: calcTallies(list), statements: list, sciteUrl: tgt.sciteUrl, degraded: [], fromCache: true, offline: false }) });
-          return;
+          const list = isDir ? directDoiStmts : isExt ? extStmts : isB ? paperBStmts : citedStmts.filter(s => s.stance !== 'contrasting'), tgt = isDir ? directDoiTarget : isExt ? extTarget : isB ? paperBTarget : target;
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ target: tgt, direction: 'cited_by', tallies: computeCitationTallies(list), coverage: computeCitationCoverage(list, { fromCache: !isDir }), statements: list, sciteUrl: tgt.sciteUrl, degraded: isDir ? ['llm'] : [], fromCache: !isDir, offline: false }) }); return;
+        }
+        if (body.op === 'citations.reclassify') {
+          const row = directDoiStmts.find(s => s.citingKey === String(body.payload?.citingKey ?? '')); if (row) { row.stance = body.payload?.stance as CitationStance; row.manualOverride = true; }
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ statement: row, tallies: computeCitationTallies(directDoiStmts), coverage: computeCitationCoverage(directDoiStmts, { hasCachedExternal: true }) }) }); return;
         }
         if (body.op === 'graph.search') {
           const q = String(body.payload?.query ?? '').toLowerCase();
@@ -260,6 +254,9 @@ async function run(): Promise<void> {
       await page.keyboard.press('Enter');
       await ws.locator('.cit-card', { hasText: 'Followup on Direct DOI' }).waitFor({ state: 'visible' });
       assert.match(await ws.locator('.cit-title').innerText(), /Direct DOI Benchmark Paper/);
+      assert.ok(await ws.locator('.cit-coverage-summary').innerText() === '2 citing papers · 2 statements · 0/2 classified' && await ws.locator('.cit-tally-btn[data-stance="supporting"] .cit-tally-count').innerText() === 'Pending');
+      await ws.locator('.cit-reclass-select[data-citing-key="oa:dir1"]').selectOption('supporting');
+      await page.waitForFunction(() => document.querySelector('.cit-coverage-summary')?.textContent === '2 citing papers · 2 statements · 1/2 classified' && document.querySelector('.cit-tally-btn[data-stance="supporting"] .cit-tally-count')?.textContent === '1');
       assert.equal(await ws.locator('.cit-recent-chip[data-recent-key="doi:10.1000/ext-direct"]').getAttribute('aria-pressed'), 'true');
 
       await ws.locator('.cit-recent-chip[data-recent-key="arxiv:1706.03762"]').click();
@@ -471,7 +468,7 @@ async function run(): Promise<void> {
       const zhPage = await openReaderPage(zhCtx, host, '?doc=pagedattention&page=5', { tag: 'cit-zh', scope: { allowZotero503: true }, pageErrors, consoleErrors });
       await zhPage.route('**/api/paper-reader/action', async route => {
         const body = route.request().postDataJSON() as { op?: string };
-        if (body.op === 'citations.analyze') { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ target, direction: 'cited_by', tallies: calcTallies(citedStmts), statements: citedStmts, sciteUrl: target.sciteUrl, degraded: [], fromCache: false, offline: true }) }); return; }
+        if (body.op === 'citations.analyze') { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ target, direction: 'cited_by', tallies: computeCitationTallies(citedStmts), coverage: computeCitationCoverage(citedStmts, { offline: true }), statements: citedStmts, sciteUrl: target.sciteUrl, degraded: [], fromCache: false, offline: true }) }); return; }
         if (body.op === 'graph.search') { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ papers: [], degraded: ['openalex'] }) }); return; }
         await route.fallback();
       });

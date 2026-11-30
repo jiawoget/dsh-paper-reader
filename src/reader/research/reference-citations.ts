@@ -1,6 +1,7 @@
+import { coverageFromTallies, formatCitationCoverageSummary, formatStanceCount } from '../../shared/citation-coverage.js';
 import type { CitationStance, CitationSummary } from '../../shared/citation-stance-types.js';
 import type { DocumentInfo } from '../../shared/types.js';
-import { api, el, readerLabel as t, safeWeb, type ReaderPort } from '../ui.js';
+import { api, el, isZhLocale, readerLabel as t, safeWeb, type ReaderPort } from '../ui.js';
 import { researchViewName } from './labels.js';
 import { mkBtn } from './paper-intake.js';
 
@@ -9,7 +10,7 @@ export const STANCE_ITEMS: readonly { key: CitationStance; icon: string; en: str
   { key: 'extending', icon: '↗', en: 'Extending', zh: '拓展' },
   { key: 'contrasting', icon: '⊘', en: 'Contrasting', zh: '反驳' },
   { key: 'mentioning', icon: '💬', en: 'Mentioning', zh: '提及' },
-  { key: 'unclassified', icon: '○', en: 'Unclassified', zh: '无语境' }
+  { key: 'unclassified', icon: '○', en: 'Unclassified', zh: '未分类' }
 ];
 
 export const stanceText = (stance: CitationStance): string => {
@@ -45,7 +46,8 @@ export function mountReferenceCitations(app: ReaderPort, doc: DocumentInfo, pare
   parent.append(section);
 
   const renderSummary = (summary: CitationSummary) => {
-    const { tallies } = summary;
+    const { tallies } = summary, zh = isZhLocale();
+    const cov = summary.coverage ?? coverageFromTallies(tallies, summary.hasCachedExternal);
     localTag.hidden = tallies.localBackCitations <= 0;
     if (!localTag.hidden) localTag.textContent = t(`★ ${tallies.localBackCitations} local`, `★ ${tallies.localBackCitations} 本地反引`);
     const href = safeWeb(summary.sciteUrl);
@@ -54,14 +56,15 @@ export function mountReferenceCitations(app: ReaderPort, doc: DocumentInfo, pare
     const row = el('div', 'ref-cit-tallies');
     const totalBtn = mkBtn('ref-cit-pill', t(`Total ${tallies.citationStatements}`, `总计 ${tallies.citationStatements}`), () => openCitations());
     totalBtn.dataset.stance = 'all';
-    totalBtn.ariaLabel = totalBtn.title = t(`All citation statements: ${tallies.citationStatements}`, `全部引用语句：${tallies.citationStatements}`);
+    totalBtn.ariaLabel = totalBtn.title = formatCitationCoverageSummary(cov, zh);
     row.append(totalBtn);
     for (const item of STANCE_ITEMS) {
       if (item.key === 'unclassified') continue;
-      const count = tallies[item.key], label = `${item.icon} ${t(item.en, item.zh)} ${count}`;
-      const btn = mkBtn(`ref-cit-pill${count === 0 ? ' is-zero' : ''}`, label, () => openCitations(count > 0 ? item.key : undefined));
+      const count = tallies[item.key], disp = formatStanceCount(item.key, count, cov, zh);
+      const btn = mkBtn(`ref-cit-pill${!disp.pending && count === 0 ? ' is-zero' : ''}`, `${item.icon} ${t(item.en, item.zh)} ${disp.text}`, () => openCitations(count > 0 ? item.key : undefined));
       btn.dataset.stance = item.key;
-      btn.ariaLabel = btn.title = count === 0 ? t(`${item.en}: 0 — show all citations`, `${item.zh}：0 — 查看全部引用`) : t(`${item.en}: ${count}`, `${item.zh}：${count}`);
+      if (disp.pending) btn.dataset.pending = 'true';
+      btn.ariaLabel = btn.title = `${t(item.en, item.zh)}: ${disp.detail}`;
       row.append(btn);
     }
     body.replaceChildren(row);
