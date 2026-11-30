@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { until } from './extension-controls.js';
 import { assertDarkAndContrast } from './helpers/contrast.js';
-import { inspectTranslatedBlocks } from './helpers/dom-probes.js';
+import { assertReviewEntryStepPersistence, inspectTranslatedBlocks } from './helpers/dom-probes.js';
 import { startVersatileLlmFixture } from './helpers/fixtures.js';
 import { authContext, openReaderPage, resetSettings, rpc, type ErrorScope } from './helpers/reader.js';
 import { withHost } from './host.js';
@@ -321,7 +321,9 @@ try {
           assert.equal(await dlg.isVisible(), false);
           await page.locator('#closeRail').click();
           await page.getByRole('button', { name: 'Research', exact: true }).click();
-          await page.locator('.rw-nav-btn[data-view="review-table"]').click(); await page.locator('.rt-seg-btn[data-extract-scope="all"]').click();
+          await page.locator('.rw-nav-btn[data-view="review-table"]').click(); await page.locator('.rt-srow').first().waitFor({ state: 'visible' });
+          assert.equal(await page.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+          await page.locator('.rt-step-btn[data-step="extraction"]').click(); await page.locator('.rt-seg-btn[data-extract-scope="all"]').click();
           let failPagedAbsOnce = true, slowAbsHit = false, releaseSlowAbs: (() => void) | null = null;
           const slowAbsReady = new Promise<void>(resolve => { releaseSlowAbs = resolve; });
           const absRoute = async (route: import('playwright-core').Route) => {
@@ -420,6 +422,7 @@ try {
           assert.equal(await page.locator('.rt-crit-chip').first().locator('.rt-crit-req').getAttribute('aria-pressed'), 'true');
           assert.match(await page.locator('.rt-scrit-cell[data-doc-id="pagedattention"][data-col-id="screen:peer_reviewed_benchmark"]').innerText(), /Yes/);
           assert.match(await page.locator(`.rt-scrit-cell[data-doc-id="${webId}"][data-col-id="screen:peer_reviewed_benchmark"]`).innerText(), /No/);
+          await assertReviewEntryStepPersistence(page, host.origin, webId);
 
           await page.locator('.rw-nav-btn[data-view="deep-search"]').click();
           const savedPayloads: Record<string, unknown>[] = [];

@@ -10,6 +10,7 @@ import { reviewCellDraftKey, ReviewCellDraftStore } from './review-cell-drafts.j
 import { cellDisplayInfo, decisionLabel, miniCellBadge, renderCellContent, reviewColLabel, sourceCoverageBadge as srcBadge } from './review-cell-status.js';
 import { ReviewColumnPicker } from './review-column-picker.js';
 import { ReviewDesignUndoController } from './review-design-undo.js';
+import { ReviewStepMemory } from './review-step.js';
 import { ReviewTableInspector, type ReviewPaperAction } from './review-table-inspector.js';
 import { ReviewTriageBar, type ReviewTriageStep, type SavedTriageState } from './review-triage-bar.js';
 import type { ResearchOpenContext, ResearchShellContext, ResearchViewModule } from './state.js';
@@ -19,11 +20,11 @@ const cellKey = (docId: string, colId: string) => `${docId}\0${colId}`;
 const SCREEN_PARTS: readonly [ReviewScreeningStatus, string, () => string][] = [['yes', 'included', () => t('Included', '已纳入')], ['maybe', 'maybe', () => t('Maybe', '待定')], ['unscreened', 'unscreened', () => researchText.triageUnscreened()], ['no', 'excluded', () => t('Excluded', '已排除')]];
 
 export function createReviewTableView(): ResearchViewModule {
-  let lastOpenCtx: ResearchOpenContext | undefined, mounted = false, mountSeq = 0, running = false, bulkBusy = false, step: ReviewTriageStep = 'extraction';
+  let lastOpenCtx: ResearchOpenContext | undefined, mounted = false, mountSeq = 0, running = false, bulkBusy = false, step: ReviewTriageStep = 'screening';
   let shell: ResearchShellContext | undefined, table: ReviewTable | null = null, docs: DocumentInfo[] = [], topics: TopicRecord[] = [], activeScope: ResolvedReviewScope | null = null;
   let cells = new Map<string, ExtractionCell>(), snippets = new Map<string, string>(), selected: { docId: string; colId: string } | null = null, selectedPaperId: string | null = null;
   let activeScreenDocId = '', statusMsg = '', abortCtrl: AbortController | null = null, events: AbortController | null = null;
-  const drafts = new ReviewCellDraftStore(), isDirtyCell = (docId: string, colId: string) => Boolean(table && drafts.isDirty(reviewCellDraftKey(table.id, docId, colId)));
+  const drafts = new ReviewCellDraftStore(), stepMem = new ReviewStepMemory(), isDirtyCell = (docId: string, colId: string) => Boolean(table && drafts.isDirty(reviewCellDraftKey(table.id, docId, colId)));
   let splitEl: HTMLElement | null = null, topEl: HTMLElement | null = null, subBarEl: HTMLElement | null = null, bodyEl: HTMLElement | null = null, contentEl: HTMLElement | null = null, progressEl: HTMLElement | null = null, exportMenuEl: HTMLElement | null = null;
   let stopBtn: HTMLButtonElement | null = null, toolsToggleEl: HTMLButtonElement | null = null, exportBtn: HTMLButtonElement | null = null, exportToggleBtn: HTMLButtonElement | null = null;
   let pilotBtn: HTMLButtonElement | null = null, allBtn: HTMLButtonElement | null = null, screenRunBtn: HTMLButtonElement | null = null, saveNextBtn: HTMLButtonElement | null = null;
@@ -87,7 +88,7 @@ export function createReviewTableView(): ResearchViewModule {
     else if (selected) { if (!docs.some(d => d.id === selected!.docId) || !hasCol(selected.colId)) { inspector.close(); selected = null; } else openInspector(selected.docId, selected.colId); }
   };
   const openColPicker = () => { if (!table) return; designUndo?.clear(false); colPicker?.open(table.columns.map(c => c.id), table.preset); };
-  const switchStep = (next: ReviewTriageStep) => { if (step !== next) { step = next; selected = null; selectedPaperId = null; designUndo?.clear(false); triage?.clearSelection(); inspector?.close(); renderAll(); } };
+  const switchStep = (next: ReviewTriageStep) => { if (step !== next) { step = next; if (table) stepMem.save(table.id, next); selected = null; selectedPaperId = null; designUndo?.clear(false); triage?.clearSelection(); inspector?.close(); renderAll(); } };
   const doExport = (fmt: ReviewExportFormat, customIds?: string[]) => {
     setExportMenu(false); if (!table) return;
     const ids = customIds ?? activeIds(); if (!ids.length) { toast(emptyScopeMsg()); return; }
@@ -95,11 +96,11 @@ export function createReviewTableView(): ResearchViewModule {
   };
   const reloadCells = async () => { if (!table) return; const seq = mountSeq, got = await api('review.get', { tableId: table.id }); if (mounted && seq === mountSeq) { table = got.table; cells = new Map(got.cells.map(c => [cellKey(c.docId, c.colId), c])); if (got.snippets) snippets = new Map(Object.entries(got.snippets)); } };
 
-  async function loadData(keepStatus = false): Promise<void> {
-    const seq = mountSeq, [libRes, revRes, topRes] = await Promise.all([api('library.list', {}), api('review.get', table ? { tableId: table.id } : {}), api('topics.list', {}).catch(() => ({ topics: [] }))]);
+  async function loadData(keepStatus = false, freshCtx?: ResearchOpenContext, resolveStep = false): Promise<void> {
+    const seq = mountSeq, reqId = freshCtx?.tableId ?? table?.id, [libRes, revRes, topRes] = await Promise.all([api('library.list', {}), api('review.get', reqId ? { tableId: reqId } : {}), api('topics.list', {}).catch(() => ({ topics: [] }))]);
     if (!mounted || seq !== mountSeq) return;
     docs = libRes.docs; table = revRes.table; topics = topRes.topics; cells = new Map(revRes.cells.map(c => [cellKey(c.docId, c.colId), c])); snippets = new Map(Object.entries(revRes.snippets ?? {}));
-    triage?.syncTags(docs, topics); if (!keepStatus) setStatus(''); renderAll(); syncInspector();
+    if (resolveStep) step = stepMem.resolveEntry(table.id, freshCtx); triage?.syncTags(docs, topics); if (!keepStatus) setStatus(''); renderAll(); syncInspector();
   }
   async function bulkSetDecision(docIds: string[], decision: ReviewDecision): Promise<void> {
     if (!table || !docIds.length || running || bulkBusy) return; const seq = mountSeq; bulkBusy = true; syncRunning();
@@ -324,16 +325,16 @@ export function createReviewTableView(): ResearchViewModule {
       });
       colPicker = new ReviewColumnPicker(col => table ? saveTablePatch({ columns: [...table.columns, col] }) : Promise.resolve(false), preset => saveTablePatch({ preset }, preset !== 'custom'));
       splitEl.append(mainPane, inspector.backdrop, inspector.root); root.append(top, splitEl, colPicker.root); host.replaceChildren(root);
-      const openCtx = ctx.openContext();
-      if (openCtx?.docIds?.length && openCtx !== lastOpenCtx) { lastOpenCtx = openCtx; triage.setBatchDocIds(openCtx.docIds); }
-      try { await loadData(); } catch (e) { if (mounted && seq === mountSeq) { setStatus(message(e)); toast(message(e)); } }
-      if (mounted && seq === mountSeq && openCtx?.docId && openCtx !== lastOpenCtx) { lastOpenCtx = openCtx; step = 'extraction'; renderAll(); void runBatch('extract', 'reextract', { docId: openCtx.docId, docIds: [openCtx.docId] }); }
+      const openCtx = ctx.openContext(), freshCtx = openCtx && openCtx !== lastOpenCtx ? openCtx : undefined;
+      if (freshCtx) { lastOpenCtx = freshCtx; if (freshCtx.docIds?.length) triage.setBatchDocIds(freshCtx.docIds); }
+      try { await loadData(false, freshCtx, true); } catch (e) { if (mounted && seq === mountSeq) { setStatus(message(e)); toast(message(e)); } }
+      if (mounted && seq === mountSeq && freshCtx?.docId) void runBatch('extract', 'reextract', { docId: freshCtx.docId, docIds: [freshCtx.docId] });
     },
     unmount() { mounted = false; ++mountSeq; events?.abort(); events = null; abortCtrl?.abort(); abortCtrl = null; designUndo?.clear(false); designUndo = null; triage?.abort(); triage = null; running = false; bulkBusy = false; activeScope = null; inspector = null; colPicker?.close(false); colPicker = null; splitEl = topEl = subBarEl = bodyEl = contentEl = progressEl = stopBtn = toolsToggleEl = exportMenuEl = exportBtn = exportToggleBtn = pilotBtn = allBtn = screenRunBtn = saveNextBtn = null; },
     saveState(): SavedReviewState { return { step, selected: selected ? { ...selected } : null, selectedPaperId, inspectorOpen: Boolean(inspector?.isOpen()), activeScreenDocId, scrollTop: bodyEl?.scrollTop ?? 0, scrollLeft: bodyEl?.querySelector('.rt-table-wrap')?.scrollLeft ?? 0, triage: triage?.saveState() }; },
     restoreState(raw) {
       const s = raw as SavedReviewState | undefined; if (!s || !mounted) return;
-      designUndo?.clear(false); step = s.step ?? 'extraction'; selected = s.selected ? { ...s.selected } : null; selectedPaperId = s.selectedPaperId ?? null; activeScreenDocId = s.activeScreenDocId ?? ''; triage?.restoreState(s.triage); renderAll();
+      designUndo?.clear(false); step = stepMem.resolveRestored(s.step, table?.id); selected = s.selected ? { ...s.selected } : null; selectedPaperId = s.selectedPaperId ?? null; activeScreenDocId = s.activeScreenDocId ?? ''; triage?.restoreState(s.triage); renderAll();
       if (s.inspectorOpen && selectedPaperId && docs.some(d => d.id === selectedPaperId)) openPaperDrawer(selectedPaperId);
       else if (s.inspectorOpen && selected && hasCol(selected.colId)) openInspector(selected.docId, selected.colId);
       if (bodyEl) { bodyEl.scrollTop = s.scrollTop ?? 0; const tw = bodyEl.querySelector('.rt-table-wrap'); if (tw) tw.scrollLeft = s.scrollLeft ?? 0; }

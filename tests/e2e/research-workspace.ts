@@ -327,7 +327,8 @@ async function run(): Promise<void> {
       await page.keyboard.press('Escape'); await ws.locator('.lc-scope-pane').waitFor({ state: 'hidden' }); await page.unroute('**/api/paper-reader/action');
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await ws.locator('.rw-nav-btn[data-view="review-table"]').click(); await ws.locator('.rt-empty').waitFor({ state: 'visible' });
+      await ws.locator('.rw-nav-btn[data-view="review-table"]').click(); await ws.locator('.rt-srow').first().waitFor({ state: 'visible' }); assert.equal(await ws.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+      await ws.locator('.rt-step-btn[data-step="extraction"]').click(); await ws.locator('.rt-empty').waitFor({ state: 'visible' });
       assert.ok((await ws.locator('.rt-seg-btn[data-extract-scope="included"]').innerText()) === 'Included (0)' && await ws.locator('.rt-pilot-btn').isDisabled() && await ws.locator('.rt-run-all-btn').isDisabled() && await ws.locator('.rt-export-btn').isDisabled());
       await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click(); await ws.locator('.rt-grid').waitFor({ state: 'visible' });
       assert.ok(await ws.getAttribute('data-rail-collapsed') === 'true' && !(await ws.locator('.rt-inspector').isVisible()) && (await ws.locator('.rt-preset-select').count()) === 0 && (await ws.locator('.rt-step-item .re-info-btn').count()) === 2);
@@ -450,7 +451,7 @@ async function run(): Promise<void> {
       await ws.locator('.wl-check-one').click(); await ws.locator('.wl-unread-badge').waitFor({ state: 'visible' });
       await ws.locator('.wl-mark-read').click(); await ws.locator('.wl-unread-badge').waitFor({ state: 'hidden' });
       await ws.locator('.wl-add-input').focus(); await page.keyboard.press('Escape'); await ws.locator('.wl-drawer').waitFor({ state: 'hidden' });
-      await ws.locator('.ds-to-review-btn').click(); await ws.locator('.rw-nav-btn[data-view="review-table"][aria-current="page"]').waitFor({ state: 'visible' }); await ws.locator('.rt-batch-pill').waitFor({ state: 'visible' });
+      await ws.locator('.ds-to-review-btn').click(); await ws.locator('.rw-nav-btn[data-view="review-table"][aria-current="page"]').waitFor({ state: 'visible' }); await ws.locator('.rt-batch-pill').waitFor({ state: 'visible' }); assert.equal(await ws.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
       await ws.locator('.rw-nav-btn[data-view="deep-search"]').click(); await ws.locator('.ds-to-map-btn').click();
       assert.equal(await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view'), 'citation-map');
       await ws.locator('.rw-nav-btn[data-view="deep-search"]').click();
@@ -483,8 +484,8 @@ async function run(): Promise<void> {
       const zhLc = await collectChromeStrings(zhPage, '.lc-doc-open, .lc-check, .lc-group-name, .question-model-trigger');
       assertNoZhEnglishLeaks(zhLc, 'zh-CN Library Chat');
       assert.equal(zhLc.some(s => /全库\s*Copilot|摘要存根|筛抽矩阵|纳排筛选/.test(s.text)), false);
-      await zhPage.locator('.rw-nav-btn[data-view="review-table"]').click();
-      await zhPage.locator('.rt-grid').waitFor({ state: 'visible' });
+      await zhPage.locator('.rw-nav-btn[data-view="review-table"]').click(); await zhPage.locator('.rt-srow').first().waitFor({ state: 'visible' }); assert.equal(await zhPage.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+      await zhPage.locator('.rt-step-btn[data-step="extraction"]').click(); await zhPage.locator('.rt-grid').waitFor({ state: 'visible' });
       await zhPage.locator('.rt-add-col-btn').click(); await zhPage.locator('.rt-col-picker').waitFor({ state: 'visible' });
       const zhRt = await collectChromeStrings(zhPage, '.rt-paper-title, .rt-paper-meta, .rt-cell-val, .rt-mcard-v, .rt-col-label, .question-model-trigger');
       assertNoZhEnglishLeaks(zhRt, 'zh-CN Review Table', ['screening', 'extraction', 'pico', 'pilot', 'evidence', 'verified', 'unverified', 'throughput']);

@@ -397,7 +397,7 @@ async function run(): Promise<void> {
         await route.fallback();
       });
       await page.keyboard.press('Control+Shift+R'); await ws.waitFor({ state: 'visible' });
-      await ws.locator('.rw-nav-btn[data-view="review-table"]').click(); await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click(); await ws.locator('.rt-grid').waitFor({ state: 'visible' });
+      await ws.locator('.rw-nav-btn[data-view="review-table"]').click(); await ws.locator('.rt-step-btn[data-step="extraction"]').click(); await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click(); await ws.locator('.rt-grid').waitFor({ state: 'visible' });
       assert.equal(await ws.locator('.rt-bulk-bar').isVisible(), false);
       await ws.locator('.rt-topic-in').fill('sub-4-bit'); await ws.locator('.rt-rel-pill').first().waitFor({ state: 'visible' });
       assert.ok(await ws.locator('.rt-grid tbody tr').first().getAttribute('data-doc-id') === quantDoc && !(await ws.locator('.rt-include-top-btn').isVisible()));
@@ -482,7 +482,7 @@ async function run(): Promise<void> {
       assertNoZhEnglishLeaks(zhItems, 'zh-CN Citations View');
       assert.equal(zhItems.some(s => /智能引用大卡|摘要存根|纳排筛选/.test(s.text)), false);
       assert.deepEqual(await zhPage.locator('.cit-facets select[data-facet="section"] option').allInnerTexts(), ['全部', 'Introduction', 'Methods', 'Results', 'Discussion', '未知']);
-      await zhPage.locator('.rw-nav-btn[data-view="review-table"]').click(); await zhPage.locator('.rt-seg-btn[data-extract-scope="all"]').click(); await zhPage.locator('.rt-grid').waitFor({ state: 'visible' });
+      await zhPage.locator('.rw-nav-btn[data-view="review-table"]').click(); await zhPage.locator('.rt-step-btn[data-step="extraction"]').click(); await zhPage.locator('.rt-seg-btn[data-extract-scope="all"]').click(); await zhPage.locator('.rt-grid').waitFor({ state: 'visible' });
       await zhPage.locator('.rt-topic-in').fill('PagedAttention'); await zhPage.locator('.rt-grid tbody .rt-check').first().click();
       const zhRt = await collectChromeStrings(zhPage, '.rt-paper-title, .rt-paper-meta, .rt-cell-val, .rt-mcard-v, .rt-col-label, .rt-tag-filter option, .question-model-trigger');
       assertNoZhEnglishLeaks(zhRt, 'zh-CN Review Table Triage', ['pilot', 'screening', 'extraction', 'evidence']);
