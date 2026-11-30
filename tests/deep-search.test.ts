@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { buildWatchlistScope } from '../src/shared/deep-search-filters.js';
 import { apply } from '../src/server/index.js';
 import { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
@@ -218,4 +219,72 @@ test('deep search enforces hard filters before ranking, marks unknown venue as n
   const stopRes = await act('deepSearch.run', { query: 'stopped check', rounds: 1 }, { signal: ac.signal });
   assert.equal(stopRes.completionStatus, 'stopped');
   assert.equal(stopRes.aborted, true);
+});
+
+test('watchlist preserves structured scope, advances cursors per-source on partial failure, recovers missed items on retry, and deduplicates replays', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-wl-scope-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const legacy = new DatabaseSync(':memory:'); t.after(() => legacy.close());
+  ensureResearchSchema(legacy);
+  legacy.exec('DROP TABLE watchlist');
+  legacy.exec(`CREATE TABLE watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL, cursor_date TEXT NOT NULL, seen_keys_json TEXT NOT NULL, unread_json TEXT NOT NULL, last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`);
+  assert.equal(hasResearchSchema(legacy), false); ensureResearchSchema(legacy); assert.equal(hasResearchSchema(legacy), true);
+
+  const built = buildWatchlistScope('KV-cache fragmentation, exclude surveys, 2023-2025', { focus: 'Single GPU', evidence: 'Peer-reviewed primary studies' }, { excludeTerms: ['egocentric'] });
+  assert.deepEqual(built.hardFilters, { excludeSurveys: true, peerReviewedOnly: true, yearFrom: 2023, yearTo: 2025, excludeTerms: ['egocentric'] });
+  assert.deepEqual(built.preferences, ['Single GPU']); assert.deepEqual(built.uninheritedCriteria, ['Single GPU']);
+
+  const oaSurvey = { ...oaWork('W801', 'A Comprehensive Survey of KV-Cache', 2025, '2025-02-15', '10.1000/wl-sv', ['KV']), type: 'review', primary_location: { source: { display_name: 'ACM Computing Surveys' } } };
+  const oaExcl = { ...oaWork('W802', 'Egocentric KV-Cache Serving', 2025, '2025-02-15', '10.1000/wl-ex', ['egocentric']), type: 'article', primary_location: { source: { display_name: 'CVPR' } } };
+  const oaValid = { ...oaWork('W803', 'Single GPU Block Paging for KV-Cache', 2025, '2025-02-15', '10.1000/oa-valid', ['Single', 'GPU', 'paging']), type: 'article', primary_location: { source: { display_name: 'OSDI' } } };
+  const epmcMissed = { title: 'Adaptive KV Pool Allocation', pubYear: '2025', firstPublicationDate: '2025-01-20', journalTitle: 'Nature Machine Intelligence', doi: '10.1000/epmc-missed', pmid: '990011', pubType: 'research-article', authorString: 'Lin Chen' };
+  const epmcDup = { title: 'Single GPU Block Paging for KV-Cache', pubYear: '2025', firstPublicationDate: '2025-02-15', journalTitle: 'OSDI', doi: '10.1000/OA-VALID', pmid: '990012', pubType: 'research-article', authorString: 'Alice Researcher' };
+  const arxivXml = '<feed><entry><id>http://arxiv.org/abs/2502.99999v1</id><title>ArXiv Preprint KV-Cache</title><published>2025-02-14T00:00:00Z</published><author><name>Bob</name></author></entry></feed>';
+
+  let epmcFail = true, failAll = false;
+  const seenUrls: string[] = [];
+  const fetchImpl: typeof fetch = async input => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    seenUrls.push(url.href);
+    if (failAll) return new Response('down', { status: 503, headers: { 'retry-after': '0' } });
+    if (url.hostname === 'api.openalex.org') return jsonRes({ results: [oaSurvey, oaExcl, oaValid] });
+    if (url.hostname === 'www.ebi.ac.uk') return epmcFail ? new Response('down', { status: 503, headers: { 'retry-after': '0' } }) : jsonRes({ resultList: { result: [epmcMissed, epmcDup] } });
+    if (url.hostname === 'export.arxiv.org') return new Response(arxivXml, { status: 200 });
+    return new Response('', { status: 404 });
+  };
+  const noLlm = { llm: { listProviders: () => [], listModels: async () => [], stream: async function* () { throw new Error('No LLM'); } } };
+  const store = new ReaderStore(root), library = new Library(root, undefined, id => store.deleteDocument(id)), act = createServices({ root, ctx: noLlm, library, store, fetchImpl });
+
+  for (const bad of [{ kind: 'topic', query: 'x', hardFilters: { yearFrom: 1800 } }, { kind: 'topic', query: 'x', preferences: ['ok\nbad'] }, { kind: 'topic', query: 'x', uninheritedCriteria: 'bad' }])
+    await assert.rejects(() => Promise.resolve(act('watchlist.save', bad)), statusIs(400));
+
+  const saved = (await act('watchlist.save', { kind: 'topic', label: 'Scoped KV Watch', query: 'KV-cache fragmentation', sources: ['openalex', 'europepmc', 'arxiv'], cursorDate: '2025-01-01', ...built })).entry;
+  const listed = (await act('watchlist.list', {})).entries.find(e => e.id === saved.id)!;
+  assert.deepEqual(listed.hardFilters, built.hardFilters); assert.deepEqual(listed.preferences, ['Single GPU']); assert.deepEqual(listed.uninheritedCriteria, ['Single GPU']);
+  assert.deepEqual(listed.cursorsBySource, { openalex: '2025-01-01', europepmc: '2025-01-01', arxiv: '2025-01-01' });
+
+  const chk1 = await act('watchlist.check', { id: saved.id }), e1 = chk1.entries.find(e => e.id === saved.id)!;
+  assert.equal(chk1.status, 'partial_failure'); assert.deepEqual(chk1.degraded, ['europepmc']); assert.equal(chk1.newItemsCount, 1);
+  assert.deepEqual(e1.unread.map(i => i.paper.doi), ['10.1000/oa-valid']);
+  assert.equal(e1.cursorsBySource?.openalex, '2025-02-15'); assert.equal(e1.cursorsBySource?.arxiv, '2025-02-14'); assert.equal(e1.cursorsBySource?.europepmc, '2025-01-01');
+  assert.equal(e1.cursorDate, '2025-01-01'); assert.equal(e1.lastCheckStatus, 'partial_failure'); assert.deepEqual(e1.lastFailedSources, ['europepmc']);
+
+  seenUrls.length = 0; epmcFail = false;
+  const chk2 = await act('watchlist.check', { id: saved.id }), e2 = chk2.entries.find(e => e.id === saved.id)!;
+  assert.ok(seenUrls.some(u => u.includes('ebi.ac.uk') && decodeURIComponent(u).includes('2025-01-01')));
+  assert.ok(seenUrls.some(u => u.includes('openalex.org') && u.includes('from_publication_date%3A2025-02-15')));
+  assert.equal(chk2.status, 'up_to_date'); assert.deepEqual(chk2.degraded, []); assert.equal(chk2.newItemsCount, 1);
+  assert.deepEqual(e2.unread.map(i => i.paper.doi), ['10.1000/epmc-missed', '10.1000/oa-valid']);
+  assert.equal(e2.cursorsBySource?.europepmc, '2025-02-15'); assert.equal(e2.lastCheckStatus, 'up_to_date'); assert.equal(e2.lastFailedSources, undefined);
+
+  const replay1 = await act('watchlist.check', { id: saved.id });
+  assert.equal(replay1.newItemsCount, 0); assert.equal(replay1.entries.find(e => e.id === saved.id)?.unread.length, 2);
+  await act('watchlist.markRead', { id: saved.id });
+  await act('watchlist.save', { id: saved.id, kind: 'topic', cursorDate: '2025-01-01' });
+  const replay2 = await act('watchlist.check', { id: saved.id });
+  assert.equal(replay2.newItemsCount, 0); assert.equal(replay2.entries.find(e => e.id === saved.id)?.unread.length, 0);
+
+  failAll = true;
+  const failedChk = await act('watchlist.check', { id: saved.id }), eFail = failedChk.entries.find(e => e.id === saved.id)!;
+  assert.equal(failedChk.status, 'failed'); assert.equal(eFail.lastCheckStatus, 'failed'); assert.equal(eFail.lastFailedSources?.length, 3);
+  assert.deepEqual(eFail.cursorsBySource, replay2.entries.find(e => e.id === saved.id)?.cursorsBySource);
 });

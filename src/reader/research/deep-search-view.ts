@@ -1,3 +1,4 @@
+import { buildWatchlistScope } from '../../shared/deep-search-filters.js';
 import type { DeepSearchCandidate, DeepSearchCompletionStatus, DeepSearchHardFilters, DeepSearchProgressEvent, DeepSearchQuestion, DeepSearchResult, DeepSearchRoundMetric, DeepSearchStage } from '../../shared/deep-search-types.js';
 import type { ArxivFormat, GraphPaper } from '../../shared/types.js';
 import { answerMarkdown } from '../answer-markdown.js';
@@ -60,6 +61,7 @@ export function createDeepSearchView(): ResearchViewModule {
   const uiLocale = () => isZhLocale() ? 'zh' : 'en';
   const activeFilters = (): DeepSearchHardFilters | undefined => (hardFilters.excludeSurveys || hardFilters.peerReviewedOnly)
     ? { ...(hardFilters.excludeSurveys ? { excludeSurveys: true } : {}), ...(hardFilters.peerReviewedOnly ? { peerReviewedOnly: true } : {}) } : undefined;
+  const currentWatchScope = () => buildWatchlistScope((mode === 'results' && result?.query) || query, answers, (mode === 'results' && result?.appliedFilters) || activeFilters());
   const abortActive = () => { ++reqSeq; ctrl?.abort(); ctrl = null; clarifying = false; };
   const buildPartialResult = (): DeepSearchResult => {
     const cands = tel.candidates.slice(), cats = new Map<string, number>();
@@ -250,7 +252,7 @@ export function createDeepSearchView(): ResearchViewModule {
     }
     const ovCard = el('section', 'ds-overview-card'), ovHead = el('div', 'ds-ov-head'), ovMeta = el('div', 'ds-ov-meta'), ovBody = el('div', 'ds-overview-body');
     const exNote = (res.excludedByConstraints ?? 0) > 0 ? t(` · ${res.excludedByConstraints} excluded`, ` · 排除 ${res.excludedByConstraints} 篇`) : '';
-    ovMeta.append(el('span', 'ds-sat-pill', t(`${res.roundsCompleted} rounds · ${res.totalEvaluated} evaluated · ${res.candidates.length} matches`, `${res.roundsCompleted} 轮 · 评估 ${res.totalEvaluated} 篇 · 命中 ${res.candidates.length} 篇`) + exNote), ...(status === 'partial_failure' ? [] : mkDegraded()), mkBtn('btn ds-watch-search-btn', t('+ Watch this search', '+ 追踪此检索'), () => { void watchlist?.watchQuery(res.query); }));
+    ovMeta.append(el('span', 'ds-sat-pill', t(`${res.roundsCompleted} rounds · ${res.totalEvaluated} evaluated · ${res.candidates.length} matches`, `${res.roundsCompleted} 轮 · 评估 ${res.totalEvaluated} 篇 · 命中 ${res.candidates.length} 篇`) + exNote), ...(status === 'partial_failure' ? [] : mkDegraded()), mkBtn('btn ds-watch-search-btn', t('+ Watch this search', '+ 追踪此检索'), () => { void watchlist?.watchQuery(res.query, false, currentWatchScope()); }));
     ovHead.append(el('h2', 'ds-ov-title', t('Executive Overview', '综述概览')), ovMeta);
     ovBody.dir = 'auto'; ovBody.innerHTML = answerMarkdown(res.overview, 0); linkOverviewCitations(ovBody, res.candidates.length, jumpToRank);
     ovCard.append(ovHead, ovBody, ...(res.saturationCurve.length ? [buildSaturationSvg(res.saturationCurve, res.roundsCompleted, true)] : []));
@@ -318,7 +320,7 @@ export function createDeepSearchView(): ResearchViewModule {
       const titleRow = el('div', 'ds-title-row');
       titleRow.append(el('h1', 'ds-title', researchViewName('deep-search')), infoTip(t('Describe your research question in natural language to uncover relevant papers beyond exact keywords.', '用自然语言描述研究问题，突破字面关键词限制，多轮深挖相关文献。'), researchViewName('deep-search')));
       top.append(titleRow, headActionsEl); bodyEl = el('div', 'ds-body');
-      watchlist = new WatchlistDrawer({ shell: () => shell, currentQuery: () => (mode === 'results' && result?.query) || query, onClose: () => wlBtnEl?.setAttribute('aria-expanded', 'false'), onUnreadChange: n => { unreadCount = n; syncWatchlistBadge(); }, onPaperSaved: (p, docId) => syncCandidateInLibrary(p.id, true, docId) });
+      watchlist = new WatchlistDrawer({ shell: () => shell, currentQuery: () => (mode === 'results' && result?.query) || query, currentScope: currentWatchScope, onClose: () => wlBtnEl?.setAttribute('aria-expanded', 'false'), onUnreadChange: n => { unreadCount = n; syncWatchlistBadge(); }, onPaperSaved: (p, docId) => syncCandidateInLibrary(p.id, true, docId) });
       view.append(top, bodyEl, watchlist.backdrop, watchlist.root); host.replaceChildren(view); render(); void watchlist.refresh();
     },
     unmount() {
