@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import type { DocPageHit, DocumentInfo, LibrarySearchHit } from '../src/shared/types.js';
+import type { DocPageHit, DocumentInfo, LibrarySearchHit, Settings } from '../src/shared/types.js';
 import { buildSearchSources, extractTranslatedBlocks, searchDocument } from '../src/reader/doc-search-index.js';
+import { buildPageProvenance, formatTranslatedSearchCoverage, formatTranslationProvenance, resolveTranslationEngine } from '../src/reader/reading-provenance.js';
+import { cachedTranslationPages } from '../src/server/translation-meta.js';
 import {
   applyLibrarySearchError, applyLibrarySearchResult, beginLibrarySearch, bumpSearchSeq, createLibrarySearchState,
   filterLibraryDocs, formatSearchLiveSummary, removeDocsFromSearch, renameDocInSearch, summarizeLibrarySearch
@@ -120,4 +125,28 @@ test('library-search rejects stale sequences, syncs rename/delete across all hit
     { id: 'd2', title: 'Alpha', kind: 'web', meta: { status: 'unread', starred: false, tags: [] } }
   ];
   assert.deepEqual(filterLibraryDocs(docs, { query: '', status: 'all', type: 'all', tag: '', sortBy: 'title', order: new Map([['d1', 0], ['d2', 1]]) }).shown.map(d => d.id), ['d2', 'd1']);
+});
+
+test('reading provenance and translated search coverage format EN/ZH engine, cache state, and partial counts', async () => {
+  const localSettings: Settings = { hasApiKey: false, aiMode: 'unconfigured', model: '', baseUrl: '', targetLanguage: 'Simplified Chinese', vaultPath: '', hasZoteroKey: false, zoteroLibraryId: '', zoteroLibraryType: 'user', localTranslationAvailable: true };
+  assert.equal(resolveTranslationEngine(undefined, localSettings, 'Simplified Chinese'), 'local');
+  assert.equal(resolveTranslationEngine(undefined, localSettings, 'Japanese'), 'online');
+  const bundled = buildPageProvenance('bundled', undefined, localSettings, 'Simplified Chinese', 16);
+  assert.deepEqual([formatTranslationProvenance(bundled, false).text, formatTranslationProvenance(bundled, true).text], ['Bundled · 16/16', '内置译文 · 16/16 页']);
+  const cachedLocal = buildPageProvenance('cache', { engine: 'local', cachedPages: 2 }, localSettings, 'Simplified Chinese', 16);
+  assert.deepEqual([formatTranslationProvenance(cachedLocal, false).text, formatTranslationProvenance(cachedLocal, true).text], ['Local EN→ZH · Cached · 2/16', '本地英译中 · 已缓存 · 2/16 页']);
+  const liveOnline = buildPageProvenance('live', { engine: 'online', cachedPages: 3 }, localSettings, 'Japanese', 8);
+  assert.deepEqual([formatTranslationProvenance(liveOnline, false).text, formatTranslationProvenance(liveOnline, true).text], ['Online model · Live · 3/8', '在线模型 · 本次翻译 · 3/8 页']);
+  assert.equal(formatTranslatedSearchCoverage({ matchCount: 2, translatedPages: 1, totalPages: 16, bilingual: false, query: 'kv cache', zh: false }), undefined);
+  assert.equal(formatTranslatedSearchCoverage({ matchCount: 3, translatedPages: 2, totalPages: 16, bilingual: false, query: '块表', zh: true }), undefined);
+  assert.deepEqual(formatTranslatedSearchCoverage({ matchCount: 0, translatedPages: 2, totalPages: 16, bilingual: true, query: 'memory', zh: false }), { text: '0 matches · 2/16 translated pages searched', partial: true, emptyPartial: true });
+  assert.deepEqual(formatTranslatedSearchCoverage({ matchCount: 3, translatedPages: 2, totalPages: 16, bilingual: true, query: '块表', zh: true }), { text: '3 处匹配 · 已检索 2/16 页译文', partial: true, emptyPartial: false });
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'tr-meta-'));
+  try {
+    assert.equal(await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese'), 0);
+    await mkdir(path.join(tmp, 'translations', 'pagedattention', 'local'), { recursive: true });
+    for (const file of ['1.json', '4.json', 'note.txt']) await writeFile(path.join(tmp, 'translations', 'pagedattention', 'local', file), '{}');
+    assert.equal(await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese', 'local'), 2);
+    assert.equal(await cachedTranslationPages(tmp, '../bad', 'Simplified Chinese'), 0);
+  } finally { await rm(tmp, { recursive: true, force: true }); }
 });

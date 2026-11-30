@@ -161,7 +161,7 @@
   grid-template-columns: minmax(0, var(--source-track)) var(--gutter) minmax(0, var(--target-track));
 }
 .headings { align-items: center; min-height: 37px; padding: 4px var(--desk-edge); }
-.headings b { color: var(--desk-ink); font-size: 12px; font-weight: 650; }
+.headings b { color: var(--desk-ink); font-size: 12px; font-weight: 650; white-space: nowrap; flex: none; }
 .headings small { color: var(--muted); font-size: 12px; }
 .headings > span, .headings > span > span { display: flex; align-items: baseline; gap: 4px; }
 .headings > span, .headings .target-heading { min-width: 0; align-items: center; gap: 7px; }
@@ -169,7 +169,7 @@
 .target-heading > span { min-width: 0; flex-wrap: nowrap; }
 .target-heading small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pinHeading { flex-wrap: wrap; gap: 4px 5px; }
-#pinHeading > span { flex: 1 1 120px; margin-inline-end: auto; }
+#pinHeading > span { flex: 1 0 auto; max-width: 100%; margin-inline-end: auto; }
 #pinHeading > #placePin { min-height: 28px; padding-inline: 6px; font-size: 12px; }
 #targetLang {
   flex: 0 0 auto; width: auto; max-width: 100%; min-width: 0; min-height: 27px; padding: 3px 5px; border: 1px solid var(--border-strong);

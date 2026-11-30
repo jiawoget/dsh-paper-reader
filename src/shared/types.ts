@@ -147,6 +147,8 @@ export interface SelectionSegment {
 export interface ReaderBlock { id: string; text: string; label?: string; translation?: string }
 export type RegionIntent = 'ask' | 'explain' | 'note' | 'continue' | 'reopen' | 'pin' | 'copy' | 'save' | 'cancel';
 export type RegionAction = (hit: SelectionHit, intent: RegionIntent) => void | Promise<void>;
+export type TranslationEngine = 'online' | 'local' | 'bundled';
+export interface TranslationResult { translations: Record<string, string>; engine?: TranslationEngine; cachedPages?: number }
 export interface PageView {
   blocks: ReaderBlock[];
   select(hit?: SelectionHit): void;
@@ -293,8 +295,8 @@ export interface Operations {
   'book.pages': [{ docId: string }, { pages: DocPageRecord[] }];
   'article.capture.save': [{ docId: string; page: number; location: string; image: string; regionText: string; label: string }, { anchor: string }];
   'article.capture.get': [{ docId: string; page: number; anchor: string }, { image: string; regionText: string; label: string }];
-  'translation.get': [{ docId: string; page: number; targetLanguage?: string }, { translations: Record<string,string> }];
-  'translation.page': [{ docId: string; page: number; blocks: ReaderBlock[]; targetLanguage?: string; force?: boolean }, { translations: Record<string,string> }];
+  'translation.get': [{ docId: string; page: number; targetLanguage?: string }, TranslationResult];
+  'translation.page': [{ docId: string; page: number; blocks: ReaderBlock[]; targetLanguage?: string; force?: boolean }, TranslationResult];
   'ai': [{ mode: 'translate' | 'explain' | 'followup'; text: string; context: string; image?: string; regionText?: string;
     readerNotes?: string[]; previousMaterial?: { label: string; text: string; image?: string; readerNotes?: string[] }[];
     targetLanguage?: string; question?: string; answerQuote?: string; questionModel?: QuestionModel | null;

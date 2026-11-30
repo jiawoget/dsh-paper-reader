@@ -1,6 +1,6 @@
 // src/server/index.ts
 import { existsSync as existsSync7, readdirSync } from "node:fs";
-import path17 from "node:path";
+import path18 from "node:path";
 import os from "node:os";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
@@ -10800,6 +10800,21 @@ var captureWebOpen = (deps, input) => {
   return runCapture(deps, input.dedupe === true && !arxivFormat, { url, doi: target?.kind === "doi" ? target.doi : void 0, arxivId: target?.kind === "arxiv" ? target.id : extractArxivId(url) }, () => openWebArticle(deps.documents, input.url, deps.readResource, { arxivFormat, defaultArxivFormat: deps.defaultArxivFormat }));
 };
 
+// src/server/translation-meta.ts
+import { readdir as readdir2 } from "node:fs/promises";
+import path17 from "node:path";
+async function cachedTranslationPages(root, docId, targetLanguage = DEFAULT_TARGET_LANGUAGE, cacheScope = "") {
+  if (typeof docId !== "string" || docId !== sample.id && !/^(pdf|web|book|abs)-[a-f0-9]{64}$/.test(docId)) return 0;
+  if (cacheScope && !/^[a-z0-9_-]{1,48}$/.test(cacheScope)) return 0;
+  const slug = [translationCacheSlug(targetLanguage), cacheScope].filter(Boolean).join("-");
+  const dir = slug ? path17.join(root, "translations", docId, slug) : path17.join(root, "translations", docId);
+  try {
+    return (await readdir2(dir)).filter((name2) => /^\d+\.json$/.test(name2)).length;
+  } catch {
+    return 0;
+  }
+}
+
 // src/server/zotero-attachment.ts
 import { open } from "node:fs/promises";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
@@ -11570,13 +11585,19 @@ function createServices({ root, ctx, fetchImpl = globalThis.fetch, openObsidian 
       return { pages };
     },
     "translation.get": async (input) => {
-      const { settings, target } = translationTarget(input);
-      return { translations: await documents.translations(input.docId, input.page, target, await model.cacheScope(settings, target)) };
+      const { settings, target } = translationTarget(input), scope = await model.cacheScope(settings, target);
+      return { translations: await documents.translations(input.docId, input.page, target, scope), engine: scope ? "local" : "online", cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope) };
     },
     "translation.page": async (input, options) => {
       if (input.force !== void 0 && typeof input.force !== "boolean") throw new ServiceError(400, "Invalid force option.");
-      const { settings, target } = translationTarget(input);
-      return { translations: await documents.translate(input.docId, input.page, input.blocks, async (blocks3, documentKind) => (await model.blocks(settings, { blocks: blocks3, documentKind, targetLanguage: target }, options)).translations, target, input.force === true, options?.signal, await model.cacheScope(settings, target)) };
+      const { settings, target } = translationTarget(input), scope = await model.cacheScope(settings, target);
+      let engine = scope ? "local" : "online";
+      const translations = await documents.translate(input.docId, input.page, input.blocks, async (blocks3, documentKind) => {
+        const out = await model.blocks(settings, { blocks: blocks3, documentKind, targetLanguage: target }, options);
+        engine = out.provider === "local" ? "local" : "online";
+        return out.translations;
+      }, target, input.force === true, options?.signal, scope);
+      return { translations, engine, cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope) };
     },
     "article.capture.save": (input) => database.saveArticleCapture(input, hostAttachments(ctx)),
     "article.capture.get": (input) => database.articleCapture(input),
@@ -11699,7 +11720,7 @@ var name = "paper-reader";
 var inject = ["connection"];
 var builtWeb = fileURLToPath5(new URL("../web/", import.meta.url));
 var publicDir = existsSync7(builtWeb) ? builtWeb : fileURLToPath5(new URL("../../public/", import.meta.url));
-var pdfDir = path17.dirname(fileURLToPath5(import.meta.resolve("pdfjs-dist/package.json")));
+var pdfDir = path18.dirname(fileURLToPath5(import.meta.resolve("pdfjs-dist/package.json")));
 var mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -11762,7 +11783,7 @@ async function boundedBody(request, limit) {
   return Buffer.concat(chunks, bytes);
 }
 function apply(ctx) {
-  const root = process.env.PAPER_READER_HOME || path17.join(process.env.DSH_HOME || path17.join(os.homedir(), ".dsh"), "paper-reader");
+  const root = process.env.PAPER_READER_HOME || path18.join(process.env.DSH_HOME || path18.join(os.homedir(), ".dsh"), "paper-reader");
   const store = new ReaderStore(root);
   const library = new Library(root, publicResource, (id) => store.deleteDocument(id));
   const models = {};
@@ -11818,17 +11839,17 @@ function apply(ctx) {
       }
     }
   });
-  const asset = (url, file) => route(url, ["GET", "HEAD"], createStaticAssetHandler(url, file, mimeTypes[path17.extname(file)] ?? "application/octet-stream"));
+  const asset = (url, file) => route(url, ["GET", "HEAD"], createStaticAssetHandler(url, file, mimeTypes[path18.extname(file)] ?? "application/octet-stream"));
   function assets(url, dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const file = path17.join(dir, entry.name);
+      const file = path18.join(dir, entry.name);
       if (entry.isDirectory()) assets(url + entry.name + "/", file);
-      else if (entry.isFile() && Object.hasOwn(mimeTypes, path17.extname(entry.name))) asset(url + entry.name, file);
+      else if (entry.isFile() && Object.hasOwn(mimeTypes, path18.extname(entry.name))) asset(url + entry.name, file);
     }
   }
   assets("app/", publicDir);
-  for (const file of ["pdf.mjs", "pdf.worker.mjs", "pdf.renderer.mjs"]) asset("vendor/" + file, path17.join(pdfDir, "build", file));
-  for (const dir of ["cmaps", "standard_fonts", "wasm", "iccs"]) assets("vendor/" + dir + "/", path17.join(pdfDir, dir));
+  for (const file of ["pdf.mjs", "pdf.worker.mjs", "pdf.renderer.mjs"]) asset("vendor/" + file, path18.join(pdfDir, "build", file));
+  for (const dir of ["cmaps", "standard_fonts", "wasm", "iccs"]) assets("vendor/" + dir + "/", path18.join(pdfDir, dir));
   route("pdf", ["GET", "HEAD"], async (req) => pdfBytesResponse(req, await library.bytes(new URL(req.url).searchParams.get("id"))));
   route("article-image", ["GET"], async (req) => {
     const params = new URL(req.url).searchParams;

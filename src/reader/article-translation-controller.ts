@@ -1,5 +1,5 @@
 import { targetsSimplifiedChinese } from '../shared/languages.js';
-import type { DocumentInfo, LocalTranslationDiagnostic, PageView, ReaderBlock, Settings } from '../shared/types.js';
+import type { DocumentInfo, LocalTranslationDiagnostic, PageView, ReaderBlock, Settings, TranslationEngine } from '../shared/types.js';
 import { unchangedArticleBlock } from './article-content.js';
 import { researchText } from './research/labels.js';
 import { isAbortError, mkBtn } from './research/paper-intake.js';
@@ -73,7 +73,7 @@ interface ArticleTranslationHost {
   doc: () => DocumentInfo; page: () => number; view: () => PageView | undefined;
   isPdf: () => boolean; isBilingual: () => boolean; settings: () => Settings;
   targetLanguage: () => string; targetLanguageLabel: () => string;
-  onApplied: (docId: string, page: number, translations: Record<string, string>) => void; openSettings: () => void;
+  onApplied: (docId: string, page: number, translations: Record<string, string>, meta?: { engine?: TranslationEngine; cachedPages?: number }) => void; openSettings: () => void;
   refreshSettings?: () => Promise<void>;
   translatePage?: (req: TranslateReq, signal: AbortSignal) => Promise<Record<string, string>>;
   measureViewport?: () => { top: number; bottom: number; positions: Map<string, BlockPosition> };
@@ -257,12 +257,16 @@ export class ArticleTranslationController {
         view.setPendingBlocks?.(new Set(batch.map(b => b.id)));
         run.ctrl = new AbortController(); run.reprioritizing = false; inFlight = batch.map(b => b.id);
         let translations: Record<string, string>;
+        let meta: { engine?: TranslationEngine; cachedPages?: number } | undefined;
         const req: TranslateReq = { docId: doc.id, page, targetLanguage: target, blocks: batch.map(({ id, text }) => ({ id, text })), ...(force ? { force: true } : {}) };
-        try { translations = this.host.translatePage ? await this.host.translatePage(req, run.ctrl.signal) : (await api('translation.page', req, false, run.ctrl.signal)).translations; }
+        try {
+          if (this.host.translatePage) translations = await this.host.translatePage(req, run.ctrl.signal);
+          else { const res = await api('translation.page', req, false, run.ctrl.signal); translations = res.translations; meta = res; }
+        }
         catch (error) { inFlight = []; if (run.reprioritizing && !run.paused && active()) continue; throw error; }
         inFlight = []; if (!active()) return;
         let added = 0; for (const b of batch) if (translations[b.id]?.trim()) { completed.add(b.id); added++; }
-        view.setTranslations?.(translations, force); this.host.onApplied(doc.id, page, translations);
+        view.setTranslations?.(translations, force); this.host.onApplied(doc.id, page, translations, meta);
         if (mode === 'viewport' || !added) break;
       }
       if (active()) {

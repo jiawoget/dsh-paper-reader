@@ -379,11 +379,24 @@ await withHost(async host => {
     await page.locator('#jumpForward').click(); await page.waitForURL(url => url.searchParams.get('page') === '6');
     await page.locator('#jumpBack').click(); await page.waitForURL(url => url.searchParams.get('page') === '7');
     await page.locator('#jumpForward').click(); await page.waitForURL(url => url.searchParams.get('page') === '6');
-    for (const extra of [otherRegion, [.08, .2, .4, .5] as Bounds, [.45, .2, .85, .5] as Bounds]) {
+    for (const extra of [otherRegion, [.08, .2, .4, .5] as Bounds]) {
       await drawCrop(page, extra); await actBtn('钉选').click();
       await page.locator('.pdf-capture-actions').waitFor({ state: 'hidden' });
     }
-    await page.locator('#toast').filter({ hasText: '3' }).waitFor();
+    assert.equal(await page.locator('.figure-pin-card').count(), 3);
+    const fourthRegion: Bounds = [.45, .2, .85, .5];
+    await drawCrop(page, fourthRegion); await actBtn('钉选').click();
+    const picker = page.locator('dialog.pin-replace-dialog');
+    await picker.waitFor({ state: 'visible' });
+    assert.equal(await picker.locator('.pin-replace-option').count(), 3);
+    await page.keyboard.press('Escape');
+    await picker.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.figure-pin-card').count(), 3);
+    await drawCrop(page, fourthRegion); await actBtn('钉选').click();
+    await picker.waitFor({ state: 'visible' });
+    await picker.locator('.pin-replace-option').nth(1).click();
+    await picker.waitFor({ state: 'hidden' });
+    await page.locator('#toast').filter({ hasText: '已替换' }).waitFor();
     assert.equal(await page.locator('.figure-pin-card').count(), 3);
 
     await drawCrop(page, firstRegion);

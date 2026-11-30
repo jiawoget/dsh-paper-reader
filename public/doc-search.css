@@ -19,6 +19,11 @@
 .doc-search-count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; padding-inline: 4px; }
 .doc-search-bar .icon-btn { min-width: 28px; min-height: 28px; height: 28px; flex-shrink: 0; }
 .doc-search-bar .icon-btn[aria-expanded="true"] { background: var(--lavender); color: var(--purple); }
+.doc-search-coverage {
+  padding: 4px 12px; border-top: 1px solid var(--line);
+  font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.doc-search-coverage[data-empty-partial="true"] { color: var(--warn); }
 .doc-search-results {
   overflow: auto; max-height: min(260px, 44dvh); border-top: 1px solid var(--line);
   padding: 4px 6px 6px; font-size: 12px; scrollbar-width: thin;

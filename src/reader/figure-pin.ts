@@ -1,14 +1,16 @@
 import { connectFloat, type FloatBounds, type FloatController } from './desk-gestures.js';
 import { screenshotFigureLabel } from './pdf/region-geometry.js';
+import { openPinReplacePicker } from './pin-replace-picker.js';
 import { el, icon, message, readerLabel as label, toast } from './ui.js';
 
 const MAX_PINS = 3;
 interface PinnedFigure { docId: string; page: number; anchor: string; image: string; label: string; isWeb?: boolean }
-interface PinEntry { key: string; card: HTMLElement; img: HTMLImageElement; float: FloatController; events: AbortController; expand(): void }
+interface PinEntry { key: string; caption: string; card: HTMLElement; img: HTMLImageElement; float: FloatController; events: AbortController; expand(): void }
 
 export class FigurePins {
   private readonly layer = el('div', 'figure-pin-layer');
   private readonly cards: PinEntry[] = [];
+  private closePicker?: () => void;
   private topZ = 1;
 
   constructor(private readonly workspace: HTMLElement, private readonly onJump: (docId: string, page: number, anchor: string) => Promise<void>) {
@@ -26,8 +28,20 @@ export class FigurePins {
       toast(label('Pinned figure updated.', '已更新钉选图表。'));
       return;
     }
-    const replaced = this.cards.length >= MAX_PINS;
-    if (replaced) this.remove(this.cards[0]);
+    if (this.cards.length >= MAX_PINS) {
+      this.closePicker?.();
+      this.closePicker = openPinReplacePicker(this.cards.map(item => ({ key: item.key, caption: item.caption, image: item.img.src })), chosenKey => {
+        this.closePicker = undefined;
+        const target = this.cards.find(item => item.key === chosenKey);
+        if (target) this.remove(target);
+        this.mount(input, key, target?.caption).card.querySelector<HTMLElement>('.figure-pin-head')?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    this.mount(input, key);
+  }
+
+  private mount(input: PinnedFigure, key: string, replacedCaption?: string): PinEntry {
     const events = new AbortController(), { signal } = events;
     const card = el('section', 'figure-pin-card');
     const figure = screenshotFigureLabel(input.label);
@@ -62,7 +76,7 @@ export class FigurePins {
     head.append(jump, zoomBtn, collapseBtn, closeBtn);
     card.append(head, body);
     const entry: PinEntry = {
-      key, card, img, events,
+      key, caption, card, img, events,
       expand: () => { if (collapsed) { collapsed = false; syncButtons(); } },
       float: connectFloat({ handle: head, panel: card, bounds: () => this.bounds(), onFocus: () => this.raise(entry), signal })
     };
@@ -74,12 +88,13 @@ export class FigurePins {
     this.cards.push(entry); this.layer.hidden = false; this.layer.append(card); this.raise(entry);
     const b = this.bounds(), offset = (this.cards.length - 1) * 24;
     entry.float.place(b.maxX - card.offsetWidth - offset, b.minY + offset);
-    toast(replaced
-      ? label('Maximum 3 pinned figures reached. Replaced the oldest card.', '最多可钉选 3 张图表，已替换最早的一张。')
+    toast(replacedCaption
+      ? label(`Replaced ${replacedCaption}.`, `已替换「${replacedCaption}」。`)
       : label('Pinned to floating card.', '已钉选为浮动参考卡。'));
+    return entry;
   }
 
-  clear(): void { while (this.cards.length) this.remove(this.cards[0]); }
+  clear(): void { this.closePicker?.(); this.closePicker = undefined; while (this.cards.length) this.remove(this.cards[0]); }
   private raise(entry: PinEntry): void { entry.card.style.zIndex = String(++this.topZ); }
   private remove(entry: PinEntry): void {
     entry.events.abort(); entry.card.remove();

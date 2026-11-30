@@ -28,6 +28,7 @@ import { deleteTopic, getDocPages, hasDocPages, listTopics, replaceDocPages, sav
 import { hostAttachments } from './region-image.js';
 import { inputObject, isObject, mergeSettings, readArxivFormat, readQuestionModel, readTargetLanguage, ServiceError, single, stringValue, type Input, type ServiceResults } from './service-types.js';
 import { captureWebImport, captureWebOpen } from './capture-receipt.js';
+import { cachedTranslationPages } from './translation-meta.js';
 import { ZoteroLibrary } from './zotero.js';
 import { Library } from './library.js';
 
@@ -274,11 +275,16 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
       }
       return { pages };
     },
-    'translation.get': async input => { const { settings, target } = translationTarget(input); return { translations: await documents.translations(input.docId, input.page, target, await model.cacheScope(settings, target)) }; },
+    'translation.get': async input => {
+      const { settings, target } = translationTarget(input), scope = await model.cacheScope(settings, target);
+      return { translations: await documents.translations(input.docId, input.page, target, scope), engine: scope ? 'local' : 'online', cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope) };
+    },
     'translation.page': async (input, options) => {
       if (input.force !== undefined && typeof input.force !== 'boolean') throw new ServiceError(400, 'Invalid force option.');
-      const { settings, target } = translationTarget(input);
-      return { translations: await documents.translate(input.docId, input.page, input.blocks, async (blocks, documentKind) => (await model.blocks(settings, { blocks, documentKind, targetLanguage: target }, options)).translations, target, input.force === true, options?.signal, await model.cacheScope(settings, target)) };
+      const { settings, target } = translationTarget(input), scope = await model.cacheScope(settings, target);
+      let engine: 'local' | 'online' = scope ? 'local' : 'online';
+      const translations = await documents.translate(input.docId, input.page, input.blocks, async (blocks, documentKind) => { const out = await model.blocks(settings, { blocks, documentKind, targetLanguage: target }, options); engine = out.provider === 'local' ? 'local' : 'online'; return out.translations; }, target, input.force === true, options?.signal, scope);
+      return { translations, engine, cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope) };
     },
     'article.capture.save': input => database.saveArticleCapture(input, hostAttachments(ctx)),
     'article.capture.get': input => database.articleCapture(input),
