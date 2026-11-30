@@ -427,6 +427,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   query.setAttribute('aria-label', label('Search Zotero', '搜索 Zotero'));
   const found = el('div'),
     editor = el('div');
+  const hint = (en: string, zh: string) => el('p', 'hint', label(en, zh));
+  let editorSeq = 0,
+    savePending: Promise<void> | undefined;
 
   async function restore(): Promise<void> {
     const oldKey = desktop ? null : localStorage.getItem(legacyKey);
@@ -440,13 +443,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     addItem.hidden = Boolean(item);
     if (!item) {
       summary.append(
-        el(
-          'p',
-          'hint',
-          label(
-            'Find an existing item or save this document to a collection.',
-            '查找已有条目，或将当前文档保存到 Zotero 分类。'
-          )
+        hint(
+          'Find an existing item or save this document to a collection.',
+          '查找已有条目，或将当前文档保存到 Zotero 分类。'
         )
       );
       return;
@@ -467,8 +466,12 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   }
 
   async function choose(item?: ZoteroItem): Promise<void> {
+    const seq = ++editorSeq;
+    // INVARIANT: Wait for any in-flight Zotero save so its editor cleanup cannot wipe a newly opened collection picker.
+    if (savePending) await savePending;
+    if (item && linkedZotero?.key === item.key) item = linkedZotero;
     const { collections } = await api('zotero.collections', {});
-    if (!editor.isConnected || app.doc.id !== doc.id) return;
+    if (seq !== editorSeq || !editor.isConnected || app.doc.id !== doc.id) return;
     const checked = new Set(item?.collections || []);
     editor.replaceChildren(
       el(
@@ -512,26 +515,18 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     }
     if (readOnly) {
       editor.append(
-        el(
-          'p',
-          'hint',
-          label(
-            'This connection can read and link items. Enable write access to change collections.',
-            '当前连接仅支持读取与关联。如需修改分类，请开启写入权限。'
-          )
+        hint(
+          'This connection can read and link items. Enable write access to change collections.',
+          '当前连接仅支持读取与关联。如需修改分类，请开启写入权限。'
         )
       );
       return;
     }
     if (!collections.length)
       editor.append(
-        el(
-          'p',
-          'hint',
-          label(
-            'Saving without a collection adds the item to your library.',
-            '不选择分类时，条目会直接保存到资料库根目录。'
-          )
+        hint(
+          'Saving without a collection adds the item to your library.',
+          '不选择分类时，条目会直接保存到资料库根目录。'
         )
       );
     const progress = el('p', 'hint');
@@ -540,26 +535,32 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       button(
         item ? label('Update Zotero item', '更新 Zotero 条目') : label('Save to Zotero', '保存到 Zotero'),
         async () => {
+          if (savePending) return;
           progress.textContent = desktop
             ? label('Saving… Check Zotero for an approval dialog.', '正在保存…请在 Zotero 中确认授权弹窗。')
             : label('Saving…', '正在保存…');
-          try {
-            await api('zotero.save', {
-              docId: doc.id,
-              key: item?.key,
-              title: currentTitle(),
-              url: doc.url,
-              doi: doc.doi,
-              collections: [...checked]
-            });
-            found.replaceChildren();
-            editor.replaceChildren();
-            await restore();
-            await test(false);
-            toast(label('Saved to your Zotero library.', '已保存到 Zotero 资料库。'));
-          } catch (error) {
-            progress.textContent = zoteroStatusText(message(error));
-          }
+          const task = (async () => {
+            try {
+              await api('zotero.save', {
+                docId: doc.id,
+                key: item?.key,
+                title: currentTitle(),
+                url: doc.url,
+                doi: doc.doi,
+                collections: [...checked]
+              });
+              found.replaceChildren();
+              editor.replaceChildren();
+              await restore();
+              await test(false);
+              toast(label('Saved to your Zotero library.', '已保存到 Zotero 资料库。'));
+            } catch (error) {
+              progress.textContent = zoteroStatusText(message(error));
+            } finally {
+              savePending = undefined;
+            }
+          })();
+          await (savePending = task);
         },
         'btn primary',
         'check'

@@ -21,7 +21,7 @@ import {
   settleStreamFailure
 } from './chat-stream.js';
 import { createPromptBar } from './chat-prompts.js';
-import { readQuestions, saveQuestions, type AnswerQuote, type MessageDraft } from './discussion-drafts.js';
+import { hydrateSavedDrafts, saveQuestions, type AnswerQuote, type MessageDraft } from './discussion-drafts.js';
 import { compactReader } from './reading-desk.js';
 import { settingsDialog } from './settings-dialog.js';
 import { questionConnected, questionModelButton } from './question-model.js';
@@ -333,6 +333,8 @@ export class SelectionChat {
     this.root.hidden = !open;
     this.action.setAttribute('aria-expanded', String(open));
     if (!open) return;
+    // INVARIANT: Hydrate synchronous sessionStorage drafts before the first render so reopening never flashes an empty composer while chat.history is in flight.
+    hydrateSavedDrafts(this.item.source.docId, this.thread, this.state, this.draftEdited);
     this.render();
     void this.restore().then(
       () => this.render(),
@@ -355,15 +357,7 @@ export class SelectionChat {
   private restore(): Promise<void> {
     return (this.state.restored ??= (async () => {
       const thread = this.thread;
-      if (!this.draftEdited && !this.state.pending && ![...this.state.drafts.values()].some(draft => draft.text)) {
-        const saved = readQuestions(this.item.source.docId, thread);
-        if (saved) {
-          for (const [key, draft] of saved.drafts) this.state.drafts.set(key, draft);
-          this.state.activeDraft = saved.drafts.some(([key]) => key === saved.active)
-            ? saved.active
-            : saved.drafts[0][0];
-        }
-      }
+      hydrateSavedDrafts(this.item.source.docId, thread, this.state, this.draftEdited);
       const { exchanges } = await api('chat.history', { docId: this.item.source.docId, thread });
       if (this.state.turns.length) return;
       for (const entry of exchanges) {

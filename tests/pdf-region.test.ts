@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pagePoint, regionAnchor, readRegion, regionBox } from '../src/reader/pdf/region-geometry.js';
 import * as geometry from '../src/reader/pdf/region-geometry.js';
+import { serializePageRender } from '../src/reader/pdf/raster.js';
 import { sampleAreas } from '../src/reader/pdf/sample.js';
 import { pngDataUrlToBlob, regionPngFilename } from '../src/reader/region-png.js';
 
@@ -68,4 +69,42 @@ test('pngDataUrlToBlob decodes valid PNG magic bytes and regionPngFilename sanit
   assert.equal(regionPngFilename('  /论文: A*B?  ', 0), '论文-A-B-p1-region.png');
   assert.equal(regionPngFilename('///', 3.8), 'paper-p3-region.png');
   assert.equal(regionPngFilename('test', Infinity), 'test-p1-region.png');
+});
+
+test('serializePageRender queues same-page renders serially and releases cleanly on abort', async () => {
+  const pageA = {};
+  const pageB = {};
+  const order: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  const aborted = new AbortController();
+
+  const first = serializePageRender(pageA, async () => {
+    order.push('a1-start');
+    await gate.promise;
+    order.push('a1-end');
+    return 'one';
+  });
+  const cancelled = serializePageRender(
+    pageA,
+    async () => {
+      order.push('cancelled-should-not-run');
+      return 'never';
+    },
+    aborted.signal
+  );
+  const second = serializePageRender(pageA, async () => {
+    order.push('a2');
+    return 'two';
+  });
+  const other = serializePageRender(pageB, async () => {
+    order.push('b1');
+    return 'other';
+  });
+
+  assert.equal(await other, 'other');
+  aborted.abort(new Error('cancelled'));
+  await assert.rejects(cancelled, /cancelled/);
+  gate.resolve();
+  assert.deepEqual(await Promise.all([first, second]), ['one', 'two']);
+  assert.deepEqual(order, ['a1-start', 'b1', 'a1-end', 'a2']);
 });

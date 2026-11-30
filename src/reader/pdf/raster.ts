@@ -3,6 +3,54 @@ import type { Box } from './model.js';
 import { element, paintArtwork } from './paper.js';
 import { regionCanvas, regionPng } from '../region-png.js';
 
+const MAX_CROP_CACHE = 32;
+const pageQueues = new WeakMap<object, Promise<void>>();
+const cropCache = new WeakMap<PDFPageProxy, Map<string, string>>();
+
+function cropCacheKey(area: Box): string {
+  return `${area.x}:${area.y}:${area.width}:${area.height}`;
+}
+
+function waitFor(task: Promise<unknown>, signal?: AbortSignal): Promise<void> {
+  if (!signal)
+    return task.then(
+      () => undefined,
+      () => undefined
+    );
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    const done = () => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void task.then(done, done);
+  });
+}
+
+// INVARIANT: Serialize PDFPageProxy.render() calls per page so full-page raster draws and region crops never race on shared pdf.js page state.
+export function serializePageRender<T>(page: object, run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const previous = pageQueues.get(page) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  pageQueues.set(
+    page,
+    previous.then(() => gate)
+  );
+  return (async () => {
+    try {
+      await waitFor(previous, signal);
+      signal?.throwIfAborted();
+      return await run();
+    } finally {
+      release();
+    }
+  })();
+}
+
 /** Render at the physical size of the larger visible page, including a cropped column. */
 export class PageRaster {
   original = this.canvas();
@@ -97,20 +145,32 @@ export class PageRaster {
     while (!this.signal.aborted) {
       const width = this.requestedWidth();
       if (this.original.width >= width && this.original.width <= width * 1.12) return;
-      const viewport = this.page.getViewport({ scale: width / this.pageWidth });
-      const next = this.canvas();
-      next.width = width;
-      next.height = Math.ceil(viewport.height);
-      this.drawing = this.page.render({ canvas: next, viewport, background: '#ffffff' });
-      await this.drawing.promise;
-      this.signal.throwIfAborted();
-      this.original.width = next.width;
-      this.original.height = next.height;
-      this.original.getContext('2d')?.drawImage(next, 0, 0);
-      this.artwork.width = next.width;
-      this.artwork.height = next.height;
-      paintArtwork(this.artwork, next, this.areas, this.pageWidth, this.pageHeight);
-      next.width = next.height = 1;
+      await serializePageRender(
+        this.page,
+        async () => {
+          const currentWidth = this.requestedWidth();
+          if (this.original.width >= currentWidth && this.original.width <= currentWidth * 1.12) return;
+          const viewport = this.page.getViewport({ scale: currentWidth / this.pageWidth });
+          const next = this.canvas();
+          next.width = currentWidth;
+          next.height = Math.ceil(viewport.height);
+          this.drawing = this.page.render({ canvas: next, viewport, background: '#ffffff' });
+          try {
+            await this.drawing.promise;
+          } finally {
+            this.drawing = undefined;
+          }
+          this.signal.throwIfAborted();
+          this.original.width = next.width;
+          this.original.height = next.height;
+          this.original.getContext('2d')?.drawImage(next, 0, 0);
+          this.artwork.width = next.width;
+          this.artwork.height = next.height;
+          paintArtwork(this.artwork, next, this.areas, this.pageWidth, this.pageHeight);
+          next.width = next.height = 1;
+        },
+        this.signal
+      );
     }
   }
 
@@ -139,21 +199,44 @@ export class PageRaster {
 
 export async function cropPdfPage(page: PDFPageProxy, area: Box, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted();
-  // Render only this rectangle at a readable resolution, including on a small phone.
-  const { canvas, scale } = regionCanvas(document, area.width, area.height);
-  const task = page.render({
-    canvas,
-    viewport: page.getViewport({ scale }),
-    transform: [1, 0, 0, 1, -area.x * scale, -area.y * scale],
-    background: '#ffffff'
-  });
-  const cancel = () => task.cancel();
-  signal?.addEventListener('abort', cancel, { once: true });
-  try {
-    await task.promise;
-    signal?.throwIfAborted();
-    return regionPng(canvas);
-  } finally {
-    signal?.removeEventListener('abort', cancel);
-  }
+  const key = cropCacheKey(area);
+  const hit = cropCache.get(page)?.get(key);
+  if (hit) return hit;
+  // WHY: pdf.js time-slicing yields under CPU load can shift subpixel AA by 1-5 levels on repeat renders of the same page region; memoize per PDFPageProxy.
+  return serializePageRender(
+    page,
+    async () => {
+      const cached = cropCache.get(page)?.get(key);
+      if (cached) return cached;
+      // WHY: Render only the cropped rectangle at readable resolution, including on small phones.
+      const { canvas, scale } = regionCanvas(document, area.width, area.height);
+      const task = page.render({
+        canvas,
+        viewport: page.getViewport({ scale }),
+        transform: [1, 0, 0, 1, -area.x * scale, -area.y * scale],
+        background: '#ffffff'
+      });
+      const cancel = () => task.cancel();
+      signal?.addEventListener('abort', cancel, { once: true });
+      try {
+        await task.promise;
+        signal?.throwIfAborted();
+        const png = regionPng(canvas);
+        let entries = cropCache.get(page);
+        if (!entries) {
+          entries = new Map();
+          cropCache.set(page, entries);
+        }
+        if (entries.size >= MAX_CROP_CACHE) {
+          const oldest = entries.keys().next().value;
+          if (oldest !== undefined) entries.delete(oldest);
+        }
+        entries.set(key, png);
+        return png;
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+      }
+    },
+    signal
+  );
 }

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JournalNote, SelectionHit } from '../src/shared/types.js';
 import { notesForSelection, selectionKey, type SelectionContext } from '../src/reader/selection-context.js';
 import { answerMarkdown } from '../src/reader/answer-markdown.js';
+import { hydrateSavedDrafts, saveQuestions, type MessageDraft } from '../src/reader/discussion-drafts.js';
 import * as discussion from '../src/reader/selection-context.js';
 
 const source = {
@@ -214,4 +215,59 @@ test('Chinese emphasis next to punctuation and display math embedded in prose re
   const rendered = answerMarkdown('**残差函数（residual function）**的定义：\\[ F(x)=H(x)-x \\]，其中 $$x$$ 是输入。');
   assert.match(rendered, /<strong>残差函数（residual function）<\/strong>/u);
   assert.equal((rendered.match(/class="katex-display"/gu) ?? []).length, 2);
+});
+
+test('hydrateSavedDrafts restores session drafts synchronously without clobbering user edits or pending sends', () => {
+  const store = new Map<string, string>();
+  const prevStorage = globalThis.sessionStorage;
+  const prevWindow = globalThis.window;
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      get length() {
+        return store.size;
+      }
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { dispatchEvent: () => true }
+  });
+  try {
+    const thread = 'selection-' + 'a'.repeat(64);
+    const ref = {
+      thread,
+      source: { ...source, selected: original, original, context: original, side: 'source' as const }
+    };
+    const savedDrafts = new Map<string, MessageDraft>([['paper', { text: '这个截图中块表的箭头指向什么？' }]]);
+    saveQuestions(ref, 'paper', savedDrafts);
+
+    const fresh = { drafts: new Map<string, MessageDraft>([['paper', { text: '' }]]), activeDraft: 'paper' };
+    assert.equal(hydrateSavedDrafts(source.docId, thread, fresh, false), true);
+    assert.equal(fresh.drafts.get('paper')?.text, '这个截图中块表的箭头指向什么？');
+    assert.equal(hydrateSavedDrafts(source.docId, thread, fresh, false), false);
+
+    const edited = { drafts: new Map<string, MessageDraft>([['paper', { text: '' }]]), activeDraft: 'paper' };
+    assert.equal(hydrateSavedDrafts(source.docId, thread, edited, true), false);
+    assert.equal(edited.drafts.get('paper')?.text, '');
+
+    const inFlight = {
+      drafts: new Map<string, MessageDraft>([['paper', { text: '' }]]),
+      activeDraft: 'paper',
+      pending: {}
+    };
+    assert.equal(hydrateSavedDrafts(source.docId, thread, inFlight, false), false);
+    assert.equal(inFlight.drafts.get('paper')?.text, '');
+  } finally {
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: prevStorage });
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+  }
 });
