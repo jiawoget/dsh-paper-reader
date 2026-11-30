@@ -10,7 +10,8 @@ import { htmlTree } from '../src/server/article-dom.js';
 import { Library } from '../src/server/library.js';
 import { publicAddress, publicResource } from '../src/server/public-resource.js';
 import { openWebArticle, parseWebArticle } from '../src/server/web-article.js';
-import { parseAcademicInput } from '../src/shared/academic-intake.js';
+import { classifyAcademicInput, parseAcademicInput } from '../src/shared/academic-intake.js';
+import { formatIntakeToast, intakeKindLabel, intakePreviewText, isSampleDocument } from '../src/reader/first-run.js';
 import { buildCitationMetadata, formatBibTeX, formatRIS } from '../src/shared/citation-export.js';
 import { extractArticle } from '../src/shared/web-article.js';
 
@@ -236,7 +237,9 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     ['/10.1000/gated', { type: 'text/html', body: '<meta name="citation_pdf_url" content="https://pub.example/gated.pdf"><article><p>Teaser.</p></article>' }],
     ['/gated.pdf', { status: 403, type: 'text/html', body: 'Paywall' }],
     ['/works/10.1000%2Fgated', { type: 'application/json', body: JSON.stringify({ message: { title: ['OA Fallback'], link: [{ 'content-type': 'application/pdf', URL: 'https://pub.example/oa.pdf' }] } }) }],
-    ['/oa.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\noa-pdf-bytes') }]
+    ['/oa.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\noa-pdf-bytes') }],
+    ['/10.1371/journal.pone.0000308', { type: 'text/html', body: '<meta name="citation_title" content="Open HTML Study"><article><h1>Open HTML Study</h1><p>Readable full text article body.</p></article>' }],
+    ['/works/10.1371%2Fjournal.pone.0000308', { type: 'application/json', body: JSON.stringify({ message: { title: ['Open HTML Study'] } }) }]
   ]);
   const server = createServer((req, res) => {
     const entry = routes.get(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
@@ -254,23 +257,61 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
   const library = new Library(root, readLocal);
   const htmlDefault = await openWebArticle(library, '2606.06523v3', readLocal);
   assert.equal(htmlDefault.doc.kind, 'web'); assert.equal(htmlDefault.arxivFallback, undefined);
+  assert.deepEqual(htmlDefault.intake, { inputKind: 'arxiv-id', preferred: 'html', acquired: 'html' });
   assert.equal(htmlDefault.doc.paperTitle, 'Lean4Agent: Formal Modeling'); assert.equal(htmlDefault.doc.authors, 'Doe, Jane');
   assert.equal(htmlDefault.doc.url, 'https://arxiv.org/html/2606.06523v3');
+  const absHtmlOpen = await openWebArticle(library, 'https://arxiv.org/abs/2606.06523v3', readLocal);
+  assert.deepEqual(absHtmlOpen.intake, { inputKind: 'arxiv-abs', preferred: 'html', acquired: 'html' });
   const htmlUrlOpen = await openWebArticle(library, 'https://arxiv.org/html/2606.06523v3', readLocal);
   assert.equal(htmlUrlOpen.doc.kind, 'web'); assert.equal(htmlUrlOpen.arxivFallback, undefined);
+  assert.deepEqual(htmlUrlOpen.intake, { inputKind: 'arxiv-html', preferred: 'html', acquired: 'html' });
   const explicitPdfUrl = await openWebArticle(library, 'https://arxiv.org/pdf/2606.06523v3.pdf', readLocal);
   assert.equal(explicitPdfUrl.doc.kind, 'pdf'); assert.equal(explicitPdfUrl.arxivFallback, undefined);
+  assert.deepEqual(explicitPdfUrl.intake, { inputKind: 'arxiv-pdf', preferred: 'pdf', acquired: 'pdf' });
   const explicitPdfOpt = await openWebArticle(library, '2606.06523v3', readLocal, { arxivFormat: 'pdf' });
   assert.equal(explicitPdfOpt.doc.kind, 'pdf'); assert.equal(explicitPdfOpt.arxivFallback, undefined);
+  assert.deepEqual(explicitPdfOpt.intake, { inputKind: 'arxiv-id', preferred: 'pdf', acquired: 'pdf' });
   const stubFallback = await openWebArticle(library, '2401.00003', readLocal);
   assert.equal(stubFallback.doc.kind, 'pdf'); assert.equal(stubFallback.arxivFallback, 'html-to-pdf');
-  const arxivRes = await openWebArticle(library, '2309.06180v1', readLocal), absFallback = (await openWebArticle(library, '2401.00002', readLocal)).doc;
+  assert.deepEqual(stubFallback.intake, { inputKind: 'arxiv-id', preferred: 'html', acquired: 'pdf', fallback: 'arxiv-html-unavailable' });
+  const absUrlFallback = await openWebArticle(library, 'https://arxiv.org/abs/2401.00003', readLocal);
+  assert.deepEqual(absUrlFallback.intake, { inputKind: 'arxiv-abs', preferred: 'html', acquired: 'pdf', fallback: 'arxiv-html-unavailable' });
+  const arxivRes = await openWebArticle(library, '2309.06180v1', readLocal), absFallback = await openWebArticle(library, '2401.00002', readLocal);
   assert.equal(arxivRes.doc.kind, 'pdf'); assert.equal(arxivRes.arxivFallback, 'html-to-pdf');
   assert.equal(arxivRes.doc.paperTitle, 'PagedAttention'); assert.equal(arxivRes.doc.venue, undefined); assert.equal(arxivRes.doc.url, 'https://arxiv.org/abs/2309.06180v1');
-  assert.equal(absFallback.kind, 'web'); assert.equal(absFallback.paperTitle, 'Fallback Abs');
-  const doiPdf = (await openWebArticle(library, '10.1000/pdf-land', readLocal)).doc, crFallback = (await openWebArticle(library, '10.1000/paywall', readLocal)).doc;
+  assert.equal(absFallback.doc.kind, 'web'); assert.equal(absFallback.doc.paperTitle, 'Fallback Abs');
+  assert.deepEqual(absFallback.intake, { inputKind: 'arxiv-id', preferred: 'html', acquired: 'html', fallback: 'arxiv-abs-fallback' });
+  const doiPdfOpen = await openWebArticle(library, '10.1000/pdf-land', readLocal), doiPdf = doiPdfOpen.doc, crFallback = (await openWebArticle(library, '10.1000/paywall', readLocal)).doc;
   assert.equal(doiPdf.kind, 'pdf'); assert.equal(doiPdf.paperTitle, 'Landing Title'); assert.equal(doiPdf.authors, 'Ada, Lovelace'); assert.equal(doiPdf.doi, '10.1000/pdf-land'); assert.equal(doiPdf.year, '2024');
+  assert.deepEqual(doiPdfOpen.intake, { inputKind: 'doi', preferred: 'pdf', acquired: 'pdf' });
+  const doiHtmlOpen = await openWebArticle(library, '10.1371/journal.pone.0000308', readLocal);
+  assert.equal(doiHtmlOpen.doc.kind, 'web');
+  assert.deepEqual(doiHtmlOpen.intake, { inputKind: 'doi', preferred: 'pdf', acquired: 'html', fallback: 'doi-pdf-unavailable' });
   assert.equal(crFallback.kind, 'pdf'); assert.equal(crFallback.paperTitle, 'Open Crossref PDF');
   assert.equal((await openWebArticle(library, '2309.06182', readLocal)).doc.kind, 'pdf'); assert.equal((await openWebArticle(library, '10.1000/non-html', readLocal)).doc.kind, 'pdf');
   const oaDoc = (await openWebArticle(library, '10.1000/gated', readLocal)).doc; assert.equal(oaDoc.kind, 'pdf'); assert.equal(oaDoc.paperTitle, 'OA Fallback');
+});
+
+test('classifyAcademicInput, first-run sample detection, and bilingual intake feedback cover all four paths', () => {
+  assert.equal(classifyAcademicInput('2205.14135'), 'arxiv-id');
+  assert.equal(classifyAcademicInput('https://arxiv.org/abs/1706.03762'), 'arxiv-abs');
+  assert.equal(classifyAcademicInput('https://arxiv.org/pdf/2205.14135'), 'arxiv-pdf');
+  assert.equal(classifyAcademicInput('10.1371/journal.pone.0000308'), 'doi');
+  assert.equal(classifyAcademicInput('https://example.org/paper.pdf'), 'pdf-url');
+  assert.equal(classifyAcademicInput('https://example.org/article'), 'web-url');
+  assert.equal(classifyAcademicInput('plain words'), null);
+  assert.equal(isSampleDocument({ id: 'pagedattention' }), true);
+  assert.equal(isSampleDocument({ id: 'pdf-abc' }), false);
+  assert.equal(isSampleDocument(null), false);
+  assert.equal(intakeKindLabel('arxiv-id', false), 'arXiv ID');
+  assert.equal(intakeKindLabel('arxiv-abs', true), 'arXiv 摘要页');
+  assert.equal(intakeKindLabel('arxiv-pdf', false), 'Direct PDF');
+  assert.equal(intakePreviewText('arxiv-id', 'html', false), 'HTML · PDF fallback');
+  assert.equal(intakePreviewText('arxiv-pdf', 'pdf', true), 'PDF');
+  assert.equal(intakePreviewText('doi', undefined, false), 'PDF · HTML fallback');
+  assert.equal(formatIntakeToast({ inputKind: 'arxiv-id', preferred: 'html', acquired: 'pdf', fallback: 'arxiv-html-unavailable' }, false), 'arXiv ID · HTML unavailable → PDF');
+  assert.equal(formatIntakeToast({ inputKind: 'arxiv-abs', preferred: 'html', acquired: 'html' }, true), 'arXiv 摘要页 · 已导入 HTML');
+  assert.equal(formatIntakeToast({ inputKind: 'arxiv-pdf', preferred: 'pdf', acquired: 'pdf' }, false), 'Direct PDF · Imported PDF');
+  assert.equal(formatIntakeToast({ inputKind: 'doi', preferred: 'pdf', acquired: 'html', fallback: 'doi-pdf-unavailable' }, true), 'DOI · PDF 不可用 → 已回退 HTML');
+  assert.equal(formatIntakeToast({ inputKind: 'web-url', acquired: 'html' }, false), '');
 });

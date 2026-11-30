@@ -251,6 +251,53 @@ async function batchAndDrop(page: Page, files: Awaited<ReturnType<typeof fixture
   assert.equal(posts, 3);
 }
 
+async function firstRunAndIntake(page: Page, files: Awaited<ReturnType<typeof fixtureFiles>>, origin: string) {
+  await page.goto(origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6');
+  await loaded(page);
+  const banner = page.locator('#sampleBanner');
+  await banner.waitFor({ state: 'visible' });
+  assert.equal(await banner.locator('.sample-badge').innerText(), 'Sample');
+  const choosing = page.waitForEvent('filechooser');
+  await banner.getByRole('button', { name: 'Open my PDF', exact: true }).click();
+  await (await choosing).setFiles({ name: 'Direct.pdf', mimeType: 'application/pdf', buffer: files.first });
+  await banner.waitFor({ state: 'hidden' }); await loaded(page);
+  const directDocId = new URL(page.url()).searchParams.get('doc')!;
+  assert.notEqual(directDocId, 'pagedattention');
+  await openLibrary(page);
+  await page.locator('#dialog .doc-row').filter({ hasText: 'PagedAttention.pdf' }).click();
+  await loaded(page); await banner.waitFor({ state: 'visible' });
+  await openLibrary(page);
+  await page.getByRole('button', { name: 'Open web page', exact: true }).click();
+  const input = page.locator('#library-url'), preview = page.locator('.library-intake-preview');
+  for (const [value, kind, chip, hint, pressed] of [
+    ['2205.14135', 'arxiv-id', 'arXiv ID', 'HTML · PDF fallback', 'html'],
+    ['https://arxiv.org/abs/1706.03762', 'arxiv-abs', 'arXiv abstract', 'HTML · PDF fallback', 'html'],
+    ['https://arxiv.org/pdf/2205.14135', 'arxiv-pdf', 'Direct PDF', 'PDF', 'pdf'],
+    ['10.1371/journal.pone.0000308', 'doi', 'DOI', 'PDF · HTML fallback', '']
+  ] as const) {
+    await input.fill(value); await preview.waitFor({ state: 'visible' });
+    assert.equal(await preview.getAttribute('data-intake-kind'), kind);
+    assert.equal(await preview.locator('.intake-kind-chip').innerText(), chip);
+    assert.equal(await preview.locator('.intake-carrier-hint').innerText(), hint);
+    assert.equal(await page.locator('.library-arxiv-fmt').isVisible(), Boolean(pressed));
+    if (pressed) assert.equal(await page.locator(`.library-arxiv-fmt .arxiv-fmt-btn[data-format="${pressed}"]`).getAttribute('aria-pressed'), 'true');
+  }
+  await page.route('**/api/paper-reader/action', async route => {
+    if ((route.request().postDataJSON() as { op?: string }).op !== 'web.open') { await route.fallback(); return; }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      doc: { id: directDocId, kind: 'pdf', title: 'Direct.pdf', defaultPage: 1 },
+      intake: { inputKind: 'arxiv-id', preferred: 'html', acquired: 'pdf', fallback: 'arxiv-html-unavailable' }
+    }) });
+  });
+  try {
+    await input.fill('2205.14135'); await page.locator('#library-url-form button[type="submit"]').click();
+    await loaded(page);
+    await page.locator('#toast').filter({ hasText: 'arXiv ID · HTML unavailable → PDF' }).waitFor();
+    await banner.waitFor({ state: 'hidden' });
+  } finally { await page.unroute('**/api/paper-reader/action'); }
+  console.log('PASS M01/M02 - sample badge + Open my PDF direct picker toggled cleanly and all 4 identifier intake paths surfaced carrier/fallback feedback.');
+}
+
 await withHost(async host => {
   const browser = await chromium.launch({executablePath:host.executable});
   try {
@@ -270,6 +317,7 @@ await withHost(async host => {
       await scanPage(page, files.raster, model);
       await vocabulary(page);
       await batchAndDrop(page, files);
+      await firstRunAndIntake(page, files, host.origin);
     } finally { await model.close(); }
   } finally { await browser.close(); }
 });

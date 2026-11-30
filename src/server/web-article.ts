@@ -1,5 +1,5 @@
 import { parse } from 'parse5';
-import { parseAcademicInput } from '../shared/academic-intake.js';
+import { classifyAcademicInput, parseAcademicInput } from '../shared/academic-intake.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import { articleUrl, extractArticle } from '../shared/web-article.js';
 import type { OpenDocument } from '../shared/types.js';
@@ -17,11 +17,15 @@ export function parseWebArticle(html: string, url = '', fallbackTitle = '') {
 export async function openWebArticle(library: Library, raw: unknown, readResource: ResourceReader = publicResource, options?: AcademicIntakeOptions): Promise<OpenDocument> {
   const book = openStaxLocation(raw);
   if (book) return library.openBook(book);
-  const target = parseAcademicInput(raw);
-  if (target && target.kind !== 'url') return resolveAcademicIntake(library, target, readResource, parseWebArticle, options);
+  const target = parseAcademicInput(raw), inputKind = classifyAcademicInput(raw);
+  if (target && target.kind !== 'url') return resolveAcademicIntake(library, target, readResource, parseWebArticle, { ...options, ...(inputKind ? { inputKind } : {}) });
   const rawHash = typeof raw === 'string' ? articleUrl(raw)?.hash ?? '' : '';
   const { url, bytes, type, charset } = await readResource(target ? target.url : raw, 'document');
-  if (isPdfBytes(bytes)) return { doc: await library.importPdf(pdfFilename(url), bytes, url.href) };
+  if (isPdfBytes(bytes)) return {
+    doc: await library.importPdf(pdfFilename(url), bytes, url.href),
+    intake: { inputKind: inputKind ?? 'pdf-url', ...(inputKind === 'pdf-url' ? { preferred: 'pdf' as const } : {}), acquired: 'pdf' }
+  };
   const parsed = parseWebArticle(decodeHtml(bytes, type, charset), url.href);
-  return library.importWebDocument(rawHash ? { ...parsed, url: url.href + rawHash } : parsed);
+  const opened = await library.importWebDocument(rawHash ? { ...parsed, url: url.href + rawHash } : parsed);
+  return { ...opened, intake: { inputKind: inputKind ?? 'web-url', ...(inputKind === 'pdf-url' ? { preferred: 'pdf' as const } : {}), acquired: 'html' } };
 }

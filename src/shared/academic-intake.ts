@@ -1,6 +1,16 @@
 import { extractArxivId } from './citation-export.js';
 import type { ArxivFormat } from './types.js';
 
+export type IntakeInputKind = 'arxiv-id' | 'arxiv-abs' | 'arxiv-html' | 'arxiv-pdf' | 'doi' | 'pdf-url' | 'web-url';
+export type IntakeCarrier = 'html' | 'pdf';
+export type IntakeFallbackReason = 'arxiv-html-unavailable' | 'arxiv-pdf-unavailable' | 'arxiv-abs-fallback' | 'doi-pdf-unavailable';
+export interface IntakeMetadata {
+  inputKind: IntakeInputKind;
+  preferred?: IntakeCarrier;
+  acquired: IntakeCarrier;
+  fallback?: IntakeFallbackReason;
+}
+
 export type AcademicTarget =
   | { kind: 'arxiv'; id: string; versionedId: string; htmlUrl: string; absUrl: string; pdfUrl: string; explicitFormat?: ArxivFormat }
   | { kind: 'doi'; doi: string; url: string }
@@ -48,4 +58,22 @@ export function parseAcademicInput(raw: unknown): AcademicTarget | null {
   }
   const id = extractArxivId(text);
   return id ? arxiv(id, id + ver(text)) : doiTarget(text.replace(/^doi:\s*/i, '').trim());
+}
+
+export function classifyAcademicInput(raw: unknown): IntakeInputKind | null {
+  const target = parseAcademicInput(raw);
+  if (!target) return null;
+  if (target.kind === 'doi') return 'doi';
+  if (target.kind === 'url') return /\.pdf$/i.test(new URL(target.url).pathname) ? 'pdf-url' : 'web-url';
+  const text = String(raw).trim();
+  if (/^https?:\/\//i.test(text)) {
+    const url = URL.parse(text);
+    if (url && /(?:^|\.)arxiv\.org$/i.test(url.hostname)) {
+      const seg = ARXIV_URL_RE.exec(url.pathname)?.[1]?.toLowerCase();
+      if (seg === 'abs') return 'arxiv-abs';
+      if (seg === 'pdf') return 'arxiv-pdf';
+      if (seg === 'html') return 'arxiv-html';
+    }
+  }
+  return 'arxiv-id';
 }

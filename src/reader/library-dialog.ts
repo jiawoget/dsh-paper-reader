@@ -1,7 +1,8 @@
-import { parseAcademicInput } from '../shared/academic-intake.js';
+import { classifyAcademicInput, parseAcademicInput } from '../shared/academic-intake.js';
 import type { BulkRefFormat } from '../shared/citation-bulk.js';
 import type { OpenDocument } from '../shared/types.js';
 import { openStaxLocation } from '../shared/openstax.js';
+import { formatIntakeToast, intakeKindLabel, intakePreviewText } from './first-run.js';
 import { renderDeviceLibrary } from './library-triage.js';
 import { bindPdfDropTarget, IMPORT_FILE_ACCEPT } from './pdf-import.js';
 import { researchIcon } from './research/icons.js';
@@ -68,13 +69,17 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   const urlRow = el('div', 'library-url-row');
   urlRow.append(address, submit);
   let arxivManual = false;
+  const intakeRow = el('div', 'library-intake-preview');
+  intakeRow.hidden = true;
+  const intakeKindChip = el('span', 'intake-kind-chip'), intakeCarrierHint = el('span', 'intake-carrier-hint');
+  intakeRow.append(intakeKindChip, intakeCarrierHint);
   const arxivFmtRow = el('div', 'library-arxiv-fmt');
   arxivFmtRow.hidden = true;
-  const arxivFmtToggle = createArxivFormatToggle(app.state.settings.arxivFormat ?? 'html', () => { arxivManual = true; });
+  const arxivFmtToggle = createArxivFormatToggle(app.state.settings.arxivFormat ?? 'html', () => { arxivManual = true; syncArxivRow(); });
   arxivFmtRow.append(el('span', 'library-arxiv-lbl', researchText.arxivFormat()), arxivFmtToggle.root);
   const urlStatus = el('div', 'library-status');
   urlStatus.setAttribute('role', 'status');
-  form.append(field, urlRow, arxivFmtRow, urlStatus);
+  form.append(field, urlRow, intakeRow, arxivFmtRow, urlStatus);
   const openWeb = button(t('Open web page', '打开网页'), () => {
     form.hidden = !form.hidden;
     openWeb.setAttribute('aria-expanded', String(!form.hidden));
@@ -94,10 +99,20 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     }
     const version = ++openRequest;
     submit.disabled = true;
-    urlStatus.textContent = openStaxLocation(raw) ? t('Opening book…','正在打开书籍…') : parsed.kind !== 'url' ? t('Importing paper…', '正在导入论文…') : t('Opening web page…', '正在打开网页…');
+    const inputKind = openStaxLocation(raw) ? null : classifyAcademicInput(raw);
+    const pref = parsed.kind === 'arxiv' ? arxivFmtToggle.value() : undefined;
+    urlStatus.textContent = openStaxLocation(raw)
+      ? t('Opening book…','正在打开书籍…')
+      : inputKind && inputKind !== 'web-url'
+        ? t(`Importing ${intakeKindLabel(inputKind)} (${intakePreviewText(inputKind, pref)})…`, `正在导入 ${intakeKindLabel(inputKind)}（${intakePreviewText(inputKind, pref)}）…`)
+        : t('Opening web page…', '正在打开网页…');
     try {
       const opened = await api('web.open', { url: raw, ...(parsed.kind === 'arxiv' ? { arxivFormat: arxivFmtToggle.value() } : {}) });
-      if (version === openRequest && !form.hidden) await read(opened);
+      if (version === openRequest && !form.hidden) {
+        const notice = formatIntakeToast(opened.intake);
+        if (notice) urlStatus.textContent = notice;
+        await read(opened);
+      }
     } catch (error) {
       if (version !== openRequest || !active()) return;
       const fallback = safeWeb(parsed.kind === 'arxiv' ? parsed.absUrl : parsed.url);
@@ -105,12 +120,19 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     } finally { if (version === openRequest) submit.disabled = false; }
   });
   function syncArxivRow() {
-    const raw = address.value.trim(), parsed = parseAcademicInput(raw);
+    const raw = address.value.trim(), parsed = parseAcademicInput(raw), kind = openStaxLocation(raw) ? null : classifyAcademicInput(raw);
     submit.textContent = openStaxLocation(raw) ? t('Open book', '打开书籍') : parsed && parsed.kind !== 'url' ? t('Import paper', '导入论文') : t('Read article', '阅读文章');
     const isArxiv = parsed?.kind === 'arxiv';
     arxivFmtRow.hidden = !isArxiv;
     if (!isArxiv) arxivManual = false;
     else if (!arxivManual) arxivFmtToggle.set(parsed.explicitFormat ?? app.state.settings.arxivFormat ?? 'html');
+    const showIntake = Boolean(kind && kind !== 'web-url');
+    intakeRow.hidden = !showIntake;
+    if (showIntake && kind) {
+      intakeRow.dataset.intakeKind = kind;
+      intakeKindChip.textContent = intakeKindLabel(kind);
+      intakeCarrierHint.textContent = intakePreviewText(kind, isArxiv ? arxivFmtToggle.value() : undefined);
+    } else delete intakeRow.dataset.intakeKind;
   }
   function clearRequest() { ++openRequest; submit.disabled = false; urlStatus.replaceChildren(); }
   address.addEventListener('input', () => { clearRequest(); syncArxivRow(); });

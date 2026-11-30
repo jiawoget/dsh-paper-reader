@@ -22,6 +22,7 @@ import type {
   CitationReport, CitationSummary, CitationSummaryInput
 } from './citation-stance-types.js';
 import type { DocResource, DocResourceKind, DocResourcesDiscoverResult, DocResourcesListResult } from './doc-resources.js';
+import type { IntakeMetadata } from './academic-intake.js';
 import type { EvidenceScope } from './chat-grounding.js';
 
 export type ReadingSide = 'source' | 'translation';
@@ -97,7 +98,7 @@ export interface SaveGraphPaperResult {
   doc: DocumentInfo; upgraded?: boolean; mode: 'abstract' | 'oa-pdf' | 'oa-html';
   arxivFallback?: 'html-to-pdf'; fallback?: 'abstract_only'; attachPdfSuggested?: boolean;
 }
-export interface OpenDocument { doc: DocumentInfo; page?: number; anchor?: string; arxivFallback?: 'html-to-pdf' }
+export interface OpenDocument { doc: DocumentInfo; page?: number; anchor?: string; arxivFallback?: 'html-to-pdf'; intake?: IntakeMetadata }
 
 export interface SelectionHit {
   id: string;

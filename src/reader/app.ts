@@ -14,6 +14,7 @@ import { renderArticle } from './article-view.js';
 import { ArticleTranslationController, canTranslateDocument } from './article-translation-controller.js';
 import { abstractOnlyLabel, attachPdfToAbstract, renderAbstractView } from './abstract-view.js';
 import { initReaderChrome, openLibraryLabel } from './reader-chrome.js';
+import { formatIntakeToast, mountFirstRunBanner } from './first-run.js';
 import { installCitationPreviews } from './citation-preview.js';
 import type { PdfDocument, PdfPageView } from './pdf-view.js';
 import { bundledPdfUrl, loadPdfView } from './pdf-loader.js';
@@ -143,6 +144,7 @@ class Reader implements ReaderPort {
     focusAfterCollapse: () => (byId('workspaceSwitch').querySelector<HTMLElement>('.rw-sw-research') ?? byId('library')).focus({ preventScroll: true })
   });
   private menuPin!: HTMLButtonElement; private menuRead!: HTMLButtonElement;
+  private firstRun?: ReturnType<typeof mountFirstRunBanner>;
 
   async start():Promise<void>{
     installCitationPreviews(() => this.pdf, { jumpToPage: page => this.navigate(this.doc.id, page), openDocument: opened => this.openDocument(opened) });
@@ -371,7 +373,8 @@ class Reader implements ReaderPort {
     localStorage.setItem('reader.page.'+this.doc.id,String(this.page));
   }
   openDocument(opened: OpenDocument): Promise<void> {
-    if (opened.arxivFallback === 'html-to-pdf') toast(researchText.arxivHtmlFallback());
+    const notice = formatIntakeToast(opened.intake) || (opened.arxivFallback === 'html-to-pdf' ? researchText.arxivHtmlFallback() : '');
+    if (notice) toast(notice);
     return this.navigate(opened.doc.id,opened.page,opened.anchor,'',undefined,undefined,{opened:opened.doc});
   }
   async navigate(id:string,page?:number,anchor='',quote='',target?:TranslatedLocator,range?:SavedSelectionRange,
@@ -473,6 +476,7 @@ class Reader implements ReaderPort {
     const translations=pdf ? {} : (await api('translation.get',{docId:doc.id,page,targetLanguage})).translations;
     if(version!==this.epoch)return;
     document.title=doc.title+' · Paper Reader';byId('docTitle').textContent=doc.title;
+    this.firstRun?.sync(doc);
     const section=doc.book?.sections[page-1];
     const compactAuthors=formatCompactAuthors(doc.authors,doc.authorList), fullAuthors=formatFullAuthors(doc.authors,doc.authorList);
     byId('docMeta').textContent=section ? section.title : compactAuthors ? [compactAuthors,doc.venue].filter(Boolean).join(' · ') : doc.kind==='web' && doc.url ? new URL(doc.url).hostname : '';
@@ -805,6 +809,7 @@ class Reader implements ReaderPort {
       onOpenLibrary: () => libraryDialog(this),
       onCloseMenu: () => this.closeMenu()
     });
+    this.firstRun = mountFirstRunBanner(async files => { await this.importFiles(files, text => toast(text)); });
     const toggleReadText=()=>{
       this.cancelCapture(false);
       this.cancelPin();this.marks.closePageEditor();
