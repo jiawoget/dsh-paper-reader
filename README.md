@@ -191,6 +191,7 @@ Source code, build scripts, and tests use strict TypeScript (`Node.js >=24.9`). 
 
 ```sh
 npm ci
+npm run format:check
 npm run typecheck
 npm run build
 npm run check
@@ -202,6 +203,7 @@ npm run test:e2e
 npx tsx scripts/verify-research-ground-truth.ts
 ```
 
+- `npm run format` / `npm run format:check` formats and verifies TypeScript files under `src/`, `tests/`, and `scripts/` with Prettier (`printWidth: 120`).
 - `npm run build` runs `npm run typecheck` and bundles all server, web, client, and extension targets into `dist/`. `npm run dev` watches source and asset files.
 - `npm run check` runs `scripts/check-hygiene.ts` to verify file-size ceilings and ratchets, stylesheet line length and selector overlap, dead exports, and cross-file duplication.
 - `npm run check:ux-smoke` runs deterministic desktop (`1024–1440px`) and mobile (`390×844`) Light/Dark geometry, touch-target, and overflow checks.

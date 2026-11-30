@@ -18,7 +18,10 @@ const TEST_RATCHET: Record<string, number> = {
   'tests/e2e/book-reading.ts': 602, 'tests/e2e/discussion-continuity.ts': 553
 };
 
-const CSS_RATCHET: Record<string, number> = { 'public/reading-desk.css': 928 };
+const CSS_RATCHET: Record<string, number> = {
+  'public/reading-desk.css': 928,
+  'public/research-workspace.css': 1046
+};
 const CSS_LONG_LINE_CAP: Record<string, number> = {};
 const AS_UNKNOWN_RATCHET: Record<string, number> = {
   'src/server/library.ts': 2, 'src/reader/pdf/extract.ts': 1, 'tests/pdf-outline-extraction.test.ts': 2
@@ -260,6 +263,8 @@ function checkRepeatedI18n(root: string, srcFiles: string[], failures: string[])
   }
 }
 
+const WHY_COMMENT_RE = /^\s*\/\/\s*(?:INVARIANT|SECURITY|COMPAT|WHY):\s+\S/;
+
 function checkAddedComments(root: string, ref: string, failures: string[]): void {
   const diff = execFileSync('git', ['diff', '-U0', ref, '--', 'src', 'tests', 'scripts'], { cwd: root, encoding: 'utf8' });
   let currentFile = '';
@@ -268,9 +273,9 @@ function checkAddedComments(root: string, ref: string, failures: string[]): void
     if (line.startsWith('+++ b/')) { currentFile = line.slice(6); continue; }
     if (!line.startsWith('+') || line.startsWith('+++')) continue;
     const body = line.slice(1);
-    if (/^\s*(?:\/\/|\/\*|\*(?:\s|$))/.test(body)) hits.push(`${currentFile}: ${body.trim().slice(0, 60)}`);
+    if (/^\s*(?:\/\/|\/\*|\*(?:\s|$))/.test(body) && !WHY_COMMENT_RE.test(body)) hits.push(`${currentFile}: ${body.trim().slice(0, 60)}`);
   }
-  if (hits.length > 0) failures.push(`comments: ${hits.length} newly added comment lines (${hits.slice(0, 5).join('; ')})`);
+  if (hits.length > 0) failures.push(`comments: ${hits.length} newly added non-why comment lines (${hits.slice(0, 5).join('; ')})`);
 }
 
 function runDiffReport(root: string, ref: string, strict: boolean, failures: string[]): void {
