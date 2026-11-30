@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { computeCitationCoverage, formatCitationCoverageNote, formatCitationCoverageSummary, formatStanceCount } from '../src/shared/citation-coverage.js';
+import type { CitationStatement } from '../src/shared/citation-stance-types.js';
 import { buildSciteUrl, classifyCitationContexts, scanLocalBackCitations } from '../src/server/citation-stance.js';
 import { Library } from '../src/server/library.js';
 import { ReaderModel } from '../src/server/reader-model.js';
@@ -115,4 +117,82 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
   assert.equal(Number((roDb.prepare('SELECT COUNT(*) AS n FROM citation_stances WHERE citing_doc_id=?').get(docB.id) as { n: number }).n), 0);
   await act('library.delete', { id: docA.id });
   assert.equal(Number((roDb.prepare('SELECT COUNT(*) AS n FROM citation_stances WHERE doc_id=? OR citing_doc_id=?').get(docA.id, docA.id) as { n: number }).n), 0);
+});
+
+test('citation coverage distinguishes unclassified pending, partial after manual override, complete zero, and 3 distinct causes', async t => {
+  const mkRow = (idx: number, paperIdx: number, stance: CitationStatement['stance'], context: string): CitationStatement => ({
+    targetKey: 'doi:10.1000/m39-target', direction: 'cited_by', citingKey: `s2:p${paperIdx}${idx === paperIdx ? '' : `#${idx}`}`,
+    source: 's2', citingTitle: `Citing Paper ${paperIdx}`, citingAuthors: ['Alice Kim'], citingYear: 2025,
+    citingDoi: `10.1000/citing-${paperIdx}`, section: 'Results', context, stance, rationale: '',
+    isInfluential: false, isSelfCitation: false, manualOverride: false, updatedAt: '2026-01-01T00:00:00Z'
+  });
+
+  const make25 = (stanceOf: (i: number) => CitationStatement['stance'], ctxOf: (i: number) => string): CitationStatement[] =>
+    Array.from({ length: 25 }, (_, i) => mkRow(i, i < 19 ? i : i - 19, stanceOf(i), ctxOf(i)));
+
+  const unclass25 = make25(() => 'unclassified', i => i < 15 ? `Readable citation snippet ${i} discussing the benchmark method.` : '');
+  const covUnclass = computeCitationCoverage(unclass25, { offline: false, fromCache: false });
+  assert.deepEqual(covUnclass, {
+    citingPapers: 19, totalStatements: 25, readableContexts: 15, missingContexts: 10,
+    classifiedCount: 0, unclassifiedCount: 25, coverageState: 'unclassified', scope: 'external_and_local'
+  });
+  assert.equal(formatCitationCoverageSummary(covUnclass, false), '19 citing papers · 25 statements · 0/25 classified');
+  assert.equal(formatCitationCoverageSummary(covUnclass, true), '19 篇施引论文 · 25 条记录 · 已分类 0/25');
+  assert.deepEqual(formatStanceCount('supporting', 0, covUnclass, false), { text: 'Pending', detail: 'Pending (0/25 classified)', pending: true });
+  assert.deepEqual(formatStanceCount('supporting', 0, covUnclass, true), { text: '待判断', detail: '待判断（已分类 0/25）', pending: true });
+  assert.equal(formatStanceCount('unclassified', 25, covUnclass, false).text, '25');
+  assert.equal(formatCitationCoverageNote(covUnclass, ['llm'], false), '10 missing upstream context · 15 pending (AI classifier unavailable)');
+  assert.equal(formatCitationCoverageNote({ ...covUnclass, scope: 'local_only' }, [], true), '10 条缺少上游语境 · 15 条待判断 · 仅本地文献库范围');
+
+  const completeZeroSup = make25(() => 'mentioning', i => `Classified context ${i} citing background work.`);
+  const covComplete = computeCitationCoverage(completeZeroSup, { offline: false, fromCache: false });
+  assert.deepEqual(covComplete, {
+    citingPapers: 19, totalStatements: 25, readableContexts: 25, missingContexts: 0,
+    classifiedCount: 25, unclassifiedCount: 0, coverageState: 'complete', scope: 'external_and_local'
+  });
+  assert.deepEqual(formatStanceCount('supporting', 0, covComplete, false), { text: '0', detail: '0 of 25 classified', pending: false });
+  assert.equal(formatCitationCoverageNote(covComplete, [], false), '');
+  const covOnlineZero = computeCitationCoverage([], { offline: false, fromCache: false });
+  assert.equal(covOnlineZero.scope, 'external_and_local');
+  assert.equal(formatCitationCoverageNote(covOnlineZero, [], false), '');
+  assert.equal(computeCitationCoverage([mkRow(0, 0, 'unclassified', '')].map(r => ({ ...r, citingDoi: '  ', citingTitle: '---', citingKey: 's2:k1' })), { offline: false }).citingPapers, 1);
+  assert.equal(formatStanceCount('unclassified', 1, { ...covUnclass, missingContexts: 5, unclassifiedCount: 1, classifiedCount: 24, coverageState: 'partial' }, false).detail, '1 unclassified (missing upstream context)');
+
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-cit-cov-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ReaderStore(root), library = new Library(root, undefined, id => store.deleteDocument(id));
+  const s2Rows = Array.from({ length: 19 }, (_, p) => ({
+    isInfluential: false, intents: ['result'],
+    contexts: p < 6
+      ? [`First readable citation context for paper ${p} evaluating the target method.`, `Second readable citation context for paper ${p} analyzing throughput.`]
+      : [`Readable citation context for paper ${p} discussing the target benchmark.`],
+    citingPaper: { paperId: `s2-m39-${p}`, title: `M39 Citing Paper ${p}`, year: 2025, authors: [{ name: 'Bob Lin' }], externalIds: { DOI: `10.1000/m39-${p}` } }
+  }));
+  const fetchImpl: typeof fetch = async input => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    if (url.hostname === 'api.semanticscholar.org' && url.pathname.includes('/citations')) return okJson({ data: s2Rows });
+    return new Response('', { status: 404 });
+  };
+  const act = createServices({ root, ctx: stubLlm(() => { throw new Error('LLM offline'); }), library, store, fetchImpl });
+  const targetDoc = (await act('library.createAbstract', { title: 'M39 Target Benchmark Study', authors: 'Ada Lovelace', year: '2024', doi: '10.1000/m39-target', abstract: 'Target paper.' })).doc;
+  const analyzed = await act('citations.analyze', { docId: targetDoc.id });
+  assert.ok(analyzed.degraded.includes('llm'));
+  assert.deepEqual(analyzed.coverage, {
+    citingPapers: 19, totalStatements: 25, readableContexts: 25, missingContexts: 0,
+    classifiedCount: 0, unclassifiedCount: 25, coverageState: 'unclassified', scope: 'external_and_local'
+  });
+
+  const firstKey = analyzed.statements[0].citingKey;
+  const overridden = await act('citations.reclassify', { targetKey: analyzed.target.targetKey, direction: 'cited_by', citingKey: firstKey, stance: 'supporting', rationale: 'Verified by researcher' });
+  assert.deepEqual(overridden.coverage, {
+    citingPapers: 19, totalStatements: 25, readableContexts: 25, missingContexts: 0,
+    classifiedCount: 1, unclassifiedCount: 24, coverageState: 'partial', scope: 'cached_external'
+  });
+  assert.deepEqual(formatStanceCount('supporting', overridden.tallies.supporting, overridden.coverage, false), {
+    text: '1', detail: '1 of 1 classified (24 pending)', pending: false
+  });
+  assert.deepEqual(formatStanceCount('supporting', overridden.tallies.supporting, overridden.coverage, true), {
+    text: '1', detail: '已分类 1 条中支持 1 条（24 条待判）', pending: false
+  });
+  const summary = await act('citations.summary', { docId: targetDoc.id });
+  assert.deepEqual(summary.coverage, overridden.coverage);
 });

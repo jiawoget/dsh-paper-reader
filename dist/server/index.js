@@ -460,6 +460,35 @@ function parseAcademicInput(raw) {
   return id ? arxiv(id, id + ver(text2)) : doiTarget(text2.replace(/^doi:\s*/i, "").trim());
 }
 
+// src/shared/citation-coverage.ts
+var normTitleKey = (s) => (s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+var paperKeyOf = (s) => {
+  const doi = s.citingDoi?.trim(), arxiv2 = s.citingArxiv?.trim(), docId = s.citingDocId?.trim(), nt = normTitleKey(s.citingTitle);
+  return doi ? "doi:" + doi.toLowerCase() : arxiv2 ? "arxiv:" + arxiv2.toLowerCase() : docId ? "doc:" + docId : nt ? "title:" + nt : s.citingKey.replace(/#\d+$/, "");
+};
+var resolveCoverageState = (total, classified) => total === 0 ? "none" : classified === 0 ? "unclassified" : classified < total ? "partial" : "complete";
+function computeCitationTallies(statements) {
+  const papers = /* @__PURE__ */ new Set(), c = { supporting: 0, extending: 0, contrasting: 0, mentioning: 0, unclassified: 0, localBackCitations: 0 };
+  for (const s of statements) {
+    papers.add(paperKeyOf(s));
+    if (s.source === "local") c.localBackCitations++;
+    c[s.stance]++;
+  }
+  return { citingPapers: papers.size, citationStatements: statements.length, ...c };
+}
+function computeCitationCoverage(items, opts) {
+  const papers = /* @__PURE__ */ new Set();
+  let readableContexts = 0, classifiedCount = 0;
+  for (const s of items) {
+    papers.add(paperKeyOf(s));
+    if (s.context.trim().length > 0) readableContexts++;
+    if (s.stance !== "unclassified") classifiedCount++;
+  }
+  const totalStatements = items.length, missingContexts = totalStatements - readableContexts, unclassifiedCount = totalStatements - classifiedCount;
+  const scope = opts?.scope ?? (opts?.offline ? "local_only" : opts?.fromCache ? "cached_external" : opts?.offline === false ? "external_and_local" : opts?.hasCachedExternal !== void 0 ? opts.hasCachedExternal ? "cached_external" : "local_only" : items.some((s) => s.source !== "local") ? "external_and_local" : "local_only");
+  return { citingPapers: papers.size, totalStatements, readableContexts, missingContexts, classifiedCount, unclassifiedCount, coverageState: resolveCoverageState(totalStatements, classifiedCount), scope };
+}
+
 // src/shared/citation-stance-types.ts
 var VALID_CITATION_STANCES = ["supporting", "extending", "contrasting", "mentioning", "unclassified"];
 var VALID_CITATION_SECTIONS = ["Introduction", "Methods", "Results", "Discussion", "Unknown"];
@@ -5630,15 +5659,6 @@ async function classifyCitationContexts(deps, items, questionModel, signal) {
   }
   return results;
 }
-function computeTallies(statements) {
-  const papers = /* @__PURE__ */ new Set(), c = { supporting: 0, extending: 0, contrasting: 0, mentioning: 0, unclassified: 0, localBackCitations: 0 };
-  for (const s of statements) {
-    papers.add(s.citingDoi ? "doi:" + s.citingDoi.toLowerCase() : s.citingArxiv ? "arxiv:" + s.citingArxiv.toLowerCase() : s.citingDocId ? "doc:" + s.citingDocId : s.citingTitle ? "title:" + normTitle(s.citingTitle) : s.citingKey.replace(/#\d+$/, ""));
-    if (s.source === "local") c.localBackCitations++;
-    c[s.stance]++;
-  }
-  return { citingPapers: papers.size, citationStatements: statements.length, ...c };
-}
 async function resolveLocalTarget(deps, input, docs) {
   const docId = input.docId !== void 0 ? single(input.docId, "document ID", 512, true) : void 0;
   const query = single(input.query, "query", 500), rawDoi = single(input.doi, "DOI", 250), rawArxiv = single(input.arxivId, "arXiv ID", 64), rawTitle = single(input.title, "title", 300), parsed = query ? parseAcademicInput(query) : void 0;
@@ -5735,7 +5755,8 @@ async function analyzeCitations(deps, input, opts) {
     if (statements.length) upsertCitationStances(db, statements);
     return listCitationStances(db, target.targetKey, direction);
   });
-  return { target, direction, tallies: computeTallies(finalList), statements: finalList, sciteUrl: target.sciteUrl, degraded: [...degraded], fromCache, offline: !fromCache && external.length === 0 && extDegraded };
+  const offline = !fromCache && external.length === 0 && extDegraded;
+  return { target, direction, tallies: computeCitationTallies(finalList), coverage: computeCitationCoverage(finalList, { offline, fromCache }), statements: finalList, sciteUrl: target.sciteUrl, degraded: [...degraded], fromCache, offline };
 }
 var hasTbl = (db, name2) => Boolean(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name2));
 async function readCachedCitations(deps, input) {
@@ -5751,12 +5772,12 @@ async function readCachedCitations(deps, input) {
     const prev = cachedByKey.get(s.citingKey);
     merged.set(s.citingKey, prev && (prev.manualOverride || prev.stance !== "unclassified" && prev.context === s.context) ? prev : s);
   }
-  const statements = [...merged.values()];
-  return { target, direction, sciteUrl: target.sciteUrl, tallies: computeTallies(statements), statements, hasCachedExternal: cached.some((s) => s.source !== "local") };
+  const statements = [...merged.values()], hasCachedExternal = cached.some((s) => s.source !== "local");
+  return { target, direction, sciteUrl: target.sciteUrl, tallies: computeCitationTallies(statements), coverage: computeCitationCoverage(statements, { hasCachedExternal }), statements, hasCachedExternal };
 }
 async function summarizeCitations(deps, input) {
   const res = await readCachedCitations(deps, input);
-  return { targetKey: res.target.targetKey, tallies: res.tallies, sciteUrl: res.sciteUrl, hasCachedExternal: res.hasCachedExternal };
+  return { targetKey: res.target.targetKey, tallies: res.tallies, coverage: res.coverage, sciteUrl: res.sciteUrl, hasCachedExternal: res.hasCachedExternal };
 }
 function reclassifyCitation(deps, input) {
   const targetKey = single(input.targetKey, "target key", 512, true), direction = readDirection(input.direction), citingKey = single(input.citingKey, "citing key", 512, true);
@@ -5765,7 +5786,8 @@ function reclassifyCitation(deps, input) {
   return deps.store.withDb(true, (db) => {
     const updated = reclassifyCitationStance(db, targetKey, direction, citingKey, input.stance, rationale);
     if (!updated) throw new ServiceError(404, "Citation statement not found.");
-    return { statement: updated, tallies: computeTallies(listCitationStances(db, targetKey, direction)) };
+    const list = listCitationStances(db, targetKey, direction);
+    return { statement: updated, tallies: computeCitationTallies(list), coverage: computeCitationCoverage(list, { hasCachedExternal: list.some((s) => s.source !== "local") }) };
   });
 }
 
@@ -6410,7 +6432,7 @@ function buildPaperReaderTools(deps) {
         };
       }));
     }),
-    readTool("paper_reader_citation_stance", "Read-only citation stance tallies, cached external citation stances, Scite report link, and live offline local-library back-citations for a paper.", "Read Paper Reader citation stances", {
+    readTool("paper_reader_citation_stance", 'Read-only citation stance tallies, explicit coverage denominators, cached external citation stances, Scite report link, and live offline local-library back-citations for a paper. Always report coverage denominators (citingPapers, totalStatements, classifiedCount/totalStatements, readableContexts, missingContexts, coverageState, and scope). NEVER describe 0 classified statements (coverageState "unclassified" or classifiedCount === 0 with unclassifiedCount > 0) as "0 supporting", "0 contrasting", or verified zero stances \u2014 state explicitly that 0 of totalStatements are classified (pending) and distinguish missing upstream contexts, local_only scope, and pending classification. Only treat a 0 stance count as a verified zero among classified statements when classifiedCount > 0 (and note remaining unclassifiedCount when coverageState is "partial").', "Read Paper Reader citation stances", {
       type: "object",
       properties: {
         docId: { type: "string", description: "Local Paper Reader document ID." },

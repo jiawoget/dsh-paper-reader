@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
+import type { CitationCoverage } from '../src/shared/citation-stance-types.js';
 import { registerPaperReaderTools, ToolArgsError, type HostToolDefinition, type HostToolsRegistry } from '../src/server/host-tools.js';
 import type { SearchIndexCoverage, TopicSummaryCoverage } from '../src/server/index-coverage.js';
 import { Library } from '../src/server/library.js';
@@ -133,11 +134,17 @@ describe('DSH host read-only tools', () => {
           extractedDocuments: 1, extractionCellCount: 1, status: 'partial'
         });
 
-        const stanceRes = await registered.get('paper_reader_citation_stance')!.execute({ docId: 'pagedattention', direction: 'cited_by' }) as {
-          sciteUrl: string; tallies: { extending: number; localBackCitations: number }; statements: { source: string; citingDocId?: string }[];
+        const stanceTool = registered.get('paper_reader_citation_stance')!;
+        assert.match(stanceTool.description, /coverage.*citingPapers.*totalStatements.*classifiedCount\/totalStatements.*NEVER.*0 supporting/s);
+        const stanceRes = await stanceTool.execute({ docId: 'pagedattention', direction: 'cited_by' }) as {
+          sciteUrl: string; tallies: { extending: number; localBackCitations: number }; coverage: CitationCoverage; statements: { source: string; citingDocId?: string }[];
         };
         assert.ok(stanceRes.sciteUrl.startsWith('https://scite.ai/')); assert.equal(stanceRes.tallies.extending, 1); assert.equal(stanceRes.tallies.localBackCitations, 1);
         assert.ok(stanceRes.statements.some(s => s.source === 'local' && s.citingDocId === citing.id));
+        assert.deepEqual(stanceRes.coverage, {
+          citingPapers: 2, totalStatements: 2, readableContexts: 2, missingContexts: 0,
+          classifiedCount: 1, unclassifiedCount: 1, coverageState: 'partial', scope: 'cached_external'
+        });
 
         const trendsTool = registered.get('paper_reader_field_trends')!;
         assert.match(trendsTool.description, /startYear.*endYear.*requestedWindow.*actualWindow.*missingRequestedYears/);
@@ -291,6 +298,30 @@ describe('DSH host read-only tools', () => {
       assert.deepEqual((await summarize({ topic: 'Fresh Topic' })).coverage, { matchedBy: 'topic_name', totalDocuments: 1, cardsReady: 0, missingCardDocIds: [docC.id], extractedDocuments: 0, extractionCellCount: 0, status: 'unanalyzed' });
       assert.deepEqual((await summarize({ topic: 'ad-hoc' })).coverage, { matchedBy: 'tag', totalDocuments: 1, cardsReady: 0, missingCardDocIds: [docTag.id], extractedDocuments: 0, extractionCellCount: 0, status: 'unanalyzed' });
       assert.deepEqual((await summarize({ topic: 'No Such Topic' })).coverage, { matchedBy: 'unmatched', totalDocuments: 0, cardsReady: 0, missingCardDocIds: [], extractedDocuments: 0, extractionCellCount: 0, status: 'unmatched' });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  test('paper_reader_citation_stance reports identical coverage across unclassified, partial override, and complete states', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-cit-host-'));
+    try {
+      const store = new ReaderStore(root), library = new Library(root, publicResource, id => store.deleteDocument(id));
+      const act = createServices({ root, library, store });
+      const targetDoc = await library.createAbstract({ title: 'Coverage Host Target', authors: 'Ada', year: '2024', doi: '10.1000/cov-host', abstract: 'Target.' });
+      const rows = Array.from({ length: 25 }, (_, i) => ({
+        targetKey: 'doi:10.1000/cov-host', direction: 'cited_by' as const, citingKey: `s2:p${i < 19 ? i : i - 19}${i < 19 ? '' : `#${i}`}`,
+        docId: targetDoc.id, source: 's2' as const, citingTitle: `Paper ${i < 19 ? i : i - 19}`, citingAuthors: ['Lee'], citingYear: 2025,
+        citingDoi: `10.1000/ch-${i < 19 ? i : i - 19}`, section: 'Results' as const, context: i < 20 ? `Snippet ${i} discussing target.` : '',
+        stance: 'unclassified' as const, rationale: '', isInfluential: false, isSelfCitation: false, manualOverride: false, updatedAt: '2026-01-01T00:00:00Z'
+      }));
+      store.withDb(true, db => upsertCitationStances(db, rows));
+      const stanceTool = bindTools(root, library).get('paper_reader_citation_stance')!;
+      const r0 = await stanceTool.execute({ docId: targetDoc.id }) as { coverage: CitationCoverage };
+      assert.deepEqual(r0.coverage, (await act('citations.summary', { docId: targetDoc.id })).coverage);
+      assert.deepEqual(r0.coverage, { citingPapers: 19, totalStatements: 25, readableContexts: 20, missingContexts: 5, classifiedCount: 0, unclassifiedCount: 25, coverageState: 'unclassified', scope: 'cached_external' });
+      const over = await act('citations.reclassify', { targetKey: 'doi:10.1000/cov-host', direction: 'cited_by', citingKey: 's2:p0', stance: 'supporting' });
+      const r1 = await stanceTool.execute({ docId: targetDoc.id }) as { coverage: CitationCoverage };
+      assert.deepEqual(r1.coverage, over.coverage);
+      assert.equal(r1.coverage.coverageState, 'partial'); assert.equal(r1.coverage.classifiedCount, 1); assert.equal(r1.coverage.unclassifiedCount, 24);
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 

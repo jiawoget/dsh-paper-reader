@@ -189,7 +189,7 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
         };
       }));
     }),
-    readTool('paper_reader_citation_stance', 'Read-only citation stance tallies, cached external citation stances, Scite report link, and live offline local-library back-citations for a paper.', 'Read Paper Reader citation stances', {
+    readTool('paper_reader_citation_stance', 'Read-only citation stance tallies, explicit coverage denominators, cached external citation stances, Scite report link, and live offline local-library back-citations for a paper. Always report coverage denominators (citingPapers, totalStatements, classifiedCount/totalStatements, readableContexts, missingContexts, coverageState, and scope). NEVER describe 0 classified statements (coverageState "unclassified" or classifiedCount === 0 with unclassifiedCount > 0) as "0 supporting", "0 contrasting", or verified zero stances — state explicitly that 0 of totalStatements are classified (pending) and distinguish missing upstream contexts, local_only scope, and pending classification. Only treat a 0 stance count as a verified zero among classified statements when classifiedCount > 0 (and note remaining unclassifiedCount when coverageState is "partial").', 'Read Paper Reader citation stances', {
       type: 'object',
       properties: {
         docId: { type: 'string', description: 'Local Paper Reader document ID.' },

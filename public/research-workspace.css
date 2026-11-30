@@ -166,11 +166,12 @@ dialog .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::aft
   border: 1px solid var(--line); background: var(--surface-sunken); color: var(--desk-ink); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .ref-cit-pill:hover { border-color: var(--purple); }
-.ref-cit-pill.is-zero { opacity: 0.62; }
 .ref-cit-pill[data-stance="supporting"], .cit-stance-badge[data-stance="supporting"], .cit-tally-btn[data-stance="supporting"] { background: var(--cit-sup-bg); color: var(--cit-sup-ink); border-color: var(--cit-sup-bd); }
 .ref-cit-pill[data-stance="extending"], .cit-stance-badge[data-stance="extending"], .cit-tally-btn[data-stance="extending"] { background: var(--cit-ext-bg); color: var(--cit-ext-ink); border-color: var(--cit-ext-bd); }
 .ref-cit-pill[data-stance="contrasting"], .cit-stance-badge[data-stance="contrasting"], .cit-tally-btn[data-stance="contrasting"] { background: var(--cit-con-bg); color: var(--cit-con-ink); border-color: var(--cit-con-bd); }
 .ref-cit-pill[data-stance="mentioning"], .cit-stance-badge[data-stance="mentioning"], .cit-tally-btn[data-stance="mentioning"] { background: var(--cit-men-bg); color: var(--cit-men-ink); border-color: var(--cit-men-bd); }
+.ref-cit-pill.is-zero, .ref-cit-pill[data-pending="true"] { background: var(--surface-sunken); color: var(--muted); border-color: var(--line); }
+.ref-cit-pill[data-pending="true"] { border-style: dashed; }
 .cit-stance-badge[data-stance="unclassified"], .cit-tally-btn[data-stance="unclassified"] { background: var(--cit-unc-bg); color: var(--cit-unc-ink); border-color: var(--cit-unc-bd); }
 .ref-cit-scite, .cit-scite-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; white-space: nowrap; }
 .research-workspace {
@@ -786,6 +787,9 @@ a.ft-paper-title:hover { color: var(--purple); text-decoration: underline; }
 .cit-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .cit-banner { flex: none; padding: 7px 14px; border-bottom: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn); font-size: 12px; line-height: 1.45; }
 .cit-tallies-wrap { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--paper); display: grid; gap: 8px; }
+.cit-coverage { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; line-height: 1.45; }
+.cit-coverage-summary { font-weight: 600; color: var(--desk-ink); font-variant-numeric: tabular-nums; }
+.cit-coverage-note { color: var(--muted); font-variant-numeric: tabular-nums; }
 .cit-tallies { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cit-tally-btn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 32px; min-width: 24px; padding: 4px 10px;
@@ -793,6 +797,7 @@ a.ft-paper-title:hover { color: var(--purple); text-decoration: underline; }
 }
 .cit-tally-btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus-ring); }
 .cit-tally-count { font-variant-numeric: tabular-nums; font-size: 13px; }
+.cit-tally-btn[data-pending="true"] .cit-tally-count, .cit-facet-count[data-pending="true"] { font-size: 12px; font-weight: 500; color: var(--muted); }
 .cit-dist-bar { display: flex; width: 100%; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-sunken); gap: 1px; }
 .cit-dist-seg[data-stance="supporting"] { background: var(--cit-sup-bar); }
 .cit-dist-seg[data-stance="extending"] { background: var(--cit-ext-bar); }
@@ -935,8 +940,8 @@ a.ft-paper-title:hover { color: var(--purple); text-decoration: underline; }
   .cit-subbar { padding: 6px 10px; gap: 6px; flex-wrap: wrap; overflow-x: visible; }
   .cit-units, .cit-dir-tabs { flex-wrap: wrap; }
   .cit-body { overflow-y: auto; flex: 1; min-height: 0; }
-  .cit-tallies-wrap, .cit-toolbar { padding: 8px 10px; } .cit-split { flex: none; display: block; overflow: visible; }
-  .cit-list { overflow: visible; padding: 8px 10px 18px; }
+  .cit-tallies-wrap, .cit-toolbar { padding: 8px 10px; gap: 6px; } .cit-split { flex: none; display: block; overflow: visible; }
+  .cit-list { overflow: visible; padding: 8px 10px calc(140px + env(safe-area-inset-bottom)); }
   .cit-facets-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   .cit-facets-backdrop:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 24; background: var(--backdrop); }
   .cit-view:not([data-filters-open="true"]) .cit-facets { display: none; }
