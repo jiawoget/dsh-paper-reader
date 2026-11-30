@@ -1,5 +1,10 @@
 const englishWords = /[A-Za-z]+(?:['’][A-Za-z]+)?/g;
 const sentenceWords = /\b(?:a|an|the|is|are|was|were|will|can|must|has|have|had|we|this|these|that|they|from|with|without|into|on|in|of|at|than|which|when|each|every|across|between)\b/i;
+const VALID_ABAB_UNITS = new Set([
+  '研究', '讨论', '考虑', '分析', '比较', '检查', '观察', '学习', '了解', '介绍',
+  '说明', '解释', '计算', '验证', '测试', '评估', '整理', '总结', '交流', '商量',
+  '休息', '活动', '打扫', '收拾', '彼此'
+]);
 
 export function isUntranslatedEnglish(source: string, result: string): boolean {
   const content = result.replace(/^\s*\p{Script=Han}{1,4}\s*[:：]\s*/u, '');
@@ -24,6 +29,9 @@ export function hasDecoderRepetition(result: string, source = ''): boolean {
   const stutter = /\u6df1[\u5c42\u5c64\u5ea6]\u7559{3,}[\u5b66\u5b78][\u4e60\u7fd2]/u.exec(compact);
   if (stutter && !original.includes(stutter[0]) &&
     (source ? /\bresidual[\s-]+learning\b/i.test(source) : stutter.index === 0 && compact.length <= 80)) return true;
+  const doubled = /^(?:\d+(?:\.\d+)*\.?)?([\p{Script=Han}]{2,6})\1[.:;!?，。；：、！？]*$/u.exec(compact);
+  if (doubled && !/^一[\p{Script=Han}]$/u.test(doubled[1]) && !VALID_ABAB_UNITS.has(doubled[1]) &&
+    !original.includes(doubled[1] + doubled[1])) return true;
   // Marian can continue emitting the same word or punctuation after a sentence ends.
   // Exclude digits, Latin names, equation operators and ordinary ellipses.
   for (const match of compact.matchAll(/[.,:;!?，。；：、！？]{7,}|([\p{Script=Han}][\p{Script=Han},.:;!?，。；：、！？]{0,39}?)\1{3,}/gu)) {
@@ -37,6 +45,9 @@ export function hasDecoderRepetition(result: string, source = ''): boolean {
 export function translationQualityError(source: string, result: string): string | undefined {
   if (hasDecoderRepetition(result, source)) return 'The model returned repeated text. Retry the page translation.';
   if (isUntranslatedEnglish(source, result)) return 'The model returned the original English passage. Retry the page translation.';
+  if (/\bpseudo-?random\b/i.test(source) && !/\b(?:fake|counterfeit|forg|bogus|fraud|impost)/i.test(source) && /假冒/u.test(result)) {
+    return 'The model mistranslated a technical term. Retry the page translation.';
+  }
 }
 
 export { targetsSimplifiedChinese } from './languages.js';

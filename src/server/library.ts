@@ -317,14 +317,14 @@ export class Library {
     this.imageJobs.set(file, job);
     try { return await job; } finally { this.imageJobs.delete(file); }
   }
-  private pageFile(id: unknown, page: unknown, targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE): string {
+  private pageFile(id: unknown, page: unknown, targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE, cacheScope = ''): string {
     if (!validDocId(id) || typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || page > 100000) fail('Invalid document or page number.');
-    const slug = translationCacheSlug(targetLanguage);
+    if (cacheScope && !/^[a-z0-9_-]{1,48}$/.test(cacheScope)) fail('Invalid translation cache scope.');
+    const slug = [translationCacheSlug(targetLanguage), cacheScope].filter(Boolean).join('-');
     return slug ? path.join(this.translationDir, id, slug, page + '.json') : path.join(this.translationDir, id, page + '.json');
   }
-  async translations(id: unknown, page: unknown, targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE): Promise<Record<string,string>> {
-    const file = this.pageFile(id, page, targetLanguage);
-    const chinese = typeof targetLanguage === 'string' && targetsSimplifiedChinese(targetLanguage);
+  async translations(id: unknown, page: unknown, targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE, cacheScope = ''): Promise<Record<string,string>> {
+    const file = this.pageFile(id, page, targetLanguage, cacheScope), chinese = typeof targetLanguage === 'string' && targetsSimplifiedChinese(targetLanguage);
     try {
       const data: unknown = JSON.parse(await readFile(file, 'utf8'));
       if (!isRecord(data) || !Object.values(data).every(v => typeof v === 'string')) fail('The translation cache is damaged.', 500);
@@ -333,10 +333,10 @@ export class Library {
       return Object.fromEntries(Object.entries(translations).filter(([, text]) => !hasDecoderRepetition(text)));
     } catch (error) { if (isFsError(error, 'ENOENT')) return {}; throw error; }
   }
-  async translate(id: unknown, page: unknown, input: unknown, translate: Translate, targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE, force = false, signal?: AbortSignal): Promise<Record<string,string>> {
+  async translate(id: unknown, page: unknown, input: unknown, translate: Translate, targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE, force = false, signal?: AbortSignal, cacheScope = ''): Promise<Record<string,string>> {
     if (signal?.aborted) fail('Request canceled.', 499);
     const doc = await this.get(id);
-    const file = this.pageFile(id, page, targetLanguage);
+    const file = this.pageFile(id, page, targetLanguage, cacheScope);
     const checkChineseQuality = doc.kind === 'pdf' && typeof targetLanguage === 'string' && targetsSimplifiedChinese(targetLanguage);
     if (!Array.isArray(input) || !input.length || input.length > 4000) fail('No translatable paragraphs or page too long.');
     const seen = new Set<string>();
@@ -349,7 +349,7 @@ export class Library {
     const job = (async () => {
       if (previous) await previous.catch(() => undefined);
       if (signal?.aborted) fail('Request canceled.', 499);
-      const result = await this.translations(id, page, targetLanguage);
+      const result = await this.translations(id, page, targetLanguage, cacheScope);
       const pending = force ? blocks : blocks.filter(b => !Object.hasOwn(result, b.id) || !result[b.id]?.trim() || (checkChineseQuality && translationQualityError(b.text, result[b.id])));
       await mkdir(path.dirname(file), { recursive: true });
       for (let i = 0; i < pending.length; i += 12) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatGlossaryPrompt, matchGlossary, parseGlossary, type GlossaryEntry } from '../src/shared/glossary.js';
+import { formatGlossaryPrompt, glossaryTermPattern, matchGlossary, parseGlossary, type GlossaryEntry } from '../src/shared/glossary.js';
 
 test('parseGlossary handles comments, blanks, full-width separators, bare terms, and last-wins duplicates', () => {
   const raw = [
@@ -61,4 +61,6 @@ test('formatGlossaryPrompt includes only matched entries and returns empty strin
   assert.ok(prompt.includes('KV cache => 键值缓存'));
   assert.ok(prompt.includes('PagedAttention (keep unchanged)'));
   assert.ok(!prompt.includes('Unmatched'));
+  assert.equal(new RegExp(glossaryTermPattern('KV cache'), 'iu').test('kv\ncache'), true);
+  assert.equal(new RegExp(glossaryTermPattern('AI'), 'iu').test('wait'), false);
 });

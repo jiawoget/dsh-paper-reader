@@ -3,9 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { hasDecoderRepetition, isUntranslatedEnglish } from '../src/shared/translation-quality.js';
+import { parseGlossary } from '../src/shared/glossary.js';
+import { hasDecoderRepetition, isUntranslatedEnglish, translationQualityError } from '../src/shared/translation-quality.js';
 import { Library } from '../src/server/library.js';
-import { localTranslationAvailable, translateLocally } from '../src/server/local-translation.js';
+import { localTranslationAvailable, localTranslationCacheScope, translateLocally } from '../src/server/local-translation.js';
+import { normalizeModelTerms, protectedTerms, resolveHeading } from '../src/server/local-translation-terms.js';
 import { createServices } from '../src/server/services.js';
 
 const sentence = 'The library has forty-seven books on the blue shelf.';
@@ -138,7 +140,9 @@ test('offline scientific passages keep identifiers, decimal values and technical
     { id: 'heading', text: 'Deep Residual Learning for Speech Recognition' },
     { id: 'heldout', text: 'Our residual learning method reduces errors on ImageNet and CIFAR-10 by 3.57%.' },
     { id: 'email', text: '{janet, y-zheng}@example.edu' },
-    { id: 'authors', text: 'Kaiming He Xiangyu Zhang Shaoqing Ren Jian Sun' }
+    { id: 'authors', text: 'Kaiming He Xiangyu Zhang Shaoqing Ren Jian Sun' },
+    { id: 'replication', text: 'Replication' },
+    { id: 'repro', text: 'A fixed pseudorandom seed makes a simulation reproducible.' }
   ];
   const result = await translateLocally(input);
   assert.ok(result.paragraph.length < 200, 'The short abstract excerpt must not expand into a page of repeated text.');
@@ -147,6 +151,9 @@ test('offline scientific passages keep identifiers, decimal values and technical
   for (const term of ['残差学习', 'ImageNet', 'CIFAR-10', '3.57%']) assert.ok(result.heldout.includes(term), term);
   assert.equal(result.email, input[3].text);
   assert.equal(result.authors, input[4].text);
+  assert.equal(result.replication, '复现');
+  for (const term of ['伪随机', '仿真', '可复现']) assert.ok(result.repro.includes(term), term);
+  assert.equal(result.repro.includes('假冒'), false);
 });
 
 test('offline vision results preserve vector quantization and each named dataset task', async t => {
@@ -189,4 +196,105 @@ test('missing DSH authorization permits local Simplified Chinese translation for
   await assert.rejects(act('ai.blocks', { blocks, documentKind: 'web', targetLanguage: 'Japanese' }), { status: 503, message: /authorization/ });
   reason = 'INVALID_CREDENTIAL';
   await assert.rejects(act('ai.blocks', { blocks, documentKind: 'web' }), { status: 503, message: /authorization/ });
+});
+
+test('offline academic headings and protected terms cover replication, reproducibility, and user glossary overrides', () => {
+  assert.equal(resolveHeading('Replication'), '复现');
+  assert.equal(resolveHeading('3.2 Reproducibility'), '3.2 可复现性');
+  assert.equal(resolveHeading('4.1. Experiments'), '4.1. 实验');
+  assert.equal(resolveHeading('Evaluation'), '评估');
+  assert.equal(resolveHeading('Methodology'), '方法论');
+  assert.equal(resolveHeading('Background'), '背景');
+  assert.equal(resolveHeading('Preliminaries'), '预备知识');
+  assert.equal(resolveHeading('Limitations'), '局限性');
+  assert.equal(resolveHeading('Future Work'), '未来工作');
+  assert.equal(resolveHeading('Appendix'), '附录');
+  assert.equal(resolveHeading('Acknowledgments'), '致谢');
+  assert.equal(resolveHeading('Acknowledgements'), '致谢');
+  assert.equal(resolveHeading('Replication', parseGlossary('Replication = 复现实验')), '复现实验');
+  assert.equal(resolveHeading('3.2 Replication', parseGlossary('Replication')), '3.2 Replication');
+
+  const source = 'A fixed pseudorandom seed makes a simulation reproducible.';
+  const terms = protectedTerms(source);
+  assert.deepEqual(
+    terms.map(term => [source.slice(term.start, term.end), term.target]),
+    [['pseudorandom seed', '伪随机种子'], ['simulation', '仿真'], ['reproducible', '可复现']]
+  );
+  assert.equal(protectedTerms('A pseudorandom generator')[0]?.target, '伪随机');
+  assert.equal(protectedTerms('Non-reproducible hyperparameters')[0]?.target, '非可复现');
+  assert.equal(protectedTerms('Non-reproducible hyperparameters')[1]?.target, '超参数');
+  assert.equal(normalizeModelTerms('固定假冒种子可以模拟复制', terms).includes('假冒'), false);
+  assert.equal(normalizeModelTerms('复制复制', protectedTerms('Replication')), '复现');
+
+  const user = parseGlossary('simulation = 模拟\npseudorandom = 伪随机值\nKV cache = 键值缓存\nPagedAttention');
+  const overridden = protectedTerms(source, user);
+  assert.deepEqual(
+    overridden.map(term => [source.slice(term.start, term.end), term.target]),
+    [['pseudorandom', '伪随机值'], ['simulation', '模拟'], ['reproducible', '可复现']]
+  );
+  const withUrl = 'See https://example.com/simulation for KV cache and PagedAttention.';
+  assert.deepEqual(
+    protectedTerms(withUrl, user).map(term => [withUrl.slice(term.start, term.end), term.target]),
+    [['https://example.com/simulation', 'https://example.com/simulation'], ['KV cache', '键值缓存'], ['PagedAttention', 'PagedAttention']]
+  );
+});
+
+test('hasDecoderRepetition catches short 2-repeat stutters without flagging legitimate Chinese reduplication', () => {
+  for (const stutter of [['复制复制', 'Replication'], ['复制复制', ''], ['3.2 复制复制', '3.2 Replication'], ['结论结论', 'Conclusions'], ['摘要摘要', 'Abstract']] as const) {
+    assert.equal(hasDecoderRepetition(stutter[0], stutter[1]), true, stutter[0]);
+  }
+  for (const valid of ['大大', '看看', '慢慢', '常常', '往往', '仅仅', '刚刚', '渐渐', '处处', '人人', '次次', '层层', '步步', '研究研究', '讨论讨论', '一步一步', '一点一点', '一个一个']) {
+    assert.equal(hasDecoderRepetition(valid), false, valid);
+  }
+  assert.equal(hasDecoderRepetition('复制复制', '复制复制'), false);
+  assert.ok(translationQualityError('A fixed pseudorandom seed makes a simulation reproducible.', '固定假冒种子可以模拟复制'));
+  assert.equal(translationQualityError('A fixed pseudorandom seed makes a simulation reproducible.', '固定的伪随机种子使仿真可复现。'), undefined);
+});
+
+test('offline cache versioning and user glossary scoping invalidate stale pre-fix entries and stay consistent on reopen', async t => {
+  const root = await temporary(t);
+  const library = new Library(root);
+  const doc = await library.importPdf('Replication.pdf', Buffer.from('%PDF-1.7\nreplication cache test'));
+  const dir = path.join(root, 'translations', doc.id);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, '1.json'), JSON.stringify({ h1: '复制复制', p1: '固定假冒种子可以模拟复制', ok: '实验结果稳定。' }));
+  assert.deepEqual(await library.translations(doc.id, 1), { p1: '固定假冒种子可以模拟复制', ok: '实验结果稳定。' });
+  const repaired = await library.translate(
+    doc.id,
+    1,
+    [
+      { id: 'h1', text: 'Replication' },
+      { id: 'p1', text: 'A fixed pseudorandom seed makes a simulation reproducible.' },
+      { id: 'ok', text: 'The results are stable.' }
+    ],
+    async pending => {
+      assert.deepEqual(pending.map(item => item.id), ['h1', 'p1']);
+      return { h1: '复现', p1: '固定的伪随机种子使仿真可复现。' };
+    }
+  );
+  assert.deepEqual(repaired, { h1: '复现', p1: '固定的伪随机种子使仿真可复现。', ok: '实验结果稳定。' });
+
+  const baseScope = localTranslationCacheScope('');
+  const sameScope = localTranslationCacheScope('# comment\n\n');
+  const g1 = localTranslationCacheScope('simulation = 模拟\nKV = 键值');
+  const g1Reordered = localTranslationCacheScope('KV = 键值\n# note\nsimulation = 模拟');
+  const g2 = localTranslationCacheScope('simulation = 仿真实验');
+  assert.equal(baseScope, 'local-v2');
+  assert.equal(sameScope, baseScope);
+  assert.equal(g1, g1Reordered);
+  assert.notEqual(g1, baseScope);
+  assert.notEqual(g1, g2);
+
+  await library.translate(doc.id, 1, [{ id: 'h1', text: 'Replication' }], async () => ({ h1: '复现' }), 'Simplified Chinese', false, undefined, baseScope);
+  await library.translate(doc.id, 1, [{ id: 'h1', text: 'Replication' }], async () => ({ h1: '复现实验' }), 'Simplified Chinese', false, undefined, g1);
+  assert.deepEqual(await new Library(root).translations(doc.id, 1, 'Simplified Chinese', baseScope), { h1: '复现' });
+  assert.deepEqual(await new Library(root).translations(doc.id, 1, 'Simplified Chinese', g1), { h1: '复现实验' });
+  assert.deepEqual(await new Library(root).translations(doc.id, 1, 'Simplified Chinese', g2), {});
+
+  const act = createServices({ root, library });
+  assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, { h1: '复现' });
+  await act('settings.save', { glossary: 'simulation = 模拟\nKV = 键值' });
+  assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, { h1: '复现实验' });
+  await act('settings.save', { glossary: 'simulation = 仿真实验' });
+  assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, {});
 });

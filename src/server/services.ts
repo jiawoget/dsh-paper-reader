@@ -81,6 +81,7 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
     return docs.map(doc => { const meta = metas.get(doc.id); return meta ? { ...doc, meta } : doc; });
   };
   const graphCtx = (docs: DocumentInfo[], signal?: AbortSignal): GraphContext => ({ withDb: (w, run) => database.withDb(w, run), settings: database.settings(), fetchFn: fetchImpl, docs, signal });
+  const translationTarget = (input: Input) => { const settings = database.settings(); return { settings, target: input.targetLanguage === undefined ? settings.targetLanguage : readTargetLanguage(input.targetLanguage) }; };
   const handlers = {
     'library.list': async () => ({ docs: await listDocsWithMeta() }),
     'library.get': async input => {
@@ -279,11 +280,11 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
       }
       return { pages };
     },
-    'translation.get': async input => ({ translations: await documents.translations(input.docId, input.page, input.targetLanguage === undefined ? database.settings().targetLanguage : readTargetLanguage(input.targetLanguage)) }),
+    'translation.get': async input => { const { settings, target } = translationTarget(input); return { translations: await documents.translations(input.docId, input.page, target, await model.cacheScope(settings, target)) }; },
     'translation.page': async (input, options) => {
       if (input.force !== undefined && typeof input.force !== 'boolean') throw new ServiceError(400, 'Invalid force option.');
-      const targetLanguage = input.targetLanguage === undefined ? database.settings().targetLanguage : readTargetLanguage(input.targetLanguage);
-      return { translations: await documents.translate(input.docId, input.page, input.blocks, async (blocks, documentKind) => (await model.blocks(database.settings(), { blocks, documentKind, targetLanguage }, options)).translations, targetLanguage, input.force === true, options?.signal) };
+      const { settings, target } = translationTarget(input);
+      return { translations: await documents.translate(input.docId, input.page, input.blocks, async (blocks, documentKind) => (await model.blocks(settings, { blocks, documentKind, targetLanguage: target }, options)).translations, target, input.force === true, options?.signal, await model.cacheScope(settings, target)) };
     },
     'article.capture.save': input => database.saveArticleCapture(input, hostAttachments(ctx)),
     'article.capture.get': input => database.articleCapture(input),

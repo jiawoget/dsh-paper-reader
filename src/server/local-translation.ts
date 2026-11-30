@@ -2,8 +2,10 @@ import { execFile } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { GlossaryEntry } from '../shared/glossary.js';
 import { isObject, ServiceError } from './service-types.js';
 import { localModelDirectory, modelFiles } from './translation-files.js';
+export { localTranslationCacheScope } from './local-translation-terms.js';
 
 interface Block { id: string; text: string }
 const inSourceTree = import.meta.url.endsWith('.ts');
@@ -36,7 +38,7 @@ function workerEnvironment(): NodeJS.ProcessEnv {
   return environment;
 }
 
-async function execute(blocks: readonly Block[], directory: string): Promise<Record<string,string>> {
+async function execute(blocks: readonly Block[], directory: string, glossary: readonly GlossaryEntry[]): Promise<Record<string,string>> {
   const args = inSourceTree ? ['--import', import.meta.resolve('tsx'), worker] : [worker];
   return new Promise((resolve, reject) => {
     const processResult = execFile(process.execPath, args, {
@@ -56,13 +58,13 @@ async function execute(blocks: readonly Block[], directory: string): Promise<Rec
       resolve(translations);
     });
     processResult.stdin?.on('error', () => { /* execFile handles early worker exit. */ });
-    processResult.stdin?.end(JSON.stringify({ directory, blocks }));
+    processResult.stdin?.end(JSON.stringify({ directory, blocks, ...(glossary.length ? { glossary } : {}) }));
   });
 }
 
-export async function translateLocally(blocks: readonly Block[], directory = localModelDirectory()): Promise<Record<string,string>> {
+export async function translateLocally(blocks: readonly Block[], directory = localModelDirectory(), glossary: readonly GlossaryEntry[] = []): Promise<Record<string,string>> {
   if (!localTranslationAvailable(directory)) throw new ServiceError(503, 'The local English-to-Chinese model is unavailable. See the Paper Reader installation guide for the optional model download.');
-  const job = lastJob.then(() => execute(blocks, directory));
+  const job = lastJob.then(() => execute(blocks, directory, glossary));
   lastJob = job.then(() => undefined, () => undefined);
   return job;
 }

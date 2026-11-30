@@ -253,6 +253,7 @@ await withHost(async host => {
     assert.equal(fixture.calls.length, callsBeforeInline);
 
     const glossaryDialog = await openConnections(page);
+    await glossaryDialog.getByText('Applies to Online LLM & Local EN→ZH', { exact: false }).waitFor();
     await glossaryDialog.locator('#settingsGlossary').fill('memory allocator = メモリ割当器\nTarget Language = ターゲット言語');
     await glossaryDialog.getByRole('button', { name: 'Save connections', exact: true }).click();
     await glossaryDialog.waitFor({ state: 'hidden' });
