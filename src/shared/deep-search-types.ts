@@ -1,11 +1,14 @@
 import type { GraphPaper, GraphSource, QuestionModel } from './types.js';
 
+export interface DeepSearchHardFilters { excludeSurveys?: boolean; peerReviewedOnly?: boolean; yearFrom?: number; yearTo?: number; excludeTerms?: string[] }
+export type DeepSearchConstraintStatus = 'pass' | 'needs_check';
+export type DeepSearchCompletionStatus = 'complete' | 'partial_failure' | 'all_failed' | 'stopped';
 export interface DeepSearchQuestion { id: string; question: string; options: string[] }
-export interface DeepSearchClarifyInput { query: string; questionModel?: QuestionModel | null }
+export interface DeepSearchClarifyInput { query: string; locale?: string; questionModel?: QuestionModel | null }
 export interface DeepSearchClarifyResult { query: string; questions: DeepSearchQuestion[] }
-export interface DeepSearchRunInput { query: string; answers?: Record<string, string>; rounds?: number; maxResults?: number; questionModel?: QuestionModel | null }
+export interface DeepSearchRunInput { query: string; answers?: Record<string, string>; hardFilters?: DeepSearchHardFilters; locale?: string; rounds?: number; maxResults?: number; questionModel?: QuestionModel | null }
 export interface DeepSearchRoundMetric { round: number; evaluated: number; matched: number; newMatches: number }
-export interface DeepSearchCandidate extends GraphPaper { matchScore: number; rationale: string; category: string; foundRound: number }
+export interface DeepSearchCandidate extends GraphPaper { matchScore: number; rationale: string; category: string; foundRound: number; constraintStatus?: DeepSearchConstraintStatus; matchEvidence?: string[] }
 export type DeepSearchStage = 'decompose' | 'recall' | 'score' | 'expand' | 'overview';
 export interface DeepSearchProgressEvent {
   type: 'progress'; round: number; totalRounds: number; stage: DeepSearchStage; evaluatedCount: number;
@@ -14,6 +17,7 @@ export interface DeepSearchProgressEvent {
 export interface DeepSearchResult {
   query: string; overview: string; categories: string[]; candidates: DeepSearchCandidate[]; roundsCompleted: number;
   totalEvaluated: number; saturationCurve: DeepSearchRoundMetric[]; degraded: string[]; aborted: boolean;
+  excludedByConstraints?: number; completionStatus?: DeepSearchCompletionStatus; appliedFilters?: DeepSearchHardFilters;
 }
 export type WatchlistKind = 'topic' | 'paper';
 export interface WatchlistItem { key: string; paper: GraphPaper; foundAt: string; read?: boolean }

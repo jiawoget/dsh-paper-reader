@@ -13,7 +13,7 @@ export interface GraphContext {
 }
 interface ResolvedWork { paper: GraphPaper; referencedIds: string[]; relatedIds: string[]; fromCache: boolean; primaryTopicId?: string; primaryTopicName?: string; publishedDate?: string }
 
-const OA_SELECT = 'id,doi,ids,title,display_name,publication_year,publication_date,authorships,primary_location,best_oa_location,cited_by_count,referenced_works,related_works,abstract_inverted_index,primary_topic';
+const OA_SELECT = 'id,doi,ids,title,display_name,publication_year,publication_date,authorships,primary_location,best_oa_location,cited_by_count,referenced_works,related_works,abstract_inverted_index,primary_topic,type';
 export const S2_FIELDS = 'paperId,externalIds,title,abstract,year,venue,citationCount,authors,openAccessPdf,url';
 const TTL_WORK = 86_400_000, TTL_EXPLORE = 21_600_000, sourceNextAt = new Map<GraphSource, number>();
 const str = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : undefined, num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : undefined;
@@ -107,7 +107,7 @@ export function parseOaWork(raw: unknown): ResolvedWork | undefined {
   const authors = arrOf(raw.authorships).map(a => isObject(a) && isObject(a.author) ? str(a.author.display_name) ?? '' : '').filter(Boolean);
   const abstract = isObject(raw.abstract_inverted_index) ? reconstructInvertedAbstract(raw.abstract_inverted_index as Record<string, number[]>) || undefined : undefined;
   return {
-    paper: makePaper({ id: oaId, openAlexId: oaId, title, authors, year: num(raw.publication_year), venue: isObject(prim.source) ? str(prim.source.display_name) : undefined, doi, arxivId, pmid: str(ids.pmid) ? /(\d+)\/?$/.exec(str(ids.pmid)!)?.[1] : undefined, abstract, citationCount: num(raw.cited_by_count), oaPdfUrl: str(oa.pdf_url), url: str(prim.landing_page_url), topic: pt ? str(pt.display_name) : undefined, source: 'openalex' }),
+    paper: makePaper({ id: oaId, openAlexId: oaId, title, authors, year: num(raw.publication_year), venue: isObject(prim.source) ? str(prim.source.display_name) : undefined, doi, arxivId, pmid: str(ids.pmid) ? /(\d+)\/?$/.exec(str(ids.pmid)!)?.[1] : undefined, abstract, citationCount: num(raw.cited_by_count), workType: str(raw.type), oaPdfUrl: str(oa.pdf_url), url: str(prim.landing_page_url), topic: pt ? str(pt.display_name) : undefined, source: 'openalex' }),
     referencedIds: arrOf(raw.referenced_works).map(shortOaId).filter((v): v is string => Boolean(v)),
     relatedIds: arrOf(raw.related_works).map(shortOaId).filter((v): v is string => Boolean(v)), fromCache: false,
     primaryTopicId: pt ? shortTopicId(pt.id) : undefined, primaryTopicName: pt ? str(pt.display_name) : undefined,
@@ -126,7 +126,7 @@ export function parseEpmcItem(raw: unknown): GraphPaper | undefined {
   if (!authors.length && str(raw.authorString)) authors.push(...str(raw.authorString)!.split(/\s*,\s*/).filter(Boolean));
   const pdf = arrOf(isObject(raw.fullTextUrlList) ? raw.fullTextUrlList.fullTextUrl : undefined).find(u => isObject(u) && u.documentStyle === 'pdf' && u.availabilityCode === 'OA' && str(u.url));
   const year = Number(raw.pubYear), cited = Number(raw.citedByCount);
-  return makePaper({ title: decodeXml(str(raw.title)!), authors, year: Number.isFinite(year) && year > 1800 ? year : undefined, venue: str(raw.journalTitle), doi: cleanDoi(raw.doi), pmid: cleanPmid(raw.pmid) ?? cleanPmid(raw.id), abstract: str(raw.abstractText) ? decodeXml(str(raw.abstractText)!) : undefined, citationCount: Number.isFinite(cited) ? cited : undefined, oaPdfUrl: isObject(pdf) ? str(pdf.url) : undefined, source: 'europepmc' });
+  return makePaper({ title: decodeXml(str(raw.title)!), authors, year: Number.isFinite(year) && year > 1800 ? year : undefined, venue: str(raw.journalTitle), doi: cleanDoi(raw.doi), pmid: cleanPmid(raw.pmid) ?? cleanPmid(raw.id), abstract: str(raw.abstractText) ? decodeXml(str(raw.abstractText)!) : undefined, citationCount: Number.isFinite(cited) ? cited : undefined, workType: str(raw.pubType), oaPdfUrl: isObject(pdf) ? str(pdf.url) : undefined, source: 'europepmc' });
 }
 export function parseArxivEntries(xml: string): { paper: GraphPaper; publishedDate?: string }[] {
   const out: { paper: GraphPaper; publishedDate?: string }[] = [];
@@ -135,7 +135,7 @@ export function parseArxivEntries(xml: string): { paper: GraphPaper; publishedDa
     const idUrl = decodeXml(tag('id')), title = decodeXml(tag('title')), arxivId = extractArxivId(idUrl), pub = tag('published');
     const authors = [...entry.matchAll(/<author\b[^>]*>\s*<name\b[^>]*>([\s\S]*?)<\/name>/gi)].map(a => decodeXml(a[1])).filter(Boolean), year = Number(/(\d{4})/.exec(pub)?.[1]);
     if (!title || /arxiv\.org\/api\/errors/i.test(idUrl) || (!authors.length && !arxivId)) continue;
-    out.push({ paper: makePaper({ title, authors, year: Number.isFinite(year) && year > 1900 ? year : undefined, venue: 'arXiv', doi: cleanDoi(decodeXml(tag('arxiv:doi'))), arxivId, abstract: decodeXml(tag('summary')) || undefined, url: idUrl, source: 'arxiv' }), publishedDate: /(\d{4}-\d{2}-\d{2})/.exec(pub)?.[1] });
+    out.push({ paper: makePaper({ title, authors, year: Number.isFinite(year) && year > 1900 ? year : undefined, venue: 'arXiv', doi: cleanDoi(decodeXml(tag('arxiv:doi'))), arxivId, abstract: decodeXml(tag('summary')) || undefined, workType: 'preprint', url: idUrl, source: 'arxiv' }), publishedDate: /(\d{4}-\d{2}-\d{2})/.exec(pub)?.[1] });
   }
   return out;
 }

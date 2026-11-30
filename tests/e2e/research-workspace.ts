@@ -396,7 +396,7 @@ async function run(): Promise<void> {
       assert.ok(await ws.evaluate(() => { const sc = document.querySelector('.rt-screen-ctrls')!; return sc.scrollWidth <= sc.clientWidth + 1 && document.querySelector('.rt-body-scroll')!.getBoundingClientRect().top <= 150; }));
 
       const dsC1 = { id: 'DS1', openAlexId: 'W801', title: 'Virtual Block Table Paging for Tensor Heaps', authors: ['Lin Wu', 'Mei Zhou'], firstAuthor: 'Lin Wu', lastAuthor: 'Mei Zhou', year: 2024, venue: 'OSDI', doi: '10.1000/ds1', citationCount: 210, source: 'openalex' as const, inLibrary: false, abstract: 'Eliminates KV fragmentation with non-contiguous slabs.', matchScore: 94, rationale: 'Directly removes memory waste via block tables.', category: 'Block Paging', foundRound: 1 };
-      const dsC2 = { id: 'DS2', openAlexId: 'W802', title: 'Prefix-Aware KV Eviction Engine', authors: ['Sam Patel'], firstAuthor: 'Sam Patel', lastAuthor: 'Sam Patel', year: 2025, venue: 'MLSys', doi: '10.1000/ds2', citationCount: 88, source: 'openalex' as const, inLibrary: false, abstract: 'Retains shared prompt prefixes under pressure.', matchScore: 82, rationale: 'Targets prefix reuse in autoregressive serving.', category: 'Prefix Sharing', foundRound: 2 };
+      const dsC2 = { id: 'DS2', openAlexId: 'W802', title: 'Prefix-Aware KV Eviction Engine', authors: ['Sam Patel'], firstAuthor: 'Sam Patel', lastAuthor: 'Sam Patel', year: 2025, venue: 'MLSys', doi: '10.1000/ds2', citationCount: 88, source: 'openalex' as const, inLibrary: false, abstract: 'Retains shared prompt prefixes under pressure.', matchScore: 82, rationale: 'Targets prefix reuse in autoregressive serving.', category: 'Prefix Sharing', foundRound: 2, constraintStatus: 'needs_check' as const, matchEvidence: ['Needs check: venue metadata missing'] };
       let dsRunCount = 0;
       const streamSrv = createServer((req, res) => {
         res.setHeader('access-control-allow-origin', '*'); res.setHeader('access-control-allow-headers', 'content-type, accept');
@@ -441,9 +441,9 @@ async function run(): Promise<void> {
       await ws.locator('.ds-cat-chip[data-cat="Prefix Sharing"]').focus(); await page.keyboard.press('Enter');
       assert.equal(await ws.locator('.ds-card').count(), 1); assert.equal(await ws.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.cat), 'Prefix Sharing');
       await ws.locator('.ds-cite-ref[data-rank="1"]').click(); assert.equal(await ws.locator('.ds-card').count(), 2);
-      assert.equal(await ws.locator('.ds-card[data-rank="1"] .ds-match-pill').innerText(), '★ 94%');
-      await ws.locator('.ds-card[data-rank="1"] .ds-abs-toggle').focus(); await page.keyboard.press('Enter'); await ws.locator('.ds-card[data-rank="1"] .ds-abs-text').waitFor({ state: 'visible' });
-      assert.ok(await ws.evaluate(() => document.activeElement?.matches('.ds-card[data-rank="1"] .ds-abs-toggle')));
+      assert.ok(await ws.locator('.ds-card[data-rank="1"] .ds-match-pill').innerText() === '★ 94%' && await ws.locator('.ds-card[data-rank="2"] .ds-check-pill').isVisible() && await ws.locator('.ds-to-review-btn').isDisabled());
+      await ws.locator('.ds-select-top-btn').click(); assert.equal(await ws.locator('.ds-to-review-btn').isDisabled(), false); await ws.locator('.ds-batch-bar .ds-sel-check').click();
+      await ws.locator('.ds-card[data-rank="1"] .ds-abs-toggle').focus(); await page.keyboard.press('Enter'); await ws.locator('.ds-card[data-rank="1"] .ds-abs-text').waitFor({ state: 'visible' }); assert.ok(await ws.evaluate(() => document.activeElement?.matches('.ds-card[data-rank="1"] .ds-abs-toggle')));
       await ws.locator('.ds-card[data-rank="1"] .ds-sel-check').focus(); await page.keyboard.press('Space');
       assert.ok(await ws.evaluate(() => document.activeElement?.matches('.ds-card[data-rank="1"] .ds-sel-check') && !(document.querySelector('.ds-batch-save-btn') as HTMLButtonElement).disabled));
       await ws.locator('.ds-card[data-rank="1"] .ds-import-btn').click(); await ws.locator('.ds-card[data-rank="1"] .ds-open-btn').waitFor({ state: 'visible' }); assert.equal(await ws.locator('.ds-batch-save-btn').isDisabled(), true);
@@ -452,7 +452,7 @@ async function run(): Promise<void> {
       await ws.locator('.wl-check-one').click(); await ws.locator('.wl-unread-badge').waitFor({ state: 'visible' });
       await ws.locator('.wl-mark-read').click(); await ws.locator('.wl-unread-badge').waitFor({ state: 'hidden' });
       await ws.locator('.wl-add-input').focus(); await page.keyboard.press('Escape'); await ws.locator('.wl-drawer').waitFor({ state: 'hidden' });
-      await ws.locator('.ds-to-review-btn').click(); await ws.locator('.rw-nav-btn[data-view="review-table"][aria-current="page"]').waitFor({ state: 'visible' });
+      await ws.locator('.ds-to-review-btn').click(); await ws.locator('.rw-nav-btn[data-view="review-table"][aria-current="page"]').waitFor({ state: 'visible' }); await ws.locator('.rt-batch-pill').waitFor({ state: 'visible' });
       await ws.locator('.rw-nav-btn[data-view="deep-search"]').click(); await ws.locator('.ds-to-map-btn').click();
       assert.equal(await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view'), 'citation-map');
       await ws.locator('.rw-nav-btn[data-view="deep-search"]').click();
@@ -471,7 +471,7 @@ async function run(): Promise<void> {
       await zhPage.keyboard.press('Control+Shift+R'); await zhPage.locator('#researchWorkspace').waitFor({ state: 'visible' });
       assert.deepEqual((await zhPage.locator('.rw-nav-btn .rw-label').allTextContents()).map(s => s.trim()), ZH_VIEWS);
       assert.ok(await zhPage.locator('.rw-collapse-btn .rw-label').evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth));
-      await zhPage.locator('.ds-wl-btn').click(); await zhPage.locator('.wl-drawer').waitFor({ state: 'visible' });
+      assert.equal(await zhPage.locator('.ds-example-chip').count(), 1); await zhPage.locator('.ds-wl-btn').click(); await zhPage.locator('.wl-drawer').waitFor({ state: 'visible' });
       assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Deep Search & Watchlist', ['clarify', 'watchlist']);
       await zhPage.keyboard.press('Escape'); await zhPage.locator('.wl-drawer').waitFor({ state: 'hidden' });
       await zhPage.locator('.rw-nav-btn[data-view="citations"]').click();

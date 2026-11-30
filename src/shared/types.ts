@@ -70,7 +70,7 @@ export type GraphSource = 'openalex' | 's2' | 'europepmc' | 'arxiv';
 export interface GraphPaper {
   id: string; title: string; authors: string[]; firstAuthor: string; lastAuthor: string;
   year?: number; venue?: string; doi?: string; arxivId?: string; pmid?: string;
-  openAlexId?: string; s2Id?: string; abstract?: string; citationCount?: number;
+  openAlexId?: string; s2Id?: string; abstract?: string; citationCount?: number; workType?: string;
   oaPdfUrl?: string; url?: string; topic?: string; source: GraphSource; inLibrary?: boolean; docId?: string; score?: number;
 }
 export interface GraphNode extends GraphPaper { isSeed?: boolean; direction?: GraphDirection | 'seed'; coCitations?: number }
