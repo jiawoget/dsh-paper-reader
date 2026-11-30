@@ -323,13 +323,13 @@ export function createReviewTableView(): ResearchViewModule {
         onTagsUpdated: (docId, meta) => { const d = docs.find(x => x.id === docId); if (d) d.meta = meta; shell?.syncActiveDocMeta?.(docId, meta); triage?.syncTags(docs, topics); renderBody(); }
       });
       colPicker = new ReviewColumnPicker(col => table ? saveTablePatch({ columns: [...table.columns, col] }) : Promise.resolve(false), preset => saveTablePatch({ preset }, preset !== 'custom'));
-      splitEl.append(mainPane, inspector.backdrop, inspector.root); root.append(top, splitEl, colPicker.backdrop, colPicker.root); host.replaceChildren(root);
+      splitEl.append(mainPane, inspector.backdrop, inspector.root); root.append(top, splitEl, colPicker.root); host.replaceChildren(root);
       const openCtx = ctx.openContext();
       if (openCtx?.docIds?.length && openCtx !== lastOpenCtx) { lastOpenCtx = openCtx; triage.setBatchDocIds(openCtx.docIds); }
       try { await loadData(); } catch (e) { if (mounted && seq === mountSeq) { setStatus(message(e)); toast(message(e)); } }
       if (mounted && seq === mountSeq && openCtx?.docId && openCtx !== lastOpenCtx) { lastOpenCtx = openCtx; step = 'extraction'; renderAll(); void runBatch('extract', 'reextract', { docId: openCtx.docId, docIds: [openCtx.docId] }); }
     },
-    unmount() { mounted = false; ++mountSeq; events?.abort(); events = null; abortCtrl?.abort(); abortCtrl = null; designUndo?.clear(false); designUndo = null; triage?.abort(); triage = null; running = false; bulkBusy = false; activeScope = null; inspector = null; colPicker = null; splitEl = topEl = subBarEl = bodyEl = contentEl = progressEl = stopBtn = toolsToggleEl = exportMenuEl = exportBtn = exportToggleBtn = pilotBtn = allBtn = screenRunBtn = saveNextBtn = null; },
+    unmount() { mounted = false; ++mountSeq; events?.abort(); events = null; abortCtrl?.abort(); abortCtrl = null; designUndo?.clear(false); designUndo = null; triage?.abort(); triage = null; running = false; bulkBusy = false; activeScope = null; inspector = null; colPicker?.close(false); colPicker = null; splitEl = topEl = subBarEl = bodyEl = contentEl = progressEl = stopBtn = toolsToggleEl = exportMenuEl = exportBtn = exportToggleBtn = pilotBtn = allBtn = screenRunBtn = saveNextBtn = null; },
     saveState(): SavedReviewState { return { step, selected: selected ? { ...selected } : null, selectedPaperId, inspectorOpen: Boolean(inspector?.isOpen()), activeScreenDocId, scrollTop: bodyEl?.scrollTop ?? 0, scrollLeft: bodyEl?.querySelector('.rt-table-wrap')?.scrollLeft ?? 0, triage: triage?.saveState() }; },
     restoreState(raw) {
       const s = raw as SavedReviewState | undefined; if (!s || !mounted) return;

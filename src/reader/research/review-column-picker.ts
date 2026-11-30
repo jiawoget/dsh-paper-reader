@@ -25,23 +25,62 @@ export const closeIconBtn = (cls: string, label: string, onClick: () => void) =>
   const b = el('button', `icon-btn ${cls}`); b.type = 'button'; b.ariaLabel = b.title = label; b.append(researchIcon('close', 16)); b.addEventListener('click', onClick); return b;
 };
 
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+const isCompactOrTouch = () => matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+
 export class ReviewColumnPicker {
-  readonly backdrop = el('div', 'rt-col-backdrop'); readonly root = el('section', 'rt-col-picker');
+  readonly root = el('dialog', 'rt-col-picker');
+  private readonly closeBtn = closeIconBtn('rt-col-close', t('Close column picker', '关闭添加列窗口'), () => this.dismiss());
   private readonly tplList = el('div', 'rt-tpl-list');
   private readonly sugList = el('div', 'rt-col-sug'); private readonly nameIn = el('input', 'search rt-col-name-in');
   private readonly promptIn = el('textarea', 'rt-col-prompt-in'); private readonly typeSel = el('select', 'rt-select rt-col-type-in');
   private readonly addBtn = el('button', 'btn primary rt-col-submit', t('Add column', '添加列'));
-  private existing = new Set<string>(); private activePreset: ReviewPresetId = 'general'; private busy = false; private prevFocus: HTMLElement | null = null;
+  private existing = new Set<string>(); private activePreset: ReviewPresetId = 'general';
+  private busy: 'idle' | 'add' | 'preset' = 'idle'; private opSeq = 0; private backdropDown = false; private skipRestore = false;
+  private prevFocus: HTMLElement | null = null;
 
   constructor(private readonly onAdd: (col: ReviewColumn) => Promise<boolean>, private readonly onApplyPreset: (preset: ReviewPresetId) => Promise<boolean>) {
-    this.backdrop.hidden = this.root.hidden = true; this.backdrop.addEventListener('click', () => this.close()); bindEsc(this.root, () => this.close());
-    this.root.setAttribute('role', 'dialog'); this.root.setAttribute('aria-modal', 'true'); this.root.setAttribute('aria-label', t('Add Column', '添加提取列'));
+    const title = el('h2', 'rt-col-title', t('Add Column', '添加提取列'));
+    title.id = 'rtColPickerTitle';
+    this.root.setAttribute('aria-labelledby', title.id);
+    const isBackdropHit = (e: MouseEvent) => {
+      if (e.target !== this.root) return false;
+      const r = this.root.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    this.root.addEventListener('cancel', e => { if (this.busy !== 'idle') e.preventDefault(); });
+    this.root.addEventListener('pointerdown', e => { this.backdropDown = isBackdropHit(e); });
+    this.root.addEventListener('click', e => { const hit = this.backdropDown && isBackdropHit(e); this.backdropDown = false; if (hit) this.dismiss(); });
+    this.root.addEventListener('keydown', e => {
+      if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const list = [...this.root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(n => n.getClientRects().length > 0);
+      if (!list.length) return;
+      const idx = document.activeElement instanceof HTMLElement ? list.indexOf(document.activeElement) : -1;
+      if (e.shiftKey ? idx <= 0 : idx === list.length - 1 || idx === -1) {
+        e.preventDefault();
+        (e.shiftKey ? list[list.length - 1] : list[0]).focus({ preventScroll: true });
+      }
+    });
+    this.root.addEventListener('close', () => {
+      if (this.root.open) return;
+      this.opSeq++; this.backdropDown = false;
+      const target = this.prevFocus, skip = this.skipRestore;
+      this.prevFocus = null; this.skipRestore = false;
+      if (skip || !this.root.isConnected) return;
+      const next = target?.isConnected && target.getClientRects().length > 0
+        ? target
+        : [...(this.root.parentElement?.querySelectorAll<HTMLElement>('.rt-add-col-btn, .rt-add-col-m') ?? [])].find(n => n.getClientRects().length > 0);
+      next?.focus({ preventScroll: true });
+    });
     const head = el('div', 'rt-picker-head'), body = el('div', 'rt-col-body'), form = el('form', 'rt-col-form'), foot = el('div', 'rt-col-foot');
-    head.append(el('h2', 'rt-col-title', t('Add Column', '添加提取列')), closeIconBtn('rt-col-close', t('Close column picker', '关闭添加列窗口'), () => this.close()));
+    head.append(title, this.closeBtn);
     this.tplList.setAttribute('role', 'group'); this.tplList.ariaLabel = researchText.templates();
-    form.id = 'rtAddColForm'; this.nameIn.type = 'text'; this.nameIn.required = true; this.nameIn.maxLength = 80;
-    this.nameIn.placeholder = t('e.g., Inference Latency', '例如：推理延迟'); this.promptIn.rows = 2; this.promptIn.maxLength = 500;
-    this.promptIn.placeholder = t('What should be extracted from each paper?', '描述要从每篇文献中提取的信息…');
+    form.id = 'rtAddColForm';
+    this.nameIn.type = 'text'; this.nameIn.name = 'columnName'; this.nameIn.autocomplete = 'off'; this.nameIn.required = true; this.nameIn.maxLength = 80;
+    this.nameIn.placeholder = t('e.g., Inference Latency…', '例如：推理延迟…');
+    this.promptIn.name = 'extractionPrompt'; this.promptIn.autocomplete = 'off'; this.promptIn.rows = 2; this.promptIn.maxLength = 500;
+    this.promptIn.placeholder = t('Describe what to extract from each paper…', '描述要从每篇文献中提取的信息…');
+    this.typeSel.name = 'outputType'; this.typeSel.autocomplete = 'off';
     for (const [val, en, zh] of [['text', 'Text', '文本'], ['boolean', 'Boolean', '布尔值'], ['number', 'Number', '数值'], ['list', 'List', '列表']] as const) this.typeSel.append(new Option(t(en, zh), val));
     const field = (lbl: string, ctrl: HTMLElement) => { const f = el('label', 'rt-col-field'); f.append(el('span', 'rt-insp-label', lbl), ctrl); return f; };
     form.append(field(t('Column name', '列名称'), this.nameIn), field(t('Extraction prompt', '提取指令'), this.promptIn), field(t('Output type', '输出类型'), this.typeSel));
@@ -51,31 +90,50 @@ export class ReviewColumnPicker {
     });
     body.append(el('span', 'rt-insp-label', researchText.templates()), this.tplList, el('span', 'rt-insp-label', t('Suggested columns', '推荐列')), this.sugList, el('span', 'rt-insp-label', t('Custom column', '自定义列')), form);
     this.addBtn.type = 'submit'; this.addBtn.setAttribute('form', 'rtAddColForm');
-    foot.append(mkBtn('btn', t('Cancel', '取消'), () => this.close()), this.addBtn); this.root.append(head, body, foot);
+    foot.append(mkBtn('btn', t('Cancel', '取消'), () => this.dismiss()), this.addBtn); this.root.append(head, body, foot);
   }
 
+  private dismiss(): void { if (this.busy === 'idle') this.close(); }
   private syncBusy(): void {
-    this.addBtn.disabled = this.busy;
-    for (const b of this.tplList.querySelectorAll<HTMLButtonElement>('.rt-tpl-btn')) { b.disabled = this.busy; b.setAttribute('aria-pressed', String(b.dataset.preset === this.activePreset)); }
-    for (const b of this.sugList.querySelectorAll<HTMLButtonElement>('.rt-sug-btn')) b.disabled = this.busy || this.existing.has(b.dataset.colId!);
+    const locked = this.busy !== 'idle', adding = this.busy === 'add';
+    this.addBtn.disabled = locked;
+    if (adding) this.addBtn.setAttribute('aria-busy', 'true'); else this.addBtn.removeAttribute('aria-busy');
+    this.addBtn.textContent = adding ? t('Adding…', '添加中…') : t('Add column', '添加列');
+    for (const b of this.tplList.querySelectorAll<HTMLButtonElement>('.rt-tpl-btn')) { b.disabled = locked; b.setAttribute('aria-pressed', String(b.dataset.preset === this.activePreset)); }
+    for (const b of this.sugList.querySelectorAll<HTMLButtonElement>('.rt-sug-btn')) b.disabled = locked || this.existing.has(b.dataset.colId!);
   }
   private async applyPreset(preset: ReviewPresetId): Promise<void> {
-    if (this.busy) return;
-    this.busy = true; this.syncBusy();
+    if (this.busy !== 'idle') return;
+    const seq = ++this.opSeq; this.busy = 'preset'; this.syncBusy();
     try {
-      if (await this.onApplyPreset(preset)) {
+      const ok = await this.onApplyPreset(preset);
+      if (seq !== this.opSeq) return;
+      if (ok) {
         this.activePreset = preset;
         if (preset === 'custom') this.nameIn.focus({ preventScroll: true });
         else this.close();
       }
-    } finally { this.busy = false; this.syncBusy(); }
+    } finally { if (seq === this.opSeq) { this.busy = 'idle'; this.syncBusy(); } }
   }
-  private async submit(col: ReviewColumn): Promise<void> { if (this.busy) return; this.busy = true; this.syncBusy(); try { if (await this.onAdd(col)) this.close(); } finally { this.busy = false; this.syncBusy(); } }
-  isOpen(): boolean { return !this.root.hidden; }
-  close(): void { this.backdrop.hidden = this.root.hidden = true; if (this.prevFocus?.isConnected) this.prevFocus.focus({ preventScroll: true }); this.prevFocus = null; }
+  private async submit(col: ReviewColumn): Promise<void> {
+    if (this.busy !== 'idle') return;
+    const seq = ++this.opSeq; this.busy = 'add'; this.syncBusy();
+    try {
+      const ok = await this.onAdd(col);
+      if (seq !== this.opSeq) return;
+      if (ok) this.close();
+    } finally { if (seq === this.opSeq) { this.busy = 'idle'; this.syncBusy(); } }
+  }
+  isOpen(): boolean { return this.root.open; }
+  close(restoreFocus = true): void {
+    this.opSeq++; this.busy = 'idle'; this.backdropDown = false; this.syncBusy();
+    if (!restoreFocus) this.skipRestore = true;
+    if (this.root.open) this.root.close();
+  }
   open(existingIds: readonly string[], currentPreset: ReviewPresetId): void {
-    this.prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    this.existing = new Set(existingIds); this.activePreset = currentPreset; this.busy = false;
+    this.opSeq++; this.skipRestore = false; this.backdropDown = false;
+    if (!this.root.open) this.prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.existing = new Set(existingIds); this.activePreset = currentPreset; this.busy = 'idle';
     this.nameIn.value = this.promptIn.value = ''; this.typeSel.value = 'text';
     this.tplList.replaceChildren(); this.sugList.replaceChildren();
     for (const preset of REVIEW_PRESET_IDS) {
@@ -87,6 +145,8 @@ export class ReviewColumnPicker {
       const added = this.existing.has(col.id), btn = mkBtn('btn rt-sug-btn', (added ? '✓ ' : '+ ') + reviewColLabel(col), () => { if (!added) void this.submit({ ...col }); });
       btn.disabled = added; btn.dataset.colId = col.id; btn.title = Object.hasOwn(SUG_HINT_ZH, col.id) ? t(col.prompt, SUG_HINT_ZH[col.id]) : t(col.prompt, ''); this.sugList.append(btn);
     }
-    this.syncBusy(); this.backdrop.hidden = this.root.hidden = false; this.nameIn.focus({ preventScroll: true });
+    this.syncBusy();
+    if (!this.root.open) this.root.showModal();
+    (isCompactOrTouch() ? this.closeBtn : this.nameIn).focus({ preventScroll: true });
   }
 }
