@@ -134,6 +134,55 @@ test('check-hygiene enforces 0-cycle module graph and cross-layer boundaries', (
       extToServer.output,
       /layer: src\/extension\/bg\.ts \(extension\) must not import src\/server\/svc\.ts \(server\)/
     );
+
+    writeFileSync(
+      path.join(tmp, 'src/extension/bg.ts'),
+      "import type { Id } from '../shared/core.js';\nconst x: Id = 'e';\nconsole.log(x);\n"
+    );
+    writeFileSync(
+      path.join(tmp, 'src/reader/view.ts'),
+      "import type { Id } from '../shared/core.js';\nexport const viewId: Id = 'v';\nexport const doc = \"use import('./entry.js') to load\";\nexport const snippet = `\\nimport { entryTag } from './entry.js';\\n`;\n"
+    );
+    writeFileSync(
+      path.join(tmp, 'src/reader/entry.ts'),
+      "import { viewId, doc, snippet } from './view.js';\nexport const entryTag = 'e';\nconsole.log(viewId, doc, snippet, entryTag);\n"
+    );
+    const stringSafe = runHygiene(tmp);
+    assert.equal(stringSafe.ok, true, stringSafe.output);
+
+    writeFileSync(path.join(tmp, 'src/reader/a.ts'), "export * from './b.js';\nexport const aVal = 1;\n");
+    writeFileSync(
+      path.join(tmp, 'src/reader/b.ts'),
+      "export const bLoad = () => import('./c.js', { with: { type: 'json' } });\n"
+    );
+    writeFileSync(path.join(tmp, 'src/reader/c.ts'), "import { aVal } from './a.js';\nexport const cVal = aVal;\n");
+    writeFileSync(
+      path.join(tmp, 'src/reader/entry.ts'),
+      "import { viewId, doc, snippet } from './view.js';\nimport { aVal, bLoad } from './a.js';\nimport { cVal } from './c.js';\nconsole.log(viewId, doc, snippet, aVal, bLoad, cVal);\n"
+    );
+    const threeCycle = runHygiene(tmp);
+    assert.equal(threeCycle.ok, false);
+    assert.match(
+      threeCycle.output,
+      /cycle: 3-file SCC \(src\/reader\/a\.ts <-> src\/reader\/b\.ts <-> src\/reader\/c\.ts\)/
+    );
+
+    writeFileSync(path.join(tmp, 'src/reader/a.ts'), 'export const aVal = 1;\n');
+    writeFileSync(path.join(tmp, 'src/reader/b.ts'), 'export const bLoad = 1;\n');
+    writeFileSync(
+      path.join(tmp, 'src/reader/c.ts'),
+      "const glob = 'src/*';\nexport const cVal = () => import('../server/svc.js');\nconst end = '*/';\nconsole.log(glob, end);\n"
+    );
+    writeFileSync(
+      path.join(tmp, 'src/reader/entry.ts'),
+      "import { viewId, doc, snippet } from './view.js';\nimport { aVal } from './a.js';\nimport { bLoad } from './b.js';\nimport { cVal } from './c.js';\nconsole.log(viewId, doc, snippet, aVal, bLoad, cVal);\n"
+    );
+    const globHiddenLayer = runHygiene(tmp);
+    assert.equal(globHiddenLayer.ok, false);
+    assert.match(
+      globHiddenLayer.output,
+      /layer: src\/reader\/c\.ts \(reader\) must not import src\/server\/svc\.ts \(server\)/
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

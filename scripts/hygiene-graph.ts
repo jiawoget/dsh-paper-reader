@@ -13,16 +13,117 @@ function resolveRelative(fromFile: string, specifier: string, fileSet: ReadonlyS
   return candidates.find(c => fileSet.has(c));
 }
 
-function extractRelativeSpecifiers(stripped: string): string[] {
+type Token = { kind: 'id' | 'str' | 'punct'; value: string };
+
+function lexForImports(text: string): Token[] {
+  const tokens: Token[] = [];
+  const tplBraces: number[] = [];
+  let i = 0;
+  const n = text.length;
+
+  const readQuoted = (quote: string): string => {
+    let out = '';
+    i++;
+    while (i < n && text[i] !== quote) {
+      if (text[i] === '\\' && i + 1 < n) {
+        out += text[i + 1];
+        i += 2;
+      } else {
+        out += text[i++];
+      }
+    }
+    if (i < n) i++;
+    return out;
+  };
+
+  const skipTemplateTail = (): void => {
+    while (i < n) {
+      if (text[i] === '\\' && i + 1 < n) {
+        i += 2;
+      } else if (text[i] === '`') {
+        i++;
+        return;
+      } else if (text[i] === '$' && text[i + 1] === '{') {
+        i += 2;
+        tplBraces.push(1);
+        return;
+      } else {
+        i++;
+      }
+    }
+  };
+
+  while (i < n) {
+    const ch = text[i];
+    if (ch <= ' ') {
+      i++;
+    } else if (ch === '/' && text[i + 1] === '/') {
+      i += 2;
+      while (i < n && text[i] !== '\n') i++;
+    } else if (ch === '/' && text[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(text[i] === '*' && text[i + 1] === '/')) i++;
+      i += 2;
+    } else if (ch === "'" || ch === '"') {
+      tokens.push({ kind: 'str', value: readQuoted(ch) });
+    } else if (ch === '`') {
+      i++;
+      skipTemplateTail();
+    } else if (tplBraces.length && ch === '{') {
+      tplBraces[tplBraces.length - 1]++;
+      tokens.push({ kind: 'punct', value: ch });
+      i++;
+    } else if (tplBraces.length && ch === '}') {
+      tplBraces[tplBraces.length - 1]--;
+      if (tplBraces[tplBraces.length - 1] === 0) {
+        tplBraces.pop();
+        i++;
+        skipTemplateTail();
+      } else {
+        tokens.push({ kind: 'punct', value: ch });
+        i++;
+      }
+    } else if (/[A-Za-z_$]/.test(ch)) {
+      const start = i;
+      i++;
+      while (i < n && /[\w$]/.test(text[i])) i++;
+      tokens.push({ kind: 'id', value: text.slice(start, i) });
+    } else {
+      tokens.push({ kind: 'punct', value: ch });
+      i++;
+    }
+  }
+  return tokens;
+}
+
+function extractRelativeSpecifiers(source: string): string[] {
+  const tokens = lexForImports(source);
   const specs: string[] = [];
-  const patterns = [
-    /^\s*import\s+['"](\.[^'"]+)['"]/gm,
-    /^\s*import\s+(?:type\s+)?[\w$*,\s{}]+?\s+from\s+['"](\.[^'"]+)['"]/gm,
-    /^\s*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s+['"](\.[^'"]+)['"]/gm,
-    /(?<![.\w$])import\(\s*['"](\.[^'"]+)['"]\s*\)/g
-  ];
-  for (const re of patterns) {
-    for (const m of stripped.matchAll(re)) specs.push(m[1]);
+  for (let i = 0; i < tokens.length; i++) {
+    const cur = tokens[i];
+    const prev = i > 0 ? tokens[i - 1] : undefined;
+    const next = tokens[i + 1];
+    if (cur.kind !== 'id') continue;
+    if (cur.value === 'import' && prev?.value !== '.') {
+      if (next?.kind === 'str' && next.value.startsWith('.')) {
+        specs.push(next.value);
+      } else if (
+        next?.value === '(' &&
+        tokens[i + 2]?.kind === 'str' &&
+        tokens[i + 2].value.startsWith('.') &&
+        (tokens[i + 3]?.value === ')' || tokens[i + 3]?.value === ',')
+      ) {
+        specs.push(tokens[i + 2].value);
+      }
+    } else if (
+      cur.value === 'from' &&
+      prev &&
+      (prev.kind === 'id' || prev.value === '}' || prev.value === '*') &&
+      next?.kind === 'str' &&
+      next.value.startsWith('.')
+    ) {
+      specs.push(next.value);
+    }
   }
   return specs;
 }
@@ -75,9 +176,9 @@ export function checkModuleGraph(root: string, srcFiles: readonly string[], fail
   const adj = new Map<string, string[]>();
 
   for (const rel of srcFiles) {
-    const stripped = stripComments(readFileSync(path.join(root, rel), 'utf8'));
+    const source = readFileSync(path.join(root, rel), 'utf8');
     const targets = new Set<string>();
-    for (const spec of extractRelativeSpecifiers(stripped)) {
+    for (const spec of extractRelativeSpecifiers(source)) {
       const resolved = resolveRelative(rel, spec, fileSet);
       if (resolved) targets.add(resolved);
     }
