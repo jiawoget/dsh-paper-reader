@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fast-gate:
@@ -41,31 +41,17 @@ jobs:
         run: npm run build
 
       - name: Run hygiene gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            npm run check -- --diff "origin/${{ github.base_ref }}" --strict-diff
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            npm run check -- --diff "origin/$BASE_REF" --strict-diff
           else
             npm run check
           fi
 
-      - name: Resolve Playwright version
-        id: pw
-        run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright Chromium
-        id: pw-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-
-      - name: Install Playwright Chromium
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright-core install chromium --with-deps
-
-      - name: Install Playwright system deps on cache hit
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright-core install-deps chromium
+      - uses: ./.github/actions/setup-playwright
 
       - name: Run unit and integration tests
         run: npm test
@@ -85,24 +71,7 @@ jobs:
       - name: Install dependencies and build via prepare
         run: npm ci
 
-      - name: Resolve Playwright version
-        id: pw
-        run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright Chromium
-        id: pw-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-
-      - name: Install Playwright Chromium
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright-core install chromium --with-deps
-
-      - name: Install Playwright system deps on cache hit
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright-core install-deps chromium
+      - uses: ./.github/actions/setup-playwright
 
       - name: Install pinned DSH host into isolated prefix
         run: |
@@ -127,7 +96,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
 
       - name: Audit production dependencies (high+)
         run: npm audit --omit=dev --audit-level=high
