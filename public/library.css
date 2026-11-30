@@ -137,6 +137,22 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-footer .text-btn { flex-shrink: 0; min-height: 32px; font-size: 13px; }
 .library-status, .library-item-status, .library-search-loading { font-size: 13px; line-height: 1.55; margin: 12px 0; color: var(--ink-muted); overflow-wrap: anywhere; }
 .library-status:empty, .library-item-status:empty { display: none; }
+.library-import-receipt { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.library-import-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.library-import-summary { font-size: 13px; font-weight: 600; color: var(--desk-ink); font-variant-numeric: tabular-nums; }
+.library-import-close { min-width: 28px; min-height: 28px; color: var(--ink-muted); }
+.library-import-list { margin: 0; padding: 0; list-style: none; max-height: min(192px, 32dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.library-import-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.library-import-row + .library-import-row { border-top: 1px solid var(--line); }
+.library-import-meta { display: grid; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.library-import-name { font-size: 13px; font-weight: 500; color: var(--desk-ink); overflow-wrap: anywhere; }
+.library-import-reason { font-size: 12px; line-height: 1.45; color: var(--danger); overflow-wrap: anywhere; }
+.library-import-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.library-import-badge { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.library-import-row[data-import-status="imported"] .library-import-badge { color: var(--success); }
+.library-import-row[data-import-status="duplicate"] .library-import-badge { color: var(--ink-muted); }
+.library-import-row[data-import-status="failed"] .library-import-badge { color: var(--danger); }
+.reader-library .library-import-retry { min-height: 28px; padding: 4px 12px; font-size: 12px; }
 .library-item-status { grid-column: 1 / -1; margin: 0 6px 10px 36px; }
 .library-more { margin-top: 8px; }
 .library-url { margin-top: 12px; padding: 12px; border-radius: 6px; background: var(--surface-sunken); }
@@ -174,6 +190,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 @media (max-width: 460px) {
   .library-filters { grid-template-columns: minmax(0, 1fr); }
   .library-footer { gap: 8px; }
+  .library-import-row { flex-wrap: wrap; gap: 8px; }
 }
 .zotero-connection { border: 1px solid var(--line); background: var(--surface-sunken); border-radius: 7px; padding: 9px 10px; margin: 7px 0 12px; }
 .zotero-connection [role="status"] { margin: 0 0 7px; font-size: 12px; }
@@ -201,6 +218,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
   .zotero-offline-actions .btn, .zotero-cached-open, .zotero-cached-empty .text-btn,
   .library-sel-vis, .library-trash-toggle, .library-bulk-clear, .library-pager .btn, .library-bulk-summary, .library-bulk-bar .btn,
   .library-bulk-actions :is(.btn, input, .library-bulk-mode-btn, .library-bulk-chip),
+  .library-import-close, .reader-library .library-import-retry,
   :is(.library-delete-actions, .library-trash-head, .library-trash-actions, .library-rename-row) .btn { min-width: 44px; min-height: 44px; }
   .library-check-wrap { min-width: 44px; min-height: 44px; }
   .library-check { width: 24px; height: 24px; }

@@ -75,7 +75,7 @@ export function infoTip(text: string, label?: string): HTMLButtonElement {
   if (typeof document !== 'undefined' && !boundTipDocs.has(document)) {
     boundTipDocs.add(document);
     document.addEventListener('pointerdown', e => { if (openTip && !(e.target instanceof Node && openTip.contains(e.target))) closeOpenTip(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && dismissInfoTip()) { e.preventDefault(); e.stopPropagation(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && dismissInfoTip()) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
   }
   const btn = el('button', 'icon-btn re-info-btn');
   btn.type = 'button'; btn.dataset.tip = text; btn.setAttribute('aria-expanded', 'false');

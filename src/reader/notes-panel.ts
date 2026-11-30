@@ -3,6 +3,7 @@ import { chapterPassageLabel } from '../shared/notebook-structure.js';
 import { formatReadingPackMarkdown, readingPackFilename } from '../shared/reading-pack.js';
 import { readSelectionRange, readTranslatedLocator } from '../shared/source-link.js';
 import { currentNotebookMarkdown, flushNotebook, loadedNotebook, loadNotebook } from './notebook-loader.js';
+import { infoTip } from './research/icons.js';
 import { settingsDialog } from './settings-dialog.js';
 import { buildSourceLinkHref } from './shell-a11y.js';
 import { api, button, copyText, downloadFile, el, icon, message, readerLabel as label, sourceUrl, toast, type ReaderPort } from './ui.js';
@@ -97,12 +98,20 @@ export function readingPackBar(app: ReaderPort, slot: 'notes' | 'marks'): HTMLEl
         ? label('Markdown copied to clipboard.', 'Markdown 已复制到剪贴板。')
         : label('Clipboard access was blocked. Use Download instead.', '剪贴板权限受限，请改用下载按钮。'));
     }, 'btn reading-pack-btn');
+    copy.title = label('Standalone Markdown: portable copy with plain page and quote locations', '独立 Markdown：便携副本，含纯文本页码与引文位置');
     const download = button(label('Download .md', '下载 .md'), async () => {
       const pack = await buildReadingPack(app);
       if (!pack) return;
       downloadFile(pack.filename, pack.content, 'text/markdown;charset=utf-8');
       toast(label(`Downloaded ${pack.filename}.`, `已下载 ${pack.filename}。`));
     }, 'btn reading-pack-btn');
+    download.title = label('Standalone Markdown: portable .md file with plain page and quote locations', '独立 Markdown：便携 .md 文件，含纯文本页码与引文位置');
+    const modeInfo = infoTip(
+      label('Standalone Markdown (Copy / Download .md): portable file with plain page and quote locations. Obsidian vault: keeps local URL links to jump back to the exact reader page or section.',
+        '独立 Markdown（复制 / 下载 .md）：便携单文件，含纯文本页码与引文位置。Obsidian 笔记库：保留本地 URL 链接，支持双向跳回阅读器精确页码或段落。'),
+      label('Export location modes', '导出定位方式')
+    );
+    modeInfo.classList.add('reading-pack-info');
     const obsidian = button(label('Export to Obsidian', '导出到 Obsidian'), async () => {
       await flushNotebook(app, async (draft, chapterId) => {
         if (app.notebookError) throw Error(app.notebookError);
@@ -113,11 +122,13 @@ export function readingPackBar(app: ReaderPort, slot: 'notes' | 'marks'): HTMLEl
       await app.refresh();
       toast(label('Exported to Obsidian.', '已导出到 Obsidian。'));
     }, 'btn reading-pack-btn reading-pack-obsidian');
-    root.append(copy, download, obsidian);
+    obsidian.title = label('Obsidian vault: keeps local URL links to jump back to the exact reader page or section', 'Obsidian 笔记库：保留本地 URL 链接，支持双向跳回阅读器精确页码或段落');
+    root.append(copy, download, modeInfo, obsidian);
     entry = { root, obsidian };
     slots[slot] = entry;
   }
   entry.obsidian.hidden = !app.state.settings.vaultPath;
+  entry.root.dataset.vault = app.state.settings.vaultPath ? 'connected' : 'standalone';
   return entry.root;
 }
 

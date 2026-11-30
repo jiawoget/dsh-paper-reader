@@ -1,4 +1,4 @@
-import type { DocPageHit, DocumentInfo, GraphDirection } from '../shared/types.js';
+import type { BulkImportItem, DocPageHit, DocumentInfo, GraphDirection } from '../shared/types.js';
 import { classifyResourceKind, defaultResourceTitle, DOC_RESOURCE_KINDS, sanitizeResourceUrl, type DocResourceKind } from '../shared/doc-resources.js';
 import { resolveDocAbstract } from './doc-abstract.js';
 import { buildCitationMetadata } from '../shared/citation-export.js';
@@ -106,20 +106,21 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
       if (format !== 'auto' && format !== 'bibtex' && format !== 'ris' && format !== 'csv') throw new ServiceError(400, 'Choose BibTeX, RIS, CSV, or auto.');
       const tag = single(input.tag, 'tag', 40), parsed = parseBulkRefs(text, format);
       if (parsed.length > 500) throw new ServiceError(400, 'Import at most 500 references at once.');
-      const before = new Set((await documents.list()).map(d => d.id)), seen = new Set<string>(), docs: DocumentInfo[] = [];
+      const before = new Set((await documents.list()).map(d => d.id)), seen = new Set<string>(), docs: DocumentInfo[] = [], items: BulkImportItem[] = [];
       let created = 0, existing = 0, skipped = 0;
       for (const entry of parsed) {
         try {
-          const doc = await documents.createAbstract(entry);
-          if (before.has(doc.id) || seen.has(doc.id)) existing++; else created++;
+          const doc = await documents.createAbstract(entry), dup = before.has(doc.id) || seen.has(doc.id);
+          if (dup) existing++; else created++;
           const extra = [...(entry.tags ?? []), ...(tag ? [tag] : [])];
           let meta = database.listDocMeta(doc.id).get(doc.id);
           if (extra.length) meta = database.updateDocTriage({ docId: doc.id, tags: [...new Set([...(meta?.tags ?? []), ...extra])].slice(0, 50) });
           await indexDoc(doc, doc.kind === 'abstract').catch(() => 0);
           if (!seen.has(doc.id)) { seen.add(doc.id); docs.push(meta ? { ...doc, meta } : doc); }
-        } catch { skipped++; }
+          items.push({ label: entry.title, status: dup ? 'duplicate' : 'imported', docId: doc.id });
+        } catch (error) { skipped++; items.push({ label: entry.title, status: 'failed', reason: error instanceof Error ? error.message : 'Import failed.', entry }); }
       }
-      return { created, existing, skipped, docs };
+      return { created, existing, skipped, docs, items };
     },
     'library.exportRefs': async input => {
       const format = input.format;

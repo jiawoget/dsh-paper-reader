@@ -37,7 +37,15 @@ await withHost(async ({origin, authenticatedUrl, executable}) => {
       document.getSelection()!.setBaseAndExtent(text,text.data.indexOf('the mapping'),last,last.data.indexOf('each request')+'each request'.length);
       e.dispatchEvent(new KeyboardEvent('keyup',{key:'Shift',bubbles:true}));
     });
-    await page.getByRole('button',{name:'Highlight',exact:true}).click();
+    const hlBtn = page.getByRole('button',{name:'Highlight',exact:true});
+    const noteBtn = page.locator('#card').getByRole('button',{name:'Write note',exact:true});
+    assert.ok(await page.locator('#card .card-actions > *').count() <= 4);
+    assert.match((await hlBtn.getAttribute('title')) ?? '', /Highlight only/i);
+    assert.match((await noteBtn.getAttribute('title')) ?? '', /New note/i);
+    await page.locator('#card .selection-more').click();
+    assert.match((await page.locator('#selectionMoreMenu').getByRole('button', { name: 'Insert passage link', exact: true }).getAttribute('title')) ?? '', /without creating a new note/i);
+    await page.keyboard.press('Escape');
+    await hlBtn.click();
     const highlight=page.locator('#original .annotation-highlight').first();
     await highlight.waitFor({state:'attached'});
     assert.equal((await book()).markdown,initialBook.markdown);
@@ -203,6 +211,15 @@ await withHost(async ({origin, authenticatedUrl, executable}) => {
     const restoredHl = (await marks()).find(m => m.kind === 'highlight' && m.text === highlightComment);
     assert.ok(restoredHl && restoredHl.color === 'green' && restoredHl.quote.includes('mapping between logical'));
     assert.equal(await rail.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(), false);
+    const packTip = rail.locator('.reading-pack-info');
+    await packTip.waitFor({ state: 'visible' });
+    assert.match((await packTip.getAttribute('data-tip')) ?? '', /Standalone Markdown.*Obsidian vault/i);
+    assert.match((await rail.getByRole('button', { name: 'Copy Markdown', exact: true }).getAttribute('title')) ?? '', /Standalone Markdown/i);
+    await packTip.click();
+    assert.equal(await packTip.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await packTip.getAttribute('aria-expanded'), 'false');
+    assert.equal(await rail.isVisible(), true);
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const copiedPack = async (tab: '#notesTab' | '#annotationsTab') => {
       await page.locator(tab).click();
@@ -229,6 +246,27 @@ await withHost(async ({origin, authenticatedUrl, executable}) => {
     await page.reload(); await loaded(page); await marksTab.click();
     const afterDelete = await copiedPack('#annotationsTab');
     assert.ok(!afterDelete.includes(first) && afterDelete.includes('Figure 8: trace the write'));
+    await page.locator('#library').click();
+    const lib = page.getByRole('dialog'), bibFirst = '@article{b1, title={Receipt Alpha Paper}, year={2024}, doi={10.1000/rcpt.1}}';
+    await lib.waitFor({ state: 'visible' }); await lib.locator('.library-bulk-summary').click();
+    const pickBib = async (name: string) => { const [p] = await Promise.all([page.waitForEvent('filechooser'), lib.getByRole('button', { name: 'Import .bib / .ris / .csv', exact: true }).click()]); await p.setFiles({ name, mimeType: 'application/x-bibtex', buffer: Buffer.from(bibFirst) }); };
+    await pickBib('batch1.bib');
+    await lib.locator('.library-import-row[data-import-status="imported"]').filter({ hasText: 'Receipt Alpha Paper' }).waitFor({ state: 'visible' });
+    let failOnce = true;
+    await page.route('**/api/paper-reader/action', async route => {
+      if ((route.request().postDataJSON() as { op?: string })?.op === 'library.importRefs' && failOnce) {
+        failOnce = false; const data = await (await route.fetch()).json() as { created: number; existing: number; skipped: number; docs: unknown[]; items: Record<string, unknown>[] };
+        data.items.push({ label: 'Flaky Retry Paper', status: 'failed', reason: 'Temporary storage error', entry: { title: 'Flaky Retry Paper', year: '2025', doi: '10.1000/rcpt.2' } });
+        return route.fulfill({ status: 200, json: { ...data, skipped: data.skipped + 1 } });
+      }
+      return route.continue();
+    });
+    await pickBib('batch2.bib');
+    await lib.locator('.library-import-row[data-import-status="duplicate"]').filter({ hasText: 'Receipt Alpha Paper' }).waitFor({ state: 'visible' });
+    const failedRow = lib.locator('.library-import-row[data-import-status="failed"]').filter({ hasText: 'Flaky Retry Paper' });
+    await failedRow.getByRole('button', { name: 'Retry', exact: true }).click();
+    await lib.locator('.library-import-row[data-import-status="imported"]').filter({ hasText: 'Flaky Retry Paper' }).waitFor({ state: 'visible' });
+    await page.unroute('**/api/paper-reader/action'); await page.keyboard.press('Escape'); await lib.waitFor({ state: 'hidden' });
     await page.locator('#parallel').click();assert.equal(await reader.getAttribute('data-notebook-pose'),'left');await capture('Bilingual notes');
     await page.setViewportSize({width:390,height:844});await page.goto(secondHref);await loaded(page);
     await page.locator('#mobileRail').click();await marksTab.click();

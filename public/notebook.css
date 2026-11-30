@@ -102,9 +102,13 @@
 .notebook-guide { flex: 0 1 auto; max-height: 43%; border-top: 1px solid var(--line); overflow: auto; padding: 8px 13px; }
 .notebook-guide > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .notebook-guide[open] > summary { margin-bottom: 12px; }
-.reading-pack-bar { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--paper); }
+.reading-pack-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--paper); }
 .reading-pack-btn { flex: 1 1 auto; justify-content: center; min-height: 28px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
 .reading-pack-obsidian { flex: 1 0 100%; }
+.re-info-btn.reading-pack-info { position: static; }
+.re-info-btn.reading-pack-info:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::after {
+  top: auto; bottom: calc(100% + 8px); inset-inline: 8px; width: auto; max-width: none;
+}
 .notebook-issue { padding: 8px 12px; color: var(--warn); background: var(--warn-bg); border-bottom: 1px solid var(--warn-border); font-size: 12px; max-height: 40%; overflow: auto; }
 .notebook-issue .text-btn { display: inline-block; margin-top: 3px; }
 .notebook-comparison { margin: 5px 0; }

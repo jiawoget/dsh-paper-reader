@@ -3,7 +3,7 @@ import type { BookPlace } from './book-place.js';
 import type { PdfOutlineEntry, PdfOutlinePage } from './pdf-outline.js';
 import type { AnnotationColor, AnnotationSaveInput, PaperAnnotation } from './annotations.js';
 import type { ArticleLayout, WebArticle } from './web-article.js';
-import type { BulkRefFormat } from './citation-bulk.js';
+import type { BulkRefEntry, BulkRefFormat } from './citation-bulk.js';
 import type {
   GraphEdgeDirection, GraphEdgeProvider, GraphEdgeRelationType,
   LibraryChatInput, LibraryChatResult, PaperCardsInput, PaperCardsResult,
@@ -225,6 +225,9 @@ type ZoteroOpenResult =
   | { kind: 'document'; doc: DocumentInfo }
   | { kind: 'article'; url: string }
   | { kind: 'unavailable'; zoteroUrl: string };
+export interface BulkImportItem {
+  label: string; status: 'imported' | 'duplicate' | 'failed'; reason?: string; docId?: string; entry?: BulkRefEntry;
+}
 export const maxPreviousMaterials = 7;
 export interface Operations {
   'ai.models': [Record<string, never>, QuestionCatalog];
@@ -246,7 +249,7 @@ export interface Operations {
   'library.purgeTrash': [{ docId?: string }, { ok: true; purged: number }];
   'library.bulkDelete': [{ docIds: string[] }, { deletedIds: string[]; skippedIds: string[] }];
   'library.createAbstract': [CreateAbstractInput, { doc: DocumentInfo }];
-  'library.importRefs': [{ text: string; format?: BulkRefFormat | 'auto'; tag?: string }, { created: number; existing: number; skipped: number; docs: DocumentInfo[] }];
+  'library.importRefs': [{ text: string; format?: BulkRefFormat | 'auto'; tag?: string }, { created: number; existing: number; skipped: number; docs: DocumentInfo[]; items: BulkImportItem[] }];
   'library.exportRefs': [{ docIds?: string[]; format: BulkRefFormat }, { format: BulkRefFormat; filename: string; content: string; count: number; incompleteAuthorIds?: string[] }];
   'library.progress.save': [{ docId: string; lastPage?: number; pageCount?: number; scrollFraction?: number }, { meta: DocMeta }];
   'library.triage': [{ docId: string; status?: DocStatus; starred?: boolean; tags?: string[]; addTags?: string[]; removeTags?: string[] }, { meta: DocMeta }];

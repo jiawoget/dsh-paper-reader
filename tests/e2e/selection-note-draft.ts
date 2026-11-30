@@ -77,7 +77,10 @@ try {
   const save = page.getByRole('button', { name: 'Save note', exact: true });
   await page.goto(origin + '/app/index.html');
   await first.click();
-  await page.getByRole('button', { name: 'Write note' }).click();
+  const writeNote = page.getByRole('button', { name: 'Write note' });
+  assert.match((await writeNote.getAttribute('title')) ?? '', /New note/i);
+  await writeNote.click();
+  await page.getByText('New note (linked to passage)', { exact: true }).waitFor();
   await editor.fill(draft);
   await editor.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(10, 22));
   await page.getByRole('button', { name: 'Close selection' }).click();

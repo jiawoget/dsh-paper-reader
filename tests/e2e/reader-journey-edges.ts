@@ -237,8 +237,12 @@ async function batchAndDrop(page: Page, files: Awaited<ReturnType<typeof fixture
     { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('not a pdf') },
     { name: 'BatchB.pdf', mimeType: 'application/pdf', buffer: files.second }
   ]);
-  await loaded(page);
-  await page.locator('#toast').filter({ hasText: /Imported 2 PDFs; 1 skipped \(skip\.txt\)\./ }).waitFor();
+  await page.locator('#toast').filter({ hasText: /2 already in library; 1 failed \(skip\.txt\)\./ }).waitFor();
+  await page.locator('#dialog[open] .library-import-row[data-import-status="duplicate"]').filter({ hasText: 'BatchA.pdf' }).waitFor();
+  await page.locator('#dialog[open] .library-import-row[data-import-status="failed"]').filter({ hasText: 'skip.txt' }).getByRole('button', { name: 'Retry', exact: true }).waitFor();
+  await page.locator('#dialog[open] .library-import-row[data-import-status="duplicate"]').filter({ hasText: 'BatchB.pdf' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#dialog').waitFor({ state: 'hidden' });
   assert.equal(posts, 2);
   await page.evaluate(bytes => {
     const dt = new DataTransfer(), target = document.getElementById('reader')!;
@@ -247,7 +251,7 @@ async function batchAndDrop(page: Page, files: Awaited<ReturnType<typeof fixture
     target.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
     target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
   }, Array.from(files.first));
-  await page.locator('#toast').filter({ hasText: /Imported 1 PDF; 1 skipped \(drop\.txt\)\./ }).waitFor();
+  await page.locator('#toast').filter({ hasText: /Imported 1 PDF; 1 failed \(drop\.txt\)\./ }).waitFor();
   assert.equal(posts, 3);
 }
 

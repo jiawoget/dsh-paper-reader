@@ -56,32 +56,44 @@ async function importSingleLocalFile(file: File, kind: Exclude<ImportKind, 'pdf'
   return doc;
 }
 
-async function importSingleFile(file: File): Promise<DocumentInfo> {
+export async function importSingleFile(file: File): Promise<DocumentInfo> {
   const kind = detectImportKind(file);
   if (!kind) throw new Error(researchText.chooseSupportedFile());
   if (kind === 'ppt') throw new Error(researchText.legacyPptUnsupported());
   return kind === 'pdf' ? importSinglePdf(file) : importSingleLocalFile(file, kind);
 }
 
-export async function importPdfFiles(files: readonly File[], onProgress?: (text: string) => void): Promise<{ imported: DocumentInfo[]; failed: { name: string; error: string }[]; summary: string }> {
-  if (!files.length) return { imported: [], failed: [], summary: '' };
+interface FileImportOutcome { file: File; status: 'imported' | 'duplicate' | 'failed'; doc?: DocumentInfo; reason?: string }
+
+export async function importPdfFiles(
+  files: readonly File[], onProgress?: (text: string) => void, existingIds?: ReadonlySet<string>
+): Promise<{ imported: DocumentInfo[]; items: FileImportOutcome[]; summary: string }> {
+  if (!files.length) return { imported: [], items: [], summary: '' };
   if (importing) throw new Error(label('An import is already in progress.', '正在导入中，请稍候。'));
   importing = true;
   try {
-    if (files.length === 1) return { imported: [await importSingleFile(files[0])], failed: [], summary: '' };
-    const imported: DocumentInfo[] = [], failed: { name: string; error: string }[] = [];
+    if (files.length === 1) {
+      const doc = await importSingleFile(files[0]);
+      return { imported: [doc], items: [{ file: files[0], status: existingIds?.has(doc.id) ? 'duplicate' : 'imported', doc }], summary: '' };
+    }
+    const imported: DocumentInfo[] = [], items: FileImportOutcome[] = [], seen = new Set<string>(existingIds);
     for (let i = 0; i < files.length; i++) {
       onProgress?.(label(`Importing ${i + 1}/${files.length}…`, `正在导入 ${i + 1}/${files.length}…`));
-      try { imported.push(await importSingleFile(files[i])); } catch (error) { failed.push({ name: files[i].name, error: message(error) }); }
+      try {
+        const doc = await importSingleFile(files[i]), dup = seen.has(doc.id);
+        seen.add(doc.id); imported.push(doc); items.push({ file: files[i], status: dup ? 'duplicate' : 'imported', doc });
+      } catch (error) { items.push({ file: files[i], status: 'failed', reason: message(error) }); }
     }
-    const names = failed.slice(0, 2).map(f => f.name).join(', ') + (failed.length > 2 ? '…' : '');
-    const allPdf = imported.every(doc => doc.kind === 'pdf');
-    const unitEn = allPdf ? (imported.length === 1 ? 'PDF' : 'PDFs') : (imported.length === 1 ? 'file' : 'files');
-    const unitZh = allPdf ? 'PDF' : '份文档';
-    const summary = imported.length && failed.length
-      ? label(`Imported ${imported.length} ${unitEn}; ${failed.length} skipped (${names}).`, `已导入 ${imported.length} ${allPdf ? '份 ' : ''}${unitZh}，跳过 ${failed.length} 份（${names}）。`)
-      : imported.length ? label(`Imported ${imported.length} ${unitEn}.`, `已导入 ${imported.length} ${allPdf ? '份 ' : ''}${unitZh}。`) : (failed[0]?.error || researchText.chooseSupportedFile());
-    return { imported, failed, summary };
+    const added = items.filter(i => i.status === 'imported'), dups = items.filter(i => i.status === 'duplicate'), failed = items.filter(i => i.status === 'failed');
+    const names = failed.slice(0, 2).map(f => f.file.name).join(', ') + (failed.length > 2 ? '…' : '');
+    const allPdf = added.every(i => i.doc?.kind === 'pdf');
+    const unitEn = allPdf ? (added.length === 1 ? 'PDF' : 'PDFs') : (added.length === 1 ? 'file' : 'files');
+    const parts: string[] = [];
+    if (added.length) parts.push(label(`Imported ${added.length} ${unitEn}`, `已导入 ${added.length} ${allPdf ? '份 PDF' : '份文档'}`));
+    if (dups.length) parts.push(label(`${dups.length} already in library`, `${dups.length} 份已在资料库中`));
+    if (failed.length) parts.push(label(`${failed.length} failed (${names})`, `${failed.length} 份失败（${names}）`));
+    const summary = added.length || dups.length ? parts.join(label('; ', '，')) + label('.', '。') : (failed[0]?.reason || researchText.chooseSupportedFile());
+    return { imported, items, summary };
   } finally { importing = false; }
 }
 
