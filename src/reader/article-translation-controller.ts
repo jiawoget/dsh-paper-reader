@@ -1,8 +1,9 @@
 import { targetsSimplifiedChinese } from '../shared/languages.js';
-import type { DocumentInfo, PageView, ReaderBlock, Settings } from '../shared/types.js';
+import type { DocumentInfo, LocalTranslationDiagnostic, PageView, ReaderBlock, Settings } from '../shared/types.js';
 import { unchangedArticleBlock } from './article-content.js';
 import { researchText } from './research/labels.js';
 import { isAbortError, mkBtn } from './research/paper-intake.js';
+import { activeLocalDiagnostic, clearLocalTranslationFailure, localDiagnosticTitle, recordLocalTranslationError, renderTranslationDiagnostic } from './translation-recovery.js';
 import { api, byId, el, message, readerLabel as label } from './ui.js';
 
 export interface BlockPosition { id: string; top: number; bottom: number }
@@ -11,7 +12,7 @@ export const AUTO_TRANSLATE_MAX_BLOCKS = 24, AUTO_TRANSLATE_MAX_CHARS = 8000;
 export const VIEWPORT_BUFFER_PX = 160, VIEWPORT_BURST_MAX_BLOCKS = 12, VIEWPORT_BURST_MAX_CHARS = 3500;
 
 export const canTranslateDocument = (s: Settings, target: string): boolean =>
-  s.aiMode !== 'unconfigured' || Boolean(s.localTranslationAvailable && targetsSimplifiedChinese(target));
+  s.aiMode !== 'unconfigured' || Boolean(s.localTranslationAvailable && !s.localTranslationDiagnostic && targetsSimplifiedChinese(target));
 export const translationBatchBudget = (done: number): { maxBlocks: number; maxChars: number } =>
   done === 0 ? { maxBlocks: 4, maxChars: 1100 } : { maxBlocks: 8, maxChars: 1800 };
 
@@ -73,6 +74,7 @@ interface ArticleTranslationHost {
   isPdf: () => boolean; isBilingual: () => boolean; settings: () => Settings;
   targetLanguage: () => string; targetLanguageLabel: () => string;
   onApplied: (docId: string, page: number, translations: Record<string, string>) => void; openSettings: () => void;
+  refreshSettings?: () => Promise<void>;
   translatePage?: (req: TranslateReq, signal: AbortSignal) => Promise<Record<string, string>>;
   measureViewport?: () => { top: number; bottom: number; positions: Map<string, BlockPosition> };
   scheduleFrame?: (fn: () => void) => number; cancelFrame?: (id: number) => void;
@@ -120,11 +122,24 @@ export class ArticleTranslationController {
     if (typeof document === 'undefined') return;
     const { bar, status, actions } = this.ensureBar(), host = byId('paperScroll');
     if (bar.parentElement !== host) host.prepend(bar);
+    delete bar.dataset.diagnostic;
+    if (status.parentElement !== bar || actions.parentElement !== bar) bar.replaceChildren(status, actions);
     bar.dataset.state = state; bar.style.setProperty('--progress', String(Math.max(0, Math.min(1, ratio)))); status.textContent = text; actions.replaceChildren(...buildButtons()); bar.hidden = false;
+  }
+  private showDiagnostic(diag: LocalTranslationDiagnostic, onRetry: () => void, forceError = false): void {
+    const state = forceError || diag.kind === 'load_failed' ? 'error' : 'unavailable';
+    this.host.onStateChange?.({ state, text: localDiagnosticTitle(), done: 0, total: 0, visibleMissing: 0, autoOnScroll: this.autoOnScroll });
+    if (typeof document === 'undefined') return;
+    const { bar } = this.ensureBar(), host = byId('paperScroll');
+    if (bar.parentElement !== host) host.prepend(bar);
+    bar.dataset.state = state; bar.dataset.diagnostic = 'local-translation'; bar.style.setProperty('--progress', '0');
+    const retry = () => { const runId = ++this.runId; clearLocalTranslationFailure(); void (this.host.refreshSettings?.().catch(() => undefined) ?? Promise.resolve()).then(() => { if (this.runId === runId) onRetry(); }); };
+    bar.replaceChildren(renderTranslationDiagnostic(diag, { onRetry: retry, onSwitchOnline: () => this.host.openSettings() }));
+    bar.hidden = false;
   }
   private hideBar(): void {
     this.host.onStateChange?.({ state: 'hidden', text: '', done: 0, total: 0, visibleMissing: 0, autoOnScroll: this.autoOnScroll });
-    if (this.bar) { this.bar.hidden = true; delete this.bar.dataset.state; }
+    if (this.bar) { this.bar.hidden = true; delete this.bar.dataset.state; delete this.bar.dataset.diagnostic; }
   }
   private showUnavailable(settings: Settings, target: string): void {
     const name = this.host.targetLanguageLabel();
@@ -185,26 +200,30 @@ export class ArticleTranslationController {
     this.host.view()?.setPendingBlocks?.(new Set()); this.hideBar();
   }
   stop(): void { if (this.activeRun) { this.activeRun.paused = true; this.activeRun.ctrl.abort(); } }
-  sync(): void {
+  sync(retryLocal = false): void {
     const ctx = this.context(); if (!ctx) { this.abort(); return; }
     const { doc, page, settings, target, view, key } = ctx;
     if (this.lastDocId !== doc.id) { this.lastDocId = doc.id; this.autoOnScroll = false; }
     const all = this.translatable(doc, view);
     if (!all.length || all.every(b => b.translation)) { this.abort(); return; }
-    if (!canTranslateDocument(settings, target)) { this.abort(); this.showUnavailable(settings, target); return; }
+    const diag = activeLocalDiagnostic(settings, target, retryLocal);
+    if (diag) { this.abort(); this.showDiagnostic(diag, () => this.sync(true)); return; }
+    if (!canTranslateDocument(settings, target) && !retryLocal) { this.abort(); this.showUnavailable(settings, target); return; }
     if (this.activeRun?.key === key || (this.standby?.key === key && this.standby.view === view)) return;
     this.abort();
     const isLong = isLongTranslationScope(all);
-    this.raf = this.schedule(() => { this.raf = 0; if (isLong) this.enterStandby(doc, page, target, view, 'prompt', false); else void this.start(false); });
+    this.raf = this.schedule(() => { this.raf = 0; if (isLong && !retryLocal) this.enterStandby(doc, page, target, view, 'prompt', false); else if (isLong) void this.translateViewport(undefined, { retryLocal: true }); else void this.start(false, undefined, retryLocal); });
   }
-  async translateViewport(anchorId?: string, opts?: { force?: boolean; done?: Set<string> }): Promise<void> { await this.runBatches('viewport', { anchorId, ...opts }); }
-  async start(force = false, done?: Set<string>): Promise<void> { await this.runBatches('all', { force, done }); }
-  private async runBatches(mode: 'all' | 'viewport', opts: { force?: boolean; done?: Set<string>; anchorId?: string }): Promise<void> {
+  async translateViewport(anchorId?: string, opts?: { force?: boolean; done?: Set<string>; retryLocal?: boolean }): Promise<void> { await this.runBatches('viewport', { anchorId, ...opts }); }
+  async start(force = false, done?: Set<string>, retryLocal = false): Promise<void> { await this.runBatches('all', { force, done, retryLocal }); }
+  private async runBatches(mode: 'all' | 'viewport', opts: { force?: boolean; done?: Set<string>; anchorId?: string; retryLocal?: boolean }): Promise<void> {
     const ctx = this.context(); if (!ctx) return;
     const { doc, page, settings, target, view, key } = ctx;
     const inherit = mode === 'viewport' && opts.force === undefined && this.standby?.key === key && this.standby.view === view && this.standby.force;
     const force = Boolean(inherit ? true : opts.force), doneOpt = inherit ? this.standby?.completed : opts.done;
-    if (!canTranslateDocument(settings, target)) { this.abort(); this.showUnavailable(settings, target); return; }
+    const diag = activeLocalDiagnostic(settings, target, Boolean(opts.retryLocal));
+    if (diag) { this.abort(); this.showDiagnostic(diag, () => { void this.runBatches(mode, { ...opts, retryLocal: true }); }); return; }
+    if (!canTranslateDocument(settings, target) && !opts.retryLocal) { this.abort(); this.showUnavailable(settings, target); return; }
     const all = this.translatable(doc, view);
     let firstBatch = mode === 'viewport' ? this.visibleBatch(all, { ...(opts.anchorId ? { anchorId: opts.anchorId } : {}), ...(force ? { force: true, translated: doneOpt } : {}) }) : undefined;
     if (mode === 'viewport' && !firstBatch?.length) { if (this.standby) this.renderStandbyBar(); else if (isLongTranslationScope(all)) this.enterStandby(doc, page, target, view, force ? 'stopped' : 'prompt', force, force ? doneOpt : undefined); return; }
@@ -259,8 +278,12 @@ export class ArticleTranslationController {
           else if (isLongTranslationScope(all)) this.enterStandby(doc, page, target, view, 'stopped', force, completed);
           else this.showBar('stopped', researchText.pausedProgress(completed.size, all.length), completed.size / all.length, () => [mkBtn('btn primary', researchText.resumeTranslation(), () => { void this.start(force, completed); })], { done: completed.size, total: all.length });
         } else this.hideBar();
-      } else this.showBar('error', message(error), completed.size / all.length,
-        () => [mkBtn('btn primary', label('Retry', '重试'), () => { void (mode === 'viewport' ? this.translateViewport(opts.anchorId, force ? { force: true, done: completed } : undefined) : this.start(force, completed)); }), mkBtn('btn', label('Connections', '连接设置'), () => this.host.openSettings())], { done: completed.size, total: all.length });
+      } else {
+        const diag = recordLocalTranslationError(error, settings, target);
+        if (diag) this.showDiagnostic(diag, () => { void (mode === 'viewport' ? this.translateViewport(opts.anchorId, { ...(force ? { force: true, done: completed } : {}), retryLocal: true }) : this.start(force, completed, true)); }, true);
+        else this.showBar('error', message(error), completed.size / all.length,
+          () => [mkBtn('btn primary', label('Retry', '重试'), () => { void (mode === 'viewport' ? this.translateViewport(opts.anchorId, force ? { force: true, done: completed } : undefined) : this.start(force, completed)); }), mkBtn('btn', label('Connections', '连接设置'), () => this.host.openSettings())], { done: completed.size, total: all.length });
+      }
     } finally {
       run.cleanup(); if (this.activeRun === run) this.activeRun = undefined;
       if (this.runId === runId && !active()) { if (this.host.view() === view) view.setPendingBlocks?.(new Set()); this.hideBar(); }

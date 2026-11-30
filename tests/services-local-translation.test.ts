@@ -6,9 +6,11 @@ import { test, type TestContext } from 'node:test';
 import { parseGlossary } from '../src/shared/glossary.js';
 import { hasDecoderRepetition, isUntranslatedEnglish, translationQualityError } from '../src/shared/translation-quality.js';
 import { Library } from '../src/server/library.js';
-import { localTranslationAvailable, localTranslationCacheScope, translateLocally } from '../src/server/local-translation.js';
+import { localTranslationAvailable, localTranslationCacheScope, localTranslationDiagnostic, resetLocalTranslationState, translateLocally } from '../src/server/local-translation.js';
 import { normalizeModelTerms, protectedTerms, resolveHeading } from '../src/server/local-translation-terms.js';
 import { createServices } from '../src/server/services.js';
+import { activeLocalDiagnostic, clearLocalTranslationFailure, recordLocalTranslationError, syncLocalTranslationSettings } from '../src/reader/translation-recovery.js';
+import { LOCAL_MODEL_INSTALL_COMMAND, type Settings } from '../src/shared/types.js';
 
 const sentence = 'The library has forty-seven books on the blue shelf.';
 const blocks = [{ id: 'prose', text: sentence }];
@@ -297,4 +299,32 @@ test('offline cache versioning and user glossary scoping invalidate stale pre-fi
   assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, { h1: '复现实验' });
   await act('settings.save', { glossary: 'simulation = 仿真实验' });
   assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, {});
+});
+
+test('local translation diagnostics expose structured metadata and circuit-break repeated 503 storms until retry or online LLM switch', async t => {
+  const missingDir = path.join(await temporary(t), 'missing-weights'), prevEnv = process.env.PAPER_READER_MT_MODEL_DIR;
+  t.after(() => { if (prevEnv === undefined) delete process.env.PAPER_READER_MT_MODEL_DIR; else process.env.PAPER_READER_MT_MODEL_DIR = prevEnv; resetLocalTranslationState(); clearLocalTranslationFailure(); });
+  process.env.PAPER_READER_MT_MODEL_DIR = missingDir;
+  resetLocalTranslationState();
+  const diag = localTranslationDiagnostic(missingDir);
+  assert.deepEqual([diag?.kind, diag?.modelDir, diag?.installCommand], ['missing_weights', missingDir, LOCAL_MODEL_INSTALL_COMMAND]);
+  await assert.rejects(translateLocally(blocks, missingDir), (err: unknown) => {
+    const e = err as { status?: number; diagnostic?: typeof diag };
+    return e.status === 503 && e.diagnostic?.kind === 'missing_weights' && e.diagnostic.modelDir === missingDir && e.diagnostic.installCommand === LOCAL_MODEL_INSTALL_COMMAND;
+  });
+  const state = await createServices({ root: await temporary(t) })('state');
+  assert.equal(state.settings.localTranslationAvailable, false);
+  assert.deepEqual(state.settings.localTranslationDiagnostic, diag);
+  const base: Settings = { ...state.settings, localTranslationAvailable: true, localTranslationDiagnostic: undefined };
+  assert.equal(activeLocalDiagnostic(base, 'Simplified Chinese'), undefined);
+  assert.equal(activeLocalDiagnostic(state.settings, 'Simplified Chinese')?.kind, 'missing_weights');
+  assert.equal(activeLocalDiagnostic(state.settings, 'Simplified Chinese', true)?.kind, 'missing_weights');
+  assert.equal(activeLocalDiagnostic(state.settings, 'Japanese'), undefined);
+  const recorded = recordLocalTranslationError(new Error('The local translation model could not load. Verify the installed weights and CPU runtime.'), base, 'Simplified Chinese');
+  assert.deepEqual([recorded?.kind, recorded?.installCommand], ['load_failed', LOCAL_MODEL_INSTALL_COMMAND]);
+  assert.equal(activeLocalDiagnostic(base, 'Simplified Chinese')?.kind, 'load_failed');
+  assert.equal(activeLocalDiagnostic(base, 'Simplified Chinese', true), undefined);
+  const online: Settings = { ...base, aiMode: 'api', baseUrl: 'http://127.0.0.1:8123/v1', model: 'online-llm' };
+  syncLocalTranslationSettings(online);
+  assert.equal(activeLocalDiagnostic(online, 'Simplified Chinese'), undefined);
 });

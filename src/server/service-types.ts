@@ -1,12 +1,11 @@
 import path from 'node:path';
 import { DEFAULT_TARGET_LANGUAGE, parseTargetLanguage } from '../shared/languages.js';
-import type { ArxivFormat, ChatExchange, Collection, JournalNote, NotebookSnapshot, Operations, QuestionModel, Settings, ZoteroStatus, ZoteroItem as ReaderZoteroItem } from '../shared/types.js';
+import type { ArxivFormat, ChatExchange, Collection, JournalNote, LocalTranslationDiagnostic, NotebookSnapshot, Operations, QuestionModel, Settings, ZoteroStatus, ZoteroItem as ReaderZoteroItem } from '../shared/types.js';
 
 export class ServiceError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
+  readonly status: number; readonly diagnostic?: LocalTranslationDiagnostic;
+  constructor(status: number, message: string, diagnostic?: LocalTranslationDiagnostic) {
+    super(message); this.status = status; this.diagnostic = diagnostic;
   }
 }
 

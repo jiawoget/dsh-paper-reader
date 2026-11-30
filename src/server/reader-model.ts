@@ -1,7 +1,7 @@
 import { readJson, send, type Fetcher } from './provider-http.js';
 import { checkRegionAnswer, hostAttachments, imageInputRejected, readPreviousMaterial, readReaderNotes, readRegionImage, responseRejectsImage, UnsupportedImageInput, type RegionImage } from './region-image.js';
 import type { ChatRequest, PaperEvidence, QuestionCatalog, QuestionModel } from '../shared/types.js';
-import { localTranslationAvailable, localTranslationCacheScope, translateLocally } from './local-translation.js';
+import { localTranslationCacheScope, localTranslationDiagnostic, translateLocally } from './local-translation.js';
 import { translationQualityError, targetsSimplifiedChinese } from '../shared/translation-quality.js';
 import { formatGlossaryPrompt, parseGlossary } from '../shared/glossary.js';
 import { groundingPrompt, isEvidenceScope, paperEvidenceMeta, passageEvidenceMeta } from '../shared/chat-grounding.js';
@@ -129,12 +129,13 @@ export class ReaderModel {
     return { kind: 'unconfigured' };
   }
   async publicSettings(settings: PrivateSettings): Promise<PublicSettings> {
-    const route = await this.#route(settings);
+    const route = await this.#route(settings), localDiagnostic = localTranslationDiagnostic();
     return {
       model: settings.model, baseUrl: settings.baseUrl, hasApiKey: Boolean(settings.apiKey),
       targetLanguage: settings.targetLanguage, glossary: settings.glossary, customPrompts: settings.customPrompts,
       questionModel: settings.questionModel,
-      localTranslationAvailable: localTranslationAvailable(),
+      localTranslationAvailable: !localDiagnostic || localDiagnostic.kind === 'load_failed',
+      ...(localDiagnostic ? { localTranslationDiagnostic: localDiagnostic } : {}),
       aiMode: route.kind, hostProvider: route.kind === 'dsh' ? route.provider : '', hostModel: route.kind === 'dsh' ? route.model : '',
       vaultPath: settings.vaultPath, zoteroLibraryId: settings.zoteroLibraryId,
       zoteroLibraryType: settings.zoteroLibraryType, hasZoteroKey: Boolean(settings.zoteroApiKey), zoteroMode: zoteroModeFor(settings),
