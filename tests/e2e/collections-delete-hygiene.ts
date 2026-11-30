@@ -267,10 +267,37 @@ try {
     assert.ok(storageAudit.remainingSessionB.some(k => k.startsWith('reader.selection-note-draft.[')), 'Control Doc B selection-note-draft sessionStorage key must remain intact.');
     assert.equal(storageAudit.lastDoc, 'pagedattention');
 
-    await rowB.getByRole('button', { name: 'Delete document', exact: true }).click();
-    await rowB.getByRole('button', { name: 'Move to Trash', exact: true }).click();
-    await rowB.waitFor({ state: 'detached' });
-    await dialog.locator('.doc-row').filter({ hasText: 'PagedAttention.pdf' }).waitFor();
+    assert.equal((await rpc(context.request, host.origin, 'note.save', {
+      docId: docB.id, title: 'Beta-Keep.pdf', page: 1, anchor: 'p1', label: 'Page 1',
+      sourceUrl: host.origin + appPath + '?doc=' + docB.id + '&page=1', quote: '', text: 'note-only-needle-e16 Beta'
+    })).status, 200);
+    const libSearch = dialog.locator('input.search[name="libraryQuery"]'), libStatus = dialog.locator('.library-source > .library-status');
+    assert.equal(await libSearch.getAttribute('autocomplete'), 'off');
+    await libSearch.fill('note-only-needle-e16');
+    const noteHitB = dialog.locator('.library-search-hit').filter({ hasText: 'note-only-needle-e16' });
+    await noteHitB.waitFor({ state: 'visible' });
+    assert.equal(await libStatus.getAttribute('aria-live'), 'polite'); assert.equal(await libStatus.innerText(), '1 note match');
+    assert.equal(await dialog.locator('.library-results').innerText(), '');
+    await libSearch.fill('zzz-empty-e16'); await libStatus.filter({ hasText: 'No matches for "zzz-empty-e16".' }).waitFor({ state: 'visible' });
+    assert.equal(await dialog.locator('.library-search-matches').isHidden(), true);
+    await libSearch.fill('Beta'); await noteHitB.filter({ hasText: 'Beta-Keep.pdf' }).waitFor({ state: 'visible' });
+    const renameBtnB = rowB.getByRole('button', { name: 'Rename document', exact: true });
+    await renameBtnB.click(); await page.keyboard.press('Escape');
+    assert.equal(await dialog.evaluate(el => (el as HTMLDialogElement).open), true);
+    assert.equal(await renameBtnB.evaluate(el => document.activeElement === el), true);
+    await renameBtnB.click();
+    const renameIn = dialog.locator('.library-rename input[name="documentTitle"]'), renameErr = dialog.locator('.library-rename [role="alert"]');
+    await renameIn.fill('   '); await dialog.locator('.library-rename button[type="submit"]').click();
+    await renameErr.filter({ hasText: 'Title cannot be empty.' }).waitFor({ state: 'visible' });
+    assert.equal(await renameIn.getAttribute('aria-invalid'), 'true'); assert.equal(await renameIn.getAttribute('aria-describedby'), await renameErr.getAttribute('id'));
+    assert.equal(await renameIn.evaluate(el => document.activeElement === el), true);
+    await renameIn.fill('Beta-Renamed.pdf'); assert.equal(await renameErr.isHidden(), true);
+    await dialog.locator('.library-rename button[type="submit"]').click(); await noteHitB.filter({ hasText: 'Beta-Renamed.pdf' }).waitFor({ state: 'visible' });
+    const rowBRenamed = dialog.locator('.library-device-item').filter({ hasText: 'Beta-Renamed.pdf' });
+    await rowBRenamed.getByRole('button', { name: 'Delete document', exact: true }).click(); await rowBRenamed.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+    await rowBRenamed.waitFor({ state: 'detached' }); assert.equal(await dialog.locator('.library-search-hit').count(), 0);
+    await libStatus.filter({ hasText: 'No matches for "Beta".' }).waitFor({ state: 'visible' });
+    await libSearch.fill(''); await dialog.locator('.doc-row').filter({ hasText: 'PagedAttention.pdf' }).waitFor();
     assert.equal(await dialog.getByRole('button', { name: /Delete document/ }).count(), 0, 'Bundled sample must never have a delete button.');
     await page.locator('#closeDialog').click();
 

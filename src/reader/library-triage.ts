@@ -2,10 +2,12 @@ import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-auth
 import { LIBRARY_PAGE_SIZE, slicePage } from '../shared/library-relevance.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import { collectLibraryTags, isInternalTag, mergeTags, normalizeTag } from '../shared/tags.js';
-import type { DocStatus, DocumentInfo, LibrarySearchHit, LibrarySearchKind, TopicRecord } from '../shared/types.js';
+import type { DocStatus, DocumentInfo, TopicRecord } from '../shared/types.js';
 import { abstractOnlyLabel } from './abstract-view.js';
 import { localBookPlace } from './book-position.js';
 import { LibraryBulkController } from './library-bulk.js';
+import { filterLibraryDocs } from './library-search.js';
+import { buildLibraryRenameForm, LibrarySearchController } from './library-search-ui.js';
 import { LibraryTrashController } from './library-trash.js';
 import { researchText } from './research/labels.js';
 import { PaperFloatBar } from './research/paper-float-bar.js';
@@ -14,7 +16,6 @@ import { api, button, byId, el, icon, message, readerLabel as t, toast, undoLabe
 
 const nextStatus: Record<DocStatus, DocStatus> = { unread: 'reading', reading: 'done', done: 'unread' };
 const statusText = (s: DocStatus) => s === 'done' ? t('Done', '已读') : s === 'reading' ? t('Reading', '在读') : t('Unread', '未读');
-const kindText = (k: LibrarySearchKind) => k === 'note' ? t('Note', '笔记') : k === 'mark' ? t('Mark', '标记') : t('Doc', '文档');
 
 function clearDocumentStorage(docId: string): void {
   for (const key of ['reader.page.' + docId, 'reader.tab.' + docId, 'reader.pdf-pages.' + docId, 'reader.book-position.' + docId]) localStorage.removeItem(key);
@@ -39,7 +40,7 @@ function makeSelect(ariaLabel: string, options: [string, string][]): HTMLSelectE
 }
 
 export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (doc: DocumentInfo) => Promise<void>, closeDialog: () => void, onSelectionChange?: (docIds: string[]) => void): () => void {
-  const search = el('input', 'search'); search.type = 'search';
+  const search = el('input', 'search'); search.type = 'search'; search.name = 'libraryQuery'; search.autocomplete = 'off';
   search.ariaLabel = search.placeholder = t('Search library, notes, and marks…', '搜索文档、笔记与标记…');
   const statusSelect = makeSelect(t('Filter by status', '按状态筛选'), [
     ['all', t('All status', '全部状态')], ['unread', t('Unread', '未读')], ['reading', t('Reading', '在读')], ['done', t('Done', '已读')], ['starred', t('Starred', '星标')]
@@ -53,22 +54,28 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
     ['recent', t('Recently read', '最近阅读')], ['added', t('Recently added', '最近添加')], ['title', t('Title', '标题')]
   ]);
   const controls = el('div', 'library-triage-controls'); controls.append(statusSelect, typeSelect, tagSelect, sortSelect);
-  const status = el('p', 'library-status', t('Loading documents…', '正在读取文档…')); status.setAttribute('role', 'status');
-  const list = el('div', 'library-results'), matches = el('section', 'library-search-matches'); matches.hidden = true;
+  const status = el('p', 'library-status', t('Loading documents…', '正在读取文档…'));
+  status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.setAttribute('aria-atomic', 'true');
+  const setStatus = (text: string) => { if (status.textContent !== text) status.textContent = text; };
+  const scroll = el('div', 'library-scroll'), list = el('div', 'library-results');
   let pageLimit = LIBRARY_PAGE_SIZE, allDocs: DocumentInfo[] = [], allTopics: TopicRecord[] = [];
-  let rerender: (() => void) | null = null;
-  let syncTags: (() => void) | null = null;
+  let rerender: (() => void) | null = null, syncTags: (() => void) | null = null;
+  let lastEligibleIds: ReadonlySet<string> = new Set(), lastShownIds: ReadonlySet<string> = new Set();
+  const isOpen = () => Boolean(panel.closest('dialog[open]'));
+  const syncSearchView = () => { if (!trash.isShowing()) setStatus(searchCtrl.render(search.value, lastEligibleIds, lastShownIds)); };
+  const searchCtrl = new LibrarySearchController({ app, isOpen, closeDialog, onUpdate: syncSearchView });
   const trash = new LibraryTrashController({
     app,
-    isOpen: () => Boolean(panel.closest('dialog[open]')),
+    isOpen,
     onToggleView: open => {
       floatBar.hide(); closeTagPopover();
-      search.hidden = controls.hidden = bulk.stripEl.hidden = list.hidden = status.hidden = open;
-      if (open) bulk.bulkEl.hidden = bulk.pagerEl.hidden = matches.hidden = true;
+      search.hidden = controls.hidden = bulk.stripEl.hidden = scroll.hidden = status.hidden = open;
+      if (open) { bulk.bulkEl.hidden = bulk.pagerEl.hidden = true; searchCtrl.hide(); }
       else rerender?.();
     },
     onRestored: doc => {
       if (!allDocs.some(d => d.id === doc.id)) allDocs.unshift(doc);
+      searchCtrl.onDocRestored(search.value);
       syncTags?.(); rerender?.();
     }
   });
@@ -102,6 +109,7 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
       const deletedSet = new Set(res.deletedIds), wasActive = deletedSet.has(app.doc.id);
       for (const id of res.deletedIds) { app.discardDocument?.(id); clearDocumentStorage(id); }
       allDocs = allDocs.filter(doc => !deletedSet.has(doc.id));
+      searchCtrl.onDocsDeleted(deletedSet, search.value);
       bulk.clear();
       if (wasActive) await app.navigate('pagedattention');
       else if (res.deletedIds.length) await app.refresh();
@@ -111,7 +119,8 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
   });
   bulk.bindList(list);
   bulk.stripEl.append(trash.toggleBtn);
-  panel.append(search, controls, bulk.stripEl, bulk.bulkEl, status, list, bulk.pagerEl, matches, trash.panelEl);
+  scroll.append(list, bulk.pagerEl, searchCtrl.matchesEl);
+  panel.append(search, controls, bulk.stripEl, bulk.bulkEl, status, scroll, trash.panelEl);
   const floatBar = new PaperFloatBar(panel, {
     onRead: async target => { if (target.doc) await read(target.doc); },
     onAskAi: async target => { if (target.doc) { await read(target.doc); app.openPaperChat?.(); } },
@@ -119,56 +128,27 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
     onCitationMap: target => { if (target.doc) { closeDialog(); app.openResearchWorkspace?.('citation-map', { seedDocId: target.doc.id }); } }
   }, { placement: 'outside', isSuppressed: () => bulk.hasSelection() || isTagPopoverOpen() });
 
-  let searchTimer = 0, searchSeq = 0;
   let pendingCounts: Record<string, number> = {};
   void api('doc.resources.list', {}).then(res => {
-    if (!panel.closest('dialog[open]') || !res.pendingCounts) return;
+    if (!isOpen() || !res.pendingCounts) return;
     pendingCounts = res.pendingCounts;
     if (Object.keys(pendingCounts).length) rerender?.();
   }).catch(() => undefined);
-  function renderHits(hits: LibrarySearchHit[]): void {
-    matches.replaceChildren(el('h3', 'library-matches-title', t('Matches across library', '跨库匹配结果')));
-    matches.hidden = false;
-    if (!hits.length) { matches.append(el('p', 'library-status', t('No matching notes or marks.', '没有找到匹配的笔记或标记。'))); return; }
-    for (const hit of hits) {
-      const row = button('', async () => {
-        await app.navigate(hit.docId, hit.page, hit.anchor || '', hit.quote || '');
-        if (hit.kind === 'note') app.showNotebook();
-        closeDialog();
-      }, 'doc-row library-search-hit');
-      const badge = el('span', 'library-hit-kind', kindText(hit.kind)); badge.dataset.kind = hit.kind;
-      const text = el('span', 'library-row-text');
-      text.append(el('strong', '', hit.docTitle + (hit.page ? ' · ' + t('p. ' + hit.page, '第 ' + hit.page + ' 页') : '')), el('small', '', hit.snippet));
-      row.append(badge, text); matches.append(row);
-    }
-  }
-  function scheduleSearch(): void {
-    window.clearTimeout(searchTimer);
-    const query = search.value.trim();
-    if (query.length < 2) { ++searchSeq; matches.hidden = true; matches.replaceChildren(); return; }
-    const seq = ++searchSeq;
-    matches.hidden = false; matches.replaceChildren(el('p', 'library-status', t('Searching library…', '正在检索资料库…')));
-    searchTimer = window.setTimeout(() => {
-      void api('library.search', { query }).then(
-        ({ hits }) => { if (seq === searchSeq && panel.closest('dialog[open]')) renderHits(hits); },
-        error => { if (seq === searchSeq && panel.closest('dialog[open]')) matches.replaceChildren(el('p', 'library-status', message(error))); }
-      );
-    }, 180);
-  }
 
   void Promise.all([
     api('library.list', {}),
     api('topics.list', {}).catch(() => ({ topics: [] })),
     api('library.listTrash', {}).catch(() => ({ items: [] }))
   ]).then(([{ docs }, { topics }, { items }]) => {
-    if (!panel.closest('dialog[open]')) return;
+    if (!isOpen()) return;
     allDocs = docs; allTopics = topics; trash.setItems(items);
     const editions = new Map<string, DocumentInfo[]>(), order = new Map(allDocs.map((d, i) => [d.id, i]));
     for (const doc of [...allDocs].reverse()) {
       const key = doc.title.toLocaleLowerCase(), group = editions.get(key);
       if (group) group.push(doc); else editions.set(key, [doc]);
     }
-    let editingId = '', confirmingId = '', focusDeleteId = '';
+    let editingId = '', confirmingId = '';
+    let focusAction: { id: string; kind: 'rename' | 'delete' } | null = null;
 
     function syncTagOptions(): void {
       const prev = tagSelect.value, stats = collectLibraryTags(allDocs, allTopics);
@@ -185,39 +165,24 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
 
     function render(): void {
       if (trash.isShowing()) return;
-      const query = search.value.trim().toLocaleLowerCase(), sFilter = statusSelect.value, tFilter = typeSelect.value, tagFilter = tagSelect.value.toLocaleLowerCase(), sortBy = sortSelect.value;
-      const shown = allDocs.filter(doc => {
-        if (query && ![doc.title, doc.paperTitle, doc.authors, doc.url, ...(doc.meta?.tags ?? [])].some(f => f?.toLocaleLowerCase().includes(query))) return false;
-        const docStatus: DocStatus = doc.meta?.status ?? 'unread';
-        if (sFilter === 'starred' ? !doc.meta?.starred : sFilter !== 'all' && docStatus !== sFilter) return false;
-        if (tagFilter && !(doc.meta?.tags ?? []).some(tag => tag.toLocaleLowerCase() === tagFilter)) return false;
-        return tFilter === 'all' || (doc.book ? 'book' : doc.kind) === tFilter;
+      const { eligible, shown } = filterLibraryDocs(allDocs, {
+        query: search.value, status: statusSelect.value, type: typeSelect.value, tag: tagSelect.value, sortBy: sortSelect.value, order
       });
-      shown.sort((a, b) => sortBy === 'title' ? a.title.localeCompare(b.title)
-        : sortBy === 'added' ? ((Date.parse(b.createdAt ?? '') || 0) - (Date.parse(a.createdAt ?? '') || 0)) || ((order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
-        : ((b.meta?.lastOpenedAt ?? 0) - (a.meta?.lastOpenedAt ?? 0)) || ((order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)));
       const page = slicePage(shown, pageLimit);
+      lastEligibleIds = new Set(eligible.map(d => d.id));
+      lastShownIds = new Set(shown.map(d => d.id));
       floatBar.hide();
       list.replaceChildren();
-      status.textContent = shown.length ? '' : t('No matching documents.', '没有找到符合条件的文档。');
+      syncSearchView();
 
       for (const doc of page.items) {
         if (editingId === doc.id) {
-          const form = el('form', 'library-rename'), input = el('input', 'search');
-          input.value = doc.title; input.maxLength = 250; input.required = true;
-          input.ariaLabel = input.placeholder = t('Document title', '文档标题');
-          const save = el('button', 'btn primary', t('Save', '保存')); save.type = 'submit';
-          const cancel = button(t('Cancel', '取消'), () => { editingId = ''; render(); });
-          form.onsubmit = async event => {
-            event.preventDefault(); save.disabled = true;
-            try {
-              const title = input.value.trim(); if (!title) { save.disabled = false; return; }
-              const { doc: updated } = await api('library.rename', { id: doc.id, title });
-              doc.title = updated.title; if (app.doc.id === doc.id) { app.doc.title = updated.title; byId('docTitle').textContent = updated.title; }
-              editingId = ''; render();
-            } catch (error) { toast(message(error)); save.disabled = false; }
-          };
-          form.append(input, save, cancel); list.append(form); input.focus(); input.select(); continue;
+          const { form, input } = buildLibraryRenameForm(doc, title => {
+            doc.title = title; if (app.doc.id === doc.id) { app.doc.title = title; byId('docTitle').textContent = title; }
+            searchCtrl.onDocRenamed(doc.id, title, search.value);
+            focusAction = { id: doc.id, kind: 'rename' }; editingId = ''; render();
+          }, () => { focusAction = { id: doc.id, kind: 'rename' }; editingId = ''; render(); });
+          list.append(form); input.focus(); input.select(); continue;
         }
         const group = editions.get(doc.title.toLocaleLowerCase()) ?? [doc], details: string[] = [];
         if (doc.book) {
@@ -283,7 +248,7 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
                   const res = await api('library.triage', { docId: doc.id, addTags: [activeTag] });
                   doc.meta = res.meta; if (app.doc.id === doc.id) app.doc.meta = res.meta;
                   broadcastDocTags(doc.id, res.meta); app.notifyDocumentMutated?.(doc.id);
-                  if (panel.closest('dialog[open]')) { syncTags?.(); rerender?.(); }
+                  if (isOpen()) { syncTags?.(); rerender?.(); }
                 }
               });
             } : undefined,
@@ -291,11 +256,12 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
               const wasActive = app.doc.id === doc.id;
               await api('library.delete', { docId: doc.id }); app.discardDocument?.(doc.id); clearDocumentStorage(doc.id);
               const idx = allDocs.indexOf(doc); if (idx >= 0) allDocs.splice(idx, 1);
+              searchCtrl.onDocsDeleted(doc.id, search.value);
               bulk.remove(doc.id); confirmingId = ''; trash.clearPreview(doc.id);
               if (wasActive) await app.navigate('pagedattention'); else await app.refresh();
               await trash.refresh(); syncTagOptions(); render(); trash.showMovedToast(doc.id, wasActive);
             },
-            onCancel: () => { confirmingId = ''; focusDeleteId = doc.id; render(); }
+            onCancel: () => { confirmingId = ''; focusAction = { id: doc.id, kind: 'delete' }; render(); }
           });
           wrap.append(check, main, confirmUI.panel); list.append(wrap); confirmUI.panel.scrollIntoView({ block: 'nearest' }); confirmUI.cancelBtn.focus({ preventScroll: true }); continue;
         }
@@ -311,16 +277,18 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
           const delBtn = button('', () => { trash.clearPreview(doc.id); confirmingId = doc.id; render(); }, 'icon-btn', 'trash');
           delBtn.ariaLabel = delBtn.title = t('Delete document', '删除文档');
           actions.append(renameBtn, delBtn); wrap.append(check, main, actions); list.append(wrap);
-          if (focusDeleteId === doc.id) { focusDeleteId = ''; delBtn.focus({ preventScroll: true }); }
+          if (focusAction?.id === doc.id) { const target = focusAction.kind === 'rename' ? renameBtn : delBtn; focusAction = null; target.focus({ preventScroll: true }); }
         } else { wrap.append(check, main, actions); list.append(wrap); }
         floatBar.attach(wrap, { doc, inLibrary: true });
       }
+      focusAction = null;
       bulk.updateView(new Set(allDocs.map(d => d.id)), page.items.map(d => d.id), shown.map(d => d.id), allDocs.length, page.hasMore);
     }
     rerender = render;
-    search.addEventListener('input', () => { pageLimit = LIBRARY_PAGE_SIZE; render(); scheduleSearch(); });
+    search.addEventListener('input', () => { pageLimit = LIBRARY_PAGE_SIZE; searchCtrl.schedule(search.value); render(); });
     for (const select of [statusSelect, typeSelect, tagSelect, sortSelect]) select.addEventListener('change', () => { pageLimit = LIBRARY_PAGE_SIZE; render(); });
+    if (search.value.trim()) searchCtrl.schedule(search.value);
     render();
-  }).catch(error => { status.textContent = message(error); });
-  return () => { closeTagPopover(); floatBar.destroy(); };
+  }).catch(error => { setStatus(message(error)); });
+  return () => { searchCtrl.destroy(); closeTagPopover(); floatBar.destroy(); };
 }

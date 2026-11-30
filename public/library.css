@@ -11,7 +11,7 @@ dialog:has(.reader-library) #dialogBody { padding: 0 22px 16px; }
 dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder, .library-source:not([hidden]) {
   flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
 }
-.reader-library > :not(.library-holder), .library-source > :not(.library-results):not(.library-trash-view) { flex: none; }
+.reader-library > :not(.library-holder), .library-source > :not(.library-results):not(.library-scroll):not(.library-trash-view) { flex: none; }
 .reader-library { --ink-muted: var(--muted); --accent: var(--purple); font-size: 14px; }
 .library-toolbar, .library-imports, .library-tabs, .library-footer, .library-url-row {
   display: flex; align-items: center; gap: 8px;
@@ -36,7 +36,8 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 }
 .reader-library .library-source > .search { width: 100%; }
 .reader-library .search::placeholder { color: var(--ink-muted); }
-.library-results { flex: 1 1 auto; min-height: 0; margin: 8px 0 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.library-scroll, .library-source > .library-results { flex: 1 1 auto; min-height: 0; margin: 8px 0 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.library-scroll > .library-results { margin: 0; }
 .library-results:empty { display: none; }
 .library-source:has(.library-results:empty) { min-height: 180px; display: flex; flex-direction: column; }
 .library-source:has(.library-results:empty) .library-footer { margin-top: auto; }
@@ -78,8 +79,10 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-status-btn { min-height: 28px; padding: 2px 7px; font-size: 12px; color: var(--ink-muted); }
 .library-status-btn[data-status="reading"] { color: var(--accent); border-color: var(--accent); }
 .library-status-btn[data-status="done"] { color: var(--success); border-color: var(--success); }
-.library-search-matches { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); max-height: 30dvh; overflow-y: auto; scrollbar-width: thin; }
-.library-matches-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+.library-search-matches { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.library-results:empty ~ .library-search-matches { margin-top: 0; padding-top: 0; border-top: 0; }
+.library-matches-title { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+.library-matches-title:not(:first-child) { margin-top: 12px; }
 .library-search-hit { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 7px 6px; text-align: left; border-radius: 4px; color: inherit; }
 .library-search-hit:hover { color: var(--accent); background: var(--lavender); }
 .library-hit-kind { flex: none; padding: 2px 6px; border-radius: 4px; background: var(--surface-sunken); color: var(--ink-muted); font-size: 12px; font-weight: 600; }
@@ -99,8 +102,11 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-trash-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
 .library-trash-main > svg { color: var(--ink-muted); flex: none; }
 .library-trash-actions { flex: none; }
-.library-rename { display: flex; align-items: center; gap: 6px; padding: 8px 4px; }
-.library-rename .search { flex: 1; }
+.library-rename { display: grid; gap: 4px; padding: 8px 4px; }
+.library-rename-row { display: flex; align-items: center; gap: 8px; }
+.library-rename-row .search { flex: 1; }
+.library-rename-row .search[aria-invalid="true"] { border-color: var(--danger); }
+.library-rename-error { margin: 0; font-size: 12px; line-height: 1.4; color: var(--danger); }
 .reader-library .library-document {
   display: flex; align-items: center; gap: 12px;
   width: 100%; min-height: 54px; padding: 9px 6px; text-align: left; color: inherit; border-radius: 4px;
@@ -117,7 +123,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-connection { margin-right: auto; overflow-wrap: anywhere; }
 .library-connection a { display: inline-flex; align-items: center; min-height: 32px; }
 .library-footer .text-btn { flex-shrink: 0; min-height: 32px; font-size: 13px; }
-.library-status, .library-item-status { font-size: 13px; line-height: 1.55; margin: 12px 0; color: var(--ink-muted); overflow-wrap: anywhere; }
+.library-status, .library-item-status, .library-search-loading { font-size: 13px; line-height: 1.55; margin: 12px 0; color: var(--ink-muted); overflow-wrap: anywhere; }
 .library-status:empty, .library-item-status:empty { display: none; }
 .library-item-status { grid-column: 1 / -1; margin: 0 6px 10px 36px; }
 .library-more { margin-top: 8px; }
@@ -150,6 +156,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
   .library-zotero-link { width: 44px; }
   .library-trash-item { flex-direction: column; align-items: stretch; gap: 8px; }
   .library-trash-actions { justify-content: flex-end; }
+  .library-rename-row { flex-wrap: wrap; }
 }
 @media (max-width: 460px) {
   .library-filters { grid-template-columns: minmax(0, 1fr); }
@@ -181,7 +188,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
   .zotero-offline-actions .btn, .zotero-cached-open, .zotero-cached-empty .text-btn,
   .library-sel-vis, .library-trash-toggle, .library-bulk-clear, .library-pager .btn,
   .library-bulk-actions :is(.btn, input, .library-bulk-mode-btn, .library-bulk-chip),
-  :is(.library-delete-actions, .library-trash-head, .library-trash-actions) .btn { min-width: 44px; min-height: 44px; }
+  :is(.library-delete-actions, .library-trash-head, .library-trash-actions, .library-rename-row) .btn { min-width: 44px; min-height: 44px; }
   .library-check-wrap { min-width: 44px; min-height: 44px; }
   .library-check { width: 24px; height: 24px; }
 }
