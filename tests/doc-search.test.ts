@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DocumentInfo } from '../src/shared/types.js';
+import type { DocPageHit, DocumentInfo, LibrarySearchHit } from '../src/shared/types.js';
 import { buildSearchSources, extractTranslatedBlocks, searchDocument } from '../src/reader/doc-search-index.js';
+import {
+  applyLibrarySearchError, applyLibrarySearchResult, beginLibrarySearch, bumpSearchSeq, createLibrarySearchState,
+  filterLibraryDocs, formatSearchLiveSummary, removeDocsFromSearch, renameDocInSearch, summarizeLibrarySearch
+} from '../src/reader/library-search.js';
 import { readPaper } from '../src/reader/paper-evidence.js';
 import type { PdfDocument } from '../src/reader/pdf-view.js';
 import { findTextMatches } from '../src/reader/pdf/selection.js';
@@ -75,4 +79,45 @@ test('findTextMatches enforces whitespace boundaries and clips multi-span hits p
   assert.equal(spans[1].data.slice(splitHits[0][1].start, splitHits[0][1].end), 'a');
   const ligature = [{ data: 'ﬀ' }], ligHits = findTextMatches(ligature, 'f');
   assert.equal(ligHits.length, 1); assert.deepEqual(ligHits[0], [{ node: ligature[0], start: 0, end: 1 }]);
+});
+
+test('library-search rejects stale sequences, syncs rename/delete across all hit groups, and gates empty state until settled', () => {
+  const hit = (docId: string, docTitle: string, kind: LibrarySearchHit['kind'], snippet: string): LibrarySearchHit => ({ docId, docTitle, docKind: 'pdf', kind, snippet, page: 1 });
+  const pageHit = (docId: string, docTitle: string, snippet: string): DocPageHit => ({ docId, docTitle, docKind: 'pdf', page: 2, snippet, score: 1 });
+
+  let s = beginLibrarySearch(createLibrarySearchState(), 'kv cache');
+  const seq1 = s.seq, pendingSummary = summarizeLibrarySearch(s, 0);
+  assert.equal(pendingSummary.pending, true); assert.equal(pendingSummary.globalEmpty, false);
+  assert.equal(formatSearchLiveSummary(pendingSummary, s.query, 'en'), '');
+
+  s = beginLibrarySearch(s, 'attention');
+  const seq2 = s.seq;
+  assert.equal(applyLibrarySearchResult(s, seq1, [hit('d1', 'Old', 'note', 'stale')]), s);
+  assert.equal(applyLibrarySearchError(s, seq1, 'stale error'), s);
+
+  s = applyLibrarySearchResult(s, seq2, [
+    hit('d1', 'Alpha Paper', 'doc', 'Alpha Paper'), hit('d1', 'Alpha Paper', 'note', 'attention note'), hit('d2', 'Beta Paper', 'mark', 'attention mark')
+  ], [pageHit('d1', 'Alpha Paper', 'attention page')]);
+  assert.deepEqual(summarizeLibrarySearch(s, 0, { excludeDocIds: new Set(['d1']) }).groups.map(g => g.kind), ['note', 'mark', 'page']);
+  const noteOnly = summarizeLibrarySearch(applyLibrarySearchResult(beginLibrarySearch(s, 'note'), s.seq + 1, [hit('d1', 'Alpha Paper', 'note', 'n1'), hit('d2', 'Beta Paper', 'note', 'n2')]), 0);
+  assert.deepEqual(noteOnly.groups.map(g => g.kind), ['note']); assert.equal(noteOnly.globalEmpty, false);
+  assert.equal(formatSearchLiveSummary(noteOnly, 'note', 'en'), '2 note matches');
+  assert.equal(formatSearchLiveSummary(noteOnly, 'note', 'zh'), '找到 2 条笔记命中');
+
+  const renamed = renameDocInSearch(s, 'd1', 'Gamma Paper');
+  assert.equal(renamed.seq, s.seq + 1);
+  assert.deepEqual([renamed.docs[0].docTitle, renamed.notes[0].docTitle, renamed.pages[0].docTitle, renamed.marks[0].docTitle], ['Gamma Paper', 'Gamma Paper', 'Gamma Paper', 'Beta Paper']);
+
+  const afterDel = removeDocsFromSearch(renamed, 'd1');
+  assert.equal(afterDel.docs.length + afterDel.notes.length + afterDel.pages.length, 0); assert.equal(afterDel.marks.length, 1);
+  const allGone = summarizeLibrarySearch(removeDocsFromSearch(afterDel, new Set(['d2'])), 0);
+  assert.equal(allGone.globalEmpty, true); assert.equal(bumpSearchSeq(afterDel).seq, afterDel.seq + 1);
+  assert.equal(formatSearchLiveSummary(allGone, 'attention', 'en'), 'No matches for "attention".');
+  assert.equal(formatSearchLiveSummary(allGone, 'attention', 'zh'), '未找到与「attention」相关的文档、笔记或标记。');
+
+  const docs: DocumentInfo[] = [
+    { id: 'd1', title: 'Beta', kind: 'pdf', meta: { status: 'done', starred: true, tags: ['ml'] } },
+    { id: 'd2', title: 'Alpha', kind: 'web', meta: { status: 'unread', starred: false, tags: [] } }
+  ];
+  assert.deepEqual(filterLibraryDocs(docs, { query: '', status: 'all', type: 'all', tag: '', sortBy: 'title', order: new Map([['d1', 0], ['d2', 1]]) }).shown.map(d => d.id), ['d2', 'd1']);
 });
