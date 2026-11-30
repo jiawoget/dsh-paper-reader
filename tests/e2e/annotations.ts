@@ -180,13 +180,28 @@ await withHost(async ({origin, authenticatedUrl, executable}) => {
     await assertContrast(removeBtn, '.annotation-remove (dark)', 4.5);
     await page.evaluate(() => { document.documentElement.removeAttribute('data-theme'); document.documentElement.removeAttribute('data-theme-switching'); });
     await removeBtn.click();
+    await rail.getByText('Remove this mark and its comment? Citations in your notes will still open its source.', { exact: true }).waitFor();
     await rail.getByRole('button',{name:'Remove mark',exact:true}).click();await firstEntry.waitFor({state:'detached'});
+    await page.locator('#toast').filter({ hasText: 'Mark and comment removed.' }).waitFor({ state: 'visible' });
     assert.equal((await marks()).length,4);
     const revisit=await ctx.newPage();await revisit.goto(firstHref);await loaded(revisit);
     assert.equal(new URL(revisit.url()).searchParams.get('anchor'),new URL(firstHref).searchParams.get('anchor'));
     await revisit.locator('#original .annotation-location').waitFor();
     await revisit.close();await page.locator('#toast').getByText('Undo',{exact:true}).click();await firstEntry.waitFor();
     assert.equal((await marks()).length,5);
+    assert.equal((await marks()).find(m => m.text === first)?.text, first);
+    const highlightComment = 'Trace the mapping before comparing throughput.';
+    const hlEntry = rail.locator('.annotation-entry').filter({ hasText: highlightComment });
+    await hlEntry.click();
+    await rail.locator('.annotation-editor-actions .annotation-remove').click();
+    await rail.getByText('Remove this mark and its comment? Citations in your notes will still open its source.', { exact: true }).waitFor();
+    await rail.getByRole('button', { name: 'Remove mark', exact: true }).click();
+    await hlEntry.waitFor({ state: 'detached' });
+    await page.locator('#toast').filter({ hasText: 'Mark and comment removed.' }).waitFor({ state: 'visible' });
+    await page.locator('#toast').getByText('Undo', { exact: true }).click();
+    await hlEntry.waitFor({ state: 'visible' });
+    const restoredHl = (await marks()).find(m => m.kind === 'highlight' && m.text === highlightComment);
+    assert.ok(restoredHl && restoredHl.color === 'green' && restoredHl.quote.includes('mapping between logical'));
     assert.equal(await rail.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(), false);
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const copiedPack = async (tab: '#notesTab' | '#annotationsTab') => {

@@ -3,8 +3,9 @@ import { closeSync, lstatSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import { annotationSchema, listAnnotations, saveAnnotation, deleteAnnotation } from './annotations.js';
-import { deleteDocMeta, docMetaSchema, listDocMeta, saveDocProgress, searchLibrary, updateDocTriage } from './doc-meta.js';
-import { deleteResearchDocument, ensureResearchSchema, hasResearchSchema } from './research-store.js';
+import { docMetaSchema, listDocMeta, saveDocProgress, searchLibrary, updateDocTriage } from './doc-meta.js';
+import { cascadeDeleteDocRows } from './doc-trash.js';
+import { ensureResearchSchema, hasResearchSchema } from './research-store.js';
 import { readArticleLocation, readArticleRegion } from '../shared/article-region.js';
 import { bookPlace, type BookPlace } from '../shared/book-place.js';
 import type { PdfOutlineEntry } from '../shared/pdf-outline.js';
@@ -476,13 +477,6 @@ export class ReaderStore {
   }
   deleteDocument(docId: string): void {
     if (!docId || docId === 'pagedattention') return;
-    const prefix = docId + '\u001f';
-    this.#transaction(true, db => {
-      for (const table of ['entries', 'annotations', 'chat_exchanges', 'book_positions', 'pdf_outlines', 'article_captures']) db.prepare(`DELETE FROM ${table} WHERE docId=?`).run(docId);
-      for (const table of ['notebook_documents', 'notebook_vaults', 'notebooks']) db.prepare(`DELETE FROM ${table} WHERE docId=? OR substr(docId,1,?)=?`).run(docId, prefix.length, prefix);
-      deleteDocMeta(db, docId);
-      deleteResearchDocument(db, docId);
-      db.prepare('DELETE FROM citations WHERE identity=?').run('document/' + docId);
-    });
+    this.#transaction(true, db => cascadeDeleteDocRows(db, docId));
   }
 }

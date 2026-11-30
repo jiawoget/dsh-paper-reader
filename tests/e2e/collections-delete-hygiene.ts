@@ -184,33 +184,63 @@ try {
     await editor.click();
     await page.keyboard.type(' unsaved-edit-before-delete');
 
-    // Delete active Doc A through Library UI two-step confirmation
     await page.locator('#library').click();
     await dialog.waitFor({ state: 'visible' });
     assert.equal(await dialog.getByRole('tab', { name: 'On this device', exact: true }).getAttribute('aria-selected'), 'true');
     const rowA = dialog.locator('.library-device-item').filter({ hasText: 'Alpha-Delete.pdf' });
+    const rowB = dialog.locator('.library-device-item').filter({ hasText: 'Beta-Keep.pdf' });
     await rowA.waitFor({ state: 'visible' });
     await page.setViewportSize({ width: 390, height: 844 });
     await assertMobilePanelTargets(page, '#dialog');
     await page.setViewportSize({ width: 1440, height: 900 });
+    const tagFilter = dialog.locator('.library-tag-filter');
+    await tagFilter.selectOption('hygiene');
     const delA = rowA.getByRole('button', { name: 'Delete document', exact: true });
     assert.ok((await delA.locator('path').getAttribute('d'))?.startsWith('M4 7h16'));
     await delA.click();
+    await rowA.locator('.library-delete-impact').filter({ hasText: '2 linked items: 1 highlight · 1 note' }).waitFor();
+    await rowA.getByRole('button', { name: 'Remove from "hygiene"', exact: true }).waitFor();
     const cancelDel = rowA.getByRole('button', { name: 'Cancel', exact: true });
-    await cancelDel.waitFor({ state: 'visible' });
     assert.equal(await cancelDel.evaluate(el => document.activeElement === el), true);
     await cancelDel.click();
-    assert.equal(await rowA.count(), 1);
     assert.equal(await delA.evaluate(el => document.activeElement === el), true);
+    await rowB.getByRole('button', { name: 'Delete document', exact: true }).click();
+    await rowB.getByRole('button', { name: 'Remove from "hygiene"', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: 'Removed from "hygiene".' }).waitFor({ state: 'visible' });
+    await tagFilter.selectOption('');
+    assert.equal(await rowB.count(), 1);
     await delA.click();
-    await rowA.getByRole('button', { name: 'Confirm delete', exact: true }).click();
-
-    await dialog.getByText('Document removed from this device.', { exact: true }).waitFor();
+    await rowA.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: 'Moved to Trash.' }).waitFor({ state: 'visible' });
     assert.equal(await rowA.count(), 0);
-    // Reader navigated gracefully back to pagedattention
     await page.waitForURL(url => url.searchParams.get('doc') === 'pagedattention');
     await page.locator('#loading').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#docTitle').innerText(), 'PagedAttention.pdf');
+    const dbPath = path.join(host.scratch, 'reader', 'reader.sqlite');
+    assertZeroSqliteRows(dbPath, docA.id);
+    await page.locator('#toast').getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: 'Document restored.' }).waitFor({ state: 'visible' });
+    await page.waitForURL(url => url.searchParams.get('doc') === docA.id);
+    await page.locator('#loading').waitFor({ state: 'hidden' });
+    await rowA.waitFor({ state: 'visible' });
+    assert.equal((await rpc<{ annotations: unknown[] }>(context.request, host.origin, 'annotation.list', { docId: docA.id })).body.annotations.length, 1);
+    await rowA.getByRole('button', { name: 'Delete document', exact: true }).click();
+    await rowA.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+    await page.waitForURL(url => url.searchParams.get('doc') === 'pagedattention');
+    await page.locator('#loading').waitFor({ state: 'hidden' });
+    await dialog.getByRole('button', { name: 'Trash (1)', exact: true }).click();
+    const trashRowA = dialog.locator('.library-trash-item').filter({ hasText: 'Alpha-Delete.pdf' });
+    await trashRowA.filter({ hasText: '1 highlight · 1 note' }).waitFor();
+    await trashRowA.getByRole('button', { name: 'Restore', exact: true }).click();
+    await rowA.waitFor({ state: 'visible' });
+    await rowA.getByRole('button', { name: 'Delete document', exact: true }).click();
+    await rowA.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+    await rowA.waitFor({ state: 'detached' });
+    await dialog.getByRole('button', { name: 'Trash (1)', exact: true }).click();
+    await trashRowA.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: 'Deleted permanently.' }).waitFor({ state: 'visible' });
+    assert.equal((await rpc<{ items: unknown[] }>(context.request, host.origin, 'library.listTrash')).body.items.length, 0);
+    assert.equal(existsSync(path.join(host.scratch, 'reader', 'trash', docA.id)), false);
 
     const listAfter = (await rpc<{ docs: { id: string }[] }>(context.request, host.origin, 'library.list')).body;
     assert.equal(listAfter.docs.some(d => d.id === docA.id), false);
@@ -218,8 +248,6 @@ try {
     assert.equal((await rpc(context.request, host.origin, 'library.get', { id: docA.id })).status, 404);
     assert.equal(existsSync(path.join(host.scratch, 'reader', 'documents', docA.id + '.pdf')), false);
     assert.equal(existsSync(path.join(host.scratch, 'reader', 'documents', docB.id + '.pdf')), true);
-
-    const dbPath = path.join(host.scratch, 'reader', 'reader.sqlite');
     assertZeroSqliteRows(dbPath, docA.id);
     const db = new DatabaseSync(dbPath, { readOnly: true });
     try {
@@ -229,7 +257,6 @@ try {
       assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', docB.id), 1);
     } finally { db.close(); }
 
-    // localStorage & sessionStorage hygiene + Doc B isolation (T1-F9-05 & T2-F9-06)
     const storageAudit = await page.evaluate(({ idA, idB }) => {
       const keys = Object.keys(localStorage), sessionKeys = Object.keys(sessionStorage);
       return { remainingA: keys.filter(k => k.includes(idA)), remainingB: keys.filter(k => k.includes(idB)), remainingSessionA: sessionKeys.filter(k => k.includes(idA)), remainingSessionB: sessionKeys.filter(k => k.includes(idB)), lastDoc: localStorage.getItem('reader.last-document') };
@@ -240,122 +267,74 @@ try {
     assert.ok(storageAudit.remainingSessionB.some(k => k.startsWith('reader.selection-note-draft.[')), 'Control Doc B selection-note-draft sessionStorage key must remain intact.');
     assert.equal(storageAudit.lastDoc, 'pagedattention');
 
-    // T2-F9-04: Delete last user-imported document (Doc B) -> pagedattention remains with NO delete button
-    const rowB = dialog.locator('.library-device-item').filter({ hasText: 'Beta-Keep.pdf' });
     await rowB.getByRole('button', { name: 'Delete document', exact: true }).click();
-    await rowB.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+    await rowB.getByRole('button', { name: 'Move to Trash', exact: true }).click();
     await rowB.waitFor({ state: 'detached' });
     await dialog.locator('.doc-row').filter({ hasText: 'PagedAttention.pdf' }).waitFor();
     assert.equal(await dialog.getByRole('button', { name: /Delete document/ }).count(), 0, 'Bundled sample must never have a delete button.');
     await page.locator('#closeDialog').click();
 
-    // --- Block 3: Active OpenStax book delete regression (prevents book_positions SQLite resurrection) ---
     for (const suppressScrollend of [false, true]) {
       const openBookRes = await rpc<{ doc: { id: string; title: string } }>(context.request, host.origin, 'web.open', { url: bookRoot + sections.start.slug });
       assert.equal(openBookRes.status, 200);
       const { doc: bookDoc } = openBookRes.body;
       await page.goto(host.origin + appPath + '?doc=' + bookDoc.id + '&page=2', { waitUntil: 'domcontentloaded' });
       await page.locator('#loading').waitFor({ state: 'hidden' });
-
-      // Scroll into paragraph so book_positions is recorded in SQLite before deletion
       await page.evaluate(({ id, suppress }) => {
         const scroller = document.getElementById('paperScroll')!;
-        if (suppress) {
-          scroller.addEventListener('scrollend', event => event.stopImmediatePropagation(), { capture: true });
-        }
+        if (suppress) scroller.addEventListener('scrollend', event => event.stopImmediatePropagation(), { capture: true });
         scroller.scrollTop = 320;
         sessionStorage.setItem('reader.selection-note-draft.' + JSON.stringify([id, 2, 'p-3', 'book quote']), 'draft note');
       }, { id: bookDoc.id, suppress: suppressScrollend });
       await page.waitForTimeout(350);
-
-      const dbBefore = new DatabaseSync(path.join(host.scratch, 'reader', 'reader.sqlite'), { readOnly: true });
-      try {
-        assert.equal(countRows(dbBefore, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', bookDoc.id), 1,
-          'Expected initial book_positions row before deleting active book.');
-      } finally { dbBefore.close(); }
-
-      // Open Library -> On this device -> click Delete to reveal Confirm delete
-      await page.locator('#library').click();
-      await dialog.waitFor({ state: 'visible' });
+      const dbBefore = new DatabaseSync(dbPath, { readOnly: true });
+      try { assert.equal(countRows(dbBefore, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', bookDoc.id), 1); } finally { dbBefore.close(); }
+      await page.locator('#library').click(); await dialog.waitFor({ state: 'visible' });
       await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
       const bookRow = dialog.locator('.library-device-item').filter({ hasText: bookDoc.title });
       await bookRow.getByRole('button', { name: 'Delete document', exact: true }).click();
-
-      // Nudge scrollTop within the same paragraph (arms the 200 ms pending debounce timer & scrollend) and delete immediately!
-      await page.evaluate(() => {
-        const scroller = document.getElementById('paperScroll')!;
-        scroller.scrollTop += 3;
-      });
-      await bookRow.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+      await page.evaluate(() => { document.getElementById('paperScroll')!.scrollTop += 3; });
+      await bookRow.getByRole('button', { name: 'Move to Trash', exact: true }).click();
       await page.waitForURL(url => url.searchParams.get('doc') === 'pagedattention');
-      await page.locator('#loading').waitFor({ state: 'hidden' });
-      await page.locator('#closeDialog').click();
-
-      // Wait well past the 200 ms debounce window to prove no stale save resurrects book_positions
+      await page.locator('#loading').waitFor({ state: 'hidden' }); await page.locator('#closeDialog').click();
       await page.waitForTimeout(600);
-      const dbAfter = new DatabaseSync(path.join(host.scratch, 'reader', 'reader.sqlite'), { readOnly: true });
-      try {
-        assert.equal(countRows(dbAfter, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', bookDoc.id), 0,
-          `Active OpenStax book delete (suppressScrollend=${suppressScrollend}) must NOT resurrect book_positions!`);
-      } finally { dbAfter.close(); }
-
+      const dbAfter = new DatabaseSync(dbPath, { readOnly: true });
+      try { assert.equal(countRows(dbAfter, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', bookDoc.id), 0); } finally { dbAfter.close(); }
       const bookStorage = await page.evaluate(id => ({ local: Object.keys(localStorage).filter(k => k.includes(id)), session: Object.keys(sessionStorage).filter(k => k.includes(id)) }), bookDoc.id);
-      assert.deepEqual(bookStorage.local, [], `Deleted book localStorage keys must be empty (suppressScrollend=${suppressScrollend}).`);
-      assert.deepEqual(bookStorage.session, [], `Deleted book sessionStorage keys must be empty (suppressScrollend=${suppressScrollend}).`);
+      assert.deepEqual(bookStorage.local, []); assert.deepEqual(bookStorage.session, []);
     }
     console.log('PASS F9 (active OpenStax book delete): 0 book_positions resurrection with normal scrollend and suppressed scrollend + 0 localStorage/sessionStorage orphans.');
 
-    // --- Block 4: Active-doc HTTP 500 library.delete rollback regressions (zero editor/draft/scroll loss) ---
-    // 4A: Active OpenStax book HTTP 500 rollback
     {
       const openBookRes = await rpc<{ doc: { id: string; title: string } }>(context.request, host.origin, 'web.open', { url: bookRoot + sections.start.slug });
       assert.equal(openBookRes.status, 200);
       const { doc: bookDoc } = openBookRes.body;
       await page.goto(host.origin + appPath + '?doc=' + bookDoc.id + '&page=2', { waitUntil: 'domcontentloaded' });
       await page.locator('#loading').waitFor({ state: 'hidden' });
-
-      // Ensure Notes tab is open and CodeMirror is mounted
       if (await page.locator('#rail').isHidden()) await page.locator('#mobileRail').click();
-      await page.locator('#notesTab').click();
-      await page.locator('.reader-notebook .cm-editor').waitFor({ state: 'visible' });
+      await page.locator('#notesTab').click(); await page.locator('.reader-notebook .cm-editor').waitFor({ state: 'visible' });
       assert.equal(await page.locator('.reader-notebook .cm-editor').count(), 1);
-
-      // Scroll so initial book position is saved before the failed delete
       await page.evaluate(() => { document.getElementById('paperScroll')!.scrollTop = 260; });
       await page.waitForTimeout(350);
       const lsPlaceBefore = await page.evaluate(id => localStorage.getItem('reader.book-position.' + id), bookDoc.id);
       assert.ok(lsPlaceBefore, 'Expected initial localStorage book position before simulated HTTP 500 delete.');
-
-      // Intercept library.delete with HTTP 500
       const route500 = async (route: Route) => {
         const body = route.request().postDataJSON() as { op?: string } | null;
-        if (body?.op === 'library.delete') {
-          await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Simulated delete failure 500' }) });
-          return;
-        }
+        if (body?.op === 'library.delete') { await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Simulated delete failure 500' }) }); return; }
         await route.continue();
       };
-      await page.route('**/api/paper-reader/action', route500);
-      errorScope.allowExpected500 = true;
+      await page.route('**/api/paper-reader/action', route500); errorScope.allowExpected500 = true;
       try {
-        await page.locator('#library').click();
-        await dialog.waitFor({ state: 'visible' });
+        await page.locator('#library').click(); await dialog.waitFor({ state: 'visible' });
         await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
         const bookRow = dialog.locator('.library-device-item').filter({ hasText: bookDoc.title });
         await bookRow.getByRole('button', { name: 'Delete document', exact: true }).click();
-        await bookRow.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+        await bookRow.getByRole('button', { name: 'Move to Trash', exact: true }).click();
         await page.locator('#toast').filter({ hasText: 'Simulated delete failure 500' }).waitFor({ state: 'visible' });
-      } finally {
-        errorScope.allowExpected500 = false;
-        await page.unroute('**/api/paper-reader/action', route500);
-      }
+      } finally { errorScope.allowExpected500 = false; await page.unroute('**/api/paper-reader/action', route500); }
       await page.locator('#closeDialog').click();
-
-      // Notes editor remains mounted and active book remains open
       assert.equal(new URL(page.url()).searchParams.get('doc'), bookDoc.id);
-      assert.equal(await page.locator('.reader-notebook .cm-editor').count(), 1, 'Notes editor must stay mounted after HTTP 500 active-book delete.');
-
-      // Scrolling paperScroll must continue triggering book.progress.save and updating localStorage
+      assert.equal(await page.locator('.reader-notebook .cm-editor').count(), 1);
       let postRollbackSaves = 0;
       const onResponse = (res: Response) => {
         if (!res.url().endsWith('/api/paper-reader/action')) return;
@@ -363,15 +342,10 @@ try {
         if (body?.op === 'book.progress.save' && res.status() === 200) postRollbackSaves++;
       };
       page.on('response', onResponse);
-      try {
-        await page.evaluate(() => { document.getElementById('paperScroll')!.scrollTop = 580; });
-        await page.waitForTimeout(450);
-      } finally {
-        page.off('response', onResponse);
-      }
+      try { await page.evaluate(() => { document.getElementById('paperScroll')!.scrollTop = 580; }); await page.waitForTimeout(450); }
+      finally { page.off('response', onResponse); }
       const lsPlaceAfter = await page.evaluate(id => localStorage.getItem('reader.book-position.' + id), bookDoc.id);
-      assert.ok(postRollbackSaves >= 1, `Expected book.progress.save after HTTP 500 rollback, got ${postRollbackSaves}.`);
-      assert.notEqual(lsPlaceAfter, lsPlaceBefore, 'localStorage book position must continue updating on scroll after HTTP 500 delete failure.');
+      assert.ok(postRollbackSaves >= 1); assert.notEqual(lsPlaceAfter, lsPlaceBefore);
     }
 
     // 4B: Active PDF with dirty Notes HTTP 500 rollback
@@ -412,7 +386,7 @@ try {
         await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
         const pdfRow = dialog.locator('.library-device-item').filter({ hasText: 'Rollback-500.pdf' });
         await pdfRow.getByRole('button', { name: 'Delete document', exact: true }).click();
-        await pdfRow.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+        await pdfRow.getByRole('button', { name: 'Move to Trash', exact: true }).click();
         await page.locator('#toast').filter({ hasText: 'Simulated PDF delete 500' }).waitFor({ state: 'visible' }); await page.locator('#closeDialog').click();
 
         // Editor remains mounted and unsaved text + sessionStorage draft remain 100% intact

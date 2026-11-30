@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -280,4 +281,127 @@ test('concurrent library.delete vs library.progress.save and library.triage neve
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
   for (const id of ids) assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', id), 0);
+});
+
+test('library.deletePreview, soft-delete trash, lossless restore across DB reopen, and permanent purge', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-trash-restore-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const act = createServices({ root });
+  const lib = new Library(root);
+  const pdfBytes = Buffer.from('%PDF-1.7\nrecoverable-pdf-bytes');
+  const pdfDoc = await lib.importPdf('Recoverable.pdf', pdfBytes, 'https://example.org/rec.pdf');
+  const webDoc = (await act('web.import', { url: 'https://example.org/rec-web', title: 'Recoverable Web', paragraphs: ['Unique sentinel token KVBlockRestore99 in web text.'] })).doc;
+  const companion = (await act('library.createAbstract', { title: 'Companion Paper', abstract: 'Companion abstract.' })).doc;
+  const pdfUrl = `http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=${pdfDoc.id}&page=1`;
+  const ann1 = (await act('annotation.save', { id: randomUUID(), docId: pdfDoc.id, title: pdfDoc.title, page: 1, anchor: 'p1', label: 'Page 1', sourceUrl: pdfUrl, kind: 'highlight', color: 'yellow', quote: 'important quote', text: 'Keep this comment verbatim.' })).annotation;
+  const ann2 = (await act('annotation.save', { id: randomUUID(), docId: pdfDoc.id, title: pdfDoc.title, page: 1, anchor: 'point-200000-300000', label: 'Page note', sourceUrl: pdfUrl, kind: 'pin', color: 'purple', quote: '', text: 'Deleted mark tombstone', point: { x: 0.2, y: 0.3 } })).annotation;
+  await act('annotation.delete', { docId: pdfDoc.id, id: ann2.id, expectedUpdatedAt: ann2.updatedAt });
+  await act('note.save', { docId: pdfDoc.id, title: pdfDoc.title, page: 1, anchor: 'p1', label: 'Page 1', sourceUrl: pdfUrl, quote: 'q1', text: 'Structured note 1' });
+  await act('note.save', { docId: pdfDoc.id, title: pdfDoc.title, page: 1, anchor: 'p1', label: 'Page 1', sourceUrl: pdfUrl, quote: 'q2', text: 'Structured note 2', insert: true });
+  await act('library.triage', { docId: pdfDoc.id, status: 'reading', starred: true, tags: ['systems', 'screen:yes', 'llm'] });
+  await act('doc.resources.add', { docId: pdfDoc.id, url: 'https://github.com/example/rec', title: 'Rec Code' });
+  const dismissedRes = (await act('doc.resources.add', { docId: pdfDoc.id, url: 'https://example.org/dismissed', title: 'Dismissed' })).resource;
+  await act('doc.resources.update', { id: dismissedRes.id, status: 'dismissed' });
+  await act('doc.resources.add', { docId: companion.id, targetDocId: pdfDoc.id, title: 'Backlink to Recoverable' });
+  const review = await act('review.get', {});
+  await act('review.setCell', { tableId: review.table.id, docId: pdfDoc.id, colId: review.table.columns[0].id, value: 'Paged KV' });
+  const seedStore = new ReaderStore(root);
+  seedStore.saveExchange({ docId: pdfDoc.id, requestId: randomUUID(), thread: 'paper', question: 'How?', answer: 'Blocks.', createdAt: new Date().toISOString() });
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC';
+  const cap = await act('article.capture.save', { docId: webDoc.id, page: 1, location: 'source-p-1-p-1-100-100-900-900', image: png, regionText: 'Fig cap', label: 'Figure 1' });
+
+  const preview = await act('library.deletePreview', { docId: pdfDoc.id });
+  assert.deepEqual(preview, { docId: pdfDoc.id, title: 'Recoverable.pdf', highlights: 1, notes: 2, chats: 1, reviewCells: 1, resources: 1, tags: ['systems', 'llm'] });
+
+  const delRes = await act('library.delete', { docId: pdfDoc.id });
+  assert.equal(delRes.ok, true); assert.equal(delRes.deleted, true); assert.equal(delRes.recoverable, true);
+  assert.equal(delRes.docId, pdfDoc.id); assert.deepEqual(delRes.counts, { highlights: 1, notes: 2, chats: 1, reviewCells: 1, resources: 1, tags: ['systems', 'llm'] });
+  assert.equal(existsSync(path.join(root, 'documents', pdfDoc.id + '.pdf')), false);
+  await assert.rejects(act('library.get', { id: pdfDoc.id }), { status: 404 });
+  const dbMid = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
+  try {
+    for (const [sql, p] of [
+      ['SELECT COUNT(*) AS n FROM entries WHERE docId=?', pdfDoc.id],
+      ['SELECT COUNT(*) AS n FROM annotations WHERE docId=?', pdfDoc.id],
+      ['SELECT COUNT(*) AS n FROM chat_exchanges WHERE docId=?', pdfDoc.id],
+      ['SELECT COUNT(*) AS n FROM extraction_cells WHERE doc_id=?', pdfDoc.id],
+      ['SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?', pdfDoc.id],
+      ['SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', pdfDoc.id]
+    ] as const) assert.equal(countRows(dbMid, sql, ...(sql.includes('OR') ? [p, p] : [p])), 0);
+  } finally { dbMid.close(); }
+
+  await act('library.delete', { docId: webDoc.id });
+  const trashed = (await act('library.listTrash', {})).items;
+  assert.equal(trashed.length, 2);
+  assert.ok(trashed.some(item => item.docId === pdfDoc.id && item.title === 'Recoverable.pdf' && item.counts.highlights === 1 && item.counts.reviewCells === 1));
+
+  const reopened = createServices({ root });
+  const restoredPdf = await reopened('library.restore', { docId: pdfDoc.id });
+  assert.equal(restoredPdf.ok, true);
+  assert.equal(restoredPdf.doc.id, pdfDoc.id);
+  assert.deepEqual(restoredPdf.doc.meta?.tags, ['systems', 'screen:yes', 'llm']);
+  assert.equal(restoredPdf.doc.meta?.starred, true);
+  assert.equal(Buffer.compare(await new Library(root).bytes(pdfDoc.id), pdfBytes), 0);
+  const restoredMarks = (await reopened('annotation.list', { docId: pdfDoc.id })).annotations;
+  assert.equal(restoredMarks.length, 1); assert.equal(restoredMarks[0].id, ann1.id); assert.equal(restoredMarks[0].text, 'Keep this comment verbatim.');
+  assert.equal((await reopened('state', {})).notes.filter(n => n.docId === pdfDoc.id).length, 2);
+  assert.equal((await reopened('chat.history', { docId: pdfDoc.id })).exchanges.length, 1);
+  assert.equal((await reopened('review.get', {})).cells.filter(c => c.docId === pdfDoc.id && c.value === 'Paged KV').length, 1);
+  const resList = await reopened('doc.resources.list', { docId: pdfDoc.id });
+  assert.equal(resList.resources.length, 1); assert.equal(resList.backlinks.length, 1);
+
+  const restoredWeb = await reopened('library.restore', { docId: webDoc.id });
+  assert.equal(restoredWeb.doc.id, webDoc.id);
+  assert.equal((await reopened('article.capture.get', { docId: webDoc.id, page: 1, anchor: cap.anchor })).image, png);
+  assert.equal((await reopened('pages.search', { query: 'KVBlockRestore99', docIds: [webDoc.id] })).hits.length, 1);
+  assert.equal((await reopened('library.listTrash', {})).items.length, 0);
+  assert.equal(existsSync(path.join(root, 'trash', pdfDoc.id)), false);
+
+  await assert.rejects(reopened('library.restore', { docId: pdfDoc.id }), { status: 409 });
+  await assert.rejects(reopened('library.restore', { docId: 'pdf-' + 'b'.repeat(64) }), { status: 404 });
+  await assert.rejects(reopened('library.restore', { docId: '../escape' }), { status: 404 });
+  await assert.rejects(reopened('library.delete', { docId: 'pagedattention', permanent: true }), { status: 400 });
+
+  const permDel = await reopened('library.delete', { docId: pdfDoc.id, permanent: true });
+  assert.equal(permDel.deleted, true); assert.equal(permDel.recoverable, false);
+  await assert.rejects(reopened('library.restore', { docId: pdfDoc.id }), { status: 404 });
+  assert.equal(existsSync(path.join(root, 'trash', pdfDoc.id)), false);
+
+  await reopened('library.delete', { docId: webDoc.id });
+  assert.equal((await reopened('library.listTrash', {})).items.length, 1);
+  assert.deepEqual(await reopened('library.purgeTrash', { docId: webDoc.id }), { ok: true, purged: 1 });
+  assert.equal((await reopened('library.listTrash', {})).items.length, 0);
+  assert.equal(existsSync(path.join(root, 'trash', webDoc.id)), false);
+});
+
+test('concurrent library.delete and library.restore serialize cleanly without 500s, FTS duplicates, or dangling links', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-trash-race-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const act = createServices({ root });
+  const doc = (await act('web.import', { url: 'https://example.org/race-trash', title: 'Race Trash', paragraphs: ['Unique token RaceTrashFts77.'] })).doc;
+  const target = (await act('library.createAbstract', { title: 'Target Paper', abstract: 'Target.' })).doc;
+  await act('doc.resources.add', { docId: doc.id, targetDocId: target.id, url: 'https://example.org/target', title: 'Both' });
+  await act('doc.resources.add', { docId: doc.id, targetDocId: target.id, title: 'Doc only' });
+
+  const delBoth = await Promise.all([act('library.delete', { docId: doc.id }), act('library.delete', { docId: doc.id })]);
+  assert.equal(delBoth.filter(r => r.deleted).length, 1);
+  assert.equal(delBoth.filter(r => !r.deleted).length, 1);
+  await act('library.delete', { docId: target.id, permanent: true });
+
+  const resBoth = await Promise.allSettled([act('library.restore', { docId: doc.id }), act('library.restore', { docId: doc.id })]);
+  assert.equal(resBoth.filter(r => r.status === 'fulfilled').length, 1);
+  const rej = resBoth.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  assert.ok(rej && typeof rej.reason === 'object' && rej.reason !== null && 'status' in rej.reason && rej.reason.status === 409);
+
+  const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
+  try {
+    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_pages_fts WHERE docId=?', doc.id), 1);
+    const links = (await act('doc.resources.list', { docId: doc.id })).resources;
+    assert.equal(links.length, 1); assert.equal(links[0].url, 'https://example.org/target'); assert.equal(links[0].targetDocId, undefined);
+  } finally { db.close(); }
+
+  await act('library.delete', { docId: doc.id });
+  const [purgeAll, restoreRace] = await Promise.allSettled([act('library.purgeTrash', {}), act('library.restore', { docId: doc.id })]);
+  assert.equal(purgeAll.status, 'fulfilled');
+  assert.equal(restoreRace.status, 'rejected');
 });
