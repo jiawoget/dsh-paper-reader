@@ -3,14 +3,28 @@ import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GlossaryEntry } from '../shared/glossary.js';
+import { LOCAL_MODEL_INSTALL_COMMAND, type LocalTranslationDiagnostic } from '../shared/types.js';
 import { isObject, ServiceError } from './service-types.js';
 import { localModelDirectory, modelFiles } from './translation-files.js';
 export { localTranslationCacheScope } from './local-translation-terms.js';
 
 interface Block { id: string; text: string }
+const MISSING_DETAIL = 'The local English-to-Chinese model is unavailable. See the Paper Reader installation guide for the optional model download.';
 const inSourceTree = import.meta.url.endsWith('.ts');
 const worker = fileURLToPath(new URL(inSourceTree ? './local-translation-worker.ts' : './local-translation-worker.js', import.meta.url));
 let lastJob: Promise<void> = Promise.resolve();
+let cachedLoadFailure: LocalTranslationDiagnostic | undefined;
+const buildDiagnostic = (kind: LocalTranslationDiagnostic['kind'], modelDir: string, detail: string): LocalTranslationDiagnostic =>
+  ({ kind, modelDir, installCommand: LOCAL_MODEL_INSTALL_COMMAND, detail });
+
+export function localTranslationDiagnostic(directory = localModelDirectory()): LocalTranslationDiagnostic | undefined {
+  if (!localTranslationAvailable(directory)) {
+    if (cachedLoadFailure?.modelDir === directory) cachedLoadFailure = undefined;
+    return buildDiagnostic('missing_weights', directory, MISSING_DETAIL);
+  }
+  return cachedLoadFailure?.modelDir === directory ? cachedLoadFailure : undefined;
+}
+export function resetLocalTranslationState(): void { cachedLoadFailure = undefined; }
 
 export function localTranslationAvailable(directory = localModelDirectory()): boolean {
   try {
@@ -41,13 +55,17 @@ function workerEnvironment(): NodeJS.ProcessEnv {
 async function execute(blocks: readonly Block[], directory: string, glossary: readonly GlossaryEntry[]): Promise<Record<string,string>> {
   const args = inSourceTree ? ['--import', import.meta.resolve('tsx'), worker] : [worker];
   return new Promise((resolve, reject) => {
+    const failLoad = (detail: string) => {
+      cachedLoadFailure = buildDiagnostic('load_failed', directory, detail);
+      return reject(new ServiceError(503, detail, cachedLoadFailure));
+    };
     const processResult = execFile(process.execPath, args, {
       env: workerEnvironment(), windowsHide: true, timeout: 300_000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8'
     }, (error, stdout) => {
-      if (error) return reject(new ServiceError(503, 'The local translation worker stopped. Check the native CPU runtime or retry with a shorter page.'));
+      if (error) return failLoad('The local translation worker stopped. Check the native CPU runtime or retry with a shorter page.');
       let result: unknown;
       try { result = JSON.parse(stdout); } catch { /* Report an invalid worker response below. */ }
-      if (isObject(result) && result.failure === 'load') return reject(new ServiceError(503, 'The local translation model could not load. Verify the installed weights and CPU runtime.'));
+      if (isObject(result) && result.failure === 'load') return failLoad('The local translation model could not load. Verify the installed weights and CPU runtime.');
       if (!isObject(result) || !isObject(result.translations)) return reject(new ServiceError(502, 'The local model could not translate this page. Retry the translation.'));
       const translations: Record<string,string> = {};
       for (const { id } of blocks) {
@@ -55,6 +73,7 @@ async function execute(blocks: readonly Block[], directory: string, glossary: re
         if (typeof text !== 'string' || !text.trim()) return reject(new ServiceError(502, 'The local model did not return every passage.'));
         translations[id] = text;
       }
+      if (cachedLoadFailure?.modelDir === directory) cachedLoadFailure = undefined;
       resolve(translations);
     });
     processResult.stdin?.on('error', () => { /* execFile handles early worker exit. */ });
@@ -63,7 +82,10 @@ async function execute(blocks: readonly Block[], directory: string, glossary: re
 }
 
 export async function translateLocally(blocks: readonly Block[], directory = localModelDirectory(), glossary: readonly GlossaryEntry[] = []): Promise<Record<string,string>> {
-  if (!localTranslationAvailable(directory)) throw new ServiceError(503, 'The local English-to-Chinese model is unavailable. See the Paper Reader installation guide for the optional model download.');
+  if (!localTranslationAvailable(directory)) {
+    if (cachedLoadFailure?.modelDir === directory) cachedLoadFailure = undefined;
+    throw new ServiceError(503, MISSING_DETAIL, buildDiagnostic('missing_weights', directory, MISSING_DETAIL));
+  }
   const job = lastJob.then(() => execute(blocks, directory, glossary));
   lastJob = job.then(() => undefined, () => undefined);
   return job;

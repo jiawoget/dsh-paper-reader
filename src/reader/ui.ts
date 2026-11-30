@@ -194,7 +194,9 @@ export async function responseJson<T>(response:Response):Promise<T> {
   const body:unknown=await response.json().catch(()=>null);
   if(!response.ok || body === null) {
     const error = typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string' ? body.error : undefined;
-    throw new Error(error || (response.status===401 ? readerLabel('Open the signed-in DSH tab in this browser first.', '请先在此浏览器中打开已登录的 DSH 标签页。') : readerLabel('Request failed (HTTP '+response.status+').', '请求失败（HTTP '+response.status+'）。')));
+    const err = new Error(error || (response.status===401 ? readerLabel('Open the signed-in DSH tab in this browser first.', '请先在此浏览器中打开已登录的 DSH 标签页。') : readerLabel('Request failed (HTTP '+response.status+').', '请求失败（HTTP '+response.status+'）。')));
+    if (typeof body === 'object' && body !== null && 'diagnostic' in body) Object.assign(err, { diagnostic: body.diagnostic });
+    throw err;
   }
   return body as T;
 }

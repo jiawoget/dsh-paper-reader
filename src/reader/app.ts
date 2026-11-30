@@ -12,6 +12,7 @@ import { discardNotebook, insertNotebookPassage, leaveNotebook, refreshNotebookH
 import { quoteLocator, readSelectionRange, readTranslatedLocator, writeSelectionRange, writeTranslatedLocator, type SavedSelectionRange, type TranslatedLocator } from '../shared/source-link.js';
 import { renderArticle } from './article-view.js';
 import { ArticleTranslationController, canTranslateDocument } from './article-translation-controller.js';
+import { activeLocalDiagnostic, clearLocalTranslationFailure, localDiagnosticActions, localDiagnosticTitle, recordLocalTranslationError, renderTranslationDiagnostic, syncLocalTranslationSettings } from './translation-recovery.js';
 import { abstractOnlyLabel, attachPdfToAbstract, renderAbstractView } from './abstract-view.js';
 import { initReaderChrome, openLibraryLabel } from './reader-chrome.js';
 import { formatIntakeToast, mountFirstRunBanner } from './first-run.js';
@@ -120,7 +121,7 @@ class Reader implements ReaderPort {
     doc:()=>this.doc, page:()=>this.page, view:()=>this.view, isPdf:()=>Boolean(this.pdf), isBilingual:()=>this.parallel,
     settings:()=>this.state.settings, targetLanguage:()=>this.targetLanguage, targetLanguageLabel:()=>this.targetLanguageLabel,
     onApplied:(docId,page,translations)=>{this.search.recordTranslations(docId,page,translations);this.card.refresh();this.syncRetranslate();},
-    openSettings:()=>settingsDialog(this,'ai')
+    openSettings:()=>settingsDialog(this,'ai'), refreshSettings:()=>this.refresh()
   });
   private readonly jumpHistory=new JumpHistory(()=>this.jumpControls?.sync()); private jumpControls?: ReturnType<typeof bindJumpHistoryControls>;
   private readonly search=new DocSearch({
@@ -180,7 +181,7 @@ class Reader implements ReaderPort {
       || this.state.settings.vaultPath!==state.settings.vaultPath
       || book.value?.notes.some((note,index)=>note.updatedAt!==this.notebook?.notes[index]?.updatedAt);
     const previousTarget=this.state.settings.targetLanguage, previousAiMode=this.state.settings.aiMode;
-    this.state=state;
+    this.state=state; syncLocalTranslationSettings(state.settings);
     this.notebookError=book.error;
     if(book.value){
       this.notebook=book.value;
@@ -585,7 +586,7 @@ class Reader implements ReaderPort {
     else if(quote)locateQuoteInView(view,quote);
     this.articleTranslator.sync();
   }
-  private async translatePdf(view: PdfPageView, doc: DocumentInfo, page: number): Promise<void> {
+  private async translatePdf(view: PdfPageView, doc: DocumentInfo, page: number, retryLocal = false): Promise<void> {
     const version = this.epoch;
     const active = () => this.epoch === version && this.view === view;
     if (!active() || this.translatingView===view) return;
@@ -599,21 +600,26 @@ class Reader implements ReaderPort {
       if (active() && Object.keys(cached.translations).length) { view.setTranslations?.(cached.translations, true); this.search.recordTranslations(doc.id, page, cached.translations); this.card.refresh(); }
       this.syncRetranslate(); return;
     }
-    const target = this.targetLanguage;
-    const targetName = this.targetLanguageLabel;
+    const target = this.targetLanguage, targetName = this.targetLanguageLabel;
     const retry = { label: label('Retry translation','重试翻译'), run: () => { void this.translatePdf(view, doc, page); } };
     const connections = { label: label('Connections','连接设置'), run: () => settingsDialog(this) };
+    const apply = (map: Record<string, string>) => { view.setTranslations?.(map); this.search.recordTranslations(doc.id, page, map); this.card.refresh(); };
+    const showDiag = (diag: NonNullable<ReturnType<typeof activeLocalDiagnostic>>, state: 'unavailable' | 'error') => {
+      const h = { onRetry: () => { void this.translatePdf(view, doc, page, true); }, onSwitchOnline: () => settingsDialog(this, 'ai') };
+      view.setTranslationState(state, localDiagnosticTitle(), localDiagnosticActions(h), renderTranslationDiagnostic(diag, h));
+    };
     this.translatingView=view;
     view.setTranslationState('pending', label('Checking saved translations…','正在检查已保存的译文…'));
     try {
+      if (retryLocal) { clearLocalTranslationFailure(); await this.refresh().catch(() => undefined); if (!active()) return; }
       const cached = await api('translation.get', {docId: doc.id, page, targetLanguage: target});
       if (!active()) return;
-      view.setTranslations?.(cached.translations);
-      this.search.recordTranslations(doc.id, page, cached.translations);
-      this.card.refresh();
+      apply(cached.translations);
       const missing = view.blocks.filter(block => !block.translation);
       if (!missing.length) return;
-      if (!canTranslateDocument(this.state.settings, target)) {
+      const localDiag = activeLocalDiagnostic(this.state.settings, target, retryLocal);
+      if (localDiag) { showDiag(localDiag, localDiag.kind === 'load_failed' ? 'error' : 'unavailable'); return; }
+      if (!canTranslateDocument(this.state.settings, target) && !retryLocal) {
         const guidance = this.state.settings.localTranslationAvailable && !targetsSimplifiedChinese(target)
           ? label('The built-in offline translator only supports Simplified Chinese. Connect a translation model in Connections to translate into ' + targetName + '.', '内置离线翻译仅支持简体中文。请在连接设置中配置翻译模型以翻译为' + targetName + '。')
           : label('Connect a translation model to read this page in ' + targetName + '.', '请连接翻译模型以将本页翻译为' + targetName + '。');
@@ -631,12 +637,12 @@ class Reader implements ReaderPort {
       }
       const translated = await request;
       if (!active()) return;
-      view.setTranslations?.(translated);
-      this.search.recordTranslations(doc.id, page, translated);
-      this.card.refresh();
+      apply(translated);
       if (view.blocks.some(block => !block.translation)) throw new Error(label('The model returned incomplete translations for this page.','模型返回的本页译文不完整。'));
     } catch (error) {
-      if (active()) view.setTranslationState('error', message(error), [retry, connections]);
+      if (!active()) return;
+      const localDiag = recordLocalTranslationError(error, this.state.settings, target);
+      if (localDiag) showDiag(localDiag, 'error'); else view.setTranslationState('error', message(error), [retry, connections]);
     } finally {
       if(this.translatingView===view)this.translatingView=undefined;
       if(active())this.syncRetranslate();

@@ -10,6 +10,10 @@ const sentences = [
   'The farmer planted 37 apple trees beside the river last spring.',
   'The train carried 84 passengers from the station to the city.'
 ];
+const localFailSentences = [
+  'The observatory recorded 19 bright stars before sunrise.',
+  'The bridge crossed the wide valley at dawn.'
+];
 type Translations = Record<string, string>;
 type Block = { id: string; text: string };
 const clean = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -48,11 +52,11 @@ async function echoProvider() {
     close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) };
 }
 
-async function newPdf(page: Page): Promise<Buffer> {
+async function newPdf(page: Page, lines: readonly string[] = sentences): Promise<Buffer> {
   const source = await page.context().newPage();
   try {
     await source.setContent('<style>@page{size:letter;margin:1in}body{margin:0;font:16pt Arial}p+p{break-before:page}</style>'
-      + sentences.map(sentence => '<p>' + sentence + '</p>').join(''));
+      + lines.map(sentence => '<p>' + sentence + '</p>').join(''));
     return await source.pdf({ preferCSSPageSize: true });
   } finally { await source.close(); }
 }
@@ -120,6 +124,8 @@ async function chineseProvider() {
     const translate = (text: string) => {
       if (/apple trees/i.test(text)) return '去年春天农民在河边种了 37 棵苹果树。';
       if (/passengers/i.test(text)) return '火车载着 84 名乘客从车站开往城市。';
+      if (/observatory/i.test(text)) return '天文台在黎明前记录了 19 颗明亮恒星。';
+      if (/bridge/i.test(text)) return '大桥在黎明时分跨越了宽阔的河谷。';
       return '中文译文：' + text;
     };
     const translations = Object.fromEntries(blocks.map(block => [block.id, translate(block.text)]));
@@ -153,14 +159,14 @@ await withHost(async host => {
     await reader.getByRole('button', { name: 'More actions' }).click();
     await reader.getByRole('button', { name: 'Connections', exact: true }).click();
     const dialog = reader.getByRole('dialog');
-    const urlField = dialog.getByLabel('API base URL');
-    const modelField = dialog.getByLabel('Model', { exact: true });
-    const originalUrl = await urlField.inputValue();
-    const originalModel = await modelField.inputValue();
-    await urlField.fill(faulty.url);
-    await modelField.fill(faulty.model);
-    await dialog.getByRole('button', { name: 'Save connections' }).click();
-    await dialog.waitFor({ state: 'hidden' });
+    const urlField = dialog.getByLabel('API base URL'), modelField = dialog.getByLabel('Model', { exact: true });
+    const saveConn = async (url: string, model: string) => {
+      await urlField.fill(url); await modelField.fill(model);
+      await dialog.getByRole('button', { name: 'Save connections' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    };
+    const originalUrl = await urlField.inputValue(), originalModel = await modelField.inputValue();
+    await saveConn(faulty.url, faulty.model);
 
     await reader.getByRole('button', { name: 'Open library' }).click();
     const [picker] = await Promise.all([page.waitForEvent('filechooser'),
@@ -191,10 +197,7 @@ await withHost(async host => {
     await status.getByRole('button', { name: 'Connections', exact: true }).click();
     assert.equal(await urlField.inputValue(), faulty.url);
     assert.equal(await modelField.inputValue(), faulty.model);
-    await urlField.fill(fallback ? fallback.url : originalUrl);
-    await modelField.fill(fallback ? fallback.model : originalModel);
-    await dialog.getByRole('button', { name: 'Save connections' }).click();
-    await dialog.waitFor({ state: 'hidden' });
+    await saveConn(fallback ? fallback.url : originalUrl, fallback ? fallback.model : originalModel);
 
     const requestedPages: number[] = [];
     // Hold outbound requests only. The real DSH host supplies every successful response and cache entry.
@@ -259,6 +262,64 @@ await withHost(async host => {
     assert.deepEqual(await painted(restored), firstMap);
     assert.deepEqual(requestedPages, [1, 2], 'Paging back and reopening must use the exact saved page.');
     assert.equal(faulty.requests.length, 1);
+
+    await page.context().unroute('**/api/paper-reader/action');
+    const onlineProvider = fallback ?? await chineseProvider();
+    try {
+      await reader.getByRole('button', { name: 'More actions' }).click();
+      await reader.getByRole('button', { name: 'Connections', exact: true }).click();
+      await saveConn(originalUrl, originalModel);
+
+      const localPdf = await newPdf(page, localFailSentences), localDocId = 'pdf-' + createHash('sha256').update(localPdf).digest('hex');
+      const fakeModelDir = '/opt/dsh/.runtime/mt-weights/opus-mt-en-zh', installCmd = 'dsh plugin --profile web exec paper-reader-install-model';
+      const loadFailMsg = 'The local translation model could not load. Verify the installed weights and CPU runtime.';
+      let loadFail503Count = 0, injectLoadFail = true;
+      await page.context().route('**/api/paper-reader/action', async route => {
+        const req = route.request(), body = req.method() === 'POST' && injectLoadFail ? req.postDataJSON() : null;
+        if (body?.op === 'state') {
+          const upstream = await route.fetch(), payload = await upstream.json();
+          payload.settings.localTranslationAvailable = true; delete payload.settings.localTranslationDiagnostic;
+          await route.fulfill({ response: upstream, json: payload }); return;
+        }
+        if (body?.op === 'translation.page' && body.payload.docId === localDocId) {
+          loadFail503Count++;
+          await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: loadFailMsg, diagnostic: { kind: 'load_failed', modelDir: fakeModelDir, installCommand: installCmd, detail: loadFailMsg } }) });
+          return;
+        }
+        await route.continue();
+      });
+
+      await reader.getByRole('button', { name: 'Open library' }).click();
+      const [localPicker] = await Promise.all([page.waitForEvent('filechooser'), reader.getByRole('button', { name: 'Open file' }).click()]);
+      await localPicker.setFiles({ name: 'Local model diagnostic.pdf', mimeType: 'application/pdf', buffer: localPdf });
+      await dialog.waitFor({ state: 'hidden' });
+      const diagBanner = reader.locator('.pdf-translation-state[data-diagnostic="local-translation"]');
+      await diagBanner.waitFor({ state: 'visible', timeout: 20_000 });
+      assert.equal(clean(await sheet(reader, 'Original', 1).locator('.pdf-native-text').innerText()), localFailSentences[0]);
+      assert.ok(await reader.locator('#paperScroll').evaluate(node => node.scrollHeight >= node.clientHeight && node.clientHeight > 100));
+      assert.match(await diagBanner.locator('.tr-diag-title').innerText(), /Local translation model unavailable/);
+      assert.equal(await diagBanner.locator('[data-field="modelDir"]').innerText(), fakeModelDir);
+      assert.equal(await diagBanner.locator('[data-field="installCommand"]').innerText(), installCmd);
+      await diagBanner.getByRole('button', { name: 'Copy install command' }).waitFor({ state: 'visible' });
+      assert.equal(loadFail503Count, 1);
+
+      await reader.getByRole('button', { name: 'Next page' }).click(); await diagBanner.waitFor({ state: 'visible' });
+      assert.equal(clean(await sheet(reader, 'Original', 2).locator('.pdf-native-text').innerText()), localFailSentences[1]);
+      await reader.getByRole('button', { name: 'Previous page' }).click(); await diagBanner.waitFor({ state: 'visible' });
+      assert.equal(loadFail503Count, 1, 'Page navigation must not trigger repeated 503 storms.');
+
+      await diagBanner.getByRole('button', { name: 'Switch to online LLM' }).click();
+      await reader.locator('#settings-panel-ai').waitFor({ state: 'visible' });
+      await saveConn(onlineProvider.url, onlineProvider.model);
+      injectLoadFail = false;
+      await diagBanner.getByRole('button', { name: 'Retry translation' }).click();
+      await sheet(reader, 'Simplified Chinese', 1).locator('.pdf-translated-text:visible').first().waitFor({ timeout: 20_000 });
+      await diagBanner.waitFor({ state: 'hidden' });
+      assert.match(Object.values(await painted(sheet(reader, 'Simplified Chinese', 1))).join(' '), /天文台|19/);
+    } finally {
+      await page.context().unroute('**/api/paper-reader/action');
+      if (onlineProvider !== fallback) await onlineProvider.close();
+    }
     assert.deepEqual(browserErrors, []);
     console.log('PASS PDF recovery: the English echo returned HTTP ' + failure.status() + ' and left an empty cache. '
       + 'Original and failed target rasters contained ' + sourceInk + ' and ' + targetInk + ' dark pixels. '

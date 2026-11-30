@@ -71,7 +71,7 @@ export interface PdfPageView extends PageView {
   setZoom(zoom: ZoomSetting): void;
   setFocusMode(mode: TranslationFocus, explicit?: boolean): void;
   focusBlock?(id: string): void;
-  setTranslationState(state: PdfTranslationState, message: string, actions?: {label: string; run: () => void}[]): void;
+  setTranslationState(state: PdfTranslationState, message: string, actions?: {label: string; run: () => void}[], content?: HTMLElement): void;
 }
 
 export interface PdfDocument {
@@ -162,26 +162,22 @@ function mount(input: MountedPage): PdfPageView {
   status.setAttribute('aria-live', 'polite');
   target.outer.prepend(status);
   let translationStatus: TranslationStatus | undefined;
-  function setTranslationState(state: PdfTranslationState, message: string, actions: {label: string; run: () => void}[] = []): void {
+  function setTranslationState(state: PdfTranslationState, message: string, actions: {label: string; run: () => void}[] = [], content?: HTMLElement): void {
     if (signal.aborted) return;
     translationStatus = { state, message, actions };
     options.onTranslationState?.();
-    if (state === 'scanned' && nativeLayer.textDivs.some(run => run.textContent?.trim())) {
-      status.hidden = true;
-      return;
-    }
+    if (state === 'scanned' && nativeLayer.textDivs.some(run => run.textContent?.trim())) { status.hidden = true; return; }
     status.dataset.state = state;
     status.hidden = false;
+    if (content) { status.dataset.diagnostic = 'local-translation'; status.replaceChildren(content); return; }
+    delete status.dataset.diagnostic;
     const copy = element('span', 'pdf-status-message');
     copy.textContent = message;
-    status.replaceChildren(copy);
-    for (const action of actions) {
+    status.replaceChildren(copy, ...actions.map(action => {
       const button = element('button', 'pdf-status-action');
-      button.type = 'button';
-      button.textContent = action.label;
-      button.addEventListener('click', action.run, { signal });
-      status.append(button);
-    }
+      button.type = 'button'; button.textContent = action.label;
+      button.addEventListener('click', action.run, { signal }); return button;
+    }));
   }
 
   let zoom: ZoomSetting = options.zoom === 'fit-page' || (typeof options.zoom === 'number' && Number.isFinite(options.zoom) && options.zoom > 0) ? options.zoom : 1;
@@ -264,6 +260,7 @@ function mount(input: MountedPage): PdfPageView {
     else {
       translationStatus = undefined;
       status.hidden = true;
+      delete status.dataset.diagnostic;
       options.onTranslationState?.();
     }
     annotationLayoutChanged(source.outer);

@@ -11,7 +11,7 @@ import { publicResource } from './public-resource.js';
 import { replaceDocPages } from './research-store.js';
 import { createServices } from './services.js';
 import { ReaderStore } from './reader-store.js';
-import { onLoopback } from './service-types.js';
+import { onLoopback, ServiceError } from './service-types.js';
 import { createStaticAssetHandler, pdfBytesResponse } from './static-cache.js';
 
 type Method = 'GET'|'HEAD'|'POST';
@@ -107,7 +107,8 @@ export function apply(ctx:ReaderHost):void {
       catch (error:unknown) {
         const status=isRecord(error) && typeof error.status==='number' && error.status>=400 && error.status<=599 ? error.status:400;
         const message=error instanceof SyntaxError?'Invalid request format.':error instanceof Error?error.message:'The request failed.';
-        return json({error:message}, status);
+        const diagnostic=error instanceof ServiceError ? error.diagnostic : undefined;
+        return json(diagnostic ? {error:message, diagnostic} : {error:message}, status);
       }
     }
   });

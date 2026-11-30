@@ -1146,9 +1146,11 @@ function parseTargetLanguage(value) {
 // src/server/service-types.ts
 var ServiceError = class extends Error {
   status;
-  constructor(status, message) {
+  diagnostic;
+  constructor(status, message, diagnostic) {
     super(message);
     this.status = status;
+    this.diagnostic = diagnostic;
   }
 };
 function isObject(value) {
@@ -3654,6 +3656,7 @@ async function readJson(response, name2, limit = 8 * 1024 * 1024) {
 function captureArtifactKind(doc) {
   return doc.kind === "pdf" ? "pdf" : doc.kind === "abstract" || /^https?:\/\/(?:[^/]+\.)?arxiv\.org\/abs\//i.test(doc.url ?? "") ? "abstract" : "html";
 }
+var LOCAL_MODEL_INSTALL_COMMAND = "dsh plugin --profile web exec paper-reader-install-model";
 var maxPreviousMaterials = 7;
 
 // src/server/region-image.ts
@@ -3909,9 +3912,19 @@ function localTranslationCacheScope(rawGlossary) {
 }
 
 // src/server/local-translation.ts
+var MISSING_DETAIL = "The local English-to-Chinese model is unavailable. See the Paper Reader installation guide for the optional model download.";
 var inSourceTree = import.meta.url.endsWith(".ts");
 var worker = fileURLToPath3(new URL(inSourceTree ? "./local-translation-worker.ts" : "./local-translation-worker.js", import.meta.url));
 var lastJob = Promise.resolve();
+var cachedLoadFailure;
+var buildDiagnostic = (kind, modelDir, detail) => ({ kind, modelDir, installCommand: LOCAL_MODEL_INSTALL_COMMAND, detail });
+function localTranslationDiagnostic(directory = localModelDirectory()) {
+  if (!localTranslationAvailable(directory)) {
+    if (cachedLoadFailure?.modelDir === directory) cachedLoadFailure = void 0;
+    return buildDiagnostic("missing_weights", directory, MISSING_DETAIL);
+  }
+  return cachedLoadFailure?.modelDir === directory ? cachedLoadFailure : void 0;
+}
 function localTranslationAvailable(directory = localModelDirectory()) {
   try {
     if (!existsSync3(worker)) return false;
@@ -3941,6 +3954,10 @@ function workerEnvironment() {
 async function execute(blocks3, directory, glossary) {
   const args = inSourceTree ? ["--import", import.meta.resolve("tsx"), worker] : [worker];
   return new Promise((resolve, reject) => {
+    const failLoad = (detail) => {
+      cachedLoadFailure = buildDiagnostic("load_failed", directory, detail);
+      return reject(new ServiceError(503, detail, cachedLoadFailure));
+    };
     const processResult = execFile(process.execPath, args, {
       env: workerEnvironment(),
       windowsHide: true,
@@ -3948,13 +3965,13 @@ async function execute(blocks3, directory, glossary) {
       maxBuffer: 8 * 1024 * 1024,
       encoding: "utf8"
     }, (error, stdout) => {
-      if (error) return reject(new ServiceError(503, "The local translation worker stopped. Check the native CPU runtime or retry with a shorter page."));
+      if (error) return failLoad("The local translation worker stopped. Check the native CPU runtime or retry with a shorter page.");
       let result;
       try {
         result = JSON.parse(stdout);
       } catch {
       }
-      if (isObject(result) && result.failure === "load") return reject(new ServiceError(503, "The local translation model could not load. Verify the installed weights and CPU runtime."));
+      if (isObject(result) && result.failure === "load") return failLoad("The local translation model could not load. Verify the installed weights and CPU runtime.");
       if (!isObject(result) || !isObject(result.translations)) return reject(new ServiceError(502, "The local model could not translate this page. Retry the translation."));
       const translations = {};
       for (const { id } of blocks3) {
@@ -3962,6 +3979,7 @@ async function execute(blocks3, directory, glossary) {
         if (typeof text2 !== "string" || !text2.trim()) return reject(new ServiceError(502, "The local model did not return every passage."));
         translations[id] = text2;
       }
+      if (cachedLoadFailure?.modelDir === directory) cachedLoadFailure = void 0;
       resolve(translations);
     });
     processResult.stdin?.on("error", () => {
@@ -3970,7 +3988,10 @@ async function execute(blocks3, directory, glossary) {
   });
 }
 async function translateLocally(blocks3, directory = localModelDirectory(), glossary = []) {
-  if (!localTranslationAvailable(directory)) throw new ServiceError(503, "The local English-to-Chinese model is unavailable. See the Paper Reader installation guide for the optional model download.");
+  if (!localTranslationAvailable(directory)) {
+    if (cachedLoadFailure?.modelDir === directory) cachedLoadFailure = void 0;
+    throw new ServiceError(503, MISSING_DETAIL, buildDiagnostic("missing_weights", directory, MISSING_DETAIL));
+  }
   const job = lastJob.then(() => execute(blocks3, directory, glossary));
   lastJob = job.then(() => void 0, () => void 0);
   return job;
@@ -4158,7 +4179,7 @@ var ReaderModel = class {
     return { kind: "unconfigured" };
   }
   async publicSettings(settings) {
-    const route = await this.#route(settings);
+    const route = await this.#route(settings), localDiagnostic = localTranslationDiagnostic();
     return {
       model: settings.model,
       baseUrl: settings.baseUrl,
@@ -4167,7 +4188,8 @@ var ReaderModel = class {
       glossary: settings.glossary,
       customPrompts: settings.customPrompts,
       questionModel: settings.questionModel,
-      localTranslationAvailable: localTranslationAvailable(),
+      localTranslationAvailable: !localDiagnostic || localDiagnostic.kind === "load_failed",
+      ...localDiagnostic ? { localTranslationDiagnostic: localDiagnostic } : {},
       aiMode: route.kind,
       hostProvider: route.kind === "dsh" ? route.provider : "",
       hostModel: route.kind === "dsh" ? route.model : "",
@@ -11756,7 +11778,8 @@ function apply(ctx) {
       } catch (error) {
         const status = isRecord(error) && typeof error.status === "number" && error.status >= 400 && error.status <= 599 ? error.status : 400;
         const message = error instanceof SyntaxError ? "Invalid request format." : error instanceof Error ? error.message : "The request failed.";
-        return json({ error: message }, status);
+        const diagnostic = error instanceof ServiceError ? error.diagnostic : void 0;
+        return json(diagnostic ? { error: message, diagnostic } : { error: message }, status);
       }
     }
   });

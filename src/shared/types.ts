@@ -194,12 +194,15 @@ export interface ZoteroStatus {
   connected: boolean; mode: 'web' | 'desktop'; access: 'none' | 'read' | 'confirm' | 'write' | 'unknown'; detail: string;
   linkedDocIds?: string[];
 }
+export const LOCAL_MODEL_INSTALL_COMMAND = 'dsh plugin --profile web exec paper-reader-install-model';
+export interface LocalTranslationDiagnostic { kind: 'missing_weights' | 'load_failed'; modelDir: string; installCommand: string; detail: string }
 export interface Settings {
   baseUrl: string; model: string; hasApiKey: boolean; aiMode: 'api' | 'dsh' | 'unconfigured';
   targetLanguage: string;
   glossary?: string;
   customPrompts?: string;
   localTranslationAvailable?: boolean;
+  localTranslationDiagnostic?: LocalTranslationDiagnostic;
   questionModel?: QuestionModel;
   hostProvider?: string; hostModel?: string; vaultPath: string; zoteroLibraryType: 'user' | 'group';
   zoteroLibraryId: string; hasZoteroKey: boolean; zoteroMode?: 'web' | 'desktop';

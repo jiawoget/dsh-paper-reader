@@ -191,9 +191,9 @@
   color: var(--desk-ink);
   font: 13px/1.4 system-ui, sans-serif;
 }
-.pdf-translation-state[data-state="error"] { border-bottom-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
+.pdf-translation-state[data-state="error"]:not([data-diagnostic]) { border-bottom-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
 .pdf-sheet[data-pdf-side="translation"][data-focus="passage"] .pdf-translation-state { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 6px; }
-.pdf-sheet[data-pdf-side="translation"][data-focus="passage"] .pdf-translation-state[data-state="error"] { border-color: var(--danger-border); }
+.pdf-sheet[data-pdf-side="translation"][data-focus="passage"] .pdf-translation-state[data-state="error"]:not([data-diagnostic]) { border-color: var(--danger-border); }
 .pdf-translation-state[hidden] { display: none; }
 .pdf-status-message { flex: 1 1 190px; }
 .pdf-status-action {
