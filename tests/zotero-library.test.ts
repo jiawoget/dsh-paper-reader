@@ -160,3 +160,29 @@ test('a public library with restricted or oversized attachments still opens the 
   file = () => new Response(null, { headers: { 'Content-Length': String(90 * 1024 * 1024) } });
   assert.deepEqual(await act('zotero.open', { library, key: parent }), { kind: 'article', url });
 });
+
+test('status reports disconnected desktop gracefully with linked local copies and recovers when online', async t => {
+  let online = true;
+  const { root, act } = await setup(t, url => {
+    if (!online) return Promise.reject(new TypeError('fetch failed'));
+    assert.equal(url.origin, desktop);
+    if (url.pathname === '/api/') return instance('desktopA');
+    if (url.pathname.endsWith('/top')) return Response.json([item(parent, 'journalArticle')]);
+    if (url.pathname.endsWith('/' + parent)) return Response.json(item(parent, 'journalArticle'));
+    if (url.pathname.endsWith('/' + child)) return Response.json(item(child, 'journalArticle'));
+    throw Error('Unexpected request ' + url.pathname);
+  });
+  const lib = new Library(root);
+  const first = await lib.importWeb({ url: 'https://example.org/a', title: 'First paper', paragraphs: ['Text A.'] });
+  const second = await lib.importWeb({ url: 'https://example.org/b', title: 'Second paper', paragraphs: ['Text B.'] });
+  await act('zotero.link', { docId: first.id, key: parent });
+  await act('zotero.link', { docId: second.id, key: child });
+  online = false;
+  const offline = await act('zotero.status', {});
+  assert.equal(offline.connected, false); assert.equal(offline.mode, 'desktop');
+  assert.match(offline.detail, /Open Zotero on this computer/i);
+  assert.deepEqual(offline.linkedDocIds, [second.id, first.id]);
+  online = true;
+  const recovered = await act('zotero.status', {});
+  assert.equal(recovered.connected, true); assert.equal(recovered.mode, 'desktop');
+});

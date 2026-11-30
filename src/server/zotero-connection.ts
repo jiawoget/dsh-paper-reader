@@ -76,6 +76,15 @@ export class ZoteroConnection {
     }
     return response;
   }
+  private linkedDocIds(): string[] {
+    return this.store.withDb(false, db => {
+      const sql = this.mode === 'desktop'
+        ? "SELECT substr(identity,10) AS docId FROM citations WHERE library LIKE 'desktop/%/users/0' AND identity LIKE 'document/%' ORDER BY rowid DESC"
+        : "SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND identity LIKE 'document/%' ORDER BY rowid DESC";
+      const rows = this.mode === 'desktop' ? db.prepare(sql).all() : db.prepare(sql).all(this.prefix);
+      return [...new Set(rows.map(row => typeof row.docId === 'string' ? row.docId : '').filter(Boolean))];
+    });
+  }
   async status(): Promise<ZoteroStatus> {
     const mode = this.mode;
     try {
@@ -93,7 +102,9 @@ export class ZoteroConnection {
       const permissions = await this.webAccess();
       return { mode, connected: true, access: permissions, detail: permissions === 'write' ? 'Web library connected · read and write'
         : permissions === 'read' ? 'Web library connected · read only' : 'Web library connected · filing permission checked on save' };
-    } catch (error) { return { mode, connected: false, access: 'none', detail: error instanceof Error ? error.message : 'Could not connect to Zotero.' }; }
+    } catch (error) {
+      return { mode, connected: false, access: 'none', detail: error instanceof Error ? error.message : 'Could not connect to Zotero.', linkedDocIds: this.linkedDocIds() };
+    }
   }
   private async webAccess(): Promise<'read' | 'write' | 'unknown'> {
     try {

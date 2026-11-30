@@ -10,8 +10,10 @@ import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { withHost } from './host.js';
+import { fixturePdfTitle, startLibraryFixture } from './web-zotero-delivery-fixture.js';
 
 const local = 'http://127.0.0.1:23119/api';
+const fixturePreload = new URL('./web-zotero-delivery-preload.ts', import.meta.url).href;
 const installed = path.join(process.env.ProgramFiles || 'C:/Program Files', 'Zotero', 'zotero.exe');
 const run = promisify(execFile);
 function inUse(): Promise<boolean> {
@@ -201,4 +203,75 @@ async function desktop(): Promise<void> {
       await rm(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
   }
 }
+async function reconnectRecovery(): Promise<void> {
+  const fixture = await startLibraryFixture();
+  fixture.populate();
+  try {
+    await withHost(async host => {
+      const browser = await chromium.launch({ executablePath: host.executable });
+      try {
+        const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } }), page = await context.newPage();
+        const status503: string[] = [];
+        page.on('response', response => { if (response.status() === 503) status503.push(response.url()); });
+        const openSample = async () => {
+          await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention', { waitUntil: 'domcontentloaded' });
+          await page.locator('[data-pdf-side="source"] canvas').first().waitFor();
+          await page.locator('#loading').waitFor({ state: 'hidden' });
+        };
+        await page.goto(host.authenticatedUrl, { waitUntil: 'domcontentloaded' });
+        await openSample();
+        await page.getByRole('button', { name: 'Open library', exact: true }).click();
+        const lib = page.getByRole('dialog', { name: 'Library', exact: true });
+        await lib.getByRole('tab', { name: 'Zotero', exact: true }).click();
+        await lib.getByRole('button', { name: fixturePdfTitle, exact: true }).click();
+        await lib.waitFor({ state: 'hidden' });
+        await page.locator('[data-pdf-side="source"] canvas').first().waitFor();
+        const zoteroDocId = new URL(page.url()).searchParams.get('doc');
+        assert.ok(zoteroDocId && zoteroDocId !== 'pagedattention');
+        await page.getByRole('button', { name: 'Next page' }).click();
+        await page.waitForURL(url => url.searchParams.get('page') === '2');
+        await openSample();
+
+        fixture.setOffline(true);
+        await page.getByRole('button', { name: 'Open library', exact: true }).click();
+        await lib.getByRole('tab', { name: 'Zotero', exact: true }).click();
+        await lib.getByText('Zotero desktop is not connected.').waitFor();
+        await lib.getByRole('button', { name: 'Zotero settings', exact: true }).click();
+        const settingsDlg = page.getByRole('dialog', { name: 'Zotero connection', exact: true });
+        await settingsDlg.getByRole('button', { name: 'Back to library', exact: true }).click();
+        await lib.getByText('Zotero desktop is not connected.').waitFor();
+        assert.equal(status503.length, 0, 'Disconnected Zotero flow must not emit HTTP 503 storms.');
+
+        const cachedRow = lib.locator('.zotero-cached-item').filter({ hasText: fixturePdfTitle }).first();
+        await cachedRow.waitFor();
+        assert.match(await cachedRow.innerText(), /Zotero copy.*p\. 2/);
+        await cachedRow.getByRole('button', { name: 'Open', exact: true }).click();
+        await lib.waitFor({ state: 'hidden' });
+        await page.waitForURL(url => url.searchParams.get('doc') === zoteroDocId && url.searchParams.get('page') === '2');
+        await page.locator('[data-pdf-side="source"] canvas').first().waitFor();
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByRole('button', { name: 'Open library', exact: true }).click();
+        await lib.getByText('Zotero desktop is not connected.').waitFor();
+        for (const name of ['Reconnect', 'Open local library', 'Zotero settings']) {
+          const box = await lib.getByRole('button', { name, exact: true }).boundingBox();
+          assert.ok(box && box.width >= 44 && box.height >= 44, `${name} mobile touch target must be >= 44x44`);
+        }
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+        fixture.setOffline(false);
+        await lib.getByRole('button', { name: 'Reconnect', exact: true }).click();
+        await lib.getByRole('button', { name: fixturePdfTitle, exact: true }).waitFor();
+        assert.equal(await lib.isVisible(), true);
+        assert.equal(status503.length, 0, 'Reconnecting in-place must not emit HTTP 503 responses.');
+        console.log('PASS Zotero desktop disconnect recovery, cached local copy resume, zero-503 probe, and in-place reconnect.');
+      } finally { await browser.close(); }
+    }, {
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + fixturePreload].filter(Boolean).join(' '),
+      PAPER_READER_TEST_DESKTOP_ZOTERO: fixture.origin
+    });
+  } finally { await fixture.close(); }
+}
+
+await reconnectRecovery();
 await desktop();

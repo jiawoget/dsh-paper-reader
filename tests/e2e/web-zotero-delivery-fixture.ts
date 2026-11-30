@@ -38,7 +38,7 @@ export async function startLibraryFixture() {
   </article></main><footer>Publisher footer</footer></html>`;
 
   const requests: { method: string; path: string }[] = [];
-  let populated = false, closed = false;
+  let populated = false, closed = false, offline = false;
   const server = createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     if (url.pathname === '/systems' && req.method === 'GET') {
@@ -46,6 +46,7 @@ export async function startLibraryFixture() {
       return;
     }
     if (!url.pathname.startsWith('/api/')) { res.writeHead(404).end(); return; }
+    if (offline) { req.socket.destroy(); return; }
     requests.push({ method: req.method || '', path: url.pathname });
     const headers = { 'Zotero-API-Version': '3', 'Zotero-Server-ID': 'delivery-fixture' };
     const json = (value: unknown) => {
@@ -83,6 +84,7 @@ export async function startLibraryFixture() {
     requests,
     filePath: '/api/users/0/items/' + fileKey + '/file',
     populate: () => { populated = true; },
+    setOffline: (value: boolean) => { offline = value; },
     assertReadOnly: () => assert.ok(requests.length && requests.every(request => request.method === 'GET'),
       'Browsing and opening must use GET requests only'),
     async close() {
