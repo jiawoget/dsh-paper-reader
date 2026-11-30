@@ -4,6 +4,7 @@ import type { SavedSelectionRange, TranslatedLocator } from '../shared/source-li
 import type { DiscussionRef } from './discussion-drafts.js';
 import type { ResearchViewId } from './research/labels.js';
 import type { ResearchOpenContext } from './research/state.js';
+import { syncThemeColorMeta } from './shell-a11y.js';
 
 export interface ReaderPort {
   doc: DocumentInfo;
@@ -333,11 +334,10 @@ export function syncTheme(): void {
     } catch {}
     const root = document.documentElement, next = (dark ?? media.matches) ? 'dark' : 'light';
     if (root.dataset.theme && root.dataset.theme !== next) {
-      root.dataset.themeSwitching = '1';
-      root.dataset.theme = next;
-      void root.offsetWidth;
-      delete root.dataset.themeSwitching;
+      root.dataset.themeSwitching = '1'; root.dataset.theme = next;
+      void root.offsetWidth; delete root.dataset.themeSwitching;
     } else root.dataset.theme = next;
+    syncThemeColorMeta(next);
   };
   apply();
   media.addEventListener('change', apply);

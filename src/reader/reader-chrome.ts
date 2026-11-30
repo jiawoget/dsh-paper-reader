@@ -1,3 +1,4 @@
+import { initSkipLink, isTouchOrNarrowViewport } from './shell-a11y.js';
 import { byId, el, icon, message, readerLabel as label, syncTheme, toast, type Glyph } from './ui.js';
 
 interface ReaderChromeHooks {
@@ -9,6 +10,7 @@ export const openLibraryLabel = () => label('Open library', '打开资料库');
 export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () => unknown) => void {
   document.documentElement.lang = /^zh(?:-|$)/i.test(navigator.language) ? 'zh-CN' : 'en';
   syncTheme();
+  initSkipLink(label('Skip to content', '跳到正文'));
   const click = (id: string, fn: () => unknown) => byId(id).addEventListener('click', () => { void Promise.resolve().then(fn).catch(error => toast(message(error))); });
   const glyphs: Record<string, Glyph> = { library: 'library', prev: 'back', next: 'next', more: 'more', mobileRail: 'book', closeRail: 'close', closeDialog: 'close', closeShortcuts: 'close' };
   for (const [id, name] of Object.entries(glyphs)) byId(id).append(icon(name));
@@ -62,7 +64,11 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
     const anchor = byId('pageCount').getBoundingClientRect(), below = anchor.bottom + 6 + jump.offsetHeight <= innerHeight - 8;
     jump.style.top = Math.max(8, Math.min(innerHeight - jump.offsetHeight - 8, below ? anchor.bottom + 6 : anchor.top - jump.offsetHeight - 6)) + 'px';
     jump.style.left = Math.max(8, Math.min(anchor.left, innerWidth - jump.offsetWidth - 8)) + 'px';
-    input.select();
+    if (!isTouchOrNarrowViewport()) { input.focus({ preventScroll: true }); input.select(); }
+  });
+  jump.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !jump.matches(':popover-open')) return;
+    event.preventDefault(); jump.hidePopover(); byId('pageCount').focus({ preventScroll: true });
   });
   jump.addEventListener('submit', event => { event.preventDefault(); jump.hidePopover(); void hooks.onJumpPage(input.valueAsNumber).catch(error => toast(message(error))); });
   window.addEventListener('resize', () => { if (jump.matches(':popover-open')) jump.hidePopover(); if (!byId('menu').hidden) hooks.onCloseMenu(); });

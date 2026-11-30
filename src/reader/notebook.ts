@@ -9,7 +9,7 @@ import { markdownPassageLabel, notebookBodyEnd, passageDefinitions, passageLinks
 import { clearStoredNotebookDrafts, notebookChapter, notebookDraftId, notebookDraftKey, readStoredNotebookDraft, type NotebookDraftHost } from './notebook-loader.js';
 import { api, button, el, icon, message, readerLabel as label, sourceUrl, toast, type ReaderPort } from './ui.js';
 
-type MakeChip = (app: ReaderPort, note: JournalNote, quote?: string) => HTMLButtonElement;
+type MakeChip = (app: ReaderPort, note: JournalNote, quote?: string) => HTMLAnchorElement;
 interface Draft { revision: string; original: string; text: string }
 export interface NotebookInsertion {
   mounted(): boolean;

@@ -4,18 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#ffffff">
   <title>Paper Reader</title>
   <link rel="preload" href="./assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="modulepreload" href="./app.js?v=1e3b051cd025">
-  <link rel="stylesheet" href="./reader.bundle.css?v=ba8a20447d68">
+  <link rel="modulepreload" href="./app.js?v=91c1b4f8abed">
+  <link rel="stylesheet" href="./reader.bundle.css?v=5cd8b467f7cf">
 </head>
 <body>
+  <a id="skipLink" class="skip-link" href="#paperScroll">Skip to content</a>
   <main id="reader">
     <section class="workspace" aria-label="Reading area">
       <header class="topbar">
         <button id="library" class="icon-btn" aria-label="Open library" title="Library and imports"></button>
         <button id="contentsToggle" class="icon-btn" type="button" aria-controls="contentsPanel" aria-expanded="false">Contents</button>
-        <div class="doc-heading"><strong id="docTitle">Paper Reader</strong><span id="docMeta"></span></div>
+        <div class="doc-heading"><h1 id="docTitle">Paper Reader</h1><span id="docMeta"></span></div>
         <div class="toolbar" aria-label="Reading tools">
           <div class="jump-history" role="group" aria-label="Jump history">
             <button id="jumpBack" type="button" class="icon-btn" aria-label="Jump back" disabled></button>
@@ -40,13 +42,13 @@
         <nav id="menu" aria-label="Reader actions" hidden></nav>
         <form id="pageJump" popover aria-label="Go to page">
           <label for="pageNumber">Page number</label>
-          <div><input id="pageNumber" type="number" min="1" step="1" inputmode="numeric" aria-describedby="pageLimit" required autofocus><span id="pageLimit"></span><button class="btn primary" type="submit">Go</button></div>
+          <div><input id="pageNumber" type="number" min="1" step="1" inputmode="numeric" aria-describedby="pageLimit" required><span id="pageLimit"></span><button class="btn primary" type="submit">Go</button></div>
         </form>
         <div id="pdfThemeMenu" class="pdf-theme-menu" role="menu" popover="auto" aria-label="PDF paper theme"></div>
       </header>
       <div id="pageFormat" hidden><span id="pageTextHint"></span><button id="placePin" class="btn" type="button">Add page note</button><button id="readText" class="btn" type="button" aria-controls="original">Read text</button></div>
       <div class="headings"><span><b>Original</b><small id="sourceInfo"></small></span><span class="target-heading" id="pinHeading"><span><b>Translation</b><small id="translationInfo" hidden></small></span><select id="targetLang" aria-label="Translation language" title="Translation language"></select><select id="translationMode" aria-label="Translation scope" title="Translation scope"><option value="page">Full page</option><option value="column">Active column</option><option value="passage">Active passage</option></select><button id="retranslatePage" class="btn" type="button" hidden>Re-translate</button></span></div>
-      <div id="paperScroll" tabindex="0" aria-label="Document pages">
+      <div id="paperScroll" tabindex="-1" aria-label="Document pages">
         <div class="pages"><div class="lane"><div id="original"></div></div><div id="pageSplit" class="desk-split" role="separator" tabindex="0" aria-label="Resize original and translation" aria-orientation="vertical" aria-controls="original translated" title="Resize original and translation"></div><div class="lane translated"><div id="translated"></div></div></div>
         <div id="loading" role="status">Opening document…</div>
       </div>
@@ -78,6 +80,6 @@
   <dialog id="dialog" aria-labelledby="dialogTitle"><header><h2 id="dialogTitle"></h2><button id="closeDialog" class="icon-btn" aria-label="Close dialog"></button></header><div id="dialogBody"></div></dialog>
   <dialog id="shortcutsDialog" aria-labelledby="shortcutsTitle"><header><h2 id="shortcutsTitle">Keyboard shortcuts</h2><button id="closeShortcuts" type="button" class="icon-btn" aria-label="Close keyboard shortcuts"></button></header><div id="shortcutsBody"></div></dialog>
   <div id="toast" role="status" hidden></div>
-  <script type="module" src="./app.js?v=1e3b051cd025"></script>
+  <script type="module" src="./app.js?v=91c1b4f8abed"></script>
 </body>
 </html>
