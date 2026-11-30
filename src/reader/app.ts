@@ -550,18 +550,17 @@ class Reader implements ReaderPort {
   }
   repaintNotes(preserveReference = false): void {
     const body = byId('railBody');
-    if (this.tab !== 'reference') closeTagPopover();
+    if (this.tab !== 'reference') {
+      closeTagPopover();
+      this.referenceDoc = undefined;
+    }
     this.desk.setContents(this.tab === 'contents');
     const contents = syncSidebarChrome(this.tab, body);
     this.syncHighlightPreference();
     if (contents) return;
-    if (this.tab === 'marks') {
-      this.referenceDoc = undefined;
-      this.marks.attach(body, readingPackBar(this, 'marks'));
-    } else if (this.tab === 'notes') {
-      this.referenceDoc = undefined;
-      notesPanel(this, body, this.desk.notebookOpen);
-    } else {
+    if (this.tab === 'marks') this.marks.attach(body, readingPackBar(this, 'marks'));
+    else if (this.tab === 'notes') notesPanel(this, body, this.desk.notebookOpen);
+    else {
       // INVARIANT: Keep an already-mounted Reference panel for the same document intact across page renders and repeat tab clicks so in-flight pickers are not destroyed.
       if (preserveReference && this.referenceDoc === this.doc && body.hasChildNodes()) return;
       body.replaceChildren();

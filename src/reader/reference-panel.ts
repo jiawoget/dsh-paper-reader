@@ -469,7 +469,8 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     const seq = ++editorSeq;
     // INVARIANT: Wait for any in-flight Zotero save so its editor cleanup cannot wipe a newly opened collection picker.
     if (savePending) await savePending;
-    if (item && linkedZotero?.key === item.key) item = linkedZotero;
+    if (seq !== editorSeq || !editor.isConnected || app.doc.id !== doc.id) return;
+    if ((!item && linkedZotero) || (item && linkedZotero?.key === item.key)) item = linkedZotero;
     const { collections } = await api('zotero.collections', {});
     if (seq !== editorSeq || !editor.isConnected || app.doc.id !== doc.id) return;
     const checked = new Set(item?.collections || []);
@@ -556,11 +557,14 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
               toast(label('Saved to your Zotero library.', '已保存到 Zotero 资料库。'));
             } catch (error) {
               progress.textContent = zoteroStatusText(message(error));
-            } finally {
-              savePending = undefined;
             }
           })();
-          await (savePending = task);
+          savePending = task;
+          try {
+            await task;
+          } finally {
+            if (savePending === task) savePending = undefined;
+          }
         },
         'btn primary',
         'check'
@@ -578,7 +582,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       async () => {
         const { items } = await api('zotero.search', { query: query.value });
         found.replaceChildren();
-        if (!items.length) found.append(el('p', 'hint', label('No matching items.', '没有找到匹配的条目。')));
+        if (!items.length) found.append(hint('No matching items.', '没有找到匹配的条目。'));
         for (const item of items) found.append(button(item.title, () => choose(item), 'doc-row', 'note'));
       },
       'btn',

@@ -11,6 +11,7 @@ import {
   notebookDraftKey,
   type NotebookDraftHost
 } from '../src/reader/notebook-loader.js';
+import { withSessionStorage } from './helpers/fixtures.js';
 
 test('etagMatches handles strong, weak, comma-separated, and wildcard tags', () => {
   assert.equal(etagMatches('"abc123"', '"abc123"'), true);
@@ -99,25 +100,7 @@ test('pdfBytesResponse emits ETag and returns 304 when If-None-Match matches', a
 });
 
 test('notebook-loader preserves stored drafts, markdown fallback, flush, and discard before CodeMirror loads', async () => {
-  const store = new Map<string, string>();
-  const prevStorage = globalThis.sessionStorage;
-  Object.defineProperty(globalThis, 'sessionStorage', {
-    configurable: true,
-    value: {
-      get length() {
-        return store.size;
-      },
-      key: (i: number) => [...store.keys()][i] ?? null,
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
-      removeItem: (k: string) => {
-        store.delete(k);
-      }
-    }
-  });
-  try {
+  await withSessionStorage(async store => {
     const app: NotebookDraftHost = {
       doc: { id: 'doc-1', title: 'Doc 1', kind: 'pdf', defaultPage: 1 },
       page: 1,
@@ -151,7 +134,5 @@ test('notebook-loader preserves stored drafts, markdown fallback, flush, and dis
     store.set(notebookDraftKey('doc-1'), JSON.stringify({ revision: 'r2', original: 'x', text: 'y' }));
     discardNotebook(app, 'doc-1');
     assert.equal(store.size, 0);
-  } finally {
-    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: prevStorage });
-  }
+  });
 });
