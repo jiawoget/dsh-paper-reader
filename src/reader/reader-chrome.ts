@@ -1,3 +1,7 @@
+import type { DocumentInfo } from '../shared/types.js';
+import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-authors.js';
+import { abstractOnlyLabel } from './abstract-view.js';
+import { showSectionControls } from './book-navigation.js';
 import { initSkipLink, isTouchOrNarrowViewport } from './shell-a11y.js';
 import { byId, el, icon, message, readerLabel as label, syncTheme, toast, type Glyph } from './ui.js';
 
@@ -146,4 +150,100 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
     if (!byId('menu').hidden) hooks.onCloseMenu();
   });
   return click;
+}
+
+export const SIDEBAR_TABS = {
+  contentsTab: 'contents',
+  notesTab: 'notes',
+  annotationsTab: 'marks',
+  refsTab: 'reference'
+} as const;
+export type SidebarTab = (typeof SIDEBAR_TABS)[keyof typeof SIDEBAR_TABS];
+
+export function bindSidebarTabs(
+  click: (id: string, fn: () => unknown) => void,
+  onSelect: (tab: SidebarTab) => void
+): void {
+  const tabs = Object.keys(SIDEBAR_TABS) as (keyof typeof SIDEBAR_TABS)[];
+  for (const [index, id] of tabs.entries()) {
+    click(id, () => onSelect(SIDEBAR_TABS[id]));
+    byId(id).addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? tabs.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      const target = byId(tabs[next]);
+      target.click();
+      target.focus();
+    });
+  }
+}
+
+export function syncSidebarChrome(tab: SidebarTab, body: HTMLElement): boolean {
+  const contents = tab === 'contents';
+  byId('contentsPanel').hidden = !contents;
+  body.hidden = contents;
+  const activeTabId = Object.entries(SIDEBAR_TABS).find(([, entry]) => entry === tab)?.[0] ?? 'notesTab';
+  byId('notebookHandle').textContent = byId(activeTabId).textContent;
+  byId('rail').ariaLabel = contents ? label('Contents', '目录') : label('Reading notes', '阅读笔记');
+  byId('closeRail').ariaLabel = byId('closeRail').title = contents
+    ? label('Close contents', '关闭目录')
+    : label('Close notes', '关闭笔记');
+  byId('notebookPose').ariaLabel = byId('notebookPose').title = contents
+    ? label('Sidebar position', '侧边栏位置')
+    : label('Notes position', '笔记位置');
+  for (const [id, entry] of Object.entries(SIDEBAR_TABS)) {
+    const buttonEl = byId(id),
+      selected = tab === entry;
+    buttonEl.setAttribute('aria-selected', String(selected));
+    buttonEl.tabIndex = selected ? 0 : -1;
+    if (selected && !contents) body.setAttribute('aria-labelledby', id);
+  }
+  return contents;
+}
+
+export function syncDocumentHeader(doc: DocumentInfo, page: number, pdfPages?: number): void {
+  document.title = doc.title + ' · Paper Reader';
+  byId('docTitle').textContent = doc.title;
+  const section = doc.book?.sections[page - 1];
+  const compactAuthors = formatCompactAuthors(doc.authors, doc.authorList),
+    fullAuthors = formatFullAuthors(doc.authors, doc.authorList);
+  byId('docMeta').textContent = section
+    ? section.title
+    : compactAuthors
+      ? [compactAuthors, doc.venue].filter(Boolean).join(' · ')
+      : doc.kind === 'web' && doc.url
+        ? new URL(doc.url).hostname
+        : '';
+  byId('docMeta').title = section
+    ? section.chapterTitle + ' · ' + section.title
+    : [fullAuthors, doc.venue].filter(Boolean).join(' · ');
+  byId('sourceInfo').textContent =
+    doc.id === 'pagedattention'
+      ? label('English', '英文')
+      : doc.book
+        ? label('Book section', '书籍小节')
+        : doc.kind === 'abstract'
+          ? abstractOnlyLabel()
+          : doc.kind === 'web'
+            ? label('Web article', '网页文章')
+            : 'PDF';
+  byId('pageCount').closest<HTMLElement>('.page-navigation')!.hidden = !pdfPages;
+  showSectionControls(doc, page);
+  const pages = pdfPages || 1,
+    count = byId<HTMLButtonElement>('pageCount');
+  count.textContent = page + ' / ' + pages;
+  count.ariaLabel = label(
+    'Go to page, current page ' + page + ' of ' + pages,
+    '跳转到页码，当前第 ' + page + ' / ' + pages + ' 页'
+  );
+  count.disabled = pages === 1;
+  byId<HTMLInputElement>('pageNumber').max = String(pages);
+  byId('pageLimit').textContent = label('of ' + pages, '/ ' + pages);
+  byId<HTMLButtonElement>('prev').disabled = page <= 1;
+  byId<HTMLButtonElement>('next').disabled = page >= pages;
 }

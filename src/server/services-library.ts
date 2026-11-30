@@ -1,0 +1,315 @@
+import type { BulkImportItem, DocPageHit, DocumentInfo } from '../shared/types.js';
+import {
+  classifyResourceKind,
+  defaultResourceTitle,
+  DOC_RESOURCE_KINDS,
+  sanitizeResourceUrl,
+  type DocResourceKind
+} from '../shared/doc-resources.js';
+import { buildCitationMetadata } from '../shared/citation-export.js';
+import { exportBulkRefs, parseBulkRefs, type BulkRefFormat } from '../shared/citation-bulk.js';
+import type { ResourceReader } from './academic-intake.js';
+import { captureWebImport, captureWebOpen } from './capture-receipt.js';
+import { resolveDocAbstract } from './doc-abstract.js';
+import { bulkDeleteDocuments, bulkUpdateDocTriage, readBulkDocIds, suggestDocTags } from './doc-meta.js';
+import { discoverDocResources } from './doc-resources-discover.js';
+import {
+  addDocResource,
+  listDocResources,
+  pendingResourceCounts,
+  removeDocResource,
+  updateDocResourceStatus
+} from './doc-resources-store.js';
+import { createTrashHandlers, deleteDocumentWithTrash } from './doc-trash.js';
+import type { Library } from './library.js';
+import type { ReaderModel, StreamOptions } from './reader-model.js';
+import type { ReaderStore } from './reader-store.js';
+import { getDocPages, searchDocPagesFts } from './research-store.js';
+import {
+  optionalBool,
+  optionalNumber,
+  readArxivFormat,
+  readEnum,
+  ServiceError,
+  single,
+  stringValue,
+  type Input,
+  type PrivateSettings
+} from './service-types.js';
+import { cachedTranslationPages } from './translation-meta.js';
+
+export interface LibraryServiceRuntime {
+  readonly database: ReaderStore;
+  readonly documents: Library;
+  readonly model: ReaderModel;
+  readonly readResource: ResourceReader;
+  readonly resourceDeps: { root: string; library: Library; store: ReaderStore; readResource: ResourceReader };
+  scheduleDiscover(doc: DocumentInfo): void;
+  withDoc<T>(id: unknown, write: () => T): Promise<T>;
+  indexDoc(doc: DocumentInfo, force?: boolean): Promise<number>;
+  listDocsWithMeta(): Promise<DocumentInfo[]>;
+  translationTarget(input: Input): { settings: PrivateSettings; target: string };
+}
+
+const IMPORT_REF_FORMATS = ['auto', 'bibtex', 'ris', 'csv'] as const;
+const EXPORT_REF_FORMATS = ['bibtex', 'ris', 'csv'] as const;
+const RESOURCE_STATUSES = ['linked', 'dismissed'] as const;
+
+export function createLibraryHandlers(rt: LibraryServiceRuntime) {
+  const { database, documents, model, readResource, resourceDeps, scheduleDiscover, withDoc, indexDoc } = rt;
+  const webDeps = () => ({
+    documents,
+    readResource,
+    indexDoc,
+    scheduleDiscover,
+    defaultArxivFormat: database.settings().arxivFormat,
+    readArxivFormat
+  });
+
+  return {
+    'library.list': async () => ({ docs: await rt.listDocsWithMeta() }),
+    'library.get': async (input: Input) => {
+      const doc = await documents.get(input.id),
+        meta = database.listDocMeta(doc.id).get(doc.id);
+      return { doc: meta ? { ...doc, meta } : doc };
+    },
+    'library.abstract': (input: Input) => resolveDocAbstract(input, { store: database, library: documents }),
+    'library.rename': async (input: Input) => ({ doc: await documents.rename(input.id, input.title) }),
+    'library.updateMeta': async (input: Input) => ({ doc: await documents.updateMeta(input) }),
+    ...createTrashHandlers(resourceDeps),
+    'library.bulkDelete': (input: Input) =>
+      bulkDeleteDocuments(
+        { hasSync: id => documents.hasSync(id), delete: id => deleteDocumentWithTrash(resourceDeps, { docId: id }) },
+        input.docIds
+      ),
+    'library.createAbstract': async (input: Input) => {
+      const doc = await documents.createAbstract(input);
+      await indexDoc(doc, doc.kind === 'abstract').catch(() => 0);
+      scheduleDiscover(doc);
+      return { doc };
+    },
+    'library.importRefs': async (input: Input) => {
+      const text = stringValue(input.text, 'references text', 4 * 1024 * 1024, true, true);
+      const format =
+        input.format === undefined
+          ? 'auto'
+          : readEnum(input.format, IMPORT_REF_FORMATS, 'Choose BibTeX, RIS, CSV, or auto.');
+      const tag = single(input.tag, 'tag', 40),
+        parsed = parseBulkRefs(text, format);
+      if (parsed.length > 500) throw new ServiceError(400, 'Import at most 500 references at once.');
+      const before = new Set((await documents.list()).map(d => d.id)),
+        seen = new Set<string>(),
+        docs: DocumentInfo[] = [],
+        items: BulkImportItem[] = [];
+      let created = 0,
+        existing = 0,
+        skipped = 0;
+      for (const entry of parsed) {
+        try {
+          const doc = await documents.createAbstract(entry),
+            dup = before.has(doc.id) || seen.has(doc.id);
+          if (dup) existing++;
+          else created++;
+          const extra = [...(entry.tags ?? []), ...(tag ? [tag] : [])];
+          let meta = database.listDocMeta(doc.id).get(doc.id);
+          if (extra.length)
+            meta = database.updateDocTriage({
+              docId: doc.id,
+              tags: [...new Set([...(meta?.tags ?? []), ...extra])].slice(0, 50)
+            });
+          await indexDoc(doc, doc.kind === 'abstract').catch(() => 0);
+          if (!seen.has(doc.id)) {
+            seen.add(doc.id);
+            docs.push(meta ? { ...doc, meta } : doc);
+          }
+          items.push({ label: entry.title, status: dup ? 'duplicate' : 'imported', docId: doc.id });
+        } catch (error) {
+          skipped++;
+          items.push({
+            label: entry.title,
+            status: 'failed',
+            reason: error instanceof Error ? error.message : 'Import failed.',
+            entry
+          });
+        }
+      }
+      return { created, existing, skipped, docs, items };
+    },
+    'library.exportRefs': async (input: Input) => {
+      const format: BulkRefFormat = readEnum(input.format, EXPORT_REF_FORMATS, 'Choose BibTeX, RIS, or CSV.');
+      const filter = input.docIds === undefined ? undefined : new Set(readBulkDocIds(input.docIds, false));
+      const listed = (await documents.list()).filter(d => !filter || filter.has(d.id)),
+        metas = database.listDocMeta();
+      const fullDocs = await Promise.all(
+        listed.map(async d => {
+          const full = d.id === 'pagedattention' ? d : await documents.get(d.id).catch(() => d),
+            meta = metas.get(full.id);
+          return meta ? { ...full, meta } : full;
+        })
+      );
+      const incompleteAuthorIds = fullDocs.filter(d => buildCitationMetadata(d).incompleteAuthors).map(d => d.id);
+      return {
+        format,
+        filename: `paper-reader-library.${format === 'bibtex' ? 'bib' : format}`,
+        content: exportBulkRefs(fullDocs, format),
+        count: fullDocs.length,
+        ...(incompleteAuthorIds.length ? { incompleteAuthorIds } : {})
+      };
+    },
+    'library.progress.save': (input: Input) => withDoc(input.docId, () => ({ meta: database.saveDocProgress(input) })),
+    'library.triage': (input: Input) => withDoc(input.docId, () => ({ meta: database.updateDocTriage(input) })),
+    'library.bulkTriage': async (input: Input) => {
+      const validIds = new Set((await documents.list()).map(d => d.id));
+      return database.withDb(true, db => bulkUpdateDocTriage(db, input, validIds));
+    },
+    'library.suggestTags': (input: Input, options?: StreamOptions) =>
+      suggestDocTags(input, { store: database, library: documents, model }, options),
+    'library.search': async (input: Input) => {
+      const query = single(input.query, 'search query', 256);
+      return { hits: query ? database.searchLibrary(query, await documents.list()) : [] };
+    },
+    'pages.index': async (input: Input) => {
+      const force = optionalBool(input.force, 'Invalid force option.');
+      if (input.docId !== undefined) {
+        const pages = await indexDoc(await documents.get(input.docId), force);
+        return { indexed: pages > 0 ? 1 : 0, pages };
+      }
+      let indexed = 0,
+        pages = 0;
+      for (const doc of await documents.list()) {
+        const count = await indexDoc(doc, force).catch(() => 0);
+        if (count > 0) {
+          indexed++;
+          pages += count;
+        }
+      }
+      return { indexed, pages };
+    },
+    'pages.search': async (input: Input) => {
+      const query = single(input.query, 'search query', 500);
+      if (!query) return { hits: [] };
+      const docIds = input.docIds === undefined ? undefined : readBulkDocIds(input.docIds, false);
+      const limit = optionalNumber(input.limit, 'Invalid search limit.', { int: true, min: 1, max: 200 });
+      const docs = await documents.list(),
+        docMap = new Map(docs.map(d => [d.id, d]));
+      for (const target of docIds
+        ? docIds.map(id => docMap.get(id)).filter((d): d is DocumentInfo => Boolean(d))
+        : docs)
+        await indexDoc(target, false).catch(() => 0);
+      const hits: DocPageHit[] = [];
+      for (const hit of database.withDb(false, db => searchDocPagesFts(db, query, { docIds, limit }))) {
+        const doc = docMap.get(hit.docId);
+        if (doc) hits.push({ ...hit, docTitle: doc.title, docKind: doc.kind });
+      }
+      return { hits };
+    },
+    'doc.resources.list': (input: Input) => {
+      const includeDismissed = optionalBool(input.includeDismissed, 'Invalid includeDismissed option.');
+      if (input.docId === undefined)
+        return { resources: [], backlinks: [], pendingCounts: database.withDb(false, pendingResourceCounts) };
+      return database.withDb(false, db =>
+        listDocResources(db, single(input.docId, 'document ID', 512, true), includeDismissed)
+      );
+    },
+    'doc.resources.add': async (input: Input) => {
+      const docId = single(input.docId, 'document ID', 512, true);
+      await documents.get(docId);
+      const rawUrl = input.url === undefined ? '' : stringValue(input.url, 'resource URL', 4096);
+      const cleanUrl = rawUrl ? (sanitizeResourceUrl(rawUrl) ?? undefined) : undefined;
+      if (rawUrl && !cleanUrl) throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
+      const targetDocId =
+        input.targetDocId === undefined || input.targetDocId === ''
+          ? undefined
+          : single(input.targetDocId, 'target document ID', 512, true);
+      if (!cleanUrl && !targetDocId) throw new ServiceError(400, 'Provide a resource URL or a local library document.');
+      if (targetDocId === docId) throw new ServiceError(400, 'Cannot link a document to itself.');
+      const targetDoc = targetDocId ? await documents.get(targetDocId) : undefined;
+      const requestedKind: DocResourceKind | undefined =
+        input.kind === undefined
+          ? undefined
+          : readEnum(input.kind, DOC_RESOURCE_KINDS, 'Choose a valid resource kind.');
+      const rawTitle = single(input.title, 'resource title', 200);
+      const kind: DocResourceKind =
+        requestedKind ??
+        (cleanUrl
+          ? classifyResourceKind(cleanUrl, rawTitle)
+          : /\.pptx?$/i.test(targetDoc?.title ?? '')
+            ? 'slides'
+            : 'other');
+      const title =
+        rawTitle ||
+        (targetDoc ? (targetDoc.paperTitle || targetDoc.title).slice(0, 200) : defaultResourceTitle(cleanUrl!, kind));
+      if (!documents.hasSync(docId)) throw new ServiceError(404, 'Document not found.');
+      return {
+        resource: database.withDb(
+          true,
+          db =>
+            addDocResource(db, { docId, kind, title, url: cleanUrl, targetDocId, status: 'linked', source: 'manual' })
+              .resource
+        )
+      };
+    },
+    'doc.resources.remove': (input: Input) => ({
+      removed: database.withDb(true, db => removeDocResource(db, single(input.id, 'resource ID', 128, true)))
+    }),
+    'doc.resources.update': (input: Input) => {
+      const id = single(input.id, 'resource ID', 128, true);
+      const status = readEnum(input.status, RESOURCE_STATUSES, 'Choose linked or dismissed status.');
+      const resource = database.withDb(true, db => updateDocResourceStatus(db, id, status));
+      if (!resource) throw new ServiceError(404, 'Linked resource not found.');
+      return { resource };
+    },
+    'doc.resources.discover': async (input: Input, options?: StreamOptions) =>
+      discoverDocResources(resourceDeps, await documents.get(input.docId), {
+        includeRemote: true,
+        signal: options?.signal
+      }),
+    'web.import': (input: Input) => captureWebImport(webDeps(), input),
+    'web.open': (input: Input) => captureWebOpen(webDeps(), input),
+    'book.section': async (input: Input) => ({ doc: await documents.bookSection(input.docId, input.page) }),
+    'book.pages': async (input: Input) => {
+      const doc = await documents.get(input.docId);
+      if (!doc.book) return { pages: [] };
+      let pages = database.withDb(false, db => getDocPages(db, doc.id));
+      if (pages.length < doc.book.sections.length) {
+        await indexDoc(doc, true).catch(() => 0);
+        pages = database.withDb(false, db => getDocPages(db, doc.id));
+      }
+      return { pages };
+    },
+    'translation.get': async (input: Input) => {
+      const { settings, target } = rt.translationTarget(input),
+        scope = await model.cacheScope(settings, target);
+      return {
+        translations: await documents.translations(input.docId, input.page, target, scope),
+        engine: scope ? ('local' as const) : ('online' as const),
+        cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope)
+      };
+    },
+    'translation.page': async (input: Input, options?: StreamOptions) => {
+      const force = optionalBool(input.force, 'Invalid force option.');
+      const { settings, target } = rt.translationTarget(input),
+        scope = await model.cacheScope(settings, target);
+      let engine: 'local' | 'online' = scope ? 'local' : 'online';
+      const translations = await documents.translate(
+        input.docId,
+        input.page,
+        input.blocks,
+        async (blocks, documentKind) => {
+          const out = await model.blocks(settings, { blocks, documentKind, targetLanguage: target }, options);
+          engine = out.provider === 'local' ? 'local' : 'online';
+          return out.translations;
+        },
+        target,
+        force,
+        options?.signal,
+        scope
+      );
+      return {
+        translations,
+        engine,
+        cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope)
+      };
+    }
+  };
+}

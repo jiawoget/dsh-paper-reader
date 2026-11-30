@@ -9,7 +9,7 @@ export const I18N_REPEAT_CAP = 7;
 export const SRC_RATCHET: Record<string, number> = {
   'src/reader/annotation-layer.ts': 469,
   'src/reader/annotations.ts': 661,
-  'src/reader/app.ts': 1749,
+  'src/reader/app.ts': 1075,
   'src/reader/article-translation-controller.ts': 791,
   'src/reader/article-view.ts': 577,
   'src/reader/citation-preview.ts': 509,
@@ -68,7 +68,6 @@ export const SRC_RATCHET: Record<string, number> = {
   'src/server/reader-store.ts': 682,
   'src/server/research-store.ts': 567,
   'src/server/review-table.ts': 880,
-  'src/server/services.ts': 622,
   'src/server/watchlist.ts': 462,
   'src/server/zotero.ts': 416,
   'src/shared/citation-export.ts': 431,
