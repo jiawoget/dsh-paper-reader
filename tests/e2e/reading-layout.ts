@@ -466,7 +466,7 @@ await withHost(async host => {
         assert.ok(Math.abs((await box(notebook)).width - start - 25) < 3);
         const guide = frame.getByText('Reading guide', { exact: true });
         await guide.click();
-        const link = frame.getByRole('button', { name: 'p. 6 · Left column', exact: true });
+        const link = frame.getByRole('link', { name: 'p. 6 · Left column', exact: true });
         await link.click();
         assert.ok(await notebook.isVisible());
         await selectText(frame.locator('#original .pdf-native-text [data-block-id="iteration-compute"]').first());

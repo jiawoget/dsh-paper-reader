@@ -40,7 +40,7 @@ export function editedMarkdown(original: string, oldDoc: Text, changes: ChangeSe
 
 interface SourceControls {
   note(id: string): JournalNote | undefined;
-  chip(note: JournalNote): HTMLButtonElement;
+  chip(note: JournalNote): HTMLAnchorElement;
   openPassage(url: URL): Promise<void>;
   highlights(): readonly PaperAnnotation[];
   editHighlight(id: string, trigger: HTMLElement): void;

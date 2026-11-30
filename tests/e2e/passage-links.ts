@@ -3,6 +3,7 @@ import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promis
 import path from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright-core';
 import type { DocumentInfo, NotebookSnapshot } from '../../src/shared/types.js';
+import { localTranslationCacheScope } from '../../src/server/local-translation-terms.js';
 import { cardMoreAction } from './helpers/reader.js';
 import { withHost } from './host.js';
 import { modelFixture } from './integration-fixtures.js';
@@ -162,7 +163,7 @@ await withHost(async host => {
     assert.ok(imported.ok());
     const { doc } = await imported.json() as { doc: DocumentInfo };
     const vault = path.join(host.scratch, 'Passage notebook');
-    const cache = path.join(host.scratch, 'reader', 'translations', doc.id);
+    const cache = path.join(host.scratch, 'reader', 'translations', doc.id, localTranslationCacheScope());
     await Promise.all([mkdir(vault), mkdir(cache, { recursive: true })]);
     await context.request.post(host.origin + '/api/paper-reader/action', { data: { op: 'settings.save', payload: { vaultPath: vault } } });
     if (actualPaper) {
@@ -309,6 +310,56 @@ await withHost(async host => {
     assert.equal((await followPassage(page, proseLink)).searchParams.get('targetQuote'), '连接到输出');
     assert.ok(await exactMarker(target, '连接到输出', '#translated'));
     if (actualPaper) await draftReview(page, run(shortcut), host.origin + '/api/paper-reader/action', directory);
+    const skip = page.locator('#skipLink');
+    await skip.focus();
+    const s = await page.evaluate(() => {
+      const a = document.getElementById('skipLink')!, h1 = document.getElementById('docTitle')!, b = document.querySelector<HTMLElement>('.btn')!;
+      return {
+        first: document.body.firstElementChild === a, vis: a.getBoundingClientRect().width > 40 && a.getBoundingClientRect().height >= 32,
+        tag: h1.tagName, h1s: document.querySelectorAll('#reader h1').length, tab: document.getElementById('paperScroll')!.getAttribute('tabindex'),
+        meta: document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content.toLowerCase() ?? '',
+        paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim().toLowerCase(),
+        touch: getComputedStyle(b).touchAction, tr: getComputedStyle(b).transitionProperty
+      };
+    });
+    assert.ok(s.first && s.vis && s.tag === 'H1' && s.h1s === 1 && s.tab === '-1' && s.meta === s.paper && s.touch === 'manipulation', JSON.stringify(s));
+    assert.doesNotMatch(s.tr, /\b(?:all|width|height|padding|margin|background-color|border-color|color)\b/);
+    await skip.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'paperScroll');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForFunction(() => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content.toLowerCase() === '#16181f');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForFunction(() => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content.toLowerCase() === '#ffffff');
+    if (await page.locator('#rail').isVisible()) await page.locator('#closeRail').click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#pageCount').click(); await page.locator('#pageJump').waitFor({ state: 'visible' });
+    assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'pageNumber');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1580, height: 945 });
+    const ws = page.locator('#researchWorkspace');
+    await page.locator('.topbar #workspaceSwitch .rw-sw-research').click(); await ws.waitFor({ state: 'visible' });
+    assert.equal(new URL(page.url()).hash, '#research/deep-search');
+    assert.equal(await ws.locator('.rw-nav-btn[data-view="citations"]').getAttribute('href'), '#research/citations');
+    await ws.locator('.rw-nav-btn[data-view="citations"]').click();
+    assert.equal(new URL(page.url()).hash, '#research/citations');
+    await page.goBack(); await ws.locator('.rw-nav-btn[data-view="deep-search"][aria-current="page"]').waitFor();
+    await page.goForward(); await ws.locator('.rw-nav-btn[data-view="citations"][aria-current="page"]').waitFor();
+    await page.goBack(); await page.goBack(); await ws.waitFor({ state: 'hidden' });
+    const directUrl = new URL(page.url()); directUrl.hash = '#research/field-trends';
+    await page.goto(directUrl.href); await ws.waitFor({ state: 'visible' });
+    await ws.locator('.rw-nav-btn[data-view="field-trends"][aria-current="page"]').waitFor();
+    await ws.locator('.rw-collapse-btn').click(); await ws.waitFor({ state: 'hidden' });
+    assert.equal(new URL(page.url()).hash, '#reader');
+    await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6');
+    await page.locator('#loading').waitFor({ state: 'hidden' });
+    if (!(await page.locator('#rail').isVisible())) await page.locator('#mobileRail').click();
+    await page.locator('.notebook-guide > summary').click();
+    const chipHref = new URL((await page.locator('.notebook-guide a.source-chip').first().getAttribute('href'))!);
+    assert.deepEqual([chipHref.searchParams.get('doc'), chipHref.searchParams.get('page'), chipHref.searchParams.get('anchor')], ['pagedattention', '6', 'block-tables']);
+    const thumbDims = await page.locator('.notebook-guide .thumb img').evaluate((el: HTMLImageElement) => ({ w: el.getAttribute('width'), h: el.getAttribute('height'), loading: el.getAttribute('loading') }));
+    assert.deepEqual(thumbDims, { w: '490', h: '200', loading: 'lazy' });
+    const newTab = await context.newPage();
+    try { await newTab.goto(chipHref.href); await newTab.locator('#loading').waitFor({ state: 'hidden' }); assert.equal(new URL(newTab.url()).searchParams.get('anchor'), 'block-tables'); } finally { await newTab.close(); }
     assert.deepEqual(errors, []);
     console.log('PASS two exact cross-page notebook links in separate table cells, undo, portable vault Markdown and reload. ' +
       'Verified numbered bibliography hover and keyboard focus on the PDF, translation and selection card. Paper: ' + title);

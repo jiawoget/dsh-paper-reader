@@ -4,9 +4,10 @@ import { formatReadingPackMarkdown, readingPackFilename } from '../shared/readin
 import { readSelectionRange, readTranslatedLocator } from '../shared/source-link.js';
 import { currentNotebookMarkdown, flushNotebook, loadedNotebook, loadNotebook } from './notebook-loader.js';
 import { settingsDialog } from './settings-dialog.js';
-import { api, button, copyText, downloadFile, el, icon, readerLabel as label, sourceUrl, toast, type ReaderPort } from './ui.js';
+import { buildSourceLinkHref } from './shell-a11y.js';
+import { api, button, copyText, downloadFile, el, icon, message, readerLabel as label, sourceUrl, toast, type ReaderPort } from './ui.js';
 
-export function sourceChip(app: ReaderPort, source: Pick<SourceRecord, 'docId' | 'page' | 'anchor' | 'label'> & { sourceUrl?: string; context?: string }, quote = ''): HTMLButtonElement {
+export function sourceChip(app: ReaderPort, source: Pick<SourceRecord, 'docId' | 'page' | 'anchor' | 'label'> & { sourceUrl?: string; context?: string }, quote = ''): HTMLAnchorElement {
   const url = source.sourceUrl && URL.canParse(source.sourceUrl) ? new URL(source.sourceUrl) : undefined;
   const savedTarget = url && readTranslatedLocator(url);
   const legacyTarget = source.context && source.context !== quote && /\p{Script=Han}/u.test(source.context) ? { text: source.context } : undefined;
@@ -14,9 +15,16 @@ export function sourceChip(app: ReaderPort, source: Pick<SourceRecord, 'docId' |
   const section = app.doc.id === source.docId && app.doc.book?.sections[source.page - 1];
   const location = section ? chapterPassageLabel(section.title, source.label) :
     (app.doc.kind === 'web' ? label('Article', '文章') : label('p. ' + source.page, '第 ' + source.page + ' 页')) + (source.label ? ' · ' + source.label : '');
-  const chip = button(location, () => url?.searchParams.has('reply') ? app.openNotebookSource(url)
-    : app.navigate(source.docId, source.page, source.anchor, quote, target, url && readSelectionRange(url)), 'source-chip');
-  chip.append(icon('arrow', 10));
+  const chip = el('a', 'source-chip');
+  chip.href = buildSourceLinkHref(window.location.href, source, quote, target);
+  chip.append(location, icon('arrow', 10));
+  chip.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+    event.preventDefault();
+    void Promise.resolve().then(() => url?.searchParams.has('reply') ? app.openNotebookSource(url)
+      : app.navigate(source.docId, source.page, source.anchor, quote, target, url && readSelectionRange(url)))
+      .catch(error => toast(message(error)));
+  });
   chip.onmouseenter = () => { if (app.doc.id === source.docId && app.page === source.page) app.view?.highlight(source.anchor, true, quote, target); };
   chip.onmouseleave = () => { if (app.doc.id === source.docId && app.page === source.page) app.view?.highlight(source.anchor, false); };
   return chip;
@@ -39,6 +47,7 @@ function guide(app: ReaderPort, parent: HTMLElement): void {
   if (src) {
     const thumb = button('', () => app.navigate('pagedattention', 6, 'figure-6'), 'thumb'), img = el('img');
     img.src = src; img.alt = label('Figure 6. Block table translation in vLLM.', '图 6：vLLM 中的块表映射示意图。');
+    img.width = 490; img.height = 200; img.loading = 'lazy'; img.decoding = 'async';
     thumb.setAttribute('aria-label', label('Locate Figure 6', '定位到图 6')); thumb.append(img); two.append(thumb);
   }
   two.append(link('figure-6', label('Figure 6', '图 6')));

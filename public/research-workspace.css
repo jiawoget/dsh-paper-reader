@@ -114,7 +114,7 @@ dialog .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::aft
 .rw-rail-active { background: var(--paper); color: var(--desk-ink); font-weight: 600; box-shadow: var(--shadow-subtle); cursor: default; }
 .rw-nav-btn {
   position: relative; display: inline-flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px;
-  border-radius: var(--radius-sm); color: var(--desk-ink); font-size: 14px; font-weight: 500; text-align: start; white-space: nowrap;
+  border-radius: var(--radius-sm); color: var(--desk-ink); font-size: 14px; font-weight: 500; text-align: start; white-space: nowrap; text-decoration: none;
 }
 .rw-rail-toggle { position: relative; flex: none; min-width: 32px; min-height: 32px; color: var(--muted); }
 .rw-collapse-btn:hover, .rw-nav-btn:hover, .rw-rail-toggle:hover { background: var(--lavender); color: var(--purple); }

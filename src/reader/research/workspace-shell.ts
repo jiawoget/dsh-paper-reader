@@ -1,3 +1,4 @@
+import { parseWorkspaceHash, pushWorkspaceHash } from '../shell-a11y.js';
 import { closeTagPopover, isTagPopoverOpen } from '../tag-picker.js';
 import { byId, el, message, readerLabel as label, toast } from '../ui.js';
 import { dismissInfoTip, researchIcon } from './icons.js';
@@ -15,7 +16,7 @@ export class ResearchWorkspace {
   private readonly main = el('div', 'rw-main');
   private readonly railToggle = el('button', 'icon-btn rw-rail-toggle');
   private readonly mobileSelect = el('select', 'rw-mobile-select');
-  private readonly navButtons = new Map<ResearchViewId, HTMLButtonElement>();
+  private readonly navButtons = new Map<ResearchViewId, HTMLAnchorElement>();
   private readonly returnPill = el('div', 'return-workspace');
   private readonly returnGo = el('button', 'return-workspace-go');
   private readonly modules = new Map<ResearchViewId, ResearchViewModule>();
@@ -53,10 +54,14 @@ export class ResearchWorkspace {
     railHead.append(railSwitch, this.railToggle);
     const nav = el('nav', 'rw-nav'); nav.setAttribute('role', 'navigation'); nav.ariaLabel = researchText.viewsNav();
     for (const view of RESEARCH_VIEWS) {
-      const name = researchViewName(view.id), btn = el('button', 'rw-nav-btn');
-      btn.type = 'button'; btn.dataset.view = view.id; btn.ariaLabel = btn.title = btn.dataset.tooltip = name;
+      const name = researchViewName(view.id), btn = el('a', 'rw-nav-btn');
+      btn.href = '#research/' + view.id; btn.dataset.view = view.id; btn.ariaLabel = btn.title = btn.dataset.tooltip = name;
       btn.append(researchIcon(view.id, 18), el('span', 'rw-label', name));
-      btn.addEventListener('click', () => { this.openCtx = undefined; if (this.overlayOpen) this.overlayOpen = false; this.switchView(view.id); });
+      btn.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+        event.preventDefault();
+        this.openCtx = undefined; if (this.overlayOpen) this.overlayOpen = false; this.switchView(view.id);
+      });
       this.navButtons.set(view.id, btn); nav.append(btn); this.mobileSelect.append(new Option(name, view.id));
     }
     this.rail.append(railHead, nav); this.root.append(mobileBar, this.rail, this.backdrop, this.main); byId('reader').after(this.root);
@@ -82,24 +87,40 @@ export class ResearchWorkspace {
     this.returnPill.append(this.returnGo, returnClose);
     byId('contentsToggle').after(switcher, this.returnPill);
     window.addEventListener('resize', () => { if (this.opened) this.syncRail(); });
+    window.addEventListener('hashchange', () => { this.syncFromHash(location.hash); });
   }
 
   registerView(mod: ResearchViewModule): void { this.modules.set(mod.id, mod); }
   isOpen(): boolean { return this.opened; }
+  syncFromHash(hash: string, replace = false): boolean {
+    const target = parseWorkspaceHash(hash);
+    if (!target) return false;
+    if (target.mode === 'research') {
+      if (!this.opened) {
+        if (this.snapshot?.activeView === target.view) this.resumeFromPill(false);
+        else this.open(target.view, undefined, false);
+      } else if (this.activeView !== target.view) this.switchView(target.view, undefined, 0, false);
+      if (replace) pushWorkspaceHash(target.view, true);
+      return true;
+    }
+    if (!this.opened) return false;
+    void this.collapse(false);
+    return true;
+  }
   notifyDocumentMutated(docId: string, deleted = false): void {
     if (deleted) { clearAbstractOnly(docId); if (this.returnAnchor?.doc === docId) this.returnAnchor = undefined; }
     this.activeModule?.onDocumentMutated?.(docId, deleted);
   }
-  open(view?: ResearchViewId, ctx?: ResearchOpenContext): void {
-    if (!this.opened && !view && !ctx && this.snapshot) { this.resumeFromPill(); return; }
+  open(view?: ResearchViewId, ctx?: ResearchOpenContext, syncHistory = true): void {
+    if (!this.opened && !view && !ctx && this.snapshot) { this.resumeFromPill(syncHistory); return; }
     this.host.prepareOpen();
     if (!this.opened && !this.returnAnchor) this.returnAnchor = this.host.capturePosition();
     this.returnPill.hidden = true; this.opened = true; this.openCtx = ctx;
     if (ctx?.topic !== undefined) this.activeTopicTag = ctx.topic;
     byId('reader').hidden = true; this.root.hidden = false;
-    this.switchView(view ?? this.activeView); this.main.focus({ preventScroll: true });
+    this.switchView(view ?? this.activeView, undefined, 0, syncHistory); this.main.focus({ preventScroll: true });
   }
-  async collapse(): Promise<void> {
+  async collapse(syncHistory = true): Promise<void> {
     if (!this.opened) return;
     ++this.viewSeq;
     closeTagPopover(); this.floatBar.hide();
@@ -108,6 +129,7 @@ export class ResearchWorkspace {
     byId('reader').hidden = false;
     const anchor = this.returnAnchor; this.returnAnchor = undefined;
     if (anchor) { try { await this.host.restorePosition(anchor); } catch (err) { toast(message(err)); } }
+    if (syncHistory) pushWorkspaceHash('reader');
     this.host.focusAfterCollapse();
   }
   async inspectInReader(target: InspectTarget): Promise<void> {
@@ -117,6 +139,7 @@ export class ResearchWorkspace {
     this.activeModule?.unmount?.(); this.activeModule = undefined;
     this.snapshot = { activeView: this.activeView, viewState, scrollTop: this.main.scrollTop };
     this.opened = this.overlayOpen = false; this.root.hidden = true; byId('reader').hidden = false;
+    pushWorkspaceHash('reader');
     try { await this.host.inspectFromWorkspace(target, this.returnAnchor); }
     catch (error) { if (seq === this.viewSeq && this.snapshot) this.resumeFromPill(); throw error; }
     if (seq !== this.viewSeq || !this.snapshot) return;
@@ -135,11 +158,11 @@ export class ResearchWorkspace {
     void this.collapse(); return true;
   }
 
-  private resumeFromPill(): void {
+  private resumeFromPill(syncHistory = true): void {
     this.host.prepareOpen();
     const snap = this.snapshot; this.snapshot = undefined; this.returnPill.hidden = true; this.opened = true;
     byId('reader').hidden = true; this.root.hidden = false;
-    this.switchView(snap?.activeView ?? this.activeView, snap?.viewState, snap?.scrollTop ?? 0);
+    this.switchView(snap?.activeView ?? this.activeView, snap?.viewState, snap?.scrollTop ?? 0, syncHistory);
     this.main.focus({ preventScroll: true });
   }
 
@@ -166,17 +189,18 @@ export class ResearchWorkspace {
     }, err => { this.viewsPromise = undefined; throw err; }));
   }
 
-  private switchView(view: ResearchViewId, restoredState?: unknown, scrollTop = 0): void {
+  private switchView(view: ResearchViewId, restoredState?: unknown, scrollTop = 0, syncHistory = true): void {
     const seq = ++this.viewSeq;
     closeTagPopover(); this.floatBar.hide();
     this.activeModule?.unmount?.(); this.activeModule = undefined; this.activeView = view; this.mobileSelect.value = view;
+    if (syncHistory) pushWorkspaceHash(view);
     for (const [id, btn] of this.navButtons) { if (id === view) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current'); }
     this.syncRail(); this.main.replaceChildren();
     const mod = this.modules.get(view);
     if (!mod) {
       if (!this.modules.size) {
         this.main.append(el('p', 'hint', label('Loading…', '正在加载…')));
-        void this.ensureViews().then(() => { if (seq === this.viewSeq && this.modules.has(view)) this.switchView(view, restoredState, scrollTop); })
+        void this.ensureViews().then(() => { if (seq === this.viewSeq && this.modules.has(view)) this.switchView(view, restoredState, scrollTop, false); })
           .catch(error => {
             if (seq !== this.viewSeq) return;
             const text = message(error);

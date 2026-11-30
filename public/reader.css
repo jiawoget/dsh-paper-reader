@@ -146,9 +146,21 @@ h1, h2, h3, p, blockquote { margin: 0; }
 button, input, textarea, select { font: inherit; color: inherit; }
 input, textarea, [contenteditable] { caret-color: var(--purple); }
 input::placeholder, textarea::placeholder { color: var(--muted); }
-button { border: 0; background: none; cursor: pointer; }
+button { border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+a[href], select, summary, [role="button"], [role="tab"] { touch-action: manipulation; }
 button:disabled { opacity: .45; cursor: default; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.skip-link {
+  position: fixed; top: 12px; left: 12px; z-index: 20;
+  width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.skip-link:is(:focus, :focus-visible) {
+  display: inline-flex; align-items: center; width: auto; height: auto; min-height: 36px;
+  padding: 8px 16px; overflow: visible; clip-path: none;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-pill);
+  background: var(--paper); color: var(--desk-ink); font-size: 13px; font-weight: 600;
+  text-decoration: none; box-shadow: var(--shadow-popover);
+}
 svg { flex-shrink: 0; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; border-radius: var(--radius-sm); }
 .icon-btn:hover { background: var(--lavender); }
@@ -158,10 +170,10 @@ svg { flex-shrink: 0; }
 .trail { display: flex; align-items: center; gap: 4px; margin: 4px 0 12px; color: var(--muted); font-size: 12px; }
 .sample-section { margin: 0 0 16px; }
 .quote { font: italic 15px/1.4 "STIX Two Text", Georgia, serif; padding: 0 0 0 8px; border-left: 2px solid var(--quote-border); margin: 8px 0 4px; color: var(--desk-ink); }
-.source-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-sm); background: var(--lavender); color: var(--purple); font-size: 12px; }
+.source-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-sm); background: var(--lavender); color: var(--purple); font-size: 12px; text-decoration: none; }
 .source-chip:hover { background: var(--lavender-strong); }
 .thumb { padding: 0; display: block; width: 100%; margin: 0 0 4px; }
-.thumb img { display: block; width: 100%; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px; aspect-ratio: 2.45; object-fit: contain; }
+.thumb img { display: block; width: 100%; height: auto; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px; aspect-ratio: 2.45; object-fit: contain; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .check-row { font-size: 12px; display: flex; align-items: flex-start; gap: 4px; }
 .check-row input { accent-color: var(--accent-solid); }
@@ -264,9 +276,10 @@ dialog summary { min-height: 24px; padding-block: 4px; }
   .sample-cta { min-width: 44px; min-height: 44px; padding: 8px 16px; }
   .tr-diag-row { grid-template-columns: 1fr; gap: 4px; }
   .tr-diag-actions .btn, .tr-diag-copy { min-width: 44px; min-height: 44px; padding: 8px 12px; }
+  .skip-link:is(:focus, :focus-visible) { min-height: 44px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-theme-switching]) :is(.btn, .icon-btn, .text-btn, .subtle, .source-chip, .doc-row, .tabs [role="tab"], .arxiv-fmt-btn) {
-    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+    transition: transform 150ms ease, opacity 150ms ease;
   }
 }

@@ -157,11 +157,13 @@ class Reader implements ReaderPort {
     await this.navigate(id,page,params.get('anchor')||undefined,params.get('quote')||undefined,readTranslatedLocator(address),readSelectionRange(address),{restoreWithinPage:true});
     this.keepSourceReply(address);
     if(discussionId(address))await this.openNotebookSource(address).catch(error=>toast(message(error)));
+    else this.research.syncFromHash(address.hash,true);
     const checkNotebook=()=>{if(!document.hidden)void this.refresh().catch(error=>toast(message(error)));};
     window.addEventListener('focus',checkNotebook);
     document.addEventListener('visibilitychange',checkNotebook);
     window.addEventListener('popstate',()=>{
       const current=new URL(location.href),query=current.searchParams;
+      if(this.research.syncFromHash(current.hash))return;
       if(discussionId(current)){void this.openNotebookSource(current).catch(error=>toast(message(error)));return;}
       void this.navigate(query.get('doc')||'pagedattention',Number(query.get('page'))||undefined,query.get('anchor')||undefined,query.get('quote')||undefined,readTranslatedLocator(current),readSelectionRange(current),{skipHistory:true}).then(()=>this.keepSourceReply(current)).catch(error=>toast(message(error)));
     });

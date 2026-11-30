@@ -42,7 +42,7 @@ export class FigurePins {
     jump.ariaLabel = jump.title = caption + ' · ' + label('Jump to source', '跳回原处');
     jump.addEventListener('click', () => { void this.onJump(input.docId, input.page, input.anchor).catch(e => toast(message(e))); }, { signal });
     const body = el('div', 'figure-pin-body'), img = el('img');
-    img.src = input.image; img.alt = card.ariaLabel; img.draggable = false;
+    img.src = input.image; img.alt = card.ariaLabel; img.draggable = false; img.width = 288; img.height = 180; img.decoding = 'async';
     body.append(img);
     const zoomBtn = el('button', 'figure-pin-zoom icon-btn'), collapseBtn = el('button', 'figure-pin-collapse icon-btn'), closeBtn = el('button', 'figure-pin-close icon-btn');
     zoomBtn.type = collapseBtn.type = closeBtn.type = 'button';
@@ -70,7 +70,7 @@ export class FigurePins {
     zoomBtn.addEventListener('click', () => { zoomed = !zoomed; if (zoomed) collapsed = false; syncButtons(); this.raise(entry); entry.float.clamp(); }, { signal });
     collapseBtn.addEventListener('click', () => { collapsed = !collapsed; syncButtons(); this.raise(entry); entry.float.clamp(); }, { signal });
     closeBtn.addEventListener('click', () => this.remove(entry), { signal });
-    img.addEventListener('load', () => entry.float.clamp(), { once: true, signal });
+    img.addEventListener('load', () => { if (img.naturalWidth) { img.width = img.naturalWidth; img.height = img.naturalHeight; } entry.float.clamp(); }, { once: true, signal });
     this.cards.push(entry); this.layer.hidden = false; this.layer.append(card); this.raise(entry);
     const b = this.bounds(), offset = (this.cards.length - 1) * 24;
     entry.float.place(b.maxX - card.offsetWidth - offset, b.minY + offset);

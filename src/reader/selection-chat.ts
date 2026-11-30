@@ -126,7 +126,7 @@ export class SelectionChat {
     if (hit.regionText !== undefined && hit.image) {
       const preview = button('', () => this.app.openNotebookSource(new URL(source.sourceUrl)), 'discussion-region-source');
       const image = el('img');
-      image.src = hit.image;
+      image.src = hit.image; image.width = 104; image.height = 64; image.loading = 'lazy';
       image.alt = this.app.doc.kind === 'pdf' ? label('Selected PDF area', '框选的 PDF 区域') : label('Selected article area', '框选的阅读区域');
       const caption = el('span');
       caption.append(el('span', '', source.label), el('span', 'discussion-region-link', label('View in paper', '查看原处')));
