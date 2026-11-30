@@ -9,17 +9,31 @@ import { openReader, withHost, type HostFixture } from './host.js';
 import { dragBox } from './selection-gestures.js';
 
 type Bounds = readonly [left: number, top: number, right: number, bottom: number];
-interface Crop { aspect: number; pixels: number[] }
-interface ModelPart { type: string; text?: string; image_url?: { url?: string } }
-interface ModelMessage { role: string; content: string | ModelPart[] }
-interface ModelCall { image?: string; text: string; answer: string }
+interface Crop {
+  aspect: number;
+  pixels: number[];
+}
+interface ModelPart {
+  type: string;
+  text?: string;
+  image_url?: { url?: string };
+}
+interface ModelMessage {
+  role: string;
+  content: string | ModelPart[];
+}
+interface ModelCall {
+  image?: string;
+  text: string;
+  answer: string;
+}
 
 const docId = 'pagedattention';
 const sampleWidth = 64;
 const sampleHeight = 48;
-const firstRegion: Bounds = [.07, .16, .62, .83];
-const otherRegion: Bounds = [.66, .14, .95, .70];
-const phoneRegion: Bounds = [.11, .07, .78, .59];
+const firstRegion: Bounds = [0.07, 0.16, 0.62, 0.83];
+const otherRegion: Bounds = [0.66, 0.14, 0.95, 0.7];
+const phoneRegion: Bounds = [0.11, 0.07, 0.78, 0.59];
 const firstQuestion = '这张截图里箭头指向哪里？';
 const followup = '逻辑块 0 怎样通过块表找到物理块？';
 const isolatedQuestion = '只看这张图，不看历史，图中是否包含吞吐量曲线？';
@@ -41,22 +55,42 @@ async function visionFixture() {
   const key = randomUUID();
   const calls: ModelCall[] = [];
   const server = createServer(async (req, res) => {
-    if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404).end(); return; }
-    if (req.headers.authorization !== 'Bearer ' + key) { res.writeHead(403).end(); return; }
+    if (req.url !== '/v1/chat/completions' || req.method !== 'POST') {
+      res.writeHead(404).end();
+      return;
+    }
+    if (req.headers.authorization !== 'Bearer ' + key) {
+      res.writeHead(403).end();
+      return;
+    }
     try {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string; messages: ModelMessage[] };
-      if (body.model !== model || !Array.isArray(body.messages)) { res.writeHead(400).end(); return; }
+      if (body.model !== model || !Array.isArray(body.messages)) {
+        res.writeHead(400).end();
+        return;
+      }
       const users = body.messages.filter(message => message.role === 'user');
       const latest = users.at(-1)?.content;
       const image = Array.isArray(latest) ? latest.find(part => part.type === 'image_url')?.image_url?.url : undefined;
-      const text = body.messages.filter(message => message.role !== 'system').map(({ content }) =>
-        typeof content === 'string' ? content : content.filter(part => part.type === 'text').map(part => part.text).join('\n')).join('\n');
+      const text = body.messages
+        .filter(message => message.role !== 'system')
+        .map(({ content }) =>
+          typeof content === 'string'
+            ? content
+            : content
+                .filter(part => part.type === 'text')
+                .map(part => part.text)
+                .join('\n')
+        )
+        .join('\n');
       const answer = replies[calls.length] ?? 'This extra answer was not expected.';
       calls.push({ image, text, answer });
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer } }] }));
+      res.end(
+        JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer } }] })
+      );
     } catch {
       res.writeHead(422).end();
     }
@@ -65,12 +99,24 @@ async function visionFixture() {
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   return {
-    calls, model, key, baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
-    close: () => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); })
+    calls,
+    model,
+    key,
+    baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
+    close: () =>
+      new Promise<void>(resolve => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      })
   };
 }
 
-async function action<K extends keyof Operations>(page: Page, host: HostFixture, op: K, payload: Operations[K][0]): Promise<Operations[K][1]> {
+async function action<K extends keyof Operations>(
+  page: Page,
+  host: HostFixture,
+  op: K,
+  payload: Operations[K][0]
+): Promise<Operations[K][1]> {
   const response = await page.request.post(host.origin + '/api/paper-reader/action', { data: { op, payload } });
   assert.ok(response.ok(), op + ' returned HTTP ' + response.status());
   return response.json();
@@ -96,38 +142,69 @@ async function drawCrop(page: Page, area: Bounds, touch = false): Promise<Crop> 
   const rect = await box(subject);
   const start = { x: Math.round(rect.x + area[0] * rect.width), y: Math.round(rect.y + area[1] * rect.height) };
   const end = { x: Math.round(rect.x + area[2] * rect.width), y: Math.round(rect.y + area[3] * rect.height) };
-  const width = end.x - start.x, height = end.y - start.y;
+  const width = end.x - start.x,
+    height = end.y - start.y;
   const paper = await box(page.locator('#original canvas.pdf-raster'));
-  const sourceArea = { x: (start.x - paper.x) / paper.width, y: (start.y - paper.y) / paper.height,
-    width: width / paper.width, height: height / paper.height };
+  const sourceArea = {
+    x: (start.x - paper.x) / paper.width,
+    y: (start.y - paper.y) / paper.height,
+    width: width / paper.width,
+    height: height / paper.height
+  };
   await dragBox(page, start, end, touch);
   await page.locator('.pdf-capture-actions').waitFor();
   const marker = await box(page.locator('#original .pdf-region-marker'));
-  const endError = Math.max(Math.abs(marker.x - start.x), Math.abs(marker.y - start.y),
-    Math.abs(marker.x + marker.width - end.x), Math.abs(marker.y + marker.height - end.y));
+  const endError = Math.max(
+    Math.abs(marker.x - start.x),
+    Math.abs(marker.y - start.y),
+    Math.abs(marker.x + marker.width - end.x),
+    Math.abs(marker.y + marker.height - end.y)
+  );
   assert.ok(endError <= 2, 'The selection marker must follow both pointer endpoints.');
 
   // Sample the original PDF at a fixed resolution. The displayed phone canvas can change density between gestures.
-  const pixels = await page.evaluate(async ({ sourceArea, sampleWidth, sampleHeight }) => {
-    const moduleUrl = new URL('../vendor/pdf.mjs', location.href).href;
-    const pdfjs: typeof import('pdfjs-dist') = await import(moduleUrl);
-    const task = pdfjs.getDocument({ url: new URL('assets/pagedattention.pdf', location.href).href,
-      standardFontDataUrl: new URL('../vendor/standard_fonts/', location.href).href });
-    try {
-      const sheet = await (await task.promise).getPage(6), viewport = sheet.getViewport({ scale: 3 });
-      const source = document.createElement('canvas');
-      source.width = Math.ceil(viewport.width); source.height = Math.ceil(viewport.height);
-      await sheet.render({ canvas: source, viewport, background: '#ffffff' }).promise;
-      const sample = document.createElement('canvas');
-      sample.width = sampleWidth; sample.height = sampleHeight;
-      const ctx = sample.getContext('2d')!;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(source, sourceArea.x * source.width, sourceArea.y * source.height,
-        sourceArea.width * source.width, sourceArea.height * source.height, 0, 0, sampleWidth, sampleHeight);
-      return Array.from(ctx.getImageData(0, 0, sampleWidth, sampleHeight).data);
-    } finally { await task.destroy(); }
-  }, { sourceArea, sampleWidth, sampleHeight });
-  assert.ok(pixels.some((value, index) => index % 4 === 0 && value < 190), 'The named PDF area contains drawn ink.');
+  const pixels = await page.evaluate(
+    async ({ sourceArea, sampleWidth, sampleHeight }) => {
+      const moduleUrl = new URL('../vendor/pdf.mjs', location.href).href;
+      const pdfjs: typeof import('pdfjs-dist') = await import(moduleUrl);
+      const task = pdfjs.getDocument({
+        url: new URL('assets/pagedattention.pdf', location.href).href,
+        standardFontDataUrl: new URL('../vendor/standard_fonts/', location.href).href
+      });
+      try {
+        const sheet = await (await task.promise).getPage(6),
+          viewport = sheet.getViewport({ scale: 3 });
+        const source = document.createElement('canvas');
+        source.width = Math.ceil(viewport.width);
+        source.height = Math.ceil(viewport.height);
+        await sheet.render({ canvas: source, viewport, background: '#ffffff' }).promise;
+        const sample = document.createElement('canvas');
+        sample.width = sampleWidth;
+        sample.height = sampleHeight;
+        const ctx = sample.getContext('2d')!;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(
+          source,
+          sourceArea.x * source.width,
+          sourceArea.y * source.height,
+          sourceArea.width * source.width,
+          sourceArea.height * source.height,
+          0,
+          0,
+          sampleWidth,
+          sampleHeight
+        );
+        return Array.from(ctx.getImageData(0, 0, sampleWidth, sampleHeight).data);
+      } finally {
+        await task.destroy();
+      }
+    },
+    { sourceArea, sampleWidth, sampleHeight }
+  );
+  assert.ok(
+    pixels.some((value, index) => index % 4 === 0 && value < 190),
+    'The named PDF area contains drawn ink.'
+  );
   return { aspect: width / height, pixels };
 }
 
@@ -135,25 +212,42 @@ async function matchesCrop(page: Page, url: string | undefined, expected: Crop):
   assert.ok(url && url.startsWith('data:image/png;base64,'), 'The model must receive a PNG through image_url.');
   const png = Buffer.from(url.split(',')[1], 'base64');
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'The attachment must be usable PNG bytes.');
-  const actualWidth = png.readUInt32BE(16), actualHeight = png.readUInt32BE(20);
+  const actualWidth = png.readUInt32BE(16),
+    actualHeight = png.readUInt32BE(20);
   const actualAspect = actualWidth / actualHeight;
-  assert.ok(Math.abs(actualAspect / expected.aspect - 1) < .05,
-    'The PNG aspect ratio must fit the dragged box, received ' + actualWidth + '×' + actualHeight + '.');
-  const values = await page.evaluate(async ({ url, sampleWidth, sampleHeight }) => {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = sampleWidth; canvas.height = sampleHeight;
-    const ctx = canvas.getContext('2d')!;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return Array.from(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
-  }, { url, sampleWidth, sampleHeight });
-  assert.ok(values.some((value, index) => index % 4 === 0 && value < 190), 'The PNG must contain ink from the PDF.');
-  const meanError = values.reduce((total, value, index) => total + (index % 4 === 3 ? 0 : Math.abs(value - expected.pixels[index])), 0) /
+  assert.ok(
+    Math.abs(actualAspect / expected.aspect - 1) < 0.05,
+    'The PNG aspect ratio must fit the dragged box, received ' + actualWidth + '×' + actualHeight + '.'
+  );
+  const values = await page.evaluate(
+    async ({ url, sampleWidth, sampleHeight }) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = sampleWidth;
+      canvas.height = sampleHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return Array.from(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+    },
+    { url, sampleWidth, sampleHeight }
+  );
+  assert.ok(
+    values.some((value, index) => index % 4 === 0 && value < 190),
+    'The PNG must contain ink from the PDF.'
+  );
+  const meanError =
+    values.reduce(
+      (total, value, index) => total + (index % 4 === 3 ? 0 : Math.abs(value - expected.pixels[index])),
+      0
+    ) /
     (sampleWidth * sampleHeight * 3);
-  assert.ok(meanError < 14, 'The PNG must contain the pixels in the dragged box, mean sample error ' + meanError.toFixed(2) + '.');
+  assert.ok(
+    meanError < 14,
+    'The PNG must contain the pixels in the dragged box, mean sample error ' + meanError.toFixed(2) + '.'
+  );
 }
 
 function chat(page: Page) {
@@ -173,7 +267,10 @@ async function answer(page: Page, text: string): Promise<void> {
 
 function priorTurns(call: ModelCall, question: string, answerText: string): void {
   const from = call.text.indexOf(question);
-  assert.ok(from >= 0 && call.text.indexOf(answerText, from) > from, 'The model must receive the preceding reader and assistant turn in order.');
+  assert.ok(
+    from >= 0 && call.text.indexOf(answerText, from) > from,
+    'The model must receive the preceding reader and assistant turn in order.'
+  );
 }
 
 async function touchCancelRestoresView(page: Page, previousView: Locator): Promise<void> {
@@ -204,12 +301,16 @@ await withHost(async host => {
   const directory = path.join(host.artifacts, 'reviews', 'region-discussion');
   const entry = host.origin + '/api/paper-reader/app/index.html?doc=' + docId + '&page=6';
   await mkdir(directory, { recursive: true });
-  const screenshot = (page: Page, name: string) => page.screenshot({ path: path.join(directory, name + '.png'), animations: 'disabled' });
+  const screenshot = (page: Page, name: string) =>
+    page.screenshot({ path: path.join(directory, name + '.png'), animations: 'disabled' });
   try {
     const hostPage = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
     const pane = await openReader(hostPage, host.authenticatedUrl);
     await pane.locator('#original .pdf-figure[data-block-id="figure-6"]').waitFor();
-    assert.ok(await pane.locator('#captureRegion').isVisible(), 'The PDF toolbar must offer screenshot questions in DSH.');
+    assert.ok(
+      await pane.locator('#captureRegion').isVisible(),
+      'The PDF toolbar must offer screenshot questions in DSH.'
+    );
     await hostPage.close();
 
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
@@ -248,7 +349,10 @@ await withHost(async host => {
     await page.locator('.pdf-capture-actions').getByRole('button', { name: '提问', exact: true }).click();
     const input = chat(page).getByRole('textbox');
     await input.waitFor();
-    assert.ok(await input.evaluate(node => node === document.activeElement), 'Ask should open the composer ready for typing.');
+    assert.ok(
+      await input.evaluate(node => node === document.activeElement),
+      'Ask should open the composer ready for typing.'
+    );
     assert.equal(model.calls.length, 0, 'Ask should wait for the reader to send a question.');
     await sendQuestion(page, firstQuestion);
     await answer(page, replies[0]);
@@ -274,9 +378,20 @@ await withHost(async host => {
     await answer(page, replies[2]);
     const isolated = model.calls[2];
     assert.equal(model.calls.length, 3);
-    assert.ok(isolated.text.includes(isolatedQuestion) && !isolated.text.includes(firstQuestion) && !isolated.text.includes(followup));
-    await chat(page).locator('.chat-evidence-meta').filter({ hasText: '依据：仅此截图（第 6 页 · 图 6，未带历史）' }).waitFor();
-    await chat(page).locator('.chat-turn.assistant').last().getByRole('button', { name: '记入笔记', exact: true }).click();
+    assert.ok(
+      isolated.text.includes(isolatedQuestion) &&
+        !isolated.text.includes(firstQuestion) &&
+        !isolated.text.includes(followup)
+    );
+    await chat(page)
+      .locator('.chat-evidence-meta')
+      .filter({ hasText: '依据：仅此截图（第 6 页 · 图 6，未带历史）' })
+      .waitFor();
+    await chat(page)
+      .locator('.chat-turn.assistant')
+      .last()
+      .getByRole('button', { name: '记入笔记', exact: true })
+      .click();
     await chat(page).locator('.chat-turn.assistant').last().getByRole('button', { name: '查看', exact: true }).click();
     await page.locator('#rail').getByRole('link', { name: 'p. 6 · 图 6', exact: true }).first().waitFor();
     await page.locator('#closeRail').click();
@@ -284,7 +399,9 @@ await withHost(async host => {
     await screenshot(page, '02-同一截图继续追问');
     const draft = '回到图上核对后再继续。';
     await input.fill(draft);
-    await chat(page).getByRole('button', { name: /查看原处/ }).click();
+    await chat(page)
+      .getByRole('button', { name: /查看原处/ })
+      .click();
     await page.locator('#original .pdf-region-marker').waitFor();
     await page.getByRole('button', { name: '返回讨论', exact: true }).click();
     assert.equal(await input.inputValue(), draft);
@@ -309,7 +426,9 @@ await withHost(async host => {
     await answer(page, replies[3]);
     const third = model.calls[3];
     assert.equal(model.calls.length, 4);
-    assert.ok(third.text.includes(otherQuestion) && !third.text.includes(firstQuestion) && !third.text.includes(first.answer));
+    assert.ok(
+      third.text.includes(otherQuestion) && !third.text.includes(firstQuestion) && !third.text.includes(first.answer)
+    );
     assert.notEqual(third.image, first.image, 'A different part of the same figure must produce a different PNG.');
     await matchesCrop(page, third.image, separateCrop);
     const other = (await history()).exchanges.find(turn => turn.question === otherQuestion);
@@ -324,7 +443,9 @@ await withHost(async host => {
     await page.getByRole('button', { name: '全文问答', exact: true }).click();
     const oldTurn = page.locator('.paper-chat-question').filter({ hasText: firstQuestion });
     await oldTurn.locator('.source-chip').click();
-    await page.waitForURL(url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === saved.source?.anchor);
+    await page.waitForURL(
+      url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === saved.source?.anchor
+    );
     const marker = page.locator('#original .pdf-region-marker');
     await marker.click();
     await answer(page, replies[0]);
@@ -355,44 +476,59 @@ await withHost(async host => {
     await pinCard.waitFor();
     assert.match(await pinCard.locator('.figure-pin-jump').innerText(), /图 6.*第 6 页/);
     assert.ok(await pinCard.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth > 0));
-    await page.locator('#next').click(); await page.waitForURL(url => url.searchParams.get('page') === '7');
+    await page.locator('#next').click();
+    await page.waitForURL(url => url.searchParams.get('page') === '7');
     assert.equal(await pinCard.isVisible(), true);
     const widthBefore = (await box(pinCard)).width;
     await pinCard.locator('.figure-pin-zoom').click();
-    assert.ok(await pinCard.getAttribute('data-zoomed') === 'true' && (await box(pinCard)).width > widthBefore);
+    assert.ok((await pinCard.getAttribute('data-zoomed')) === 'true' && (await box(pinCard)).width > widthBefore);
     await pinCard.locator('.figure-pin-collapse').click();
-    assert.ok(await pinCard.getAttribute('data-collapsed') === 'true' && !(await pinCard.locator('.figure-pin-body').isVisible()));
+    assert.ok(
+      (await pinCard.getAttribute('data-collapsed')) === 'true' &&
+        !(await pinCard.locator('.figure-pin-body').isVisible())
+    );
     await pinCard.locator('.figure-pin-collapse').click();
-    const headBox = await box(pinCard.locator('.figure-pin-head')), beforeDrag = await box(pinCard);
+    const headBox = await box(pinCard.locator('.figure-pin-head')),
+      beforeDrag = await box(pinCard);
     await page.mouse.move(headBox.x + headBox.width * 0.5, headBox.y + headBox.height * 0.5);
     await page.mouse.down();
     await page.mouse.move(headBox.x + headBox.width * 0.5 - 40, headBox.y + headBox.height * 0.5 + 24, { steps: 5 });
     await page.mouse.up();
     assert.ok((await box(pinCard)).x < beforeDrag.x - 10);
-    await pinCard.locator('.figure-pin-jump').click(); await page.waitForURL(url => url.searchParams.get('page') === '6');
-    const pinHead = pinCard.locator('.figure-pin-head'), pinX = (await box(pinCard)).x;
-    await pinHead.focus(); await page.keyboard.press('Alt+ArrowLeft');
+    await pinCard.locator('.figure-pin-jump').click();
+    await page.waitForURL(url => url.searchParams.get('page') === '6');
+    const pinHead = pinCard.locator('.figure-pin-head'),
+      pinX = (await box(pinCard)).x;
+    await pinHead.focus();
+    await page.keyboard.press('Alt+ArrowLeft');
     await page.waitForURL(url => url.searchParams.get('page') === '7');
     assert.ok(Math.abs((await box(pinCard)).x - pinX) <= 1);
-    await pinHead.focus(); await page.keyboard.press('ArrowLeft');
+    await pinHead.focus();
+    await page.keyboard.press('ArrowLeft');
     assert.ok((await box(pinCard)).x < pinX - 10);
-    await page.locator('#jumpForward').click(); await page.waitForURL(url => url.searchParams.get('page') === '6');
-    await page.locator('#jumpBack').click(); await page.waitForURL(url => url.searchParams.get('page') === '7');
-    await page.locator('#jumpForward').click(); await page.waitForURL(url => url.searchParams.get('page') === '6');
-    for (const extra of [otherRegion, [.08, .2, .4, .5] as Bounds]) {
-      await drawCrop(page, extra); await actBtn('钉选').click();
+    await page.locator('#jumpForward').click();
+    await page.waitForURL(url => url.searchParams.get('page') === '6');
+    await page.locator('#jumpBack').click();
+    await page.waitForURL(url => url.searchParams.get('page') === '7');
+    await page.locator('#jumpForward').click();
+    await page.waitForURL(url => url.searchParams.get('page') === '6');
+    for (const extra of [otherRegion, [0.08, 0.2, 0.4, 0.5] as Bounds]) {
+      await drawCrop(page, extra);
+      await actBtn('钉选').click();
       await page.locator('.pdf-capture-actions').waitFor({ state: 'hidden' });
     }
     assert.equal(await page.locator('.figure-pin-card').count(), 3);
-    const fourthRegion: Bounds = [.45, .2, .85, .5];
-    await drawCrop(page, fourthRegion); await actBtn('钉选').click();
+    const fourthRegion: Bounds = [0.45, 0.2, 0.85, 0.5];
+    await drawCrop(page, fourthRegion);
+    await actBtn('钉选').click();
     const picker = page.locator('dialog.pin-replace-dialog');
     await picker.waitFor({ state: 'visible' });
     assert.equal(await picker.locator('.pin-replace-option').count(), 3);
     await page.keyboard.press('Escape');
     await picker.waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.figure-pin-card').count(), 3);
-    await drawCrop(page, fourthRegion); await actBtn('钉选').click();
+    await drawCrop(page, fourthRegion);
+    await actBtn('钉选').click();
     await picker.waitFor({ state: 'visible' });
     await picker.locator('.pin-replace-option').nth(1).click();
     await picker.waitFor({ state: 'hidden' });
@@ -406,16 +542,39 @@ await withHost(async host => {
     assert.match(dl.suggestedFilename(), /-p6-region\.png$/);
     assert.equal((await readFile((await dl.path())!)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 
-    await page.evaluate(() => { const stub = { write() { return Promise.resolve(); } }; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: stub }); });
-    await drawCrop(page, firstRegion); await actBtn('复制 PNG').click();
+    await page.evaluate(() => {
+      const stub = {
+        write() {
+          return Promise.resolve();
+        }
+      };
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: stub });
+    });
+    await drawCrop(page, firstRegion);
+    await actBtn('复制 PNG').click();
     await page.locator('#toast').filter({ hasText: 'PNG 已复制到剪贴板' }).waitFor();
-    await page.evaluate(() => { const stub = { write() { return Promise.reject(new Error('denied')); } }; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: stub }); });
-    await drawCrop(page, firstRegion); await actBtn('复制 PNG').click();
+    await page.evaluate(() => {
+      const stub = {
+        write() {
+          return Promise.reject(new Error('denied'));
+        }
+      };
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: stub });
+    });
+    await drawCrop(page, firstRegion);
+    await actBtn('复制 PNG').click();
     await page.locator('#toast').filter({ hasText: '保存 PNG' }).waitFor();
     assert.deepEqual(errors, []);
-    console.log('PASS desktop drag, scrim/cancel, pin/zoom/collapse/drag/jump-back/FIFO, Save/Copy PNG, and saved source reopen.');
+    console.log(
+      'PASS desktop drag, scrim/cancel, pin/zoom/collapse/drag/jump-back/FIFO, Save/Copy PNG, and saved source reopen.'
+    );
 
-    const phone = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const phone = await browser.newPage({
+      locale: 'en-US',
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true
+    });
     phone.setDefaultTimeout(10_000);
     const phoneErrors: string[] = [];
     phone.on('pageerror', error => phoneErrors.push(error.message));
@@ -466,7 +625,8 @@ await withHost(async host => {
     await phone.locator('.pdf-capture-actions').getByRole('button', { name: 'Pin', exact: true }).tap();
     const phonePin = phone.locator('.figure-pin-card').first();
     await phonePin.waitFor();
-    const pinRect = await box(phonePin), barRect = await box(phone.locator('#mobileBar'));
+    const pinRect = await box(phonePin),
+      barRect = await box(phone.locator('#mobileBar'));
     assert.ok(pinRect.x >= 0 && pinRect.x + pinRect.width <= 391 && pinRect.y + pinRect.height <= barRect.y + 1);
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     for (const btn of await phonePin.locator('button:visible').all()) {
@@ -474,7 +634,9 @@ await withHost(async host => {
       assert.ok(b.width >= 44 && b.height >= 44, 'Mobile pin button must be >= 44x44px');
     }
     assert.deepEqual(phoneErrors, []);
-    console.log('PASS compact translation and reflow restoration, touch crop, automatic explanation, and repeated attachment.');
+    console.log(
+      'PASS compact translation and reflow restoration, touch crop, automatic explanation, and repeated attachment.'
+    );
   } finally {
     await browser.close();
     await model.close();

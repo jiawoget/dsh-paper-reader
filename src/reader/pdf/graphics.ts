@@ -1,5 +1,11 @@
 import { OPS, Util } from 'pdfjs-dist';
-import type { PDFOperatorList, PDFPageProxy, StructTreeNode, TextContent, TextItem } from 'pdfjs-dist/types/src/display/api.js';
+import type {
+  PDFOperatorList,
+  PDFPageProxy,
+  StructTreeNode,
+  TextContent,
+  TextItem
+} from 'pdfjs-dist/types/src/display/api.js';
 import { box, type Box, type PageGraphics } from './model.js';
 
 /** Read semantic artwork tags separately so existing text-layer indices and saved anchors stay stable. */
@@ -17,7 +23,8 @@ export async function taggedArtwork(page: PDFPageProxy): Promise<TextContent | u
   visit(tree, false);
   if (!ids.size) return;
   const marked = await page.getTextContent({ includeMarkedContent: true });
-  const stack: boolean[] = [], items: TextItem[] = [];
+  const stack: boolean[] = [],
+    items: TextItem[] = [];
   for (const item of marked.items) {
     if ('str' in item) {
       if (stack.at(-1) && item.str.trim()) items.push(item);
@@ -29,7 +36,8 @@ export async function taggedArtwork(page: PDFPageProxy): Promise<TextContent | u
 
 /** PDF forms and ruled tables often contain ordinary text operators for their lettering. */
 export function pageGraphics(list: PDFOperatorList, view: ReturnType<PDFPageProxy['getViewport']>): PageGraphics {
-  const forms: Box[] = [], horizontalRules: Box[] = [];
+  const forms: Box[] = [],
+    horizontalRules: Box[] = [];
   const stack: number[][] = [];
   let matrix = view.transform;
   function bounds(rect: ArrayLike<number>): Box {

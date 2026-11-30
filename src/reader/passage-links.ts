@@ -1,5 +1,16 @@
-interface PassageDefinition { id: string; url: URL; from: number; to: number }
-export interface PassageLink { label: string; url: URL; from: number; to: number; replyId?: string }
+interface PassageDefinition {
+  id: string;
+  url: URL;
+  from: number;
+  to: number;
+}
+export interface PassageLink {
+  label: string;
+  url: URL;
+  from: number;
+  to: number;
+  replyId?: string;
+}
 
 export function passageLabel(location: number | string, selection: string): string {
   const clean = selection.replace(/\s+/gu, ' ').trim();
@@ -8,7 +19,7 @@ export function passageLabel(location: number | string, selection: string): stri
   let excerpt = characters.slice(0, limit).join('');
   if (characters.length > limit) {
     const space = excerpt.lastIndexOf(' ');
-    if (space > limit * .65) excerpt = excerpt.slice(0, space);
+    if (space > limit * 0.65) excerpt = excerpt.slice(0, space);
     excerpt = excerpt.trimEnd() + '…';
   }
   return (typeof location === 'number' ? 'p. ' + location : location) + (excerpt ? ' · ' + excerpt : '');
@@ -25,13 +36,20 @@ export function discussionId(url: URL, parameter: 'discussion' | 'reply' = 'disc
 
 function passageDestination(value: string): URL | undefined {
   const url = URL.parse(value);
-  if (url && ['http:', 'https:'].includes(url.protocol) && url.pathname === '/api/paper-reader/app/index.html' &&
-      url.searchParams.get('doc') && (discussionId(url) ||
-        /^[1-9]\d*$/u.test(url.searchParams.get('page') ?? '') && url.searchParams.get('anchor'))) return url;
+  if (
+    url &&
+    ['http:', 'https:'].includes(url.protocol) &&
+    url.pathname === '/api/paper-reader/app/index.html' &&
+    url.searchParams.get('doc') &&
+    (discussionId(url) || (/^[1-9]\d*$/u.test(url.searchParams.get('page') ?? '') && url.searchParams.get('anchor')))
+  )
+    return url;
 }
 
 export function passageDefinitions(markdown: string): PassageDefinition[] {
-  const matches = markdown.matchAll(/^\[(p\d+-[\da-f]{8})\]:[ \t]+(?:<([^>\r\n]+)>|(https?:\/\/\S+))[ \t]*(?:\r?\n|$)/gimu);
+  const matches = markdown.matchAll(
+    /^\[(p\d+-[\da-f]{8})\]:[ \t]+(?:<([^>\r\n]+)>|(https?:\/\/\S+))[ \t]*(?:\r?\n|$)/gimu
+  );
   const definitions: PassageDefinition[] = [];
   for (const match of matches) {
     const url = passageDestination(match[2] ?? match[3]);
@@ -52,12 +70,21 @@ export function notebookBodyEnd(markdown: string, definitions: PassageDefinition
 export function passageLinks(markdown: string, definitions: PassageDefinition[]): PassageLink[] {
   const destinations = new Map(definitions.map(definition => [definition.id.toLowerCase(), definition.url]));
   const links: PassageLink[] = [];
-  for (const match of markdown.matchAll(/\[((?:\\.|[^\[\]\\\n])+)\](?:\[(p\d+-[\da-f]{8})\]|\(<(https?:\/\/[^>\r\n]+)>\))/giu)) {
+  for (const match of markdown.matchAll(
+    /\[((?:\\.|[^\[\]\\\n])+)\](?:\[(p\d+-[\da-f]{8})\]|\(<(https?:\/\/[^>\r\n]+)>\))/giu
+  )) {
     const url = match[2] ? destinations.get(match[2].toLowerCase()) : passageDestination(match[3]);
     if (!url) continue;
-    const discussion = discussionId(url), replyId = discussion ? undefined : discussionId(url, 'reply');
+    const discussion = discussionId(url),
+      replyId = discussion ? undefined : discussionId(url, 'reply');
     if (!match[2] && !discussion && !replyId && !/^p\. \d+(?: · |$)/u.test(match[1])) continue;
-    links.push({ label: match[1].replace(/\\(.)/gu, '$1'), url, from: match.index, to: match.index + match[0].length, replyId });
+    links.push({
+      label: match[1].replace(/\\(.)/gu, '$1'),
+      url,
+      from: match.index,
+      to: match.index + match[0].length,
+      replyId
+    });
   }
   return links;
 }

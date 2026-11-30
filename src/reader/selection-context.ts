@@ -16,7 +16,13 @@ export interface SelectionContext {
 }
 
 export function chatSource(item: SelectionContext): ChatSource {
-  return { ...item.source, selected: item.selection, original: item.original, context: item.context, side: item.hit.side };
+  return {
+    ...item.source,
+    selected: item.selection,
+    original: item.original,
+    context: item.context,
+    side: item.hit.side
+  };
 }
 
 export function isScreenshotAnchor(anchor: string): boolean {
@@ -53,7 +59,8 @@ type NoteSelection = Pick<SelectionContext, 'source' | 'original' | 'selection' 
 };
 
 function repeatedOriginal(item: NoteSelection): boolean {
-  const text = normalized(item.hit.sourceText ?? item.hit.context), quote = normalized(item.original);
+  const text = normalized(item.hit.sourceText ?? item.hit.context),
+    quote = normalized(item.original);
   const first = text.indexOf(quote);
   return first >= 0 && text.indexOf(quote, first + 1) >= 0;
 }
@@ -79,12 +86,18 @@ export function notesForRecordedSource(notes: JournalNote[], source: ChatSource)
   const url = URL.parse(source.sourceUrl);
   const range = url && readSelectionRange(url);
   const target = url && readTranslatedLocator(url);
-  return notesForSelection(notes, { source, original: source.original, selection: source.selected, hit: {
-    side: source.side, context: source.context,
-    regionText: isScreenshotAnchor(source.anchor) ? source.context : undefined,
-    sourceOffset: source.side === 'source' ? range?.start : undefined,
-    translatedOffset: target?.offset ?? (source.side === 'translation' ? range?.start : undefined)
-  } });
+  return notesForSelection(notes, {
+    source,
+    original: source.original,
+    selection: source.selected,
+    hit: {
+      side: source.side,
+      context: source.context,
+      regionText: isScreenshotAnchor(source.anchor) ? source.context : undefined,
+      sourceOffset: source.side === 'source' ? range?.start : undefined,
+      translatedOffset: target?.offset ?? (source.side === 'translation' ? range?.start : undefined)
+    }
+  });
 }
 
 export function notesForSelection(notes: JournalNote[], item: NoteSelection): JournalNote[] {
@@ -101,14 +114,28 @@ export function notesForSelection(notes: JournalNote[], item: NoteSelection): Jo
     const start = url ? readSelectionRange(url)?.start : undefined;
     const fromSource = !target && (!picked || picked === savedQuote);
     if (hit.side === 'source') {
-      if (fromSource) return savedQuote === quote && (start === undefined || hit.sourceOffset === undefined || start === hit.sourceOffset);
-      return Boolean(!repeated && exactPair && pairedTranslation && picked === normalized(pairedTranslation) && savedQuote.includes(quote));
+      if (fromSource)
+        return (
+          savedQuote === quote && (start === undefined || hit.sourceOffset === undefined || start === hit.sourceOffset)
+        );
+      return Boolean(
+        !repeated &&
+        exactPair &&
+        pairedTranslation &&
+        picked === normalized(pairedTranslation) &&
+        savedQuote.includes(quote)
+      );
     }
     const targetOffset = target?.offset ?? start;
     if (savedQuote !== quote) {
       // Older readers saved the whole English paragraph before sentence alignment existed.
-      return !fromSource && picked === normalized(selection) && targetOffset !== undefined && targetOffset === hit.translatedOffset &&
-        (savedQuote.includes(quote) || savedQuote === normalized(hit.sourceText ?? hit.context));
+      return (
+        !fromSource &&
+        picked === normalized(selection) &&
+        targetOffset !== undefined &&
+        targetOffset === hit.translatedOffset &&
+        (savedQuote.includes(quote) || savedQuote === normalized(hit.sourceText ?? hit.context))
+      );
     }
     if (fromSource) return !repeated && (Boolean(exactPair) || picked === normalized(selection));
     if (picked !== normalized(selection)) return false;

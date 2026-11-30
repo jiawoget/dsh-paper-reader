@@ -2,18 +2,44 @@ export function quoteLocator(text: string): string {
   return text.slice(0, 240).replace(/[\uD800-\uDBFF]$/u, '');
 }
 
-export interface TranslatedLocator { text: string; offset?: number }
+export interface TranslatedLocator {
+  text: string;
+  offset?: number;
+}
 
 /** Offsets refer to the initiating side's text in the first and last blocks. */
-export interface SavedSelectionRange { start: number; endAnchor: string; end: number; tail: string; order?: 'reflow' }
+export interface SavedSelectionRange {
+  start: number;
+  endAnchor: string;
+  end: number;
+  tail: string;
+  order?: 'reflow';
+}
 
 export function readSelectionRange(url: URL): SavedSelectionRange | undefined {
-  const start = url.searchParams.get('rangeStart'), end = url.searchParams.get('rangeEnd');
-  const endAnchor = url.searchParams.get('endAnchor'), tail = url.searchParams.get('rangeTail');
-  if (!start || !end || !/^\d{1,8}$/u.test(start) || !/^\d{1,8}$/u.test(end) || !Number(end) ||
-    !endAnchor || !/^[A-Za-z0-9_.:-]{1,128}$/u.test(endAnchor) || !tail || tail.length > 80) return;
-  return { start: Number(start), end: Number(end), endAnchor, tail,
-    ...(url.searchParams.get('rangeOrder') === 'reflow' && { order: 'reflow' as const }) };
+  const start = url.searchParams.get('rangeStart'),
+    end = url.searchParams.get('rangeEnd');
+  const endAnchor = url.searchParams.get('endAnchor'),
+    tail = url.searchParams.get('rangeTail');
+  if (
+    !start ||
+    !end ||
+    !/^\d{1,8}$/u.test(start) ||
+    !/^\d{1,8}$/u.test(end) ||
+    !Number(end) ||
+    !endAnchor ||
+    !/^[A-Za-z0-9_.:-]{1,128}$/u.test(endAnchor) ||
+    !tail ||
+    tail.length > 80
+  )
+    return;
+  return {
+    start: Number(start),
+    end: Number(end),
+    endAnchor,
+    tail,
+    ...(url.searchParams.get('rangeOrder') === 'reflow' && { order: 'reflow' as const })
+  };
 }
 
 export function writeSelectionRange(url: URL, range?: SavedSelectionRange): void {

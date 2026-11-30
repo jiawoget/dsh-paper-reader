@@ -23,13 +23,24 @@ const annotation = 'A partially filled block is needed only at the end of the se
 // come from the bundled translation of the same passages. DSH, Chrome, the
 // browser extension, the notebook and the article translation cache remain real.
 async function fixtures() {
-  const sample: Record<string, string> = JSON.parse(await readFile(path.join(project, 'public/assets/pagedattention-page-6.zh-CN.json'), 'utf8'));
-  const sentences = (key: string) => Array.from(new Intl.Segmenter('zh-Hans', { granularity: 'sentence' }).segment(sample[key]), part => part.segment.trim());
+  const sample: Record<string, string> = JSON.parse(
+    await readFile(path.join(project, 'public/assets/pagedattention-page-6.zh-CN.json'), 'utf8')
+  );
+  const sentences = (key: string) =>
+    Array.from(new Intl.Segmenter('zh-Hans', { granularity: 'sentence' }).segment(sample[key]), part =>
+      part.segment.trim()
+    );
   const table = sentences('block-tables');
   const allocation = sentences('two-requests');
   const answers = [sample['section-4-3'], table[2], table[0] + table[1], allocation[0], allocation[1], allocation[2]];
   const translation = new Map([title, ...passages].map((text, i) => [text, answers[i]]));
-  const requests: { text?: string; context?: string; question?: string; history?: { role: string; content: string }[]; blocks?: { id: string; text: string }[] }[] = [];
+  const requests: {
+    text?: string;
+    context?: string;
+    question?: string;
+    history?: { role: string; content: string }[];
+    blocks?: { id: string; text: string }[];
+  }[] = [];
   const source = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title>
   <style>*{box-sizing:border-box}body{margin:0;background:#f6f7f9;color:#232832;font:17px/1.64 Georgia,"Times New Roman",serif}main{max-width:890px;margin:32px auto;padding:32px 66px 48px;background:#fff;border:1px solid #e2e5eb;border-radius:8px}.masthead{display:flex;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid #d9dce2;font:600 13px system-ui,sans-serif;color:#4d576b}.source{margin:25px 0 8px;font:12px system-ui,sans-serif;color:#667182}h1{margin:8px 0 21px;font:500 37px/1.14 Georgia,serif;letter-spacing:-.9px}p{margin:14px 0}footer{margin-top:26px;padding-top:10px;border-top:1px solid #e6e8ee;font:12px system-ui,sans-serif;color:#697483}strong{font-weight:600}</style>
   <main><header class="masthead"><span>Systems reading notes</span><span>Inference systems</span></header>
@@ -39,13 +50,19 @@ async function fixtures() {
   const server = createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && req.url === '/paper') {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(source); return;
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(source);
+        return;
       }
-      if (req.method !== 'POST' || req.url !== '/v1/chat/completions') { res.writeHead(404); res.end(); return; }
+      if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
       const parts: Buffer[] = [];
       for await (const chunk of req) parts.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(parts).toString()) as { messages: { role: string; content: string }[] };
-      const input: typeof requests[number] = JSON.parse(body.messages.find(m => m.role === 'user')!.content);
+      const input: (typeof requests)[number] = JSON.parse(body.messages.find(m => m.role === 'user')!.content);
       requests.push(input);
       let content: string;
       if (input.blocks) {
@@ -78,9 +95,18 @@ async function fixtures() {
   const bound = server.address();
   assert.ok(typeof bound === 'object' && bound);
   return {
-    api: 'http://127.0.0.1:' + bound.port + '/v1', article: 'http://reading-notes.test:' + bound.port + '/paper',
-    requests, word: table[2], sentence: answers[3], followup: allocation[1] + allocation[2], answers,
-    close: () => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); })
+    api: 'http://127.0.0.1:' + bound.port + '/v1',
+    article: 'http://reading-notes.test:' + bound.port + '/paper',
+    requests,
+    word: table[2],
+    sentence: answers[3],
+    followup: allocation[1] + allocation[2],
+    answers,
+    close: () =>
+      new Promise<void>(resolve => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      })
   };
 }
 
@@ -97,7 +123,11 @@ async function selectSentence(browserPage: Page): Promise<void> {
   await browserPage.mouse.down();
   await browserPage.mouse.move(range.at(-1)!.right - 0.1, range.at(-1)!.y, { steps: 20 });
   await browserPage.mouse.up();
-  assert.equal(await browserPage.evaluate(() => getSelection()?.toString().trim()), passages[2], 'The mouse drag must cover the source sentence');
+  assert.equal(
+    await browserPage.evaluate(() => getSelection()?.toString().trim()),
+    passages[2],
+    'The mouse drag must cover the source sentence'
+  );
 }
 
 async function saveArticleCard(page: Page, filename: string): Promise<void> {
@@ -116,9 +146,17 @@ await withHost(async host => {
   const fixture = await fixtures();
   try {
     const context = await chromium.launchPersistentContext(path.join(host.scratch, 'browser-profile'), {
-      executablePath: host.executable, headless: process.env.PAPER_READER_HEADED !== '1', viewport: { width: 1512, height: 940 },
-      deviceScaleFactor: 1, locale: 'en-US', ignoreDefaultArgs: ['--disable-extensions'],
-      args: ['--enable-unsafe-extension-debugging', '--no-proxy-server', '--host-resolver-rules=MAP reading-notes.test 127.0.0.1']
+      executablePath: host.executable,
+      headless: process.env.PAPER_READER_HEADED !== '1',
+      viewport: { width: 1512, height: 940 },
+      deviceScaleFactor: 1,
+      locale: 'en-US',
+      ignoreDefaultArgs: ['--disable-extensions'],
+      args: [
+        '--enable-unsafe-extension-debugging',
+        '--no-proxy-server',
+        '--host-resolver-rules=MAP reading-notes.test 127.0.0.1'
+      ]
     });
     try {
       const shell = context.pages()[0];
@@ -135,47 +173,92 @@ await withHost(async host => {
       await page.goto(fixture.article);
       const menu = await openToolbar(page, id);
       await menu.click('summary');
-      await menu.evaluate(value => { document.querySelector<HTMLInputElement>('#origin')!.value = value; }, host.origin);
-      await menu.evaluate(() => { document.querySelector('form')!.requestSubmit(); }, null);
-      await until(() => menu.evaluate(() => /address was saved|地址已保存/.test(document.querySelector('#message')!.textContent!), null), 'The toolbar did not save its DSH address');
+      await menu.evaluate(value => {
+        document.querySelector<HTMLInputElement>('#origin')!.value = value;
+      }, host.origin);
+      await menu.evaluate(() => {
+        document.querySelector('form')!.requestSubmit();
+      }, null);
+      await until(
+        () =>
+          menu.evaluate(
+            () => /address was saved|地址已保存/.test(document.querySelector('#message')!.textContent!),
+            null
+          ),
+        'The toolbar did not save its DSH address'
+      );
       await menu.screenshot(path.join(host.artifacts, '01-extension-entry.png'));
       await menu.click('#toggle');
       await menu.detach();
       await page.locator('#term').dblclick();
-      await until(async () => (await cardElement(page, 'h2'))?.text === 'mapping', 'The selected word did not open a card');
+      await until(
+        async () => (await cardElement(page, 'h2'))?.text === 'mapping',
+        'The selected word did not open a card'
+      );
       assert.equal(fixture.requests.length, 0);
-      console.log('PASS 01: Native extension toolbar set the real DSH address and enabled cards on the active tab. Selecting text made no model request.');
+      console.log(
+        'PASS 01: Native extension toolbar set the real DSH address and enabled cards on the active tab. Selecting text made no model request.'
+      );
 
       await clickCard(page, '[data-do="translate"]');
-      await until(async () => (await cardElement(page, '.answer'))?.text === fixture.word, 'The word lookup did not arrive from the configured provider');
+      await until(
+        async () => (await cardElement(page, '.answer'))?.text === fixture.word,
+        'The word lookup did not arrive from the configured provider'
+      );
       const docsBeforeSave = await shell.evaluate(async () => {
-        const res = await fetch('/api/paper-reader/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'library.list', payload: {} }) });
+        const res = await fetch('/api/paper-reader/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ op: 'library.list', payload: {} })
+        });
         return (await res.json()).docs as { kind: string }[];
       });
-      assert.equal(docsBeforeSave.some(doc => doc.kind === 'web'), false);
+      assert.equal(
+        docsBeforeSave.some(doc => doc.kind === 'web'),
+        false
+      );
       await clickCard(page, '[data-do="vocab"]');
-      await until(async () => (await cardElement(page, '.status'))?.text === 'Saved to your vocabulary.', 'The looked-up word was not saved');
+      await until(
+        async () => (await cardElement(page, '.status'))?.text === 'Saved to your vocabulary.',
+        'The looked-up word was not saved'
+      );
       await selectSentence(page);
-      await until(async () => (await cardElement(page, 'h2'))?.text === passages[2], 'The full sentence was not selected');
+      await until(
+        async () => (await cardElement(page, 'h2'))?.text === passages[2],
+        'The full sentence was not selected'
+      );
       await clickCard(page, '[data-do="translate"]');
-      await until(async () => (await cardElement(page, '.answer'))?.text === fixture.sentence, 'The sentence translation did not arrive');
+      await until(
+        async () => (await cardElement(page, '.answer'))?.text === fixture.sentence,
+        'The sentence translation did not arrive'
+      );
       await saveArticleCard(page, path.join(host.artifacts, '02-web-lookup.png'));
-      console.log('PASS 02: Real mouse selections of a word and a full sentence returned their contextual translations. A lookup alone left the article library unchanged.');
+      console.log(
+        'PASS 02: Real mouse selections of a word and a full sentence returned their contextual translations. A lookup alone left the article library unchanged.'
+      );
 
       await clickCard(page, '[data-do="followup"]');
       await clickCard(page, 'textarea');
       await page.keyboard.insertText(question);
       await clickCard(page, '[data-do="submit"]');
-      await until(async () => (await cardElement(page, '.answer'))?.text === fixture.followup, 'The contextual answer did not arrive');
+      await until(
+        async () => (await cardElement(page, '.answer'))?.text === fixture.followup,
+        'The contextual answer did not arrive'
+      );
       assert.equal((await cardElement(page, '.question'))?.text, question);
       await saveArticleCard(page, path.join(host.artifacts, '03-context.png'));
-      console.log('PASS 03: The model endpoint received the actual sentence, its paragraph, the earlier translation and the follow-up question. The card displayed the question and answer.');
+      console.log(
+        'PASS 03: The model endpoint received the actual sentence, its paragraph, the earlier translation and the follow-up question. The card displayed the question and answer.'
+      );
 
       await clickCard(page, '[data-do="note"]');
       await clickCard(page, 'textarea');
       await page.keyboard.insertText(annotation);
       await clickCard(page, '[data-do="submit"]');
-      await until(async () => (await cardElement(page, '.status'))?.text === 'Added to this article’s notes.', 'The source-bound note did not save');
+      await until(
+        async () => (await cardElement(page, '.status'))?.text === 'Added to this article’s notes.',
+        'The source-bound note did not save'
+      );
       const opened = context.waitForEvent('page');
       await clickCard(page, '[data-do="open"]');
       const reader = await opened;
@@ -186,7 +269,7 @@ await withHost(async host => {
       assert.equal(jump.searchParams.get('anchor'), 'p-4');
       await reader.getByRole('button', { name: 'Bilingual', exact: true }).click();
       await reader.getByRole('button', { name: 'Show notes' }).click();
-      await reader.locator('.cm-line[data-note-id]').filter({hasText: annotation}).waitFor();
+      await reader.locator('.cm-line[data-note-id]').filter({ hasText: annotation }).waitFor();
       await reader.getByText(fixture.answers[3], { exact: true }).waitFor();
       await reader.reload();
       const translated = reader.locator('#translated .web-reading-row > :first-child');
@@ -197,7 +280,9 @@ await withHost(async host => {
       await reader.locator('#original .web-reading-row.is-highlighted[data-anchor="p-4"]').waitFor();
       await reader.mouse.move(8, 8);
       await reader.screenshot({ path: path.join(host.artifacts, '04-web-article.png') });
-      console.log('PASS 04: The extension captured six real paragraphs. DSH opened the saved sentence, paired and translated both columns, retained translations on reload, and restored the note to paragraph four.');
+      console.log(
+        'PASS 04: The extension captured six real paragraphs. DSH opened the saved sentence, paired and translated both columns, retained translations on reload, and restored the note to paragraph four.'
+      );
 
       await shell.bringToFront();
       await pane.getByRole('button', { name: 'Open library' }).click();
@@ -218,7 +303,13 @@ await withHost(async host => {
       await shell.screenshot({ path: path.join(host.artifacts, '08-vocabulary.png') });
       await dialog.getByRole('button', { name: title }).click();
       await pane.locator('#original .is-highlighted[data-anchor="p-2"]').waitFor();
-      console.log('PASS 08: Genuine DSH Vocabulary and History contained the saved word and recorded lookups. Filtering found the word; its source button returned to paragraph two.');
-    } finally { await context.close(); }
-  } finally { await fixture.close(); }
+      console.log(
+        'PASS 08: Genuine DSH Vocabulary and History contained the saved word and recorded lookups. Filtering found the word; its source button returned to paragraph two.'
+      );
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await fixture.close();
+  }
 });

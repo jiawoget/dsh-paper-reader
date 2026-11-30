@@ -15,11 +15,14 @@ export async function dragBox(page: Page, start: Point, end: Point, touch: boole
   try {
     await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
     for (let step = 1; step <= 12; step++) {
-      const x = start.x + (end.x - start.x) * (step / 12), y = start.y + (end.y - start.y) * (step / 12);
+      const x = start.x + (end.x - start.x) * (step / 12),
+        y = start.y + (end.y - start.y) * (step / 12);
       await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
     }
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally { await input.detach(); }
+  } finally {
+    await input.detach();
+  }
 }
 
 export async function dragAnswer(page: Page, excerpt: Locator): Promise<string> {
@@ -28,8 +31,12 @@ export async function dragAnswer(page: Page, excerpt: Locator): Promise<string> 
     const range = document.createRange();
     range.selectNodeContents(element);
     const rects = Array.from(range.getClientRects()).filter(r => r.width && r.height);
-    const first = rects[0], last = rects.at(-1)!;
-    return { start: [first.left + .2, first.top + first.height / 2], end: [last.right - .2, last.top + last.height / 2] };
+    const first = rects[0],
+      last = rects.at(-1)!;
+    return {
+      start: [first.left + 0.2, first.top + first.height / 2],
+      end: [last.right - 0.2, last.top + last.height / 2]
+    };
   });
   await page.mouse.move(start[0], start[1]);
   await page.mouse.down();

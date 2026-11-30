@@ -47,7 +47,10 @@ async function showContents(page: Page) {
 }
 
 async function current(item: Locator, title: string) {
-  await until(async () => await item.getAttribute('aria-current') === 'location', 'Contents must mark the current location as ' + title + '.');
+  await until(
+    async () => (await item.getAttribute('aria-current')) === 'location',
+    'Contents must mark the current location as ' + title + '.'
+  );
 }
 
 async function sourcePage(page: Page, number: number) {
@@ -59,15 +62,23 @@ async function sourcePage(page: Page, number: number) {
 async function headingVisible(page: Page, heading: string) {
   const text = page.locator('#original .pdf-native-text span').filter({ hasText: heading }).first();
   await text.waitFor();
-  await until(() => text.evaluate(element => {
-    const scroller = document.querySelector('#paperScroll')!.getBoundingClientRect();
-    const line = element.getBoundingClientRect();
-    return line.top >= scroller.top - 12 && line.bottom <= scroller.bottom;
-  }), 'The selected destination must reveal the reading line: ' + heading);
+  await until(
+    () =>
+      text.evaluate(element => {
+        const scroller = document.querySelector('#paperScroll')!.getBoundingClientRect();
+        const line = element.getBoundingClientRect();
+        return line.top >= scroller.top - 12 && line.bottom <= scroller.bottom;
+      }),
+    'The selected destination must reveal the reading line: ' + heading
+  );
 }
 
 async function nestedEntry(page: Page, parent: string, child: string) {
-  await entry(page, parent).locator('xpath=ancestor::li[1]').locator('ul').getByRole('button', { name: child, exact: true }).waitFor();
+  await entry(page, parent)
+    .locator('xpath=ancestor::li[1]')
+    .locator('ul')
+    .getByRole('button', { name: child, exact: true })
+    .waitFor();
 }
 
 async function reloadDestination(page: Page, title: string, heading: string) {
@@ -107,7 +118,9 @@ async function nativePdf(page: Page, host: HostFixture, model: OutlineModel) {
   await showContents(page);
   await current(entry(page, '4.2 KV Cache Manager'), '4.2 KV Cache Manager');
   await page.locator('#zoom').selectOption('2');
-  await page.locator('#paperScroll').evaluate(el => { el.scrollTop = Math.round(el.scrollHeight * 0.46); });
+  await page.locator('#paperScroll').evaluate(el => {
+    el.scrollTop = Math.round(el.scrollHeight * 0.46);
+  });
   await current(entry(page, '4.3 Decoding with PagedAttention and vLLM'), '4.3 Decoding with PagedAttention and vLLM');
   await page.locator('#zoom').selectOption('1');
   await page.locator('#closeRail').click();
@@ -134,9 +147,14 @@ async function nativePdf(page: Page, host: HostFixture, model: OutlineModel) {
   await entry(page, controls).click();
   await sourcePage(page, 2);
   await headingVisible(page, printedHeadings[2].text);
-  assert.ok(await scroll.evaluate(element => element.scrollTop) > early + 200, 'A second bookmark on page 2 must change the within-page reading position.');
+  assert.ok(
+    (await scroll.evaluate(element => element.scrollTop)) > early + 200,
+    'A second bookmark on page 2 must change the within-page reading position.'
+  );
   await current(entry(page, controls), controls);
-  await scroll.evaluate((element, top) => { element.scrollTop = top + 50; }, early);
+  await scroll.evaluate((element, top) => {
+    element.scrollTop = top + 50;
+  }, early);
   await current(entry(page, design), design);
   await entry(page, controls).click();
   await current(entry(page, controls), controls);
@@ -153,33 +171,49 @@ async function nativePdf(page: Page, host: HostFixture, model: OutlineModel) {
   await current(entry(page, findings), findings);
   await page.locator('#jumpBack').click();
   await sourcePage(page, 2);
-  assert.ok(Math.abs(await scroll.evaluate(element => element.scrollTop) - beforeFindingsTop) <= 8);
+  assert.ok(Math.abs((await scroll.evaluate(element => element.scrollTop)) - beforeFindingsTop) <= 8);
   await page.locator('#jumpForward').click();
   await sourcePage(page, 3);
   assert.equal(model.received(), 0, 'PDF bookmarks must take priority without contacting the model.');
-  console.log('PASS Native PDF bookmarks preserve hierarchy, jump to named and same-page destinations, restore the current entry after reload, and make no model requests.');
+  console.log(
+    'PASS Native PDF bookmarks preserve hierarchy, jump to named and same-page destinations, restore the current entry after reload, and make no model requests.'
+  );
 }
 
 async function generatedPdf(page: Page, host: HostFixture, model: OutlineModel) {
   const doc = await importPdf(page, plainTitle, outlinePdf('plain'));
   assert.ok(doc);
   await showContents(page);
-  await panel(page).getByRole('status').filter({ hasText: /no bookmarks/i }).waitFor();
+  await panel(page)
+    .getByRole('status')
+    .filter({ hasText: /no bookmarks/i })
+    .waitFor();
   assert.equal(model.received(), 0, 'Opening unbookmarked contents should wait for the reader’s AI action.');
 
   await generate(page).click();
-  await panel(page).getByRole('button', { name: /try again/i }).waitFor();
+  await panel(page)
+    .getByRole('button', { name: /try again/i })
+    .waitFor();
   assert.match(await panel(page).getByRole('status').innerText(), /model|outline|contents/i);
-  assert.equal(await panel(page).locator('.toc-entry').count(), 0, 'An ungrounded model reply must leave no clickable contents.');
+  assert.equal(
+    await panel(page).locator('.toc-entry').count(),
+    0,
+    'An ungrounded model reply must leave no clickable contents.'
+  );
   assert.equal(model.received(), 1);
   await screenshot(host, page, 'pdf-generation-retry');
   await generate(page).click();
   await panel(page).getByText('AI-generated contents', { exact: true }).waitFor();
   for (const heading of printedHeadings) await entry(page, heading.text).waitFor();
   await nestedEntry(page, printedHeadings[1].text, printedHeadings[2].text);
-  assert.deepEqual(model.calls, Array.from({ length: 2 }, () => ({
-    pages: [1, 2, 3], matched: printedHeadings.map(heading => heading.text)
-  })), 'Both model calls must contain all actual source pages and heading text.');
+  assert.deepEqual(
+    model.calls,
+    Array.from({ length: 2 }, () => ({
+      pages: [1, 2, 3],
+      matched: printedHeadings.map(heading => heading.text)
+    })),
+    'Both model calls must contain all actual source pages and heading text.'
+  );
 
   await entry(page, printedHeadings[2].text).click();
   await sourcePage(page, 2);
@@ -189,17 +223,23 @@ async function generatedPdf(page: Page, host: HostFixture, model: OutlineModel) 
   await panel(page).waitFor({ state: 'hidden' });
   await reloadDestination(page, printedHeadings[2].text, printedHeadings[2].text);
   await screenshot(host, page, 'generated-pdf-desktop');
-  console.log('PASS PDF text reaches the configured loopback model, an ungrounded response offers retry, and the successful outline restores the source position and current entry after reload.');
+  console.log(
+    'PASS PDF text reaches the configured loopback model, an ungrounded response offers retry, and the successful outline restores the source position and current entry after reload.'
+  );
   return doc;
 }
 
 async function fit(page: Page, locator: Locator) {
   const bounds = await locator.boundingBox();
   const viewport = page.viewportSize();
-  assert.ok(bounds && viewport && bounds.x >= -1 && bounds.x + bounds.width <= viewport.width + 1,
-    'Contents must fit the narrow viewport.');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    'The reader must fit without horizontal window scrolling.');
+  assert.ok(
+    bounds && viewport && bounds.x >= -1 && bounds.x + bounds.width <= viewport.width + 1,
+    'Contents must fit the narrow viewport.'
+  );
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'The reader must fit without horizontal window scrolling.'
+  );
 }
 
 async function mobilePdf(browser: Browser, host: HostFixture, model: OutlineModel, doc: string) {
@@ -219,7 +259,11 @@ async function mobilePdf(browser: Browser, host: HostFixture, model: OutlineMode
     await panel(page).getByText('AI-generated contents', { exact: true }).waitFor();
     await fit(page, panel(page));
     assert.equal(await page.locator('#rail').getAttribute('aria-modal'), 'true');
-    assert.equal(model.received(), 2, 'A fresh browser profile must get the saved outline without another model request.');
+    assert.equal(
+      model.received(),
+      2,
+      'A fresh browser profile must get the saved outline without another model request.'
+    );
     await screenshot(host, page, 'cached-pdf-390');
     await page.keyboard.press('Escape');
     await panel(page).waitFor({ state: 'hidden' });
@@ -230,12 +274,17 @@ async function mobilePdf(browser: Browser, host: HostFixture, model: OutlineMode
     await sourcePage(page, 3);
     await panel(page).waitFor({ state: 'hidden' });
     await fit(page, page.locator('#paperScroll'));
-    console.log('PASS 390 px drawer reopens a cached outline in a fresh browser profile, fits, restores focus on Escape, and closes after a jump.');
+    console.log(
+      'PASS 390 px drawer reopens a cached outline in a fresh browser profile, fits, restores focus on Escape, and closes after a jump.'
+    );
 
     await importPdf(page, scanTitle, outlinePdf('scan'));
     await showContents(page);
     await generate(page).click();
-    await panel(page).getByRole('status').filter({ hasText: /no readable text.*OCR/i }).waitFor();
+    await panel(page)
+      .getByRole('status')
+      .filter({ hasText: /no readable text.*OCR/i })
+      .waitFor();
     assert.equal(await panel(page).locator('.toc-entry').count(), 0);
     assert.equal(model.received(), 2, 'An image-only PDF must not be sent to the text model.');
     await screenshot(host, page, 'scan-no-text-390');

@@ -2,41 +2,70 @@ import type { TextContent, TextItem } from 'pdfjs-dist/types/src/display/api.js'
 import { extractArxivId } from '../shared/citation-export.js';
 import { safeWeb } from './ui.js';
 
-interface ReferencePaper { pages: number; textContent(page: number): Promise<TextContent> }
-export interface BibliographyEntry {
-  entry: string; page?: number; title?: string; authors?: string; year?: string;
-  arxivId?: string; doi?: string; url?: string;
+interface ReferencePaper {
+  pages: number;
+  textContent(page: number): Promise<TextContent>;
 }
-export interface CitationGroup { text: string; numbers: number[]; from: number; to: number }
+export interface BibliographyEntry {
+  entry: string;
+  page?: number;
+  title?: string;
+  authors?: string;
+  year?: string;
+  arxivId?: string;
+  doi?: string;
+  url?: string;
+}
+export interface CitationGroup {
+  text: string;
+  numbers: number[];
+  from: number;
+  to: number;
+}
 const indices = new WeakMap<ReferencePaper, Promise<ReadonlyMap<number, BibliographyEntry>>>();
-const heading = /^(?:(?:\d+(?:\.\d+)*|[IVXLCDM]+)\.?\s+)?(?:references|bibliography|works cited|literature cited|参考文献)\s*[:.]?$/iu;
+const heading =
+  /^(?:(?:\d+(?:\.\d+)*|[IVXLCDM]+)\.?\s+)?(?:references|bibliography|works cited|literature cited|参考文献)\s*[:.]?$/iu;
 const entryStart = /^\s*(?:\[\s*(\d{1,4})\s*\]|(\d{1,4})[.)])\s*(.*)$/u;
 
 export function citationGroups(text: string): CitationGroup[] {
   const groups: CitationGroup[] = [];
-  const pattern = /[\[［]\s*(\d{1,4}(?:\s*[-‐‑‒–—−~～]\s*\d{1,4})?(?:\s*[,，、;；]\s*\d{1,4}(?:\s*[-‐‑‒–—−~～]\s*\d{1,4})?)*)\s*[\]］]/gu;
+  const pattern =
+    /[\[［]\s*(\d{1,4}(?:\s*[-‐‑‒–—−~～]\s*\d{1,4})?(?:\s*[,，、;；]\s*\d{1,4}(?:\s*[-‐‑‒–—−~～]\s*\d{1,4})?)*)\s*[\]］]/gu;
   for (const match of text.matchAll(pattern)) {
     const numbers = new Set<number>();
     let valid = true;
     for (const part of match[1].split(/[,，、;；]/u)) {
-      const [first, last = first] = part.trim().split(/\s*[-‐‑‒–—−~～]\s*/u).map(Number);
-      if (first < 1 || last < first || last - first > 200) { valid = false; break; }
+      const [first, last = first] = part
+        .trim()
+        .split(/\s*[-‐‑‒–—−~～]\s*/u)
+        .map(Number);
+      if (first < 1 || last < first || last - first > 200) {
+        valid = false;
+        break;
+      }
       for (let number = first; number <= last; number++) numbers.add(number);
     }
-    if (valid) groups.push({ text: match[0], numbers: [...numbers], from: match.index, to: match.index + match[0].length });
+    if (valid)
+      groups.push({ text: match[0], numbers: [...numbers], from: match.index, to: match.index + match[0].length });
   }
   return groups;
 }
 
 function textLines(content: TextContent): string[] {
   const lines: string[] = [];
-  let line = '', previous: TextItem | undefined;
-  const flush = () => { if (line.trim()) lines.push(line.trim().normalize('NFKC')); line = ''; previous = undefined; };
+  let line = '',
+    previous: TextItem | undefined;
+  const flush = () => {
+    if (line.trim()) lines.push(line.trim().normalize('NFKC'));
+    line = '';
+    previous = undefined;
+  };
   for (const item of content.items) {
     if (!('str' in item)) continue;
     const size = Math.max(item.height, previous?.height ?? 0, 1);
-    if (previous && Math.abs(item.transform[5] - previous.transform[5]) > size * .8) flush();
-    if (previous && item.transform[4] - previous.transform[4] - previous.width > size * .15 && !/\s$/u.test(line)) line += ' ';
+    if (previous && Math.abs(item.transform[5] - previous.transform[5]) > size * 0.8) flush();
+    if (previous && item.transform[4] - previous.transform[4] - previous.width > size * 0.15 && !/\s$/u.test(line))
+      line += ' ';
     line += item.str;
     if (item.hasEOL) flush();
     else previous = item;
@@ -89,7 +118,10 @@ export function parseBibliography(pages: string[][], firstPage = 1): Map<number,
     if (first < 0) return new Map();
   }
   const refs = new Map<number, BibliographyEntry>();
-  let number = 0, entryPage = firstPage, parts: string[] = [], bracketed: boolean | undefined;
+  let number = 0,
+    entryPage = firstPage,
+    parts: string[] = [],
+    bracketed: boolean | undefined;
   const finish = () => {
     if (number && parts.length) {
       let printed = parts.join('\n');
@@ -98,21 +130,34 @@ export function parseBibliography(pages: string[][], firstPage = 1): Map<number,
         printed = printed.replace(/((?:https?:\/\/|doi:\s*10\.\d{4,9}\/)(?:\S*[-/.])?)\n(?=\S)/giu, '$1');
       }
       const entry = printed.replace(/\s+/gu, ' ').trim();
-      const joined = printed.replace(/(\p{L})-\n(?=(?:aware|based|level|scale|free|efficient)\b)/giu, '$1-')
+      const joined = printed
+        .replace(/(\p{L})-\n(?=(?:aware|based|level|scale|free|efficient)\b)/giu, '$1-')
         .replace(/\b(self|cross|fine|multi|single|real|large|fixed|end)-\n(?=\p{Ll})/gu, '$1-')
-        .replace(/(\p{L})-\n(?=\p{Ll})/gu, '$1').replace(/\s+/gu, ' ').trim();
+        .replace(/(\p{L})-\n(?=\p{Ll})/gu, '$1')
+        .replace(/\s+/gu, ' ')
+        .trim();
       const rawUrl = /https?:\/\/[^\s<>()[\]"']+/u.exec(joined)?.[0]?.replace(/[.,;:)\]]+$/u, '');
       const url = safeWeb(rawUrl);
-      const doi = /\b(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[^\s<>()[\]"']+)/iu.exec(joined)?.[1]?.replace(/[.,;:)\]]+$/u, '');
-      const arxivId = extractArxivId(url, doi) ?? /\barXiv:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\b/iu.exec(joined)?.[1]?.toLowerCase();
+      const doi = /\b(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[^\s<>()[\]"']+)/iu
+        .exec(joined)?.[1]
+        ?.replace(/[.,;:)\]]+$/u, '');
+      const arxivId =
+        extractArxivId(url, doi) ??
+        /\barXiv:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\b/iu.exec(joined)?.[1]?.toLowerCase();
       const noUrl = joined.replace(/https?:\/\/\S+/gu, '');
-      const year = /\b((?:18|19|20)\d{2})[a-z]?\b/u.exec(noUrl)?.[1] ?? /\b((?:18|19|20)\d{2})[a-z]?\b/u.exec(joined)?.[1];
+      const year =
+        /\b((?:18|19|20)\d{2})[a-z]?\b/u.exec(noUrl)?.[1] ?? /\b((?:18|19|20)\d{2})[a-z]?\b/u.exec(joined)?.[1];
       const title = printedTitle(joined);
       const authors = extractAuthors(joined, title);
       refs.set(number, {
-        entry, page: entryPage,
-        ...(title && { title }), ...(authors && { authors }), ...(year && { year }),
-        ...(arxivId && { arxivId }), ...(doi && { doi }), ...(url && { url })
+        entry,
+        page: entryPage,
+        ...(title && { title }),
+        ...(authors && { authors }),
+        ...(year && { year }),
+        ...(arxivId && { arxivId }),
+        ...(doi && { doi }),
+        ...(url && { url })
       });
     }
   };

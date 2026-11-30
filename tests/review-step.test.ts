@@ -1,16 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeReviewStep, readReviewStep, resolveReviewEntryStep, ReviewStepMemory, reviewStepStorageKey, writeReviewStep,
+  normalizeReviewStep,
+  readReviewStep,
+  resolveReviewEntryStep,
+  ReviewStepMemory,
+  reviewStepStorageKey,
+  writeReviewStep,
   type ReviewStepStorage
 } from '../src/reader/research/review-step.js';
 
-function createMemStorage(throwOn?: { get?: boolean; set?: boolean }): ReviewStepStorage & { map: Map<string, string> } {
+function createMemStorage(throwOn?: {
+  get?: boolean;
+  set?: boolean;
+}): ReviewStepStorage & { map: Map<string, string> } {
   const map = new Map<string, string>();
   return {
     map,
-    getItem(key) { if (throwOn?.get) throw new Error('blocked'); return map.get(key) ?? null; },
-    setItem(key, value) { if (throwOn?.set) throw new Error('quota'); map.set(key, value); }
+    getItem(key) {
+      if (throwOn?.get) throw new Error('blocked');
+      return map.get(key) ?? null;
+    },
+    setItem(key, value) {
+      if (throwOn?.set) throw new Error('quota');
+      map.set(key, value);
+    }
   };
 }
 
@@ -29,7 +43,10 @@ test('review step persistence isolates per-table progress, defaults new tables a
   assert.equal(resolveReviewEntryStep('study-b', undefined, { storage: store }), 'screening');
 
   assert.equal(resolveReviewEntryStep('default', { docIds: ['p1', 'p2'] }, { storage: store }), 'screening');
-  assert.equal(resolveReviewEntryStep('default', { docIds: ['p1'], initialStep: 'extraction' }, { storage: store }), 'extraction');
+  assert.equal(
+    resolveReviewEntryStep('default', { docIds: ['p1'], initialStep: 'extraction' }, { storage: store }),
+    'extraction'
+  );
   assert.equal(resolveReviewEntryStep('study-b', { docId: 'p1' }, { storage: store }), 'extraction');
   assert.equal(resolveReviewEntryStep('study-b', { initialStep: 'extraction' }, { storage: store }), 'extraction');
 
@@ -67,7 +84,12 @@ test('ReviewStepMemory falls back safely on quota/security errors and resolves r
   assert.equal(qMem.resolveRestored(undefined, 't-quota'), 'screening');
 
   const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  Object.defineProperty(globalThis, 'localStorage', { get() { throw new Error('SecurityError'); }, configurable: true });
+  Object.defineProperty(globalThis, 'localStorage', {
+    get() {
+      throw new Error('SecurityError');
+    },
+    configurable: true
+  });
   try {
     assert.equal(readReviewStep('sec'), undefined);
     assert.equal(writeReviewStep('sec', 'extraction'), false);

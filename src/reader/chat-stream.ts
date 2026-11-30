@@ -2,7 +2,13 @@ import { answerMarkdown } from './answer-markdown.js';
 import { button, copyText, el, readerLabel as label, toast } from './ui.js';
 
 interface StreamSlot {
-  mount(opts: { rowClass: string; speakerClass: string; speakerText: string; waitingText: string; streamText?: string }): HTMLElement;
+  mount(opts: {
+    rowClass: string;
+    speakerClass: string;
+    speakerText: string;
+    waitingText: string;
+    streamText?: string;
+  }): HTMLElement;
   push(text: string): void;
   finish(): void;
   cancel(): void;
@@ -10,34 +16,55 @@ interface StreamSlot {
 
 export function createChatLog(css: string, ariaLabel: string, onJumpPage?: (page: number) => void): HTMLDivElement {
   const log = el('div', css);
-  log.setAttribute('role', 'log'); log.ariaLabel = ariaLabel; log.setAttribute('aria-live', 'polite'); log.tabIndex = 0;
-  if (onJumpPage) log.addEventListener('click', event => {
-    const chip = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('.page-cite-chip[data-page]') : null;
-    const page = Number(chip?.dataset.page);
-    if (chip && Number.isInteger(page) && page >= 1) onJumpPage(page);
-  });
+  log.setAttribute('role', 'log');
+  log.ariaLabel = ariaLabel;
+  log.setAttribute('aria-live', 'polite');
+  log.tabIndex = 0;
+  if (onJumpPage)
+    log.addEventListener('click', event => {
+      const chip =
+        event.target instanceof Element ? event.target.closest<HTMLButtonElement>('.page-cite-chip[data-page]') : null;
+      const page = Number(chip?.dataset.page);
+      if (chip && Number.isInteger(page) && page >= 1) onJumpPage(page);
+    });
   return log;
 }
 
 export function createStreamSlot(log: HTMLElement, maxPage?: () => number, intervalMs = 80): StreamSlot {
-  let target: HTMLElement | undefined, latest = '', rendered = '', lastRender = -intervalMs;
-  let timer: ReturnType<typeof setTimeout> | undefined, raf = 0;
+  let target: HTMLElement | undefined,
+    latest = '',
+    rendered = '',
+    lastRender = -intervalMs;
+  let timer: ReturnType<typeof setTimeout> | undefined,
+    raf = 0;
   const paint = () => {
     raf = 0;
     if (!target || latest === rendered) return;
     const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 32;
-    target.innerHTML = answerMarkdown(latest, maxPage?.() ?? 0); rendered = latest; lastRender = performance.now();
+    target.innerHTML = answerMarkdown(latest, maxPage?.() ?? 0);
+    rendered = latest;
+    lastRender = performance.now();
     if (atBottom) log.scrollTop = log.scrollHeight;
   };
   const stop = () => {
-    if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
-    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
   };
   return {
     mount(opts) {
       stop();
-      const row = el('div', opts.rowClass + ' is-streaming'), body = el('div', 'chat-stream-body');
-      body.dir = 'auto'; target = body; latest = rendered = opts.streamText || ''; lastRender = -intervalMs;
+      const row = el('div', opts.rowClass + ' is-streaming'),
+        body = el('div', 'chat-stream-body');
+      body.dir = 'auto';
+      target = body;
+      latest = rendered = opts.streamText || '';
+      lastRender = -intervalMs;
       if (opts.streamText) body.innerHTML = answerMarkdown(opts.streamText, maxPage?.() ?? 0);
       else body.append(el('p', 'chat-stream-wait', opts.waitingText));
       row.append(el('span', opts.speakerClass, opts.speakerText), body);
@@ -48,19 +75,38 @@ export function createStreamSlot(log: HTMLElement, maxPage?: () => number, inter
       if (!target || raf || timer !== undefined) return;
       const wait = intervalMs - (performance.now() - lastRender);
       if (wait <= 0) raf = requestAnimationFrame(paint);
-      else timer = setTimeout(() => { timer = undefined; raf = requestAnimationFrame(paint); }, wait);
+      else
+        timer = setTimeout(() => {
+          timer = undefined;
+          raf = requestAnimationFrame(paint);
+        }, wait);
     },
-    finish() { stop(); paint(); target = undefined; },
-    cancel() { stop(); target = undefined; }
+    finish() {
+      stop();
+      paint();
+      target = undefined;
+    },
+    cancel() {
+      stop();
+      target = undefined;
+    }
   };
 }
 
 export function settleStreamFailure(opts: {
-  aborted: boolean; streamText?: string;
-  restoreDraft: () => void; onStopped: (answer: string) => void; onError: () => void;
+  aborted: boolean;
+  streamText?: string;
+  restoreDraft: () => void;
+  onStopped: (answer: string) => void;
+  onError: () => void;
 }): void {
-  if (opts.aborted) { if (opts.streamText?.trim()) opts.onStopped(opts.streamText); else opts.restoreDraft(); }
-  else { if (!opts.streamText?.trim()) opts.restoreDraft(); opts.onError(); }
+  if (opts.aborted) {
+    if (opts.streamText?.trim()) opts.onStopped(opts.streamText);
+    else opts.restoreDraft();
+  } else {
+    if (!opts.streamText?.trim()) opts.restoreDraft();
+    opts.onError();
+  }
 }
 
 export function bindChatComposer(textarea: HTMLTextAreaElement, form: HTMLFormElement, canSubmit: () => boolean): void {
@@ -73,17 +119,33 @@ export function bindChatComposer(textarea: HTMLTextAreaElement, form: HTMLFormEl
 }
 
 export function createSendStopPair(onStop: () => void) {
-  const send = el('button', 'btn primary', label('Send', '发送')), stop = el('button', 'btn chat-stop', label('Stop', '停止'));
-  send.type = 'submit'; stop.type = 'button'; stop.hidden = true; stop.onclick = onStop;
+  const send = el('button', 'btn primary', label('Send', '发送')),
+    stop = el('button', 'btn chat-stop', label('Stop', '停止'));
+  send.type = 'submit';
+  stop.type = 'button';
+  stop.hidden = true;
+  stop.onclick = onStop;
   return {
-    send, stop,
-    sync(pending: boolean, canSend: boolean) { send.hidden = pending; send.disabled = pending || !canSend; stop.hidden = !pending; }
+    send,
+    stop,
+    sync(pending: boolean, canSend: boolean) {
+      send.hidden = pending;
+      send.disabled = pending || !canSend;
+      stop.hidden = !pending;
+    }
   };
 }
 
-export function renderChatNotice(node: HTMLElement, opts: {
-  disconnected: boolean; disconnectedText: string; error?: string; onRetry?: () => unknown; onConnect?: () => unknown;
-}): void {
+export function renderChatNotice(
+  node: HTMLElement,
+  opts: {
+    disconnected: boolean;
+    disconnectedText: string;
+    error?: string;
+    onRetry?: () => unknown;
+    onConnect?: () => unknown;
+  }
+): void {
   node.replaceChildren();
   const showError = Boolean(opts.error);
   node.hidden = !showError && !opts.disconnected;
@@ -95,24 +157,40 @@ export function renderChatNotice(node: HTMLElement, opts: {
 }
 
 export function copyAnswerButton(text: string): HTMLButtonElement {
-  return button(label('Copy', '复制'), async () => {
-    toast(await copyText(text) ? label('Copied to clipboard.', '已复制到剪贴板。') : label('Copy was blocked by this browser.', '浏览器阻止了复制。'));
-  }, 'text-btn');
+  return button(
+    label('Copy', '复制'),
+    async () => {
+      toast(
+        (await copyText(text))
+          ? label('Copied to clipboard.', '已复制到剪贴板。')
+          : label('Copy was blocked by this browser.', '浏览器阻止了复制。')
+      );
+    },
+    'text-btn'
+  );
 }
 
 function chatAnswerTools(opts: { text: string; onDelete?: () => unknown }): HTMLElement {
   const tools = el('div', 'chat-answer-tools');
-  tools.addEventListener('mousedown', event => { if (event.target instanceof Element && event.target.closest('button')) event.preventDefault(); });
+  tools.addEventListener('mousedown', event => {
+    if (event.target instanceof Element && event.target.closest('button')) event.preventDefault();
+  });
   tools.append(copyAnswerButton(opts.text));
   if (opts.onDelete) tools.append(button(label('Delete', '删除'), opts.onDelete, 'text-btn chat-delete-btn'));
   return tools;
 }
 
 export function renderQuestionRow(opts: {
-  rowClass: string; speakerClass: string; headerClass?: string; quoteClass: string;
-  text: string; quote?: string; source?: HTMLElement;
+  rowClass: string;
+  speakerClass: string;
+  headerClass?: string;
+  quoteClass: string;
+  text: string;
+  quote?: string;
+  source?: HTMLElement;
 }): HTMLDivElement {
-  const row = el('div', opts.rowClass), speaker = el('span', opts.speakerClass, label('You', '我'));
+  const row = el('div', opts.rowClass),
+    speaker = el('span', opts.speakerClass, label('You', '我'));
   if (opts.headerClass) {
     const header = el('div', opts.headerClass);
     header.append(speaker);
@@ -121,17 +199,31 @@ export function renderQuestionRow(opts: {
   } else row.append(speaker);
   if (opts.quote) row.append(el('blockquote', opts.quoteClass, opts.quote));
   if (!opts.headerClass && opts.source) row.append(opts.source);
-  const body = el('p', '', opts.text); body.dir = 'auto'; row.append(body);
+  const body = el('p', '', opts.text);
+  body.dir = 'auto';
+  row.append(body);
   return row;
 }
 
 export function renderAnswerRow(opts: {
-  rowClass: string; speakerClass: string; speakerText: string; bodyClass: string;
-  actionsClass: string; content: string; maxPage?: number; dataset: Record<string, string | undefined>;
-  quote?: { css: string; text: string }; beforeActions?: HTMLElement; actions: HTMLElement[]; onDelete?: () => unknown;
+  rowClass: string;
+  speakerClass: string;
+  speakerText: string;
+  bodyClass: string;
+  actionsClass: string;
+  content: string;
+  maxPage?: number;
+  dataset: Record<string, string | undefined>;
+  quote?: { css: string; text: string };
+  beforeActions?: HTMLElement;
+  actions: HTMLElement[];
+  onDelete?: () => unknown;
 }): HTMLDivElement {
-  const row = el('div', opts.rowClass), body = el('div', opts.bodyClass), actions = el('div', opts.actionsClass);
-  body.dir = 'auto'; body.tabIndex = -1;
+  const row = el('div', opts.rowClass),
+    body = el('div', opts.bodyClass),
+    actions = el('div', opts.actionsClass);
+  body.dir = 'auto';
+  body.tabIndex = -1;
   for (const [k, v] of Object.entries(opts.dataset)) if (v !== undefined) body.dataset[k] = v;
   body.innerHTML = answerMarkdown(opts.content, opts.maxPage);
   row.append(el('span', opts.speakerClass, opts.speakerText));
@@ -144,34 +236,86 @@ export function renderAnswerRow(opts: {
 }
 
 export function renderStoppedReply(opts: {
-  rowClass: string; speakerClass: string; speakerText: string; answer: string; maxPage?: number; onRetry: () => unknown; onDelete: () => unknown;
+  rowClass: string;
+  speakerClass: string;
+  speakerText: string;
+  answer: string;
+  maxPage?: number;
+  onRetry: () => unknown;
+  onDelete: () => unknown;
 }): HTMLElement {
-  const row = el('div', opts.rowClass + ' is-stopped'), body = el('div', 'chat-stopped-body'), bar = el('div', 'chat-stopped-bar');
-  body.dir = 'auto'; body.innerHTML = answerMarkdown(opts.answer, opts.maxPage);
+  const row = el('div', opts.rowClass + ' is-stopped'),
+    body = el('div', 'chat-stopped-body'),
+    bar = el('div', 'chat-stopped-bar');
+  body.dir = 'auto';
+  body.innerHTML = answerMarkdown(opts.answer, opts.maxPage);
   bar.setAttribute('role', 'status');
-  bar.append(el('span', 'chat-stopped-label', label('Generation stopped', '已停止生成')),
-    button(label('Retry', '重试'), opts.onRetry, 'text-btn'), chatAnswerTools({ text: opts.answer, onDelete: opts.onDelete }));
+  bar.append(
+    el('span', 'chat-stopped-label', label('Generation stopped', '已停止生成')),
+    button(label('Retry', '重试'), opts.onRetry, 'text-btn'),
+    chatAnswerTools({ text: opts.answer, onDelete: opts.onDelete })
+  );
   row.append(el('span', opts.speakerClass, opts.speakerText), body, bar);
   return row;
 }
 
 export function createClearChatControl(onClear: () => Promise<void>) {
   const root = el('div', 'chat-clear-group');
-  let confirming = false, busy = false, visible = false;
+  let confirming = false,
+    busy = false,
+    visible = false;
   const syncView = () => {
-    root.hidden = !visible; clearBtn.hidden = confirming; confirmBtn.hidden = cancelBtn.hidden = !confirming;
+    root.hidden = !visible;
+    clearBtn.hidden = confirming;
+    confirmBtn.hidden = cancelBtn.hidden = !confirming;
     clearBtn.disabled = confirmBtn.disabled = cancelBtn.disabled = busy;
   };
-  const clearBtn = button(label('Clear chat', '清空对话'), () => { confirming = true; syncView(); confirmBtn.focus({ preventScroll: true }); }, 'text-btn chat-clear-btn');
-  const confirmBtn = button(label('Confirm clear', '确认清空'), async () => {
-    busy = true; syncView();
-    try { await onClear(); confirming = false; } finally { busy = false; syncView(); }
-  }, 'text-btn chat-delete-btn');
-  const cancelBtn = button(label('Cancel', '取消'), () => { confirming = false; syncView(); clearBtn.focus({ preventScroll: true }); }, 'text-btn');
-  root.append(clearBtn, confirmBtn, cancelBtn); syncView();
+  const clearBtn = button(
+    label('Clear chat', '清空对话'),
+    () => {
+      confirming = true;
+      syncView();
+      confirmBtn.focus({ preventScroll: true });
+    },
+    'text-btn chat-clear-btn'
+  );
+  const confirmBtn = button(
+    label('Confirm clear', '确认清空'),
+    async () => {
+      busy = true;
+      syncView();
+      try {
+        await onClear();
+        confirming = false;
+      } finally {
+        busy = false;
+        syncView();
+      }
+    },
+    'text-btn chat-delete-btn'
+  );
+  const cancelBtn = button(
+    label('Cancel', '取消'),
+    () => {
+      confirming = false;
+      syncView();
+      clearBtn.focus({ preventScroll: true });
+    },
+    'text-btn'
+  );
+  root.append(clearBtn, confirmBtn, cancelBtn);
+  syncView();
   return {
     root,
-    sync(show: boolean, pending = false) { visible = show; busy = pending; if (!show) confirming = false; syncView(); },
-    reset() { confirming = false; syncView(); }
+    sync(show: boolean, pending = false) {
+      visible = show;
+      busy = pending;
+      if (!show) confirming = false;
+      syncView();
+    },
+    reset() {
+      confirming = false;
+      syncView();
+    }
   };
 }

@@ -4,7 +4,12 @@ import type { Page } from 'playwright-core';
 
 // Inspect the protected selection card through DevTools. All user actions below
 // are ordinary mouse or keyboard input; page scripts cannot enter its shadow root.
-export async function inCardShadow<T>(page: Page, functionDeclaration: string, args: unknown[] = [], hostSelector = '[data-dsh-paper-reader]'): Promise<T | null> {
+export async function inCardShadow<T>(
+  page: Page,
+  functionDeclaration: string,
+  args: unknown[] = [],
+  hostSelector = '[data-dsh-paper-reader]'
+): Promise<T | null> {
   const cdp = await page.context().newCDPSession(page);
   try {
     const { root } = await cdp.send('DOM.getDocument');
@@ -26,16 +31,26 @@ export async function inCardShadow<T>(page: Page, functionDeclaration: string, a
   }
 }
 
-export async function cardElement(page: Page, selector: string, hostSelector = '[data-dsh-paper-reader]'): Promise<{ text: string; x: number; y: number } | null> {
-  return inCardShadow(page, function(this: ShadowRoot, query: string) {
-    const element = this.querySelector<HTMLElement>(query);
-    if (!element) return null;
-    const box = element.getBoundingClientRect();
-    return {
-      text: element instanceof HTMLTextAreaElement ? element.value : element.innerText,
-      x: box.left + box.width / 2, y: box.top + box.height / 2
-    };
-  }.toString(), [selector], hostSelector);
+export async function cardElement(
+  page: Page,
+  selector: string,
+  hostSelector = '[data-dsh-paper-reader]'
+): Promise<{ text: string; x: number; y: number } | null> {
+  return inCardShadow(
+    page,
+    function (this: ShadowRoot, query: string) {
+      const element = this.querySelector<HTMLElement>(query);
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return {
+        text: element instanceof HTMLTextAreaElement ? element.value : element.innerText,
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2
+      };
+    }.toString(),
+    [selector],
+    hostSelector
+  );
 }
 
 export async function clickCard(page: Page, selector: string, hostSelector = '[data-dsh-paper-reader]'): Promise<void> {
@@ -84,21 +99,44 @@ export async function openToolbar(source: Page, id: string) {
         if (msg.error) reject(new Error(msg.error.message));
         else resolve(msg.result);
       }
-      const timeout = setTimeout(() => { cdp.off('Target.receivedMessageFromTarget', receive); reject(new Error('Popup timed out during ' + method)); }, 3000);
+      const timeout = setTimeout(() => {
+        cdp.off('Target.receivedMessageFromTarget', receive);
+        reject(new Error('Popup timed out during ' + method));
+      }, 3000);
       cdp.on('Target.receivedMessageFromTarget', receive);
-      cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method, params }) }).catch(error => {
-        clearTimeout(timeout); cdp.off('Target.receivedMessageFromTarget', receive); reject(error);
-      });
+      cdp
+        .send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method, params }) })
+        .catch(error => {
+          clearTimeout(timeout);
+          cdp.off('Target.receivedMessageFromTarget', receive);
+          reject(error);
+        });
     });
   }
   async function evaluate<T, P>(operation: (input: P) => T, input: P): Promise<T> {
     const expression = '(' + operation.toString() + ')(' + JSON.stringify(input) + ')';
-    const result = await send<{ result: { value: T }; exceptionDetails?: unknown }>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    const result = await send<{ result: { value: T }; exceptionDetails?: unknown }>('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true
+    });
     assert.ok(!result.exceptionDetails, 'The extension popup could not be inspected');
     return result.result.value;
   }
-  await until(() => evaluate(() => Boolean(document.readyState === 'complete' && document.querySelector<HTMLInputElement>('#origin')?.value &&
-    document.querySelector<HTMLButtonElement>('#toggle') && !document.querySelector<HTMLButtonElement>('#toggle')!.disabled), null), 'The toolbar did not finish loading');
+  await until(
+    () =>
+      evaluate(
+        () =>
+          Boolean(
+            document.readyState === 'complete' &&
+            document.querySelector<HTMLInputElement>('#origin')?.value &&
+            document.querySelector<HTMLButtonElement>('#toggle') &&
+            !document.querySelector<HTMLButtonElement>('#toggle')!.disabled
+          ),
+        null
+      ),
+    'The toolbar did not finish loading'
+  );
   return {
     evaluate,
     async click(selector: string): Promise<void> {
@@ -106,14 +144,35 @@ export async function openToolbar(source: Page, id: string) {
         const rect = document.querySelector(selector)!.getBoundingClientRect();
         return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
       }, selector);
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...point });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
+      await send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        button: 'left',
+        buttons: 1,
+        clickCount: 1,
+        ...point
+      });
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        button: 'left',
+        buttons: 0,
+        clickCount: 1,
+        ...point
+      });
     },
     async screenshot(file: string): Promise<void> {
-      const clip = await evaluate(() => ({ x: 0, y: 0, width: document.body.offsetWidth, height: document.body.offsetHeight, scale: 1 }), null);
-      const result = await send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true });
+      const clip = await evaluate(
+        () => ({ x: 0, y: 0, width: document.body.offsetWidth, height: document.body.offsetHeight, scale: 1 }),
+        null
+      );
+      const result = await send<{ data: string }>('Page.captureScreenshot', {
+        format: 'png',
+        clip,
+        captureBeyondViewport: true
+      });
       await writeFile(file, Buffer.from(result.data, 'base64'));
     },
-    async detach(): Promise<void> { await cdp.detach(); }
+    async detach(): Promise<void> {
+      await cdp.detach();
+    }
   };
 }

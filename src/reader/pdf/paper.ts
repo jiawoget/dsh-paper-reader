@@ -22,13 +22,24 @@ export interface Sheet {
   resize(): void;
 }
 
-export function makeSheet(side: ReadingSide, page: number, window: Box, width: number, height: number, targetLanguage = DEFAULT_TARGET_LANGUAGE): Sheet {
+export function makeSheet(
+  side: ReadingSide,
+  page: number,
+  window: Box,
+  width: number,
+  height: number,
+  targetLanguage = DEFAULT_TARGET_LANGUAGE
+): Sheet {
   const outer = element('div', 'pdf-sheet');
   outer.dataset.pdfSide = side;
   outer.setAttribute('role', 'group');
-  outer.ariaLabel = side === 'source'
-    ? label('Original, page ' + page, '原文，第 ' + page + ' 页')
-    : label(targetLanguageLabel(targetLanguage, false) + ', page ' + page, targetLanguageLabel(targetLanguage, true) + '，第 ' + page + ' 页');
+  outer.ariaLabel =
+    side === 'source'
+      ? label('Original, page ' + page, '原文，第 ' + page + ' 页')
+      : label(
+          targetLanguageLabel(targetLanguage, false) + ', page ' + page,
+          targetLanguageLabel(targetLanguage, true) + '，第 ' + page + ' 页'
+        );
   const stage = element('div', 'pdf-stage');
   const scale = element('div', 'pdf-scale-plane');
   const plane = element('div', 'pdf-coordinate-plane');
@@ -38,10 +49,15 @@ export function makeSheet(side: ReadingSide, page: number, window: Box, width: n
   outer.append(stage);
   let ratio = 1;
   const syncAspect = () => {
-    stage.style.aspectRatio = side === 'translation' && outer.dataset.focus === 'passage' ? 'auto' : window.width + ' / ' + window.height;
+    stage.style.aspectRatio =
+      side === 'translation' && outer.dataset.focus === 'passage' ? 'auto' : window.width + ' / ' + window.height;
   };
-  return { outer, plane,
-    get scale() { return ratio; },
+  return {
+    outer,
+    plane,
+    get scale() {
+      return ratio;
+    },
     attach(host, zoom) {
       outer.style.width = zoom * 100 + '%';
       host.replaceChildren(outer);
@@ -64,7 +80,12 @@ export function makeSheet(side: ReadingSide, page: number, window: Box, width: n
   };
 }
 
-export function fitPageScale(paperScroll: HTMLElement | null, sheetOuter: HTMLElement, win: Box, currentFactor: number): number {
+export function fitPageScale(
+  paperScroll: HTMLElement | null,
+  sheetOuter: HTMLElement,
+  win: Box,
+  currentFactor: number
+): number {
   if (!paperScroll || currentFactor <= 0 || sheetOuter.dataset.focus === 'passage') return 1;
   const stage = sheetOuter.querySelector<HTMLElement>('.pdf-stage') ?? sheetOuter;
   const rect = stage.getBoundingClientRect();
@@ -72,7 +93,8 @@ export function fitPageScale(paperScroll: HTMLElement | null, sheetOuter: HTMLEl
   const cs = getComputedStyle(paperScroll);
   const availH = paperScroll.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   if (availH <= 0) return 1;
-  const baseHeight = rect.height > 0 ? rect.height / currentFactor : (rect.width / currentFactor) * (win.height / win.width);
+  const baseHeight =
+    rect.height > 0 ? rect.height / currentFactor : (rect.width / currentFactor) * (win.height / win.width);
   if (baseHeight <= 0) return 1;
   return Math.max(0.35, Math.min(1, availH / baseHeight));
 }
@@ -82,8 +104,9 @@ export function newAnchor(passage: Passage, figure = false): HTMLElement {
   const node = figure ? element('button', 'pdf-figure') : element('div', 'pdf-anchor');
   node.dataset.blockId = passage.id;
   const displayLabel = figure
-    ? passage.label.replace(/^Figure\s+(\d+)$/u, (_, n: string) => label('Figure ' + n, '图 ' + n))
-      .replace(/^Table\s+(\d+)$/u, (_, n: string) => label('Table ' + n, '表 ' + n))
+    ? passage.label
+        .replace(/^Figure\s+(\d+)$/u, (_, n: string) => label('Figure ' + n, '图 ' + n))
+        .replace(/^Table\s+(\d+)$/u, (_, n: string) => label('Table ' + n, '表 ' + n))
     : passage.label;
   node.ariaLabel = displayLabel;
   if (node instanceof HTMLButtonElement) {
@@ -121,7 +144,8 @@ export function fitText(node: HTMLElement, passage: Passage, sheetScale = 1, min
     floor = Math.max(floor, base + (scaledFloor - base) * weight);
     maximum = Math.max(maximum, floor);
   }
-  let lower = floor, upper = maximum;
+  let lower = floor,
+    upper = maximum;
   node.style.fontSize = maximum + 'px';
   const fits = () => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth;
   if (fits()) return;
@@ -137,25 +161,42 @@ export function fitText(node: HTMLElement, passage: Passage, sheetScale = 1, min
 
 export function cropFigure(canvas: HTMLCanvasElement, rect: Box, pageWidth: number, pageHeight: number): string | null {
   const target = document.createElement('canvas');
-  target.width = Math.max(1, Math.min(800, Math.round(rect.width * canvas.width / pageWidth)));
-  target.height = Math.max(1, Math.round(target.width * rect.height / rect.width));
+  target.width = Math.max(1, Math.min(800, Math.round((rect.width * canvas.width) / pageWidth)));
+  target.height = Math.max(1, Math.round((target.width * rect.height) / rect.width));
   const ctx = target.getContext('2d');
   if (!ctx) return null;
-  ctx.drawImage(canvas, rect.x * canvas.width / pageWidth, rect.y * canvas.height / pageHeight,
-    rect.width * canvas.width / pageWidth, rect.height * canvas.height / pageHeight, 0, 0, target.width, target.height);
+  ctx.drawImage(
+    canvas,
+    (rect.x * canvas.width) / pageWidth,
+    (rect.y * canvas.height) / pageHeight,
+    (rect.width * canvas.width) / pageWidth,
+    (rect.height * canvas.height) / pageHeight,
+    0,
+    0,
+    target.width,
+    target.height
+  );
   return target.toDataURL('image/png');
 }
 
 /** Keep original paper ink everywhere except the regions reserved for translated passages. */
-export function paintArtwork(canvas: HTMLCanvasElement, image: HTMLCanvasElement, areas: Box[],
-  pageWidth: number, pageHeight: number): void {
+export function paintArtwork(
+  canvas: HTMLCanvasElement,
+  image: HTMLCanvasElement,
+  areas: Box[],
+  pageWidth: number,
+  pageHeight: number
+): void {
   const context = canvas.getContext('2d', { alpha: false });
-  if (!context) throw new Error(label('The browser could not display the translated page.', '浏览器无法显示译文页面。'));
+  if (!context)
+    throw new Error(label('The browser could not display the translated page.', '浏览器无法显示译文页面。'));
   context.drawImage(image, 0, 0);
-  const sx = canvas.width / pageWidth, sy = canvas.height / pageHeight;
+  const sx = canvas.width / pageWidth,
+    sy = canvas.height / pageHeight;
   context.fillStyle = '#fff';
   for (const r of areas) {
-    const x = Math.floor(r.x * sx), y = Math.floor(r.y * sy);
+    const x = Math.floor(r.x * sx),
+      y = Math.floor(r.y * sy);
     context.fillRect(x, y, Math.ceil((r.x + r.width) * sx) - x, Math.ceil((r.y + r.height) * sy) - y);
   }
 }

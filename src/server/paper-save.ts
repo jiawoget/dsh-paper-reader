@@ -1,23 +1,46 @@
 import { parseAcademicInput } from '../shared/academic-intake.js';
 import { extractArxivId } from '../shared/citation-export.js';
-import type { ArxivFormat, DocMetadata, DocumentInfo, GraphPaper, SaveGraphPaperResult, SavePaperMode } from '../shared/types.js';
+import type {
+  ArxivFormat,
+  DocMetadata,
+  DocumentInfo,
+  GraphPaper,
+  SaveGraphPaperResult,
+  SavePaperMode
+} from '../shared/types.js';
 import { articleUrl, type WebArticle } from '../shared/web-article.js';
 import { abstractDocId } from './abstract-library.js';
 import { attachLibraryMatch, cleanDoi, oaUrl } from './academic-graph.js';
-import { isArxivHtmlUnavailable, isPdfBytes, mergeMeta, parseCrossref, safeHtmlMeta, type ResourceReader } from './academic-intake.js';
+import {
+  isArxivHtmlUnavailable,
+  isPdfBytes,
+  mergeMeta,
+  parseCrossref,
+  safeHtmlMeta,
+  type ResourceReader
+} from './academic-intake.js';
 import type { Library } from './library.js';
 import type { ReaderStore } from './reader-store.js';
 import { replaceDocPages } from './research-store.js';
 import { isObject, ServiceError, single, type PrivateSettings } from './service-types.js';
 import { parseWebArticle } from './web-article.js';
 
-interface SaveGraphPaperInput { paper: GraphPaper; mode?: SavePaperMode; arxivFormat?: ArxivFormat; topicTag?: string }
+interface SaveGraphPaperInput {
+  paper: GraphPaper;
+  mode?: SavePaperMode;
+  arxivFormat?: ArxivFormat;
+  topicTag?: string;
+}
 interface SaveGraphPaperDeps {
-  library: Library; store: ReaderStore; readResource: ResourceReader;
-  indexDoc: (doc: DocumentInfo, force?: boolean) => Promise<number>; settings?: Partial<PrivateSettings>;
+  library: Library;
+  store: ReaderStore;
+  readResource: ResourceReader;
+  indexDoc: (doc: DocumentInfo, force?: boolean) => Promise<number>;
+  settings?: Partial<PrivateSettings>;
 }
 
-const PAYWALL_RE = /\b(?:purchase\s+pdf|buy\s+article|subscribe\s+to\s+read|institutional\s+login|access\s+through\s+your\s+institution|get\s+access|rent\s+this\s+article|sign\s+in\s+to\s+view\s+full\s+text|paywall)\b/i;
+const PAYWALL_RE =
+  /\b(?:purchase\s+pdf|buy\s+article|subscribe\s+to\s+read|institutional\s+login|access\s+through\s+your\s+institution|get\s+access|rent\s+this\s+article|sign\s+in\s+to\s+view\s+full\s+text|paywall)\b/i;
 const isSubstantialOaHtml = (parsed: WebArticle): boolean => {
   const text = parsed.paragraphs.join(' ');
   return parsed.paragraphs.length >= 12 && text.length >= 4000 && !PAYWALL_RE.test(text.slice(0, 3000));
@@ -27,7 +50,9 @@ function parseOpenAlexOaPdf(bytes: Buffer): string | undefined {
     const body: unknown = JSON.parse(bytes.toString('utf8'));
     const best = isObject(body) && isObject(body.best_oa_location) ? body.best_oa_location : undefined;
     return best && typeof best.pdf_url === 'string' ? articleUrl(best.pdf_url)?.href : undefined;
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }
 function arxivVersionSuffix(paper: GraphPaper): string {
   for (const raw of [paper.arxivId, paper.url, paper.oaPdfUrl]) {
@@ -38,21 +63,48 @@ function arxivVersionSuffix(paper: GraphPaper): string {
   return '';
 }
 
-export async function saveGraphPaper(input: SaveGraphPaperInput, deps: SaveGraphPaperDeps): Promise<SaveGraphPaperResult> {
-  const { paper } = input, mode: SavePaperMode = input.mode ?? 'auto';
-  const title = single(paper.title, 'paper title', 250, true), topicTag = input.topicTag ? single(input.topicTag, 'topic tag', 40) : '', doi = cleanDoi(paper.doi);
+export async function saveGraphPaper(
+  input: SaveGraphPaperInput,
+  deps: SaveGraphPaperDeps
+): Promise<SaveGraphPaperResult> {
+  const { paper } = input,
+    mode: SavePaperMode = input.mode ?? 'auto';
+  const title = single(paper.title, 'paper title', 250, true),
+    topicTag = input.topicTag ? single(input.topicTag, 'topic tag', 40) : '',
+    doi = cleanDoi(paper.doi);
   const authorList = paper.authors.map(a => a.trim()).filter(Boolean);
-  const meta: DocMetadata = { paperTitle: title, authors: authorList.join('; ') || undefined, ...(authorList.length ? { authorList } : {}), venue: paper.venue, year: paper.year ? String(paper.year) : undefined, doi, abstract: paper.abstract };
+  const meta: DocMetadata = {
+    paperTitle: title,
+    authors: authorList.join('; ') || undefined,
+    ...(authorList.length ? { authorList } : {}),
+    venue: paper.venue,
+    year: paper.year ? String(paper.year) : undefined,
+    doi,
+    abstract: paper.abstract
+  };
   const applyTag = (doc: DocumentInfo): DocumentInfo => {
     const prev = deps.store.listDocMeta(doc.id).get(doc.id);
-    return !topicTag ? (prev ? { ...doc, meta: prev } : doc) : { ...doc, meta: deps.store.updateDocTriage({ docId: doc.id, tags: [...new Set([...(prev?.tags ?? []), topicTag])].slice(0, 50) }) };
+    return !topicTag
+      ? prev
+        ? { ...doc, meta: prev }
+        : doc
+      : {
+          ...doc,
+          meta: deps.store.updateDocTriage({
+            docId: doc.id,
+            tags: [...new Set([...(prev?.tags ?? []), topicTag])].slice(0, 50)
+          })
+        };
   };
   const savePdfBytes = async (bytes: Buffer, sourceUrl: string): Promise<SaveGraphPaperResult> => {
-    const docs = await deps.library.list(), absId = abstractDocId({ title, url: paper.url, ...meta }), matchedId = attachLibraryMatch(paper, docs).docId;
+    const docs = await deps.library.list(),
+      absId = abstractDocId({ title, url: paper.url, ...meta }),
+      matchedId = attachLibraryMatch(paper, docs).docId;
     const existing = docs.find(d => d.id === absId) ?? (matchedId ? docs.find(d => d.id === matchedId) : undefined);
     if (existing?.kind === 'abstract') {
       const { doc, pages } = await deps.library.attachPdf(existing.id, bytes);
-      if (pages.length && deps.library.hasSync(doc.id)) deps.store.withDb(true, db => replaceDocPages(db, doc.id, pages));
+      if (pages.length && deps.library.hasSync(doc.id))
+        deps.store.withDb(true, db => replaceDocPages(db, doc.id, pages));
       return { doc: applyTag(doc), upgraded: true, mode: 'oa-pdf' };
     }
     const doc = await deps.library.importPdf(title, bytes, sourceUrl, meta);
@@ -61,14 +113,22 @@ export async function saveGraphPaper(input: SaveGraphPaperInput, deps: SaveGraph
   };
   const saveWebArticle = async (parsed: WebArticle, extraMeta: DocMetadata): Promise<SaveGraphPaperResult> => {
     const merged = mergeMeta(meta, extraMeta, doi);
-    const opened = await deps.library.importWebDocument({ ...parsed, ...merged, title: merged.paperTitle || parsed.title });
+    const opened = await deps.library.importWebDocument({
+      ...parsed,
+      ...merged,
+      title: merged.paperTitle || parsed.title
+    });
     await deps.indexDoc(opened.doc, true).catch(() => 0);
     return { doc: applyTag(opened.doc), upgraded: false, mode: 'oa-html' };
   };
   const saveAbstract = async (fallback: boolean): Promise<SaveGraphPaperResult> => {
     const doc = await deps.library.createAbstract({ title, url: paper.url, ...meta });
     await deps.indexDoc(doc, doc.kind === 'abstract').catch(() => 0);
-    return { doc: applyTag(doc), mode: 'abstract', ...(fallback ? { fallback: 'abstract_only' as const, attachPdfSuggested: true } : {}) };
+    return {
+      doc: applyTag(doc),
+      mode: 'abstract',
+      ...(fallback ? { fallback: 'abstract_only' as const, attachPdfSuggested: true } : {})
+    };
   };
 
   if (mode === 'abstract') return saveAbstract(false);
@@ -80,7 +140,8 @@ export async function saveGraphPaper(input: SaveGraphPaperInput, deps: SaveGraph
     return savePdfBytes(res.bytes, paper.url ?? pdfUrl);
   }
 
-  const readFast: ResourceReader = (url, kind, opts) => deps.readResource(url, kind, { ...opts, signal: opts?.signal ?? AbortSignal.timeout(15_000) });
+  const readFast: ResourceReader = (url, kind, opts) =>
+    deps.readResource(url, kind, { ...opts, signal: opts?.signal ?? AbortSignal.timeout(15_000) });
   const triedUrls = new Set<string>();
   const tryPdfUrl = async (candidate: string | undefined, sourceUrl: string): Promise<SaveGraphPaperResult | null> => {
     const clean = candidate ? articleUrl(candidate)?.href : undefined;
@@ -91,7 +152,9 @@ export async function saveGraphPaper(input: SaveGraphPaperInput, deps: SaveGraph
   };
   const tryArxiv = async (versionedId: string): Promise<SaveGraphPaperResult | null> => {
     const fmt: ArxivFormat = input.arxivFormat ?? deps.settings?.arxivFormat ?? 'html';
-    const htmlUrl = 'https://arxiv.org/html/' + versionedId, pdfUrl = 'https://arxiv.org/pdf/' + versionedId + '.pdf', absUrl = 'https://arxiv.org/abs/' + versionedId;
+    const htmlUrl = 'https://arxiv.org/html/' + versionedId,
+      pdfUrl = 'https://arxiv.org/pdf/' + versionedId + '.pdf',
+      absUrl = 'https://arxiv.org/abs/' + versionedId;
     const sourceUrl = paper.url && extractArxivId(paper.url) ? paper.url : absUrl;
     if (fmt === 'html') {
       const htmlRes = await readFast(htmlUrl, 'document').catch(() => null);
@@ -121,7 +184,14 @@ export async function saveGraphPaper(input: SaveGraphPaperInput, deps: SaveGraph
     const [landRes, crRes, oaRes] = await Promise.allSettled([
       readFast(doiUrl, 'document'),
       readFast('https://api.crossref.org/works/' + encodeURIComponent(doi), 'json'),
-      readFast(oaUrl('/works/https://doi.org/' + encodeURIComponent(doi.toLowerCase()), { select: 'best_oa_location' }, deps.settings), 'json')
+      readFast(
+        oaUrl(
+          '/works/https://doi.org/' + encodeURIComponent(doi.toLowerCase()),
+          { select: 'best_oa_location' },
+          deps.settings
+        ),
+        'json'
+      )
     ]);
     const cr = crRes.status === 'fulfilled' ? parseCrossref(crRes.value.bytes) : { meta: {} };
     const oaPdf = oaRes.status === 'fulfilled' ? parseOpenAlexOaPdf(oaRes.value.bytes) : undefined;
@@ -130,12 +200,19 @@ export async function saveGraphPaper(input: SaveGraphPaperInput, deps: SaveGraph
       const land = landRes.value;
       if (isPdfBytes(land.bytes)) return savePdfBytes(land.bytes, land.url.href);
       const redirected = parseAcademicInput(land.url.href);
-      if (redirected?.kind === 'arxiv') { const saved = await tryArxiv(redirected.versionedId); if (saved) return saved; }
+      if (redirected?.kind === 'arxiv') {
+        const saved = await tryArxiv(redirected.versionedId);
+        if (saved) return saved;
+      }
       landInfo = safeHtmlMeta(parseWebArticle, land);
     }
     const sourceUrl = paper.url ?? doiUrl;
-    for (const candidate of [landInfo?.pdfUrl, oaPdf, cr.pdfUrl]) { const saved = await tryPdfUrl(candidate, sourceUrl); if (saved) return saved; }
-    if (landInfo?.parsed && isSubstantialOaHtml(landInfo.parsed)) return saveWebArticle(landInfo.parsed, mergeMeta(landInfo.meta, cr.meta, doi));
+    for (const candidate of [landInfo?.pdfUrl, oaPdf, cr.pdfUrl]) {
+      const saved = await tryPdfUrl(candidate, sourceUrl);
+      if (saved) return saved;
+    }
+    if (landInfo?.parsed && isSubstantialOaHtml(landInfo.parsed))
+      return saveWebArticle(landInfo.parsed, mergeMeta(landInfo.meta, cr.meta, doi));
   }
   return saveAbstract(true);
 }

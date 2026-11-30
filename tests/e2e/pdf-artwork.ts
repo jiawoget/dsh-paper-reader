@@ -13,12 +13,25 @@ const docId = 'pdf-' + createHash('sha256').update(bytes).digest('hex');
 type Reader = FrameLocator | Page;
 type Patch = [name: string, x: number, y: number, width: number, height: number];
 const regions: Record<number, Patch[]> = {
-  2: [['upper weight layer', 136, 94, 38, 9], ['lower weight layer', 136, 119, 38, 9],
-    ['upper relu', 159, 106, 16, 8], ['lower relu', 159, 146, 16, 9], ['identity', 205, 122, 28, 10],
-    ['F(x)', 98, 106, 21, 10], ['F(x) + x', 106, 139, 40, 10]],
-  3: [['Equation (1)', 122, 624, 165, 16], ['Equation (2)', 375, 262, 171, 17]],
-  5: [['conv2 x', 131, 101, 24, 10], ['Table 1 including headers and grid', 124, 70, 347, 152],
-    ['Table 2 including scores', 100, 443, 142, 39], ['Figure 4 including its axes', 87, 255, 417, 134]]
+  2: [
+    ['upper weight layer', 136, 94, 38, 9],
+    ['lower weight layer', 136, 119, 38, 9],
+    ['upper relu', 159, 106, 16, 8],
+    ['lower relu', 159, 146, 16, 9],
+    ['identity', 205, 122, 28, 10],
+    ['F(x)', 98, 106, 21, 10],
+    ['F(x) + x', 106, 139, 40, 10]
+  ],
+  3: [
+    ['Equation (1)', 122, 624, 165, 16],
+    ['Equation (2)', 375, 262, 171, 17]
+  ],
+  5: [
+    ['conv2 x', 131, 101, 24, 10],
+    ['Table 1 including headers and grid', 124, 70, 347, 152],
+    ['Table 2 including scores', 100, 443, 142, 39],
+    ['Figure 4 including its axes', 87, 255, 417, 134]
+  ]
 };
 
 async function checkArtwork(reader: Reader, number: number): Promise<void> {
@@ -28,19 +41,34 @@ async function checkArtwork(reader: Reader, number: number): Promise<void> {
     const overlay = [...pages.querySelectorAll<HTMLElement>('.pdf-translated-text:not([hidden])')];
     const plane = target.parentElement!.getBoundingClientRect();
     return patches.map(([name, x, y, width, height]) => {
-      const [a, b] = [source, target].map(canvas => canvas.getContext('2d')!.getImageData(
-        Math.round(x * canvas.width / 612), Math.round(y * canvas.height / 792),
-        Math.round(width * canvas.width / 612), Math.round(height * canvas.height / 792)).data);
-      let ink = 0, changed = 0;
+      const [a, b] = [source, target].map(
+        canvas =>
+          canvas
+            .getContext('2d')!
+            .getImageData(
+              Math.round((x * canvas.width) / 612),
+              Math.round((y * canvas.height) / 792),
+              Math.round((width * canvas.width) / 612),
+              Math.round((height * canvas.height) / 792)
+            ).data
+      );
+      let ink = 0,
+        changed = 0;
       for (let i = 0; i < a.length; i += 4) {
         if (a[i] < 180) ink++;
         if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) changed++;
       }
-      const overlaps = overlay.filter(el => {
-        const r = el.getBoundingClientRect();
-        return r.left < plane.left + (x + width) * plane.width / 612 && r.right > plane.left + x * plane.width / 612 &&
-          r.top < plane.top + (y + height) * plane.height / 792 && r.bottom > plane.top + y * plane.height / 792;
-      }).map(el => el.dataset.blockId);
+      const overlaps = overlay
+        .filter(el => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.left < plane.left + ((x + width) * plane.width) / 612 &&
+            r.right > plane.left + (x * plane.width) / 612 &&
+            r.top < plane.top + ((y + height) * plane.height) / 792 &&
+            r.bottom > plane.top + (y * plane.height) / 792
+          );
+        })
+        .map(el => el.dataset.blockId);
       return { name, ink, changed, overlaps };
     });
   }, regions[number]);
@@ -73,11 +101,18 @@ async function translated(reader: Reader, number: number): Promise<string> {
 await withHost(async host => {
   const browser = await chromium.launch({ executablePath: host.executable, headless: true });
   try {
-    const context = await browser.newContext({ viewport: { width: 1840, height: 1040 }, deviceScaleFactor: 1.5, locale: 'en-US' });
+    const context = await browser.newContext({
+      viewport: { width: 1840, height: 1040 },
+      deviceScaleFactor: 1.5,
+      locale: 'en-US'
+    });
     const page = await context.newPage();
     const reader = await openReader(page, host.authenticatedUrl);
     await reader.getByRole('button', { name: 'Open library' }).click();
-    const [picker] = await Promise.all([page.waitForEvent('filechooser'), reader.getByRole('button', { name: 'Open file' }).click()]);
+    const [picker] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      reader.getByRole('button', { name: 'Open file' }).click()
+    ]);
     await picker.setFiles(filename);
     await ready(reader, 1);
     assert.equal(await reader.locator('#reader').getAttribute('data-reading-mode'), 'source');
@@ -90,7 +125,10 @@ await withHost(async host => {
     await mkdir(cache, { recursive: true });
     const obsolete = '\u65e7\u7248\u5217\u8868\u7ffb\u8bd1';
     await writeFile(path.join(cache, '3.json'), JSON.stringify({ 'p3-b11': obsolete, 'p3-b17': obsolete }));
-    await writeFile(path.join(cache, '5.json'), JSON.stringify({ 'p5-b1': obsolete, 'p5-b2': obsolete, 'p5-b3': obsolete, 'p5-b6': obsolete, 'p5-b7': obsolete }));
+    await writeFile(
+      path.join(cache, '5.json'),
+      JSON.stringify({ 'p5-b1': obsolete, 'p5-b2': obsolete, 'p5-b3': obsolete, 'p5-b6': obsolete, 'p5-b7': obsolete })
+    );
 
     const standalone = await context.newPage();
     const requests: number[] = [];
@@ -144,7 +182,12 @@ await withHost(async host => {
     assert.ok(workspace);
     const destination = path.join(host.artifacts, 'reviews', 'reader-workflow');
     await mkdir(destination, { recursive: true });
-    await standalone.screenshot({ path: path.join(destination, 'figure-labels.png'), animations: 'disabled',
-      clip: { ...workspace, height: Math.min(workspace.height, 560) } });
-  } finally { await browser.close(); }
+    await standalone.screenshot({
+      path: path.join(destination, 'figure-labels.png'),
+      animations: 'disabled',
+      clip: { ...workspace, height: Math.min(workspace.height, 560) }
+    });
+  } finally {
+    await browser.close();
+  }
 });

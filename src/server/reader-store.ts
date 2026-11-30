@@ -14,8 +14,19 @@ import type { ChatExchange, DocumentInfo } from '../shared/types.js';
 import { readSelectionRange, readTranslatedLocator } from '../shared/source-link.js';
 import { readRegionImage } from './region-image.js';
 import {
-  address, initialSettings, isObject, mergeSettings, pageNumber, ServiceError, single, stringValue,
-  type Entries, type Entry, type EntryKind, type Input, type PrivateSettings
+  address,
+  initialSettings,
+  isObject,
+  mergeSettings,
+  pageNumber,
+  ServiceError,
+  single,
+  stringValue,
+  type Entries,
+  type Entry,
+  type EntryKind,
+  type Input,
+  type PrivateSettings
 } from './service-types.js';
 
 type Row = Record<string, SQLOutputValue>;
@@ -57,10 +68,19 @@ function articleCaptureScope(input: Input): { docId: string; page: number } {
 }
 function decodeEntry(row: Row): Entry {
   return {
-    id: readColumn(row, 'id'), docId: readColumn(row, 'docId'), title: readColumn(row, 'title'), page: pageNumber(row.page),
-    anchor: readColumn(row, 'anchor'), sourceUrl: readColumn(row, 'sourceUrl'), text: readColumn(row, 'text'),
-    label: readColumn(row, 'label'), quote: readColumn(row, 'quote'), meaning: readColumn(row, 'meaning'), context: readColumn(row, 'context'),
-    createdAt: readColumn(row, 'createdAt'), updatedAt: readColumn(row, 'updatedAt')
+    id: readColumn(row, 'id'),
+    docId: readColumn(row, 'docId'),
+    title: readColumn(row, 'title'),
+    page: pageNumber(row.page),
+    anchor: readColumn(row, 'anchor'),
+    sourceUrl: readColumn(row, 'sourceUrl'),
+    text: readColumn(row, 'text'),
+    label: readColumn(row, 'label'),
+    quote: readColumn(row, 'quote'),
+    meaning: readColumn(row, 'meaning'),
+    context: readColumn(row, 'context'),
+    createdAt: readColumn(row, 'createdAt'),
+    updatedAt: readColumn(row, 'updatedAt')
   };
 }
 function settingsFor(db: DatabaseSync): PrivateSettings {
@@ -80,11 +100,17 @@ function collect(rows: Iterable<Row>): Entries {
   return result;
 }
 function identityFor(kind: EntryKind, entry: Entry): string {
-  const content = kind === 'note' ? [entry.text, entry.quote, entry.label]
-    : kind === 'word' ? [entry.text.toLowerCase().replace(/\s+/g, ' ')] : [entry.text, entry.meaning];
+  const content =
+    kind === 'note'
+      ? [entry.text, entry.quote, entry.label]
+      : kind === 'word'
+        ? [entry.text.toLowerCase().replace(/\s+/g, ' ')]
+        : [entry.text, entry.meaning];
   const position = [entry.docId || entry.sourceUrl, entry.page, entry.anchor];
   if (kind === 'note' && entry.context) content.push(entry.context);
-  return createHash('sha256').update(JSON.stringify([...position, ...content])).digest('hex');
+  return createHash('sha256')
+    .update(JSON.stringify([...position, ...content]))
+    .digest('hex');
 }
 function entryFor(kind: EntryKind, input: Input, prior?: Entry, allowEmpty = false): Entry {
   const next = { ...prior, ...input };
@@ -105,15 +131,33 @@ function entryFor(kind: EntryKind, input: Input, prior?: Entry, allowEmpty = fal
     }
   }
   return {
-    id: prior?.id ?? randomUUID(), docId, title: stringValue(next.title, 'document title', 2048), page, anchor, sourceUrl,
-    text: stringValue(next.text, 'record text', 100_000, !allowEmpty, kind === 'note'), label: stringValue(next.label, 'label', 512),
-    quote: stringValue(next.quote, 'quotation', 100_000, false, true), context: stringValue(next.context, 'context', 120_000, false, true),
-    meaning: stringValue(next.meaning, 'definition', 100_000, false, true), createdAt: prior?.createdAt ?? now, updatedAt: now
+    id: prior?.id ?? randomUUID(),
+    docId,
+    title: stringValue(next.title, 'document title', 2048),
+    page,
+    anchor,
+    sourceUrl,
+    text: stringValue(next.text, 'record text', 100_000, !allowEmpty, kind === 'note'),
+    label: stringValue(next.label, 'label', 512),
+    quote: stringValue(next.quote, 'quotation', 100_000, false, true),
+    context: stringValue(next.context, 'context', 120_000, false, true),
+    meaning: stringValue(next.meaning, 'definition', 100_000, false, true),
+    createdAt: prior?.createdAt ?? now,
+    updatedAt: now
   };
 }
 
-interface ZoteroSource { link: string; original: string }
-interface NotebookInput { settings: PrivateSettings; entries: Entries; annotations: PaperAnnotation[]; filename: string | undefined; zotero?: ZoteroSource }
+interface ZoteroSource {
+  link: string;
+  original: string;
+}
+interface NotebookInput {
+  settings: PrivateSettings;
+  entries: Entries;
+  annotations: PaperAnnotation[];
+  filename: string | undefined;
+  zotero?: ZoteroSource;
+}
 export interface NotebookChapter {
   id: string;
   title: string;
@@ -121,11 +165,21 @@ export interface NotebookChapter {
   firstPage: number;
   sections: ReadonlyMap<number, { title: string; url: string }>;
 }
-export interface StoredNotebook { docId: string; chapter?: NotebookChapter; title: string; sourceUrl: string; markdown: string }
-interface VaultBinding { filename: string; baseline: string }
+export interface StoredNotebook {
+  docId: string;
+  chapter?: NotebookChapter;
+  title: string;
+  sourceUrl: string;
+  markdown: string;
+}
+interface VaultBinding {
+  filename: string;
+  baseline: string;
+}
 
 // Document IDs cannot contain control characters. Existing single-document keys stay valid.
-export const notebookKey = (docId: string, chapter?: NotebookChapter) => chapter ? docId + '\u001f' + chapter.id : docId;
+export const notebookKey = (docId: string, chapter?: NotebookChapter) =>
+  chapter ? docId + '\u001f' + chapter.id : docId;
 
 function checkVersion(input: Input, previous?: Entry): void {
   if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== previous?.updatedAt) {
@@ -174,21 +228,33 @@ function storeEntry(db: DatabaseSync, kind: EntryKind, input: Input, importedId?
       return { translated: Boolean(target), offset: readSelectionRange(url)?.start ?? target?.offset };
     };
     const position = location(value.sourceUrl);
-    const candidates = db.prepare("SELECT sourceUrl FROM entries WHERE kind='note' AND docId=? AND page=? AND anchor=? AND quote=? AND (context=? OR context='')")
+    const candidates = db
+      .prepare(
+        "SELECT sourceUrl FROM entries WHERE kind='note' AND docId=? AND page=? AND anchor=? AND quote=? AND (context=? OR context='')"
+      )
       .all(value.docId, value.page, value.anchor, value.quote, value.context);
     const existing = candidates.some(row => {
       const previous = location(readColumn(row, 'sourceUrl'));
-      return position?.offset === undefined || previous?.offset === undefined ||
-        (previous.translated === position.translated && previous.offset === position.offset);
+      return (
+        position?.offset === undefined ||
+        previous?.offset === undefined ||
+        (previous.translated === position.translated && previous.offset === position.offset)
+      );
     });
-    if (existing) throw new ServiceError(409, 'Another editor saved a note for this selection. Reopen it to review the latest text.');
+    if (existing)
+      throw new ServiceError(
+        409,
+        'Another editor saved a note for this selection. Reopen it to review the latest text.'
+      );
   }
-  const separateNote = kind === 'note' && (input.insert === true || importedId || previousIdentity.startsWith('notebook/'));
+  const separateNote =
+    kind === 'note' && (input.insert === true || importedId || previousIdentity.startsWith('notebook/'));
   const identity = separateNote ? 'notebook/' + value.id : identityFor(kind, value);
   const duplicate = db.prepare('SELECT * FROM entries WHERE kind=? AND identity=?').get(kind, identity);
   if (duplicate) {
     const existing = decodeEntry(duplicate);
-    if (prior && prior.id !== existing.id) throw new ServiceError(409, 'A record already contains that passage and text.');
+    if (prior && prior.id !== existing.id)
+      throw new ServiceError(409, 'A record already contains that passage and text.');
     if (!prior) {
       value.id = existing.id;
       value.createdAt = existing.createdAt;
@@ -205,24 +271,35 @@ function storeEntry(db: DatabaseSync, kind: EntryKind, input: Input, importedId?
 
 export class NotebookRecords {
   constructor(private readonly db: DatabaseSync) {}
-  get vault(): string { return settingsFor(this.db).vaultPath; }
+  get vault(): string {
+    return settingsFor(this.db).vaultPath;
+  }
   zoteroSource(docId: string): ZoteroSource | undefined {
     const settings = settingsFor(this.db);
-    const namespace = settings.zoteroMode === 'desktop' || !settings.zoteroLibraryId ? 'desktop/%/users/0' :
-      '/' + (settings.zoteroLibraryType === 'group' ? 'groups' : 'users') + '/' + settings.zoteroLibraryId;
-    const rows = this.db.prepare(`SELECT c.library,c.itemKey,COALESCE(s.original,'') AS original,COALESCE(s.webUrl,'') AS webUrl FROM citations c
-      LEFT JOIN zotero_sources s ON c.library=s.library AND c.itemKey=s.itemKey WHERE c.identity=? AND c.library LIKE ?`).all('document/' + docId, namespace);
+    const namespace =
+      settings.zoteroMode === 'desktop' || !settings.zoteroLibraryId
+        ? 'desktop/%/users/0'
+        : '/' + (settings.zoteroLibraryType === 'group' ? 'groups' : 'users') + '/' + settings.zoteroLibraryId;
+    const rows = this.db
+      .prepare(
+        `SELECT c.library,c.itemKey,COALESCE(s.original,'') AS original,COALESCE(s.webUrl,'') AS webUrl FROM citations c
+      LEFT JOIN zotero_sources s ON c.library=s.library AND c.itemKey=s.itemKey WHERE c.identity=? AND c.library LIKE ?`
+      )
+      .all('document/' + docId, namespace);
     if (rows.length !== 1) return;
     const { library, itemKey } = rows[0];
     if (typeof library !== 'string' || typeof itemKey !== 'string' || !/^[A-Z0-9]{8}$/.test(itemKey)) return;
-    const link = library.startsWith('desktop/') ? 'zotero://select/library/items/' + itemKey :
-      readColumn(rows[0], 'webUrl') || 'https://www.zotero.org' + library + '/items/' + itemKey;
+    const link = library.startsWith('desktop/')
+      ? 'zotero://select/library/items/' + itemKey
+      : readColumn(rows[0], 'webUrl') || 'https://www.zotero.org' + library + '/items/' + itemKey;
     return { link, original: readColumn(rows[0], 'original') };
   }
   importChanges(run: () => void): void {
     this.db.exec('SAVEPOINT native_notes');
-    try { run(); this.db.exec('RELEASE native_notes'); }
-    catch (error) {
+    try {
+      run();
+      this.db.exec('RELEASE native_notes');
+    } catch (error) {
       this.db.exec('ROLLBACK TO native_notes');
       this.db.exec('RELEASE native_notes');
       throw error;
@@ -236,11 +313,17 @@ export class NotebookRecords {
     const pages = chapter ? [...chapter.sections.keys()] : [];
     const scope = chapter ? ' AND page IN (' + pages.map(() => '?').join(',') + ')' : '';
     const order = kind === 'note' ? 'updatedAt DESC,rowid DESC' : 'page,createdAt,rowid';
-    return this.db.prepare('SELECT * FROM entries WHERE kind=? AND docId=?' + scope + ' ORDER BY ' + order)
-      .all(kind, docId, ...pages).map(decodeEntry);
+    return this.db
+      .prepare('SELECT * FROM entries WHERE kind=? AND docId=?' + scope + ' ORDER BY ' + order)
+      .all(kind, docId, ...pages)
+      .map(decodeEntry);
   }
-  annotations(docId: string, chapter?: NotebookChapter): PaperAnnotation[] { return listAnnotations(this.db, { docId }).filter(item => !chapter || chapter.sections.has(item.page)); }
-  save(input: Input, importedId?: string, allowEmpty = false): Entry { return storeEntry(this.db, 'note', input, importedId, allowEmpty); }
+  annotations(docId: string, chapter?: NotebookChapter): PaperAnnotation[] {
+    return listAnnotations(this.db, { docId }).filter(item => !chapter || chapter.sections.has(item.page));
+  }
+  save(input: Input, importedId?: string, allowEmpty = false): Entry {
+    return storeEntry(this.db, 'note', input, importedId, allowEmpty);
+  }
   remove(input: Input): { id: string; deleted: boolean } {
     const id = single(input.id, 'note ID', 128, true);
     const previous = this.note(id);
@@ -249,22 +332,38 @@ export class NotebookRecords {
   }
   document(docId: string, chapter?: NotebookChapter): StoredNotebook | undefined {
     const row = this.db.prepare('SELECT * FROM notebook_documents WHERE docId=?').get(notebookKey(docId, chapter));
-    return row && { docId, chapter, title: readColumn(row, 'title'), sourceUrl: readColumn(row, 'sourceUrl'), markdown: readColumn(row, 'markdown') };
+    return (
+      row && {
+        docId,
+        chapter,
+        title: readColumn(row, 'title'),
+        sourceUrl: readColumn(row, 'sourceUrl'),
+        markdown: readColumn(row, 'markdown')
+      }
+    );
   }
   store(doc: StoredNotebook): void {
-    this.db.prepare('INSERT OR REPLACE INTO notebook_documents VALUES(?,?,?,?)').run(notebookKey(doc.docId, doc.chapter), doc.title, doc.sourceUrl, doc.markdown);
+    this.db
+      .prepare('INSERT OR REPLACE INTO notebook_documents VALUES(?,?,?,?)')
+      .run(notebookKey(doc.docId, doc.chapter), doc.title, doc.sourceUrl, doc.markdown);
   }
   binding(vault: string, docId: string, chapter?: NotebookChapter): VaultBinding | undefined {
-    const row = this.db.prepare('SELECT * FROM notebook_vaults WHERE vault=? AND docId=?').get(vault, notebookKey(docId, chapter));
+    const row = this.db
+      .prepare('SELECT * FROM notebook_vaults WHERE vault=? AND docId=?')
+      .get(vault, notebookKey(docId, chapter));
     return row && { filename: readColumn(row, 'filename'), baseline: readColumn(row, 'baseline') };
   }
   chapterFilenames(vault: string, docId: string): Set<string> {
     const prefix = docId + '\u001f';
-    const rows = this.db.prepare('SELECT filename FROM notebook_vaults WHERE vault=? AND substr(docId,1,?)=?').all(vault, prefix.length, prefix);
+    const rows = this.db
+      .prepare('SELECT filename FROM notebook_vaults WHERE vault=? AND substr(docId,1,?)=?')
+      .all(vault, prefix.length, prefix);
     return new Set(rows.map(row => readColumn(row, 'filename').normalize('NFC').toLowerCase()));
   }
   bind(vault: string, doc: StoredNotebook, filename: string): void {
-    this.db.prepare('INSERT OR REPLACE INTO notebook_vaults VALUES(?,?,?,?)').run(vault, notebookKey(doc.docId, doc.chapter), filename, doc.markdown);
+    this.db
+      .prepare('INSERT OR REPLACE INTO notebook_vaults VALUES(?,?,?,?)')
+      .run(vault, notebookKey(doc.docId, doc.chapter), filename, doc.markdown);
   }
 }
 export class ReaderStore {
@@ -278,28 +377,48 @@ export class ReaderStore {
     try {
       mkdirSync(this.#root, { recursive: true, mode: 0o700 });
       const file = path.join(this.#root, 'reader.sqlite');
-      try { closeSync(openSync(file, 'wx', 0o600)); }
-      catch (error) { if (!isObject(error) || error.code !== 'EEXIST') throw error; }
+      try {
+        closeSync(openSync(file, 'wx', 0o600));
+      } catch (error) {
+        if (!isObject(error) || error.code !== 'EEXIST') throw error;
+      }
       if (!lstatSync(file).isFile()) throw new ServiceError(500, 'The reader database must be a regular file.');
       db = new DatabaseSync(file, { timeout: 5000 });
       const version = db.prepare('PRAGMA user_version').get()?.user_version;
       // The added tables are independent of the v2 schema. Older open readers can keep using their notes and history.
-      const hasExtensions = version === 2 && hasResearchSchema(db) && db.prepare(
-        "SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('chat_exchanges','zotero_authorizations','annotations','book_positions','pdf_outlines','article_captures','zotero_sources','doc_meta')"
-      ).get()?.n === 8;
-      if (version === 0 || version === 1 || version === 2 && !hasExtensions) {
+      const hasExtensions =
+        version === 2 &&
+        hasResearchSchema(db) &&
+        db
+          .prepare(
+            "SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('chat_exchanges','zotero_authorizations','annotations','book_positions','pdf_outlines','article_captures','zotero_sources','doc_meta')"
+          )
+          .get()?.n === 8;
+      if (version === 0 || version === 1 || (version === 2 && !hasExtensions)) {
         db.exec('BEGIN IMMEDIATE');
         if (version === 0) for (const sql of setupSql) db.exec(sql);
-        db.exec('CREATE TABLE IF NOT EXISTS notebook_documents(docId TEXT PRIMARY KEY, title TEXT NOT NULL, sourceUrl TEXT NOT NULL, markdown TEXT NOT NULL) STRICT');
-        db.exec('CREATE TABLE IF NOT EXISTS notebook_vaults(vault TEXT NOT NULL, docId TEXT NOT NULL, filename TEXT NOT NULL, baseline TEXT NOT NULL, PRIMARY KEY(vault,docId)) STRICT');
-        db.exec('CREATE TABLE IF NOT EXISTS chat_exchanges(requestId TEXT PRIMARY KEY, docId TEXT NOT NULL, thread TEXT NOT NULL, exchange TEXT NOT NULL) STRICT');
+        db.exec(
+          'CREATE TABLE IF NOT EXISTS notebook_documents(docId TEXT PRIMARY KEY, title TEXT NOT NULL, sourceUrl TEXT NOT NULL, markdown TEXT NOT NULL) STRICT'
+        );
+        db.exec(
+          'CREATE TABLE IF NOT EXISTS notebook_vaults(vault TEXT NOT NULL, docId TEXT NOT NULL, filename TEXT NOT NULL, baseline TEXT NOT NULL, PRIMARY KEY(vault,docId)) STRICT'
+        );
+        db.exec(
+          'CREATE TABLE IF NOT EXISTS chat_exchanges(requestId TEXT PRIMARY KEY, docId TEXT NOT NULL, thread TEXT NOT NULL, exchange TEXT NOT NULL) STRICT'
+        );
         db.exec('CREATE INDEX IF NOT EXISTS chat_document ON chat_exchanges(docId,thread)');
-        db.exec('CREATE TABLE IF NOT EXISTS zotero_authorizations(serverId TEXT PRIMARY KEY, apiKey TEXT NOT NULL) STRICT');
-        db.exec('CREATE TABLE IF NOT EXISTS zotero_sources(library TEXT NOT NULL,itemKey TEXT NOT NULL,original TEXT NOT NULL,webUrl TEXT NOT NULL,PRIMARY KEY(library,itemKey)) STRICT');
+        db.exec(
+          'CREATE TABLE IF NOT EXISTS zotero_authorizations(serverId TEXT PRIMARY KEY, apiKey TEXT NOT NULL) STRICT'
+        );
+        db.exec(
+          'CREATE TABLE IF NOT EXISTS zotero_sources(library TEXT NOT NULL,itemKey TEXT NOT NULL,original TEXT NOT NULL,webUrl TEXT NOT NULL,PRIMARY KEY(library,itemKey)) STRICT'
+        );
         db.exec(annotationSchema);
         db.exec(docMetaSchema);
         ensureResearchSchema(db);
-        db.exec('CREATE TABLE IF NOT EXISTS book_positions(docId TEXT PRIMARY KEY, updated INTEGER NOT NULL, place TEXT NOT NULL) STRICT');
+        db.exec(
+          'CREATE TABLE IF NOT EXISTS book_positions(docId TEXT PRIMARY KEY, updated INTEGER NOT NULL, place TEXT NOT NULL) STRICT'
+        );
         db.exec('CREATE TABLE IF NOT EXISTS pdf_outlines(docId TEXT PRIMARY KEY, contents TEXT NOT NULL) STRICT');
         db.exec(`CREATE TABLE IF NOT EXISTS article_captures(
           docId TEXT NOT NULL, page INTEGER NOT NULL, anchor TEXT NOT NULL,
@@ -315,76 +434,119 @@ export class ReaderStore {
     } catch (error) {
       if (db?.isTransaction) db.exec('ROLLBACK');
       if (error instanceof ServiceError) throw error;
-      throw new ServiceError(500, 'Local data could not be accessed. Check directory permissions and available disk space.');
+      throw new ServiceError(
+        500,
+        'Local data could not be accessed. Check directory permissions and available disk space.'
+      );
     } finally {
       db?.close();
     }
   }
-  withDb<T>(writer: boolean, run: (db: DatabaseSync) => T): T { return this.#transaction(writer, run); }
-  withNotebook<T>(run: (records: NotebookRecords) => T): T { return this.#transaction(true, db => run(new NotebookRecords(db))); }
+  withDb<T>(writer: boolean, run: (db: DatabaseSync) => T): T {
+    return this.#transaction(writer, run);
+  }
+  withNotebook<T>(run: (records: NotebookRecords) => T): T {
+    return this.#transaction(true, db => run(new NotebookRecords(db)));
+  }
   async saveArticleCapture(input: Input, attachments?: Input): Promise<{ anchor: string }> {
     const { docId, page } = articleCaptureScope(input);
     const { location } = input;
-    if (typeof location !== 'string' || !readArticleLocation(location)) throw new ServiceError(400, 'Invalid article screenshot location.');
-    if (typeof input.regionText !== 'string') throw new ServiceError(400, 'Include the selected text or an empty string for an image-only screenshot.');
+    if (typeof location !== 'string' || !readArticleLocation(location))
+      throw new ServiceError(400, 'Invalid article screenshot location.');
+    if (typeof input.regionText !== 'string')
+      throw new ServiceError(400, 'Include the selected text or an empty string for an image-only screenshot.');
     const regionText = stringValue(input.regionText, 'text inside selected area', 100_000, false, true);
     const label = stringValue(input.label, 'screenshot label', 512, true, true);
     const { bytes } = await readRegionImage(input.image, attachments);
-    const hash = createHash('sha256').update(JSON.stringify([docId, page, location, regionText, label])).update(bytes).digest('hex');
+    const hash = createHash('sha256')
+      .update(JSON.stringify([docId, page, location, regionText, label]))
+      .update(bytes)
+      .digest('hex');
     const anchor = 'article-' + location + '-' + hash.slice(0, 32);
     return this.#transaction(true, db => {
-      db.prepare(`INSERT INTO article_captures(docId,page,anchor,image,regionText,label) VALUES(?,?,?,?,?,?)
-        ON CONFLICT(docId,page,anchor) DO NOTHING`).run(docId, page, anchor, bytes, regionText, label);
+      db.prepare(
+        `INSERT INTO article_captures(docId,page,anchor,image,regionText,label) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(docId,page,anchor) DO NOTHING`
+      ).run(docId, page, anchor, bytes, regionText, label);
       return { anchor };
     });
   }
   articleCapture(input: Input): { image: string; regionText: string; label: string } {
     const { docId, page } = articleCaptureScope(input);
     const { anchor } = input;
-    if (typeof anchor !== 'string' || !readArticleRegion(anchor)) throw new ServiceError(400, 'Invalid article screenshot anchor.');
+    if (typeof anchor !== 'string' || !readArticleRegion(anchor))
+      throw new ServiceError(400, 'Invalid article screenshot anchor.');
     return this.#transaction(false, db => {
-      const row = db.prepare('SELECT image,regionText,label FROM article_captures WHERE docId=? AND page=? AND anchor=?').get(docId, page, anchor);
+      const row = db
+        .prepare('SELECT image,regionText,label FROM article_captures WHERE docId=? AND page=? AND anchor=?')
+        .get(docId, page, anchor);
       if (!row) throw new ServiceError(404, 'This screenshot was not found in the selected article or book section.');
       if (!(row.image instanceof Uint8Array)) throw new ServiceError(500, 'The saved screenshot is damaged.');
-      return { image: 'data:image/png;base64,' + Buffer.from(row.image).toString('base64'),
-        regionText: readColumn(row, 'regionText'), label: readColumn(row, 'label') };
+      return {
+        image: 'data:image/png;base64,' + Buffer.from(row.image).toString('base64'),
+        regionText: readColumn(row, 'regionText'),
+        label: readColumn(row, 'label')
+      };
     });
   }
   pdfOutline(docId: string, completed?: PdfOutlineEntry[]): PdfOutlineEntry[] {
     return this.#transaction(completed !== undefined, db => {
-      if (completed) db.prepare('INSERT INTO pdf_outlines VALUES(?,?) ON CONFLICT(docId) DO NOTHING').run(docId, JSON.stringify(completed));
+      if (completed)
+        db.prepare('INSERT INTO pdf_outlines VALUES(?,?) ON CONFLICT(docId) DO NOTHING').run(
+          docId,
+          JSON.stringify(completed)
+        );
       const row = db.prepare('SELECT contents FROM pdf_outlines WHERE docId=?').get(docId);
-      return row ? JSON.parse(readColumn(row, 'contents')) as PdfOutlineEntry[] : [];
+      return row ? (JSON.parse(readColumn(row, 'contents')) as PdfOutlineEntry[]) : [];
     });
   }
   bookPosition(id: unknown): BookPlace | null {
     if (typeof id !== 'string' || !/^book-[a-f\d]{64}$/.test(id)) throw new ServiceError(400, 'Invalid book ID.');
     return this.#transaction(false, db => {
       const row = db.prepare('SELECT place FROM book_positions WHERE docId=?').get(id);
-      return row ? bookPlace(JSON.parse(readColumn(row,'place'))) ?? null : null;
+      return row ? (bookPlace(JSON.parse(readColumn(row, 'place'))) ?? null) : null;
     });
   }
   saveBookPosition(id: unknown, value: unknown): BookPlace {
     const place = bookPlace(value);
-    if (typeof id !== 'string' || !/^book-[a-f\d]{64}$/.test(id) || !place) throw new ServiceError(400, 'Invalid reading position.');
+    if (typeof id !== 'string' || !/^book-[a-f\d]{64}$/.test(id) || !place)
+      throw new ServiceError(400, 'Invalid reading position.');
     return this.#transaction(true, db => {
-      db.prepare('INSERT INTO book_positions(docId,updated,place) VALUES(?,?,?) ON CONFLICT(docId) DO UPDATE SET updated=excluded.updated,place=excluded.place WHERE excluded.updated>=book_positions.updated')
-        .run(id, place.updated, JSON.stringify(place));
+      db.prepare(
+        'INSERT INTO book_positions(docId,updated,place) VALUES(?,?,?) ON CONFLICT(docId) DO UPDATE SET updated=excluded.updated,place=excluded.place WHERE excluded.updated>=book_positions.updated'
+      ).run(id, place.updated, JSON.stringify(place));
       const saved = db.prepare('SELECT place FROM book_positions WHERE docId=?').get(id)!;
       return JSON.parse(readColumn(saved, 'place')) as BookPlace;
     });
   }
-  listAnnotations(input: Input) { return this.#transaction(false, db => listAnnotations(db, input)); }
-  saveAnnotation(input: Input) { return this.#transaction(true, db => saveAnnotation(db, input)); }
-  deleteAnnotation(input: Input) { return this.#transaction(true, db => deleteAnnotation(db, input)); }
-  listDocMeta(docId?: string) { return this.#transaction(false, db => listDocMeta(db, docId)); }
-  saveDocProgress(input: Input) { return this.#transaction(true, db => saveDocProgress(db, input)); }
-  updateDocTriage(input: Input) { return this.#transaction(true, db => updateDocTriage(db, input)); }
-  searchLibrary(query: string, docs: DocumentInfo[]) { return this.#transaction(false, db => searchLibrary(db, query, docs)); }
-  settings(): PrivateSettings { return this.#transaction(false, settingsFor); }
+  listAnnotations(input: Input) {
+    return this.#transaction(false, db => listAnnotations(db, input));
+  }
+  saveAnnotation(input: Input) {
+    return this.#transaction(true, db => saveAnnotation(db, input));
+  }
+  deleteAnnotation(input: Input) {
+    return this.#transaction(true, db => deleteAnnotation(db, input));
+  }
+  listDocMeta(docId?: string) {
+    return this.#transaction(false, db => listDocMeta(db, docId));
+  }
+  saveDocProgress(input: Input) {
+    return this.#transaction(true, db => saveDocProgress(db, input));
+  }
+  updateDocTriage(input: Input) {
+    return this.#transaction(true, db => updateDocTriage(db, input));
+  }
+  searchLibrary(query: string, docs: DocumentInfo[]) {
+    return this.#transaction(false, db => searchLibrary(db, query, docs));
+  }
+  settings(): PrivateSettings {
+    return this.#transaction(false, settingsFor);
+  }
   chatHistory(docId: string, thread?: string): ChatExchange[] {
     return this.#transaction(false, db => {
-      const rows = thread ? db.prepare('SELECT exchange FROM chat_exchanges WHERE docId=? AND thread=? ORDER BY rowid').all(docId, thread)
+      const rows = thread
+        ? db.prepare('SELECT exchange FROM chat_exchanges WHERE docId=? AND thread=? ORDER BY rowid').all(docId, thread)
         : db.prepare('SELECT exchange FROM chat_exchanges WHERE docId=? ORDER BY rowid').all(docId);
       return rows.map(row => JSON.parse(readColumn(row, 'exchange')) as ChatExchange);
     });
@@ -392,22 +554,34 @@ export class ReaderStore {
   chatExchange(requestId: string): ChatExchange | undefined {
     return this.#transaction(false, db => {
       const row = db.prepare('SELECT exchange FROM chat_exchanges WHERE requestId=?').get(requestId);
-      return row && JSON.parse(readColumn(row, 'exchange')) as ChatExchange;
+      return row && (JSON.parse(readColumn(row, 'exchange')) as ChatExchange);
     });
   }
   saveExchange(exchange: ChatExchange): ChatExchange {
     return this.#transaction(true, db => {
-      db.prepare('INSERT INTO chat_exchanges VALUES(?,?,?,?) ON CONFLICT(requestId) DO NOTHING')
-        .run(exchange.requestId, exchange.docId, exchange.thread, JSON.stringify(exchange));
+      db.prepare('INSERT INTO chat_exchanges VALUES(?,?,?,?) ON CONFLICT(requestId) DO NOTHING').run(
+        exchange.requestId,
+        exchange.docId,
+        exchange.thread,
+        JSON.stringify(exchange)
+      );
       const row = db.prepare('SELECT exchange FROM chat_exchanges WHERE requestId=?').get(exchange.requestId)!;
       return JSON.parse(readColumn(row, 'exchange')) as ChatExchange;
     });
   }
   deleteChat(docId: string, filter: { requestId?: string; thread?: string }): number {
-    return this.#transaction(true, db => Number((filter.requestId && filter.thread
-      ? db.prepare('DELETE FROM chat_exchanges WHERE docId=? AND requestId=? AND thread=?').run(docId, filter.requestId, filter.thread)
-      : filter.requestId ? db.prepare('DELETE FROM chat_exchanges WHERE docId=? AND requestId=?').run(docId, filter.requestId)
-      : db.prepare('DELETE FROM chat_exchanges WHERE docId=? AND thread=?').run(docId, filter.thread!)).changes));
+    return this.#transaction(true, db =>
+      Number(
+        (filter.requestId && filter.thread
+          ? db
+              .prepare('DELETE FROM chat_exchanges WHERE docId=? AND requestId=? AND thread=?')
+              .run(docId, filter.requestId, filter.thread)
+          : filter.requestId
+            ? db.prepare('DELETE FROM chat_exchanges WHERE docId=? AND requestId=?').run(docId, filter.requestId)
+            : db.prepare('DELETE FROM chat_exchanges WHERE docId=? AND thread=?').run(docId, filter.thread!)
+        ).changes
+      )
+    );
   }
   zoteroAuthorization(serverId: string, update?: string): string {
     return this.#transaction(update !== undefined, db => {
@@ -433,7 +607,9 @@ export class ReaderStore {
       settings: settingsFor(db)
     }));
   }
-  save(kind: EntryKind, input: Input): Entry { return this.#transaction(true, db => storeEntry(db, kind, input)); }
+  save(kind: EntryKind, input: Input): Entry {
+    return this.#transaction(true, db => storeEntry(db, kind, input));
+  }
   remove(kind: EntryKind, input: Input): { id: string; deleted: boolean } {
     const id = single(input.id, 'record ID', 128, true);
     return this.#transaction(true, db => {
@@ -446,9 +622,21 @@ export class ReaderStore {
       const settings = settingsFor(db);
       if (!settings.vaultPath) throw new ServiceError(503, 'Set your Obsidian vault directory in Settings.');
       const row = db.prepare('SELECT filename FROM notebooks WHERE vault=? AND docId=?').get(settings.vaultPath, docId);
-      const entries = collect(db.prepare('SELECT * FROM entries WHERE docId=? ORDER BY page,createdAt,rowid').iterate(docId));
-      const result = write({ settings, entries, annotations: listAnnotations(db, { docId }), filename: row && readColumn(row, 'filename'), zotero: new NotebookRecords(db).zoteroSource(docId) });
-      db.prepare('INSERT OR REPLACE INTO notebooks VALUES(?,?,?)').run(settings.vaultPath, docId, path.basename(result.path));
+      const entries = collect(
+        db.prepare('SELECT * FROM entries WHERE docId=? ORDER BY page,createdAt,rowid').iterate(docId)
+      );
+      const result = write({
+        settings,
+        entries,
+        annotations: listAnnotations(db, { docId }),
+        filename: row && readColumn(row, 'filename'),
+        zotero: new NotebookRecords(db).zoteroSource(docId)
+      });
+      db.prepare('INSERT OR REPLACE INTO notebooks VALUES(?,?,?)').run(
+        settings.vaultPath,
+        docId,
+        path.basename(result.path)
+      );
       return result;
     });
   }
@@ -465,15 +653,27 @@ export class ReaderStore {
   }
   linkDocument(library: string, docId: string, itemKey: string, source?: { original: string; webUrl?: string }): void {
     this.#transaction(true, db => {
-      db.prepare('INSERT INTO citations VALUES(?,?,?) ON CONFLICT(library,identity) DO UPDATE SET itemKey=excluded.itemKey')
-        .run(library, 'document/' + docId, itemKey);
-      if (source) db.prepare('INSERT OR REPLACE INTO zotero_sources VALUES(?,?,?,?)').run(library, itemKey, source.original, source.webUrl || '');
+      db.prepare(
+        'INSERT INTO citations VALUES(?,?,?) ON CONFLICT(library,identity) DO UPDATE SET itemKey=excluded.itemKey'
+      ).run(library, 'document/' + docId, itemKey);
+      if (source)
+        db.prepare('INSERT OR REPLACE INTO zotero_sources VALUES(?,?,?,?)').run(
+          library,
+          itemKey,
+          source.original,
+          source.webUrl || ''
+        );
     });
   }
   documentsForItem(library: string, itemKey: string): string[] {
-    return this.#transaction(false, db => db.prepare(
-      "SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND itemKey=? AND identity LIKE 'document/%' ORDER BY rowid DESC"
-    ).all(library, itemKey).map(row => readColumn(row, 'docId')));
+    return this.#transaction(false, db =>
+      db
+        .prepare(
+          "SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND itemKey=? AND identity LIKE 'document/%' ORDER BY rowid DESC"
+        )
+        .all(library, itemKey)
+        .map(row => readColumn(row, 'docId'))
+    );
   }
   deleteDocument(docId: string): void {
     if (!docId || docId === 'pagedattention') return;

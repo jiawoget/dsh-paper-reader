@@ -1,7 +1,14 @@
 import { ServiceError, isObject } from './service-types.js';
 
 export type Fetcher = typeof globalThis.fetch;
-export async function send(fetcher: Fetcher, url: string, init: RequestInit, name: string, timeout: number, signal?: AbortSignal): Promise<Response> {
+export async function send(
+  fetcher: Fetcher,
+  url: string,
+  init: RequestInit,
+  name: string,
+  timeout: number,
+  signal?: AbortSignal
+): Promise<Response> {
   try {
     const combined = signal ? AbortSignal.any([AbortSignal.timeout(timeout), signal]) : AbortSignal.timeout(timeout);
     return await fetcher(url, { ...init, redirect: init.redirect === 'manual' ? 'manual' : 'error', signal: combined });
@@ -14,9 +21,11 @@ export async function send(fetcher: Fetcher, url: string, init: RequestInit, nam
   }
 }
 export function providerFailure(name: string, status: number): ServiceError {
-  if (status === 401 || status === 403) return new ServiceError(403, name + ' denied access. Check the API key and its permissions.');
+  if (status === 401 || status === 403)
+    return new ServiceError(403, name + ' denied access. Check the API key and its permissions.');
   if (status === 429) return new ServiceError(429, name + ' rate-limited the request. Try again shortly.');
-  if (status === 409 || status === 412) return new ServiceError(409, name + ' changed while saving. Refresh and try again.');
+  if (status === 409 || status === 412)
+    return new ServiceError(409, name + ' changed while saving. Refresh and try again.');
   return new ServiceError(502, name + ' request failed (HTTP ' + status + ').');
 }
 export async function boundedResponseBytes(response: Response, limit: number): Promise<Buffer> {

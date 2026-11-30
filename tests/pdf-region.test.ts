@@ -12,10 +12,20 @@ test('a cropped detail names its figure, while a rectangle across figures keeps 
 });
 
 test('a screenshot citation uses only an identified figure or table number', () => {
-  const labels = ['第 6 页截图 · 图 7', 'Page 8 screenshot · Table 12b', 'Page 2 screenshot · Fig. 3a',
-    '第 3 页截图 · 表 4', 'Page 6 screenshot', '第 6 页截图', 'Page 4 screenshot · see Figure 2', 'Figure 2 is compared to Figure 3'];
-  assert.deepEqual(labels.map(label => geometry.screenshotFigureLabel(label)), ['图 7', 'Table 12b', 'Fig. 3a', '表 4',
-    undefined, undefined, undefined, undefined]);
+  const labels = [
+    '第 6 页截图 · 图 7',
+    'Page 8 screenshot · Table 12b',
+    'Page 2 screenshot · Fig. 3a',
+    '第 3 页截图 · 表 4',
+    'Page 6 screenshot',
+    '第 6 页截图',
+    'Page 4 screenshot · see Figure 2',
+    'Figure 2 is compared to Figure 3'
+  ];
+  assert.deepEqual(
+    labels.map(label => geometry.screenshotFigureLabel(label)),
+    ['图 7', 'Table 12b', 'Fig. 3a', '表 4', undefined, undefined, undefined, undefined]
+  );
 });
 
 test('a reverse drag over a zoomed and clipped page reopens on the same PDF coordinates', () => {
@@ -24,20 +34,31 @@ test('a reverse drag over a zoomed and clipped page reopens on the same PDF coor
   const b = pagePoint(60, -20, plane);
   const id = regionAnchor(a, b);
   assert.equal(id, 'region-2000-2500-5000-5000');
-  assert.deepEqual(regionBox(readRegion(id!)!, { x: 0, y: 0, width: 600, height: 800 }),
-    { x: 120, y: 200, width: 180, height: 200 });
+  assert.deepEqual(regionBox(readRegion(id!)!, { x: 0, y: 0, width: 600, height: 800 }), {
+    x: 120,
+    y: 200,
+    width: 180,
+    height: 200
+  });
 });
 
 test('empty, malformed and off-page saved captures cannot resolve to a different area', () => {
   assert.equal(regionAnchor({ x: 10, y: 20 }, { x: 10, y: 100 }), undefined);
   assert.deepEqual(pagePoint(-5, 5000, { x: 0, y: 0, width: 400, height: 600 }), { x: 0, y: 10000 });
-  for (const value of ['region-0-0-0-30', 'region-10-4-8-30', 'region-0-1-10001-10000', 'region-0-1-400-500x', 'fig-6']) {
+  for (const value of [
+    'region-0-0-0-30',
+    'region-10-4-8-30',
+    'region-0-1-10001-10000',
+    'region-0-1-400-500x',
+    'fig-6'
+  ]) {
     assert.equal(readRegion(value), undefined);
   }
 });
 
 test('pngDataUrlToBlob decodes valid PNG magic bytes and regionPngFilename sanitizes titles', async () => {
-  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const blob = pngDataUrlToBlob(tinyPng);
   assert.equal(blob.type, 'image/png');
   const bytes = Buffer.from(await blob.arrayBuffer());

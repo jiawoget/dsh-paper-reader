@@ -1,4 +1,12 @@
-import { type ChangeSet, EditorState, StateEffect, StateField, type Extension, type Range, type Text } from '@codemirror/state';
+import {
+  type ChangeSet,
+  EditorState,
+  StateEffect,
+  StateField,
+  type Extension,
+  type Range,
+  type Text
+} from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
@@ -10,14 +18,18 @@ import { passageDefinitions, passageLinks, type PassageLink } from './passage-li
 import { el, icon, message, readerLabel as label, toast } from './ui.js';
 
 export const refreshSources = StateEffect.define<void>();
-export const markdownColors = syntaxHighlighting(HighlightStyle.define([
-  {tag: tags.heading1, class: 'md-title'},
-  {tag: [tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6], class: 'md-heading'},
-  {tag: tags.strong, class: 'md-strong'}, {tag: tags.emphasis, class: 'md-em'},
-  {tag: [tags.link, tags.url], class: 'md-link'}, {tag: tags.monospace, class: 'md-code'},
-  {tag: [tags.processingInstruction, tags.meta, tags.comment], class: 'md-markup'},
-  {tag: tags.quote, class: 'md-quote'}
-]));
+export const markdownColors = syntaxHighlighting(
+  HighlightStyle.define([
+    { tag: tags.heading1, class: 'md-title' },
+    { tag: [tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6], class: 'md-heading' },
+    { tag: tags.strong, class: 'md-strong' },
+    { tag: tags.emphasis, class: 'md-em' },
+    { tag: [tags.link, tags.url], class: 'md-link' },
+    { tag: tags.monospace, class: 'md-code' },
+    { tag: [tags.processingInstruction, tags.meta, tags.comment], class: 'md-markup' },
+    { tag: tags.quote, class: 'md-quote' }
+  ])
+);
 
 // CodeMirror positions use one unit per line ending. Splice the original string so
 // that changing a sentence doesn't rewrite line endings elsewhere in an existing file.
@@ -48,17 +60,26 @@ interface SourceControls {
   chapterTitle?: string;
 }
 
-export function foldedHeader(text: string, chapterTitle?: string): {from: number; to: number} | undefined {
+export function foldedHeader(text: string, chapterTitle?: string): { from: number; to: number } | undefined {
   const header = /^# ([^\n]*)\n\n(\[Open in Paper Reader\]\(<(https?:\/\/[^>\n]+)>\)\n?)/.exec(text);
   if (!header) return;
-  const chapter = chapterTitle && header[1] === markdownHeading(chapterTitle) &&
+  const chapter =
+    chapterTitle &&
+    header[1] === markdownHeading(chapterTitle) &&
     URL.parse(header[3])?.pathname === '/api/paper-reader/app/index.html';
   return { from: chapter ? 0 : header[0].length - header[2].length - 1, to: header[0].length };
 }
 
 class PassageWidget extends WidgetType {
-  constructor(private link: PassageLink, private controls: SourceControls) { super(); }
-  eq(other: PassageWidget): boolean { return this.link.url.href === other.link.url.href && this.link.label === other.link.label; }
+  constructor(
+    private link: PassageLink,
+    private controls: SourceControls
+  ) {
+    super();
+  }
+  eq(other: PassageWidget): boolean {
+    return this.link.url.href === other.link.url.href && this.link.label === other.link.label;
+  }
   private anchor(url: URL, caption: string, css: string): HTMLAnchorElement {
     const anchor = el('a', css, caption);
     anchor.href = url.href;
@@ -89,8 +110,15 @@ class PassageWidget extends WidgetType {
 }
 
 class SourceWidget extends WidgetType {
-  constructor(private readonly note: JournalNote, private readonly controls: SourceControls) { super(); }
-  eq(other: SourceWidget): boolean { return other.note.id === this.note.id && other.note.updatedAt === this.note.updatedAt; }
+  constructor(
+    private readonly note: JournalNote,
+    private readonly controls: SourceControls
+  ) {
+    super();
+  }
+  eq(other: SourceWidget): boolean {
+    return other.note.id === this.note.id && other.note.updatedAt === this.note.updatedAt;
+  }
   toDOM(view: EditorView): HTMLElement {
     const note = this.note;
     const root = el('div', 'notebook-source');
@@ -125,7 +153,7 @@ class SourceWidget extends WidgetType {
       const block = notebookBlocks(contents).find(block => block.id === note.id);
       if (!block) return;
       const to = block.end + (contents.slice(block.end).match(/^\n{1,2}/)?.[0].length ?? 0);
-      view.dispatch({changes: {from: block.start, to}, selection: {anchor: block.start}, userEvent: 'delete'});
+      view.dispatch({ changes: { from: block.start, to }, selection: { anchor: block.start }, userEvent: 'delete' });
       view.focus();
     };
     row.append(remove);
@@ -155,7 +183,7 @@ export function foldedSources(controls: SourceControls): Extension {
     }
     for (const link of passageLinks(text, visibleDefinitions)) {
       if (inCode(link.from)) continue;
-      ranges.push(Decoration.replace({widget: new PassageWidget(link, controls)}).range(link.from, link.to));
+      ranges.push(Decoration.replace({ widget: new PassageWidget(link, controls) }).range(link.from, link.to));
       citations.push({ url: link.url, at: doc.lineAt(link.from).to });
     }
     const header = foldedHeader(text, controls.chapterTitle);
@@ -166,48 +194,81 @@ export function foldedSources(controls: SourceControls): Extension {
         if (!note) continue;
         const url = URL.parse(note.sourceUrl);
         if (url) citations.push({ url, at: block.start });
-        ranges.push(Decoration.replace({inclusive: false}).range(block.start, block.bodyStart));
-        ranges.push(Decoration.line({attributes: {'data-note-id': block.id}}).range(doc.lineAt(block.start).from));
-        const first = doc.lineAt(block.bodyStart).number, last = doc.lineAt(block.bodyEnd).number;
+        ranges.push(Decoration.replace({ inclusive: false }).range(block.start, block.bodyStart));
+        ranges.push(Decoration.line({ attributes: { 'data-note-id': block.id } }).range(doc.lineAt(block.start).from));
+        const first = doc.lineAt(block.bodyStart).number,
+          last = doc.lineAt(block.bodyEnd).number;
         for (let number = first; number <= last; number++) {
-          ranges.push(Decoration.line({attributes: {'data-note-id': block.id}}).range(doc.line(number).from));
+          ranges.push(Decoration.line({ attributes: { 'data-note-id': block.id } }).range(doc.line(number).from));
         }
-        ranges.push(Decoration.replace({widget: new SourceWidget(note, controls), block: true, inclusive: false})
-          .range(block.bodyEnd, block.end + (text[block.end] === '\n' ? 1 : 0)));
+        ranges.push(
+          Decoration.replace({ widget: new SourceWidget(note, controls), block: true, inclusive: false }).range(
+            block.bodyEnd,
+            block.end + (text[block.end] === '\n' ? 1 : 0)
+          )
+        );
       }
-    } catch { /* A native editor may have saved an incomplete block. Keep all of its text editable. */ }
+    } catch {
+      /* A native editor may have saved an incomplete block. Keep all of its text editable. */
+    }
     for (const { mark, at, matched } of positionHighlights(controls.highlights(), citations, doc.length)) {
       const widget = new NotebookHighlight(mark, controls.article, controls.openPassage, controls.editHighlight);
-      ranges.push(Decoration.widget({ widget, block: true, side: matched && at === doc.lineAt(at).from ? -1 : 1 }).range(at));
+      ranges.push(
+        Decoration.widget({ widget, block: true, side: matched && at === doc.lineAt(at).from ? -1 : 1 }).range(at)
+      );
     }
     return Decoration.set(ranges, true);
   };
   const field = StateField.define<DecorationSet>({
     create: decorate,
-    update: (value, tr) => tr.docChanged || tr.effects.some(effect => effect.is(refreshSources)) ? decorate(tr.state) : value,
+    update: (value, tr) =>
+      tr.docChanged || tr.effects.some(effect => effect.is(refreshSources)) ? decorate(tr.state) : value,
     provide: f => [EditorView.decorations.from(f), EditorView.atomicRanges.of(view => view.state.field(f))]
   });
-  return [field, EditorState.transactionFilter.of(tr => {
-    if (!tr.docChanged || tr.isUserEvent('undo') || tr.isUserEvent('redo')) return tr;
-    const before = tr.startState.doc.toString();
-    let oldBlocks: ReturnType<typeof notebookBlocks>;
-    try { oldBlocks = notebookBlocks(before); } catch { return tr; }
-    // Removing just a linked note's visible text removes its complete record.
-    if (tr.changes.empty === false) {
-      let only: {from: number; to: number; empty: boolean} | undefined;
-      let count = 0;
-      tr.changes.iterChanges((from, to, _a, _b, inserted) => { count++; only = {from, to, empty: !inserted.length}; });
-      if (count === 1 && only?.empty) {
-        const {from, to} = only;
-        const block = oldBlocks.find(b => from === b.bodyStart && to === b.bodyEnd);
-        if (block) return {changes: {from: block.start, to: block.end}, selection: {anchor: block.start}, userEvent: 'delete'};
+  return [
+    field,
+    EditorState.transactionFilter.of(tr => {
+      if (!tr.docChanged || tr.isUserEvent('undo') || tr.isUserEvent('redo')) return tr;
+      const before = tr.startState.doc.toString();
+      let oldBlocks: ReturnType<typeof notebookBlocks>;
+      try {
+        oldBlocks = notebookBlocks(before);
+      } catch {
+        return tr;
       }
-    }
-    try { notebookBlocks(tr.newDoc.toString()); }
-    catch {
-      queueMicrotask(() => toast(label('Edit the note text or use Delete linked note beside its source link.', '请直接编辑笔记正文，或点击出处旁的「删除关联笔记」。')));
-      return [];
-    }
-    return tr;
-  })];
+      // Removing just a linked note's visible text removes its complete record.
+      if (tr.changes.empty === false) {
+        let only: { from: number; to: number; empty: boolean } | undefined;
+        let count = 0;
+        tr.changes.iterChanges((from, to, _a, _b, inserted) => {
+          count++;
+          only = { from, to, empty: !inserted.length };
+        });
+        if (count === 1 && only?.empty) {
+          const { from, to } = only;
+          const block = oldBlocks.find(b => from === b.bodyStart && to === b.bodyEnd);
+          if (block)
+            return {
+              changes: { from: block.start, to: block.end },
+              selection: { anchor: block.start },
+              userEvent: 'delete'
+            };
+        }
+      }
+      try {
+        notebookBlocks(tr.newDoc.toString());
+      } catch {
+        queueMicrotask(() =>
+          toast(
+            label(
+              'Edit the note text or use Delete linked note beside its source link.',
+              '请直接编辑笔记正文，或点击出处旁的「删除关联笔记」。'
+            )
+          )
+        );
+        return [];
+      }
+      return tr;
+    })
+  ];
 }

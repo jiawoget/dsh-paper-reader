@@ -9,7 +9,9 @@ const origin = 'http://127.0.0.1:31231';
 const draft = 'Check the optimization argument. 残差';
 const quote = 'Residual learning is easier to optimize.';
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
-const { outputFiles: [bundle] } = await build({
+const {
+  outputFiles: [bundle]
+} = await build({
   stdin: {
     resolveDir: packageRoot,
     contents: `
@@ -39,7 +41,9 @@ const { outputFiles: [bundle] } = await build({
       document.querySelector('#close').onclick = () => { workspace.close(); card.replaceChildren(); };
     `
   },
-  bundle: true, platform: 'browser', write: false
+  bundle: true,
+  platform: 'browser',
+  write: false
 });
 
 const executablePath = browserExecutable();
@@ -51,14 +55,19 @@ try {
   // Exercise the real workspace in a fresh browser context with a local note-save fixture.
   await page.route('**/*', async route => {
     const request = route.request();
-    if (request.url() === origin + '/app/index.html') return route.fulfill({ contentType: 'text/html', body: `
+    if (request.url() === origin + '/app/index.html')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `
       <!doctype html><html lang="en"><meta charset="utf-8"><title>Selection note draft</title>
       <button id="first">First passage</button><button id="second">Other paper</button>
       <button id="page">Other page</button><button id="occurrence">Second occurrence</button>
       <button id="paired">Paired translation</button><button id="close">Close selection</button>
       <section id="card"></section><dialog id="dialog"></dialog><div id="toast" hidden></div>
-      <script src="./workspace.js"></script>` });
-    if (request.url() === origin + '/app/workspace.js') return route.fulfill({ contentType: 'application/javascript', body: bundle.text });
+      <script src="./workspace.js"></script>`
+      });
+    if (request.url() === origin + '/app/workspace.js')
+      return route.fulfill({ contentType: 'application/javascript', body: bundle.text });
     if (request.url() === origin + '/action') {
       const { op, payload } = request.postDataJSON();
       assert.equal(op, 'note.save');
@@ -95,7 +104,10 @@ try {
   await first.click();
   assert.equal(await editor.count(), 1, 'Reloading and reselecting must reopen the manual draft.');
   assert.equal(await editor.inputValue(), draft);
-  assert.deepEqual(await editor.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]), [10, 22]);
+  assert.deepEqual(
+    await editor.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]),
+    [10, 22]
+  );
   await page.getByRole('button', { name: 'Write note' }).click();
   assert.ok(await editor.isVisible(), 'The action must keep an already open note visible.');
   assert.equal(await editor.evaluate(field => document.activeElement === field), true);
@@ -125,7 +137,9 @@ try {
   await first.click();
   assert.equal(await editor.count(), 0, 'An explicit cancel must clear the recovered draft.');
   assert.deepEqual(errors, []);
-  console.log('PASS selection note draft recovery across close, reload, paired translation, failed save, successful retry, and cancel.');
+  console.log(
+    'PASS selection note draft recovery across close, reload, paired translation, failed save, successful retry, and cancel.'
+  );
 } finally {
   await browser.close();
 }

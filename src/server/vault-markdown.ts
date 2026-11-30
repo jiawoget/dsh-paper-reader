@@ -1,12 +1,25 @@
 import { createHash } from 'node:crypto';
 import { readerRoute } from './vault-sources.js';
 
-interface Citation { raw: string; label?: string; definition?: string; url: URL; from: number; to: number }
+interface Citation {
+  raw: string;
+  label?: string;
+  definition?: string;
+  url: URL;
+  from: number;
+  to: number;
+}
 const key = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 const firstLabel = /^\[((?:\\.|[^\]\\\r\n])+)\]/u;
 function readerUrl(raw: string, docId: string): URL | undefined {
   const url = URL.parse(raw);
-  if (url && ['http:', 'https:'].includes(url.protocol) && readerRoute.test(url.pathname) && url.searchParams.get('doc') === docId) return url;
+  if (
+    url &&
+    ['http:', 'https:'].includes(url.protocol) &&
+    readerRoute.test(url.pathname) &&
+    url.searchParams.get('doc') === docId
+  )
+    return url;
 }
 
 // Only rewrite reader-generated link syntax. Examples in code, third-party
@@ -16,7 +29,10 @@ function citations(markdown: string, docId: string): Citation[] {
   let fence = '';
   for (const line of markdown.matchAll(/[^\r\n]+/g)) {
     const border = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line[0]);
-    if (border && !fence) { fence = border[1]; continue; }
+    if (border && !fence) {
+      fence = border[1];
+      continue;
+    }
     if (fence) {
       if (border && border[1][0] === fence[0] && border[1].length >= fence.length && !border[2].trim()) fence = '';
       continue;
@@ -44,7 +60,8 @@ function citations(markdown: string, docId: string): Citation[] {
       }
       const url = match[2] ? definitions.get(match[2].toLowerCase()) : readerUrl(match[3], docId);
       if (url && match[2]) referenced.add(match[2].toLowerCase());
-      if (url) found.push({ raw: match[0], label: match[1], url, from: start + match.index, to: start + tokens.lastIndex });
+      if (url)
+        found.push({ raw: match[0], label: match[1], url, from: start + match.index, to: start + tokens.lastIndex });
     }
   }
   for (const cite of found) if (cite.definition && !referenced.has(cite.definition)) cite.label = 'Cited passage';
@@ -53,8 +70,14 @@ function citations(markdown: string, docId: string): Citation[] {
 
 /** Exact reader ranges stay in the database. Vault markers identify only
  * corresponding edits and contain neither URLs nor quotes. */
-export function vaultMarkdown(markdown: string, docId: string, render: (label: string, url: URL) => string, live = true): string {
-  let at = 0, out = '';
+export function vaultMarkdown(
+  markdown: string,
+  docId: string,
+  render: (label: string, url: URL) => string,
+  live = true
+): string {
+  let at = 0,
+    out = '';
   for (const cite of citations(markdown, docId)) {
     const shown = cite.label ? render(cite.label, cite.url) : '';
     const marker = live ? '<!--cite:' + key(cite.raw) + ':' + key(shown.replace(firstLabel, '[]')) + '-->' : '';
@@ -67,18 +90,29 @@ export function vaultMarkdown(markdown: string, docId: string, render: (label: s
 export function readerMarkdown(external: string, baseline: string, docId: string): string {
   if (!external.includes('<!--cite:')) return external;
   const originals = new Map(citations(baseline, docId).map(cite => [key(cite.raw), cite]));
-  let at = 0, out = '';
+  let at = 0,
+    out = '';
   for (const marker of external.matchAll(/<!--cite:([\da-f]{16}):([\da-f]{16})-->/g)) {
     const before = external.slice(at, marker.index);
     const cite = originals.get(marker[1]);
-    const linked = /\[((?:\\.|[^\[\]\\\r\n])+)\]\(<[^>\r\n]+>\)(?: · \[(?:Library copy|Zotero)\]\(<[^>\r\n]+>\))*$/u.exec(before);
+    const linked =
+      /\[((?:\\.|[^\[\]\\\r\n])+)\]\(<[^>\r\n]+>\)(?: · \[(?:Library copy|Zotero)\]\(<[^>\r\n]+>\))*$/u.exec(before);
     const shown = linked?.[0] ?? (cite?.label && before.endsWith(cite.label) ? cite.label : '');
     const label = linked?.[1];
-    const renamedHeader = cite?.label === 'Open in Paper Reader' && label && !['Original source', 'Library copy', 'Zotero'].includes(label);
-    if (!cite || renamedHeader || (cite.definition && label && label !== cite.label) || key(shown.replace(firstLabel, '[]')) !== marker[2]) out += before;
+    const renamedHeader =
+      cite?.label === 'Open in Paper Reader' && label && !['Original source', 'Library copy', 'Zotero'].includes(label);
+    if (
+      !cite ||
+      renamedHeader ||
+      (cite.definition && label && label !== cite.label) ||
+      key(shown.replace(firstLabel, '[]')) !== marker[2]
+    )
+      out += before;
     else {
-      const raw = label && cite.label && !cite.definition && cite.label !== 'Open in Paper Reader' && label !== cite.label
-        ? cite.raw.replace(firstLabel, () => '[' + label + ']') : cite.raw;
+      const raw =
+        label && cite.label && !cite.definition && cite.label !== 'Open in Paper Reader' && label !== cite.label
+          ? cite.raw.replace(firstLabel, () => '[' + label + ']')
+          : cite.raw;
       out += before.slice(0, before.length - shown.length) + raw;
     }
     at = marker.index + marker[0].length;

@@ -11,14 +11,27 @@ export class PageRaster {
   private updating?: Promise<void>;
   private timer = 0;
 
-  constructor(private page: PDFPageProxy, private areas: Box[], private pageWidth: number,
-    private pageHeight: number, private signal: AbortSignal) {
-    signal.addEventListener('abort', () => { clearTimeout(this.timer); this.drawing?.cancel(); }, { once: true });
+  constructor(
+    private page: PDFPageProxy,
+    private areas: Box[],
+    private pageWidth: number,
+    private pageHeight: number,
+    private signal: AbortSignal
+  ) {
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(this.timer);
+        this.drawing?.cancel();
+      },
+      { once: true }
+    );
   }
 
   watchDensity(...sheets: HTMLElement[]): void {
     const visible = new Set<Element>();
-    let previous = 0, timer = 0;
+    let previous = 0,
+      timer = 0;
     let media: MediaQueryList | undefined;
     const check = () => {
       if (this.signal.aborted || document.hidden || !visible.size) return;
@@ -32,7 +45,8 @@ export class PageRaster {
     };
     const sync = () => {
       if (this.signal.aborted || document.hidden || !visible.size) {
-        clearInterval(timer); timer = 0;
+        clearInterval(timer);
+        timer = 0;
         return;
       }
       check();
@@ -50,7 +64,14 @@ export class PageRaster {
     for (const sheet of sheets) visibility.observe(sheet);
     document.addEventListener('visibilitychange', sync, { signal: this.signal });
     window.addEventListener('focus', check, { signal: this.signal });
-    this.signal.addEventListener('abort', () => { visibility.disconnect(); clearInterval(timer); }, { once: true });
+    this.signal.addEventListener(
+      'abort',
+      () => {
+        visibility.disconnect();
+        clearInterval(timer);
+      },
+      { once: true }
+    );
   }
 
   private canvas(): HTMLCanvasElement {
@@ -64,8 +85,11 @@ export class PageRaster {
     const width = Math.max(this.original.getBoundingClientRect().width, this.artwork.getBoundingClientRect().width);
     // Keep text and figures sharp at desktop zoom levels without allocating unbounded surfaces.
     const density = (window.devicePixelRatio || 1) * (window.visualViewport?.scale || 1);
-    const scale = Math.min(Math.max(1, width * density / this.pageWidth),
-      Math.sqrt(16_000_000 / (this.pageWidth * this.pageHeight)), 8192 / Math.max(this.pageWidth, this.pageHeight));
+    const scale = Math.min(
+      Math.max(1, (width * density) / this.pageWidth),
+      Math.sqrt(16_000_000 / (this.pageWidth * this.pageHeight)),
+      8192 / Math.max(this.pageWidth, this.pageHeight)
+    );
     return Math.max(1, Math.ceil(this.pageWidth * scale));
   }
 
@@ -91,7 +115,10 @@ export class PageRaster {
   }
 
   refresh(): Promise<void> {
-    this.updating ??= this.draw().finally(() => { this.updating = undefined; this.drawing = undefined; });
+    this.updating ??= this.draw().finally(() => {
+      this.updating = undefined;
+      this.drawing = undefined;
+    });
     return this.updating;
   }
 
@@ -102,9 +129,10 @@ export class PageRaster {
   schedule(): void {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
-      if (!this.signal.aborted) void this.refresh().catch(error => {
-        if (!this.signal.aborted) console.error('Unable to refresh the PDF drawing.', error);
-      });
+      if (!this.signal.aborted)
+        void this.refresh().catch(error => {
+          if (!this.signal.aborted) console.error('Unable to refresh the PDF drawing.', error);
+        });
     }, 110);
   }
 }
@@ -113,8 +141,12 @@ export async function cropPdfPage(page: PDFPageProxy, area: Box, signal?: AbortS
   signal?.throwIfAborted();
   // Render only this rectangle at a readable resolution, including on a small phone.
   const { canvas, scale } = regionCanvas(document, area.width, area.height);
-  const task = page.render({ canvas, viewport: page.getViewport({ scale }),
-    transform: [1, 0, 0, 1, -area.x * scale, -area.y * scale], background: '#ffffff' });
+  const task = page.render({
+    canvas,
+    viewport: page.getViewport({ scale }),
+    transform: [1, 0, 0, 1, -area.x * scale, -area.y * scale],
+    background: '#ffffff'
+  });
   const cancel = () => task.cancel();
   signal?.addEventListener('abort', cancel, { once: true });
   try {

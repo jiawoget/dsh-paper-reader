@@ -10,7 +10,10 @@ export interface Box {
 
 export type PassageRole = 'paragraph' | 'heading' | 'caption';
 
-export interface SentencePair { original: string; translated: string }
+export interface SentencePair {
+  original: string;
+  translated: string;
+}
 
 export interface Passage extends ReaderBlock {
   label: string;

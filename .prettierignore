@@ -4,3 +4,5 @@ artifacts/
 public/
 extension/
 package-lock.json
+src/reader/pdf/paper-regions.json
+tests/fixtures/

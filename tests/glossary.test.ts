@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatGlossaryPrompt, glossaryTermPattern, matchGlossary, parseGlossary, type GlossaryEntry } from '../src/shared/glossary.js';
+import {
+  formatGlossaryPrompt,
+  glossaryTermPattern,
+  matchGlossary,
+  parseGlossary,
+  type GlossaryEntry
+} from '../src/shared/glossary.js';
 
 test('parseGlossary handles comments, blanks, full-width separators, bare terms, and last-wins duplicates', () => {
   const raw = [
@@ -37,18 +43,17 @@ test('matchGlossary normalizes NFKC overrides and PDF ligatures', () => {
 });
 
 test('matchGlossary enforces ASCII boundaries while matching punctuation, CJK, and line wraps', () => {
-  const entries = parseGlossary([
-    'AI = 人工智能',
-    'KV-cache = 键值缓存',
-    'C++',
-    'O(n^2)',
-    '[CLS]',
-    'block table = 块表',
-    '注意力 = Attention'
-  ].join('\n'));
+  const entries = parseGlossary(
+    ['AI = 人工智能', 'KV-cache = 键值缓存', 'C++', 'O(n^2)', '[CLS]', 'block table = 块表', '注意力 = Attention'].join(
+      '\n'
+    )
+  );
   assert.deepEqual(matchGlossary('Please wait for every detail before proceeding.', entries), []);
   assert.deepEqual(
-    matchGlossary('In AI systems, kv-cache and C++ code achieve O(n^2) with [CLS] over a block\ntable and 多头注意力机制.', entries).map(e => e.term),
+    matchGlossary(
+      'In AI systems, kv-cache and C++ code achieve O(n^2) with [CLS] over a block\ntable and 多头注意力机制.',
+      entries
+    ).map(e => e.term),
     ['AI', 'KV-cache', 'C++', 'O(n^2)', '[CLS]', 'block table', '注意力']
   );
   assert.deepEqual(matchGlossary('ABC++ and FOO(n^2) and myKV-cache2', entries), []);

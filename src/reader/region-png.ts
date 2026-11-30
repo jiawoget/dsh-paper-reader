@@ -33,7 +33,12 @@ export function pngDataUrlToBlob(dataUrl: string): Blob {
 }
 
 export function regionPngFilename(docTitle: string, page: number): string {
-  const stem = docTitle.replace(/\.pdf$/i, '').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'paper';
+  const stem =
+    docTitle
+      .replace(/\.pdf$/i, '')
+      .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'paper';
   const safePage = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
   return stem + '-p' + safePage + '-region.png';
 }
@@ -47,7 +52,12 @@ export async function copyRegionPng(dataUrl: string): Promise<boolean> {
       return true;
     } catch {}
   }
-  toast(label('Clipboard image copy is unavailable. Use Save PNG instead.', '当前浏览器不支持复制图片，请改用「保存 PNG」。'));
+  toast(
+    label(
+      'Clipboard image copy is unavailable. Use Save PNG instead.',
+      '当前浏览器不支持复制图片，请改用「保存 PNG」。'
+    )
+  );
   return false;
 }
 

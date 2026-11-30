@@ -1,6 +1,12 @@
 import { el, message, toast } from './ui.js';
 
-interface LibraryFilterState { query: string; status: string; type: string; tag: string; sortBy: string }
+interface LibraryFilterState {
+  query: string;
+  status: string;
+  type: string;
+  tag: string;
+  sortBy: string;
+}
 
 const STORAGE_KEY = 'reader.library-filters';
 const PARAM_KEYS = ['libq', 'libstatus', 'libtype', 'libtag', 'libsort'] as const;
@@ -22,7 +28,11 @@ export function normalizeLibraryFilters(raw?: Partial<LibraryFilterState> | null
 export function readLibraryFilterParams(input: URL | string): Partial<LibraryFilterState> {
   const params = (typeof input === 'string' ? new URL(input, 'http://localhost') : input).searchParams;
   const out: Partial<LibraryFilterState> = {};
-  const q = params.get('libq'), status = params.get('libstatus'), type = params.get('libtype'), tag = params.get('libtag'), sortBy = params.get('libsort');
+  const q = params.get('libq'),
+    status = params.get('libstatus'),
+    type = params.get('libtype'),
+    tag = params.get('libtag'),
+    sortBy = params.get('libsort');
   if (q !== null) out.query = q;
   if (status && VALID_STATUS.has(status)) out.status = status;
   if (type && VALID_TYPE.has(type)) out.type = type;
@@ -32,10 +42,14 @@ export function readLibraryFilterParams(input: URL | string): Partial<LibraryFil
 }
 
 export function applyLibraryFilterParams(url: URL, raw: LibraryFilterState): URL {
-  const state = normalizeLibraryFilters(raw), next = new URL(url.href);
-  const entries: [typeof PARAM_KEYS[number], string, string][] = [
-    ['libq', state.query.trim(), ''], ['libstatus', state.status, 'all'],
-    ['libtype', state.type, 'all'], ['libtag', state.tag, ''], ['libsort', state.sortBy, 'recent']
+  const state = normalizeLibraryFilters(raw),
+    next = new URL(url.href);
+  const entries: [(typeof PARAM_KEYS)[number], string, string][] = [
+    ['libq', state.query.trim(), ''],
+    ['libstatus', state.status, 'all'],
+    ['libtype', state.type, 'all'],
+    ['libtag', state.tag, ''],
+    ['libsort', state.sortBy, 'recent']
   ];
   for (const [key, val, def] of entries) {
     if (val && val !== def) next.searchParams.set(key, val);
@@ -52,7 +66,8 @@ export function preserveLibraryFilterParams(target: URL, sourceHref?: string): U
   const clean = applyLibraryFilterParams(target, normalizeLibraryFilters(parsed));
   for (const key of PARAM_KEYS) {
     const val = clean.searchParams.get(key);
-    if (val) target.searchParams.set(key, val); else target.searchParams.delete(key);
+    if (val) target.searchParams.set(key, val);
+    else target.searchParams.delete(key);
   }
   return target;
 }
@@ -69,7 +84,8 @@ export function loadLibraryFilterState(): LibraryFilterState {
 
 export function saveLibraryFilterState(raw: LibraryFilterState): void {
   const state = normalizeLibraryFilters(raw);
-  const isDefault = !state.query.trim() && state.status === 'all' && state.type === 'all' && !state.tag && state.sortBy === 'recent';
+  const isDefault =
+    !state.query.trim() && state.status === 'all' && state.type === 'all' && !state.tag && state.sortBy === 'recent';
   try {
     if (isDefault) sessionStorage.removeItem(STORAGE_KEY);
     else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -93,16 +109,33 @@ export function createDocLink(href: string, css: string, onOpen: () => Promise<v
   link.href = href;
   let busy = false;
   link.addEventListener('click', async event => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
     event.preventDefault();
     if (busy) return;
     busy = true;
-    try { await onOpen(); } catch (error) { toast(message(error)); } finally { busy = false; }
+    try {
+      await onOpen();
+    } catch (error) {
+      toast(message(error));
+    } finally {
+      busy = false;
+    }
   });
   return link;
 }
 
-export function formatReadingProgress(fraction: number, locale = typeof navigator !== 'undefined' ? navigator.language : 'en'): string {
+export function formatReadingProgress(
+  fraction: number,
+  locale = typeof navigator !== 'undefined' ? navigator.language : 'en'
+): string {
   const safe = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
   return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(safe);
 }

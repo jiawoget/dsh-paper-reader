@@ -4,7 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createStaticAssetHandler, etagMatches, pdfBytesResponse, shortDigest } from '../src/server/static-cache.js';
-import { currentNotebookMarkdown, discardNotebook, flushNotebook, notebookDraftKey, type NotebookDraftHost } from '../src/reader/notebook-loader.js';
+import {
+  currentNotebookMarkdown,
+  discardNotebook,
+  flushNotebook,
+  notebookDraftKey,
+  type NotebookDraftHost
+} from '../src/reader/notebook-loader.js';
 
 test('etagMatches handles strong, weak, comma-separated, and wildcard tags', () => {
   assert.equal(etagMatches('"abc123"', '"abc123"'), true);
@@ -29,9 +35,11 @@ test('createStaticAssetHandler returns ETag, 304 on match, immutable for version
     assert.equal(first.headers.get('cache-control'), 'private, no-cache');
     assert.equal(await first.text(), 'console.log(1);');
 
-    const notModified = await handler(new Request('http://127.0.0.1/api/paper-reader/app/app.js', {
-      headers: { 'if-none-match': `"${expectedHash}"` }
-    }));
+    const notModified = await handler(
+      new Request('http://127.0.0.1/api/paper-reader/app/app.js', {
+        headers: { 'if-none-match': `"${expectedHash}"` }
+      })
+    );
     assert.equal(notModified.status, 304);
     assert.equal(await notModified.text(), '');
 
@@ -51,15 +59,19 @@ test('createStaticAssetHandler returns ETag, 304 on match, immutable for version
     assert.equal(vendorRes.headers.get('cache-control'), 'private, max-age=86400');
 
     const fontHandler = createStaticAssetHandler('app/assets/fonts/Geist-Variable.woff2', file, 'font/woff2');
-    const fontRes = await fontHandler(new Request('http://127.0.0.1/api/paper-reader/app/assets/fonts/Geist-Variable.woff2'));
+    const fontRes = await fontHandler(
+      new Request('http://127.0.0.1/api/paper-reader/app/assets/fonts/Geist-Variable.woff2')
+    );
     assert.equal(fontRes.headers.get('cache-control'), 'private, max-age=86400');
 
     await writeFile(file, 'console.log(222);', 'utf8');
     const future = new Date(Date.now() + 5000);
     await utimes(file, future, future);
-    const refreshed = await handler(new Request('http://127.0.0.1/api/paper-reader/app/app.js', {
-      headers: { 'if-none-match': `"${expectedHash}"` }
-    }));
+    const refreshed = await handler(
+      new Request('http://127.0.0.1/api/paper-reader/app/app.js', {
+        headers: { 'if-none-match': `"${expectedHash}"` }
+      })
+    );
     assert.equal(refreshed.status, 200);
     assert.equal(await refreshed.text(), 'console.log(222);');
     assert.notEqual(refreshed.headers.get('etag'), `"${expectedHash}"`);
@@ -76,9 +88,12 @@ test('pdfBytesResponse emits ETag and returns 304 when If-None-Match matches', a
   assert.ok(etag);
   assert.equal(first.headers.get('cache-control'), 'private, no-cache');
 
-  const cached = pdfBytesResponse(new Request('http://127.0.0.1/api/paper-reader/pdf?id=doc1', {
-    headers: { 'if-none-match': etag }
-  }), bytes);
+  const cached = pdfBytesResponse(
+    new Request('http://127.0.0.1/api/paper-reader/pdf?id=doc1', {
+      headers: { 'if-none-match': etag }
+    }),
+    bytes
+  );
   assert.equal(cached.status, 304);
   assert.equal(await cached.text(), '');
 });
@@ -89,27 +104,47 @@ test('notebook-loader preserves stored drafts, markdown fallback, flush, and dis
   Object.defineProperty(globalThis, 'sessionStorage', {
     configurable: true,
     value: {
-      get length() { return store.size; },
+      get length() {
+        return store.size;
+      },
       key: (i: number) => [...store.keys()][i] ?? null,
       getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => { store.set(k, v); },
-      removeItem: (k: string) => { store.delete(k); }
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      }
     }
   });
   try {
     const app: NotebookDraftHost = {
       doc: { id: 'doc-1', title: 'Doc 1', kind: 'pdf', defaultPage: 1 },
       page: 1,
-      notebook: { docId: 'doc-1', revision: 'r1', markdown: '# Saved prose', notes: [], parts: [], uri: '', desktopOpenAvailable: false, path: '' }
+      notebook: {
+        docId: 'doc-1',
+        revision: 'r1',
+        markdown: '# Saved prose',
+        notes: [],
+        parts: [],
+        uri: '',
+        desktopOpenAvailable: false,
+        path: ''
+      }
     };
     assert.equal(currentNotebookMarkdown(app), '# Saved prose');
 
-    store.set(notebookDraftKey('doc-1'), JSON.stringify({ revision: 'r1', original: '# Saved prose', text: '# Edited draft' }));
+    store.set(
+      notebookDraftKey('doc-1'),
+      JSON.stringify({ revision: 'r1', original: '# Saved prose', text: '# Edited draft' })
+    );
     store.set(notebookDraftKey('doc-1/ch2'), JSON.stringify({ revision: 'r1', original: 'a', text: 'b' }));
     assert.equal(currentNotebookMarkdown(app), '# Edited draft');
 
     const saved: string[] = [];
-    await flushNotebook(app, async draft => { saved.push(draft.text); });
+    await flushNotebook(app, async draft => {
+      saved.push(draft.text);
+    });
     assert.deepEqual(saved, ['# Edited draft']);
     assert.equal(store.has(notebookDraftKey('doc-1')), false);
 

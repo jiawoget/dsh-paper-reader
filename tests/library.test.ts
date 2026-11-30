@@ -52,14 +52,19 @@ test('saved documents can be renamed and deleted with their cached translations 
   assert.deepEqual(await library.delete(imported.id), { id: imported.id, deleted: true });
   await assert.rejects(library.get(imported.id));
   assert.deepEqual(await library.translations(imported.id, 1), {});
-  assert.equal((await library.list()).some(doc => doc.id === imported.id), false);
+  assert.equal(
+    (await library.list()).some(doc => doc.id === imported.id),
+    false
+  );
   await assert.rejects(library.delete('pagedattention'));
 });
 
 test('importWeb sanitizes optional bibliographic metadata without altering content-hash identity', async t => {
   const rootA = await mkdtemp(path.join(tmpdir(), 'reader-ts-meta-a-'));
   const rootB = await mkdtemp(path.join(tmpdir(), 'reader-ts-meta-b-'));
-  t.after(() => Promise.all([rm(rootA, { recursive: true, force: true }), rm(rootB, { recursive: true, force: true })]));
+  t.after(() =>
+    Promise.all([rm(rootA, { recursive: true, force: true }), rm(rootB, { recursive: true, force: true })])
+  );
   const libA = new Library(rootA);
   const libB = new Library(rootB);
   const base = { title: 'Sanitized Article', url: 'https://example.org/meta-test', paragraphs: ['Alpha.', 'Beta.'] };
@@ -109,7 +114,10 @@ test('translate guards Object.prototype block IDs such as toString on cache look
 
   await assert.rejects(
     library.translate(doc.id, 2, [{ id: 'toString', text: 'Hello world.' }], async () => ({})),
-    (error: unknown) => error instanceof Error && (error as Error & { status?: number }).status === 502 && /omitted a paragraph/i.test(error.message)
+    (error: unknown) =>
+      error instanceof Error &&
+      (error as Error & { status?: number }).status === 502 &&
+      /omitted a paragraph/i.test(error.message)
   );
 });
 
@@ -118,18 +126,40 @@ test('translate with force overwrites only requested blocks and preserves cache 
   t.after(() => rm(root, { recursive: true, force: true }));
   const library = new Library(root);
   const doc = await library.importPdf('Force.pdf', Buffer.from('%PDF-1.7\nforce test'));
-  const blocks = [{ id: 'b1', text: 'First block text.' }, { id: 'b2', text: 'Second block text.' }];
+  const blocks = [
+    { id: 'b1', text: 'First block text.' },
+    { id: 'b2', text: 'Second block text.' }
+  ];
   await library.translate(doc.id, 1, blocks, async () => ({ b1: '初版一。', b2: '初版二。' }));
 
-  const updated = await library.translate(doc.id, 1, [blocks[0]], async batch => {
-    assert.deepEqual(batch.map(b => b.id), ['b1']);
-    return { b1: '重译一。' };
-  }, undefined, true);
+  const updated = await library.translate(
+    doc.id,
+    1,
+    [blocks[0]],
+    async batch => {
+      assert.deepEqual(
+        batch.map(b => b.id),
+        ['b1']
+      );
+      return { b1: '重译一。' };
+    },
+    undefined,
+    true
+  );
   assert.equal(updated.b1, '重译一。');
   assert.equal(updated.b2, '初版二。');
 
   await assert.rejects(
-    library.translate(doc.id, 1, [blocks[0]], async () => { throw Object.assign(new Error('upstream failed'), { status: 502 }); }, undefined, true),
+    library.translate(
+      doc.id,
+      1,
+      [blocks[0]],
+      async () => {
+        throw Object.assign(new Error('upstream failed'), { status: 502 });
+      },
+      undefined,
+      true
+    ),
     { status: 502 }
   );
   const afterFailure = await library.translations(doc.id, 1);
@@ -143,19 +173,46 @@ test('importPdf enriches missing metadata on duplicate bytes and updateMeta vali
   const library = new Library(root);
   const bytes = Buffer.from('%PDF-1.7\nmetadata enrichment and update test');
   const first = await library.importPdf('Paper.pdf', bytes, undefined, { paperTitle: 'Initial Title', year: '2023' });
-  assert.equal(first.paperTitle, 'Initial Title'); assert.equal(first.year, '2023');
-  const enriched = await library.importPdf('Paper2.pdf', bytes, 'https://arxiv.org/abs/2309.06180', { paperTitle: 'Should Not Clobber', authors: 'Alice Smith', doi: '10.1145/123.456' });
-  assert.equal(enriched.id, first.id); assert.equal(enriched.paperTitle, 'Initial Title'); assert.equal(enriched.authors, 'Alice Smith'); assert.equal(enriched.url, 'https://arxiv.org/abs/2309.06180');
-  const edited = await library.updateMeta({ id: first.id, paperTitle: 'Edited Paper', authors: ['Alice Smith', 'Bob Jones'], venue: 'SOSP', year: '2024', doi: 'https://doi.org/10.1145/999.1' });
-  assert.equal(edited.paperTitle, 'Edited Paper'); assert.equal(edited.authors, 'Alice Smith; Bob Jones'); assert.equal(edited.doi, '10.1145/999.1');
+  assert.equal(first.paperTitle, 'Initial Title');
+  assert.equal(first.year, '2023');
+  const enriched = await library.importPdf('Paper2.pdf', bytes, 'https://arxiv.org/abs/2309.06180', {
+    paperTitle: 'Should Not Clobber',
+    authors: 'Alice Smith',
+    doi: '10.1145/123.456'
+  });
+  assert.equal(enriched.id, first.id);
+  assert.equal(enriched.paperTitle, 'Initial Title');
+  assert.equal(enriched.authors, 'Alice Smith');
+  assert.equal(enriched.url, 'https://arxiv.org/abs/2309.06180');
+  const edited = await library.updateMeta({
+    id: first.id,
+    paperTitle: 'Edited Paper',
+    authors: ['Alice Smith', 'Bob Jones'],
+    venue: 'SOSP',
+    year: '2024',
+    doi: 'https://doi.org/10.1145/999.1'
+  });
+  assert.equal(edited.paperTitle, 'Edited Paper');
+  assert.equal(edited.authors, 'Alice Smith; Bob Jones');
+  assert.equal(edited.doi, '10.1145/999.1');
   const cleared = await library.updateMeta({ id: first.id, authors: [], venue: '', doi: '' });
-  assert.equal(cleared.authors, undefined); assert.equal(cleared.venue, undefined); assert.equal(cleared.doi, undefined); assert.equal(cleared.paperTitle, 'Edited Paper');
+  assert.equal(cleared.authors, undefined);
+  assert.equal(cleared.venue, undefined);
+  assert.equal(cleared.doi, undefined);
+  assert.equal(cleared.paperTitle, 'Edited Paper');
   await assert.rejects(library.updateMeta({ id: 'pagedattention', paperTitle: 'No' }), { status: 400 });
   await assert.rejects(library.updateMeta({ id: first.id, year: '99' }), { status: 400 });
   await assert.rejects(library.updateMeta({ id: first.id, doi: 'bad-doi' }), { status: 400 });
-  for (const badDoi of ['10.1145/foo/../bar', '10.1145/foo%2f..%2fbar', '10.1145/a\\b']) await assert.rejects(library.updateMeta({ id: first.id, doi: badDoi }), { status: 400 });
+  for (const badDoi of ['10.1145/foo/../bar', '10.1145/foo%2f..%2fbar', '10.1145/a\\b'])
+    await assert.rejects(library.updateMeta({ id: first.id, doi: badDoi }), { status: 400 });
   await assert.rejects(library.updateMeta({ id: 'pdf-' + '0'.repeat(64), paperTitle: 'Missing' }), { status: 404 });
-  await Promise.all([library.rename(first.id, 'Concurrent.pdf'), library.updateMeta({ id: first.id, authors: 'Concurrent Author' }), library.updateMeta({ id: first.id, venue: 'OSDI' })]);
+  await Promise.all([
+    library.rename(first.id, 'Concurrent.pdf'),
+    library.updateMeta({ id: first.id, authors: 'Concurrent Author' }),
+    library.updateMeta({ id: first.id, venue: 'OSDI' })
+  ]);
   const finalDoc = await library.get(first.id);
-  assert.equal(finalDoc.title, 'Concurrent.pdf'); assert.equal(finalDoc.authors, 'Concurrent Author'); assert.equal(finalDoc.venue, 'OSDI');
+  assert.equal(finalDoc.title, 'Concurrent.pdf');
+  assert.equal(finalDoc.authors, 'Concurrent Author');
+  assert.equal(finalDoc.venue, 'OSDI');
 });

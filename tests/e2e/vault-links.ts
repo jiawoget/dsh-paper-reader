@@ -9,8 +9,10 @@ export function visibleMarkdown(raw: string): string {
 }
 
 export function markdownLinks(markdown: string) {
-  return Array.from(markdown.matchAll(/\[((?:\\.|[^\[\]\\\r\n])+)\]\(<([^>\r\n]+)>\)/gu),
-    match => ({ label: match[1].replace(/\\(.)/gu, '$1'), target: match[2] }));
+  return Array.from(markdown.matchAll(/\[((?:\\.|[^\[\]\\\r\n])+)\]\(<([^>\r\n]+)>\)/gu), match => ({
+    label: match[1].replace(/\\(.)/gu, '$1'),
+    target: match[2]
+  }));
 }
 
 export function vaultSource(vault: string, note: string, target: string) {

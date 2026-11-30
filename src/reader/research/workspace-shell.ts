@@ -5,7 +5,15 @@ import { dismissInfoTip, researchIcon } from './icons.js';
 import { RESEARCH_VIEWS, researchText, researchViewMeta, researchViewName, type ResearchViewId } from './labels.js';
 import { createWorkspaceFloatCallbacks, PaperFloatBar } from './paper-float-bar.js';
 import { clearAbstractOnly } from './paper-intake.js';
-import type { InspectTarget, ResearchOpenContext, ResearchShellContext, ResearchViewModule, ResearchWorkspaceHost, ReturnAnchor, WorkspaceSnapshot } from './state.js';
+import type {
+  InspectTarget,
+  ResearchOpenContext,
+  ResearchShellContext,
+  ResearchViewModule,
+  ResearchWorkspaceHost,
+  ReturnAnchor,
+  WorkspaceSnapshot
+} from './state.js';
 
 const COMPACT_BP = 1200;
 
@@ -20,78 +28,149 @@ export class ResearchWorkspace {
   private readonly returnPill = el('div', 'return-workspace');
   private readonly returnGo = el('button', 'return-workspace-go');
   private readonly modules = new Map<ResearchViewId, ResearchViewModule>();
-  private readonly railPref: Record<'dense' | 'regular', boolean | undefined> = { dense: undefined, regular: undefined };
+  private readonly railPref: Record<'dense' | 'regular', boolean | undefined> = {
+    dense: undefined,
+    regular: undefined
+  };
   private readonly floatBar: PaperFloatBar;
-  private opened = false; private overlayOpen = false; private activeView: ResearchViewId = 'deep-search'; private activeTopicTag = '';
-  private returnAnchor?: ReturnAnchor; private snapshot?: WorkspaceSnapshot; private openCtx?: ResearchOpenContext;
-  private activeModule?: ResearchViewModule; private shellCtx?: ResearchShellContext; private viewSeq = 0;
+  private opened = false;
+  private overlayOpen = false;
+  private activeView: ResearchViewId = 'deep-search';
+  private activeTopicTag = '';
+  private returnAnchor?: ReturnAnchor;
+  private snapshot?: WorkspaceSnapshot;
+  private openCtx?: ResearchOpenContext;
+  private activeModule?: ResearchViewModule;
+  private shellCtx?: ResearchShellContext;
+  private viewSeq = 0;
   private viewsPromise?: Promise<void>;
 
   constructor(private readonly host: ResearchWorkspaceHost) {
-    this.root.id = 'researchWorkspace'; this.root.hidden = true; this.root.ariaLabel = researchText.workspace();
-    this.backdrop.hidden = true; this.main.tabIndex = -1;
-    this.backdrop.addEventListener('click', () => { this.overlayOpen = false; this.syncRail(); });
-    const mobileBar = el('header', 'rw-mobile-bar'), mobileCollapse = el('button', 'icon-btn rw-mobile-collapse');
-    mobileCollapse.type = 'button'; mobileCollapse.ariaLabel = mobileCollapse.title = researchText.collapse();
-    mobileCollapse.append(researchIcon('read', 20)); mobileCollapse.addEventListener('click', () => { void this.collapse(); });
+    this.root.id = 'researchWorkspace';
+    this.root.hidden = true;
+    this.root.ariaLabel = researchText.workspace();
+    this.backdrop.hidden = true;
+    this.main.tabIndex = -1;
+    this.backdrop.addEventListener('click', () => {
+      this.overlayOpen = false;
+      this.syncRail();
+    });
+    const mobileBar = el('header', 'rw-mobile-bar'),
+      mobileCollapse = el('button', 'icon-btn rw-mobile-collapse');
+    mobileCollapse.type = 'button';
+    mobileCollapse.ariaLabel = mobileCollapse.title = researchText.collapse();
+    mobileCollapse.append(researchIcon('read', 20));
+    mobileCollapse.addEventListener('click', () => {
+      void this.collapse();
+    });
     this.mobileSelect.ariaLabel = researchText.viewsNav();
-    this.mobileSelect.addEventListener('change', () => { this.openCtx = undefined; this.switchView(this.mobileSelect.value as ResearchViewId); });
+    this.mobileSelect.addEventListener('change', () => {
+      this.openCtx = undefined;
+      this.switchView(this.mobileSelect.value as ResearchViewId);
+    });
     mobileBar.append(mobileCollapse, this.mobileSelect);
-    const railHead = el('div', 'rw-rail-head'), railSwitch = el('div', 'rw-rail-switch');
-    railSwitch.setAttribute('role', 'group'); railSwitch.ariaLabel = researchText.modeSwitch();
+    const railHead = el('div', 'rw-rail-head'),
+      railSwitch = el('div', 'rw-rail-switch');
+    railSwitch.setAttribute('role', 'group');
+    railSwitch.ariaLabel = researchText.modeSwitch();
     const collapseBtn = el('button', 'rw-collapse-btn');
-    collapseBtn.type = 'button'; collapseBtn.setAttribute('aria-pressed', 'false');
+    collapseBtn.type = 'button';
+    collapseBtn.setAttribute('aria-pressed', 'false');
     collapseBtn.ariaLabel = collapseBtn.title = collapseBtn.dataset.tooltip = researchText.collapse();
     collapseBtn.append(researchIcon('read', 18), el('span', 'rw-label', researchText.readMode()));
-    collapseBtn.addEventListener('click', () => { void this.collapse(); });
+    collapseBtn.addEventListener('click', () => {
+      void this.collapse();
+    });
     const railActive = el('button', 'rw-rail-active');
-    railActive.type = 'button'; railActive.setAttribute('aria-pressed', 'true');
+    railActive.type = 'button';
+    railActive.setAttribute('aria-pressed', 'true');
     railActive.ariaLabel = researchText.researchMode();
     railActive.append(researchIcon('research', 18), el('span', 'rw-label', researchText.researchMode()));
     railSwitch.append(collapseBtn, railActive);
-    this.railToggle.type = 'button'; this.railToggle.append(researchIcon('railToggle', 18));
+    this.railToggle.type = 'button';
+    this.railToggle.append(researchIcon('railToggle', 18));
     this.railToggle.addEventListener('click', () => this.toggleRail());
     railHead.append(railSwitch, this.railToggle);
-    const nav = el('nav', 'rw-nav'); nav.setAttribute('role', 'navigation'); nav.ariaLabel = researchText.viewsNav();
+    const nav = el('nav', 'rw-nav');
+    nav.setAttribute('role', 'navigation');
+    nav.ariaLabel = researchText.viewsNav();
     for (const view of RESEARCH_VIEWS) {
-      const name = researchViewName(view.id), btn = el('a', 'rw-nav-btn');
-      btn.href = '#research/' + view.id; btn.dataset.view = view.id; btn.ariaLabel = btn.title = btn.dataset.tooltip = name;
+      const name = researchViewName(view.id),
+        btn = el('a', 'rw-nav-btn');
+      btn.href = '#research/' + view.id;
+      btn.dataset.view = view.id;
+      btn.ariaLabel = btn.title = btn.dataset.tooltip = name;
       btn.append(researchIcon(view.id, 18), el('span', 'rw-label', name));
       btn.addEventListener('click', event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
         event.preventDefault();
-        this.openCtx = undefined; if (this.overlayOpen) this.overlayOpen = false; this.switchView(view.id);
+        this.openCtx = undefined;
+        if (this.overlayOpen) this.overlayOpen = false;
+        this.switchView(view.id);
       });
-      this.navButtons.set(view.id, btn); nav.append(btn); this.mobileSelect.append(new Option(name, view.id));
+      this.navButtons.set(view.id, btn);
+      nav.append(btn);
+      this.mobileSelect.append(new Option(name, view.id));
     }
-    this.rail.append(railHead, nav); this.root.append(mobileBar, this.rail, this.backdrop, this.main); byId('reader').after(this.root);
-    this.floatBar = new PaperFloatBar(this.root, createWorkspaceFloatCallbacks(() => this.shellCtx), { isSuppressed: () => isTagPopoverOpen() });
+    this.rail.append(railHead, nav);
+    this.root.append(mobileBar, this.rail, this.backdrop, this.main);
+    byId('reader').after(this.root);
+    this.floatBar = new PaperFloatBar(
+      this.root,
+      createWorkspaceFloatCallbacks(() => this.shellCtx),
+      { isSuppressed: () => isTagPopoverOpen() }
+    );
     const switcher = el('div', 'rw-mode-switch');
-    switcher.id = 'workspaceSwitch'; switcher.setAttribute('role', 'group'); switcher.ariaLabel = researchText.modeSwitch();
+    switcher.id = 'workspaceSwitch';
+    switcher.setAttribute('role', 'group');
+    switcher.ariaLabel = researchText.modeSwitch();
     const readBtn = el('button', 'rw-sw-btn rw-sw-read');
-    readBtn.type = 'button'; readBtn.setAttribute('aria-pressed', 'true'); readBtn.ariaLabel = researchText.readMode();
+    readBtn.type = 'button';
+    readBtn.setAttribute('aria-pressed', 'true');
+    readBtn.ariaLabel = researchText.readMode();
     readBtn.append(researchIcon('read', 18), el('span', 'rw-sw-txt', researchText.readMode()));
     const researchBtn = el('button', 'rw-sw-btn rw-sw-research');
-    researchBtn.type = 'button'; researchBtn.setAttribute('aria-pressed', 'false');
-    researchBtn.ariaLabel = researchText.researchMode(); researchBtn.title = researchText.expandWithKey();
+    researchBtn.type = 'button';
+    researchBtn.setAttribute('aria-pressed', 'false');
+    researchBtn.ariaLabel = researchText.researchMode();
+    researchBtn.title = researchText.expandWithKey();
     researchBtn.append(researchIcon('research', 18), el('span', 'rw-sw-txt', researchText.researchMode()));
     researchBtn.addEventListener('click', () => this.open());
-    researchBtn.addEventListener('pointerenter', () => { void this.ensureViews().catch(() => undefined); }, { once: true });
+    researchBtn.addEventListener(
+      'pointerenter',
+      () => {
+        void this.ensureViews().catch(() => undefined);
+      },
+      { once: true }
+    );
     switcher.append(readBtn, researchBtn);
-    this.returnPill.id = 'returnWorkspace'; this.returnPill.hidden = true;
-    this.returnPill.setAttribute('role', 'region'); this.returnPill.ariaLabel = researchText.workspace();
-    this.returnGo.type = 'button'; this.returnGo.addEventListener('click', () => this.resumeFromPill());
+    this.returnPill.id = 'returnWorkspace';
+    this.returnPill.hidden = true;
+    this.returnPill.setAttribute('role', 'region');
+    this.returnPill.ariaLabel = researchText.workspace();
+    this.returnGo.type = 'button';
+    this.returnGo.addEventListener('click', () => this.resumeFromPill());
     const returnClose = el('button', 'icon-btn return-workspace-close');
-    returnClose.type = 'button'; returnClose.ariaLabel = returnClose.title = researchText.dismissReturn();
-    returnClose.append(researchIcon('close', 16)); returnClose.addEventListener('click', () => this.dismissReturn());
+    returnClose.type = 'button';
+    returnClose.ariaLabel = returnClose.title = researchText.dismissReturn();
+    returnClose.append(researchIcon('close', 16));
+    returnClose.addEventListener('click', () => this.dismissReturn());
     this.returnPill.append(this.returnGo, returnClose);
     byId('contentsToggle').after(switcher, this.returnPill);
-    window.addEventListener('resize', () => { if (this.opened) this.syncRail(); });
-    window.addEventListener('hashchange', () => { this.syncFromHash(location.hash); });
+    window.addEventListener('resize', () => {
+      if (this.opened) this.syncRail();
+    });
+    window.addEventListener('hashchange', () => {
+      this.syncFromHash(location.hash);
+    });
   }
 
-  registerView(mod: ResearchViewModule): void { this.modules.set(mod.id, mod); }
-  isOpen(): boolean { return this.opened; }
+  registerView(mod: ResearchViewModule): void {
+    this.modules.set(mod.id, mod);
+  }
+  isOpen(): boolean {
+    return this.opened;
+  }
   syncFromHash(hash: string, replace = false): boolean {
     const target = parseWorkspaceHash(hash);
     if (!target) return false;
@@ -108,99 +187,181 @@ export class ResearchWorkspace {
     return true;
   }
   notifyDocumentMutated(docId: string, deleted = false): void {
-    if (deleted) { clearAbstractOnly(docId); if (this.returnAnchor?.doc === docId) this.returnAnchor = undefined; }
+    if (deleted) {
+      clearAbstractOnly(docId);
+      if (this.returnAnchor?.doc === docId) this.returnAnchor = undefined;
+    }
     this.activeModule?.onDocumentMutated?.(docId, deleted);
   }
   open(view?: ResearchViewId, ctx?: ResearchOpenContext, syncHistory = true): void {
-    if (!this.opened && !view && !ctx && this.snapshot) { this.resumeFromPill(syncHistory); return; }
+    if (!this.opened && !view && !ctx && this.snapshot) {
+      this.resumeFromPill(syncHistory);
+      return;
+    }
     this.host.prepareOpen();
     if (!this.opened && !this.returnAnchor) this.returnAnchor = this.host.capturePosition();
-    this.returnPill.hidden = true; this.opened = true; this.openCtx = ctx;
+    this.returnPill.hidden = true;
+    this.opened = true;
+    this.openCtx = ctx;
     if (ctx?.topic !== undefined) this.activeTopicTag = ctx.topic;
-    byId('reader').hidden = true; this.root.hidden = false;
-    this.switchView(view ?? this.activeView, undefined, 0, syncHistory); this.main.focus({ preventScroll: true });
+    byId('reader').hidden = true;
+    this.root.hidden = false;
+    this.switchView(view ?? this.activeView, undefined, 0, syncHistory);
+    this.main.focus({ preventScroll: true });
   }
   async collapse(syncHistory = true): Promise<void> {
     if (!this.opened) return;
     ++this.viewSeq;
-    closeTagPopover(); this.floatBar.hide();
-    this.activeModule?.unmount?.(); this.activeModule = undefined; this.shellCtx = undefined;
-    this.opened = this.overlayOpen = false; this.root.hidden = this.returnPill.hidden = true; this.snapshot = undefined;
+    closeTagPopover();
+    this.floatBar.hide();
+    this.activeModule?.unmount?.();
+    this.activeModule = undefined;
+    this.shellCtx = undefined;
+    this.opened = this.overlayOpen = false;
+    this.root.hidden = this.returnPill.hidden = true;
+    this.snapshot = undefined;
     byId('reader').hidden = false;
-    const anchor = this.returnAnchor; this.returnAnchor = undefined;
-    if (anchor) { try { await this.host.restorePosition(anchor); } catch (err) { toast(message(err)); } }
+    const anchor = this.returnAnchor;
+    this.returnAnchor = undefined;
+    if (anchor) {
+      try {
+        await this.host.restorePosition(anchor);
+      } catch (err) {
+        toast(message(err));
+      }
+    }
     if (syncHistory) pushWorkspaceHash('reader');
     this.host.focusAfterCollapse();
   }
   async inspectInReader(target: InspectTarget): Promise<void> {
     const seq = ++this.viewSeq;
-    closeTagPopover(); this.floatBar.hide();
+    closeTagPopover();
+    this.floatBar.hide();
     const viewState = this.activeModule?.saveState?.();
-    this.activeModule?.unmount?.(); this.activeModule = undefined;
+    this.activeModule?.unmount?.();
+    this.activeModule = undefined;
     this.snapshot = { activeView: this.activeView, viewState, scrollTop: this.main.scrollTop };
-    this.opened = this.overlayOpen = false; this.root.hidden = true; byId('reader').hidden = false;
+    this.opened = this.overlayOpen = false;
+    this.root.hidden = true;
+    byId('reader').hidden = false;
     pushWorkspaceHash('reader');
-    try { await this.host.inspectFromWorkspace(target, this.returnAnchor); }
-    catch (error) { if (seq === this.viewSeq && this.snapshot) this.resumeFromPill(); throw error; }
+    try {
+      await this.host.inspectFromWorkspace(target, this.returnAnchor);
+    } catch (error) {
+      if (seq === this.viewSeq && this.snapshot) this.resumeFromPill();
+      throw error;
+    }
     if (seq !== this.viewSeq || !this.snapshot) return;
     const text = researchText.returnTo(researchViewName(this.activeView));
-    this.returnGo.textContent = '← ' + text; this.returnGo.ariaLabel = text; this.returnPill.hidden = false;
+    this.returnGo.textContent = '← ' + text;
+    this.returnGo.ariaLabel = text;
+    this.returnPill.hidden = false;
   }
 
   handleEscape(): boolean {
     if (!this.opened) return false;
     if (dismissInfoTip()) return true;
-    if (this.overlayOpen) { this.floatBar.hide(); this.overlayOpen = false; this.syncRail(); this.railToggle.focus({ preventScroll: true }); return true; }
+    if (this.overlayOpen) {
+      this.floatBar.hide();
+      this.overlayOpen = false;
+      this.syncRail();
+      this.railToggle.focus({ preventScroll: true });
+      return true;
+    }
     const active = document.activeElement;
-    if (active instanceof Element && active.closest('#researchWorkspace') && active.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return false;
-    if (this.activeModule?.handleEscape?.()) { this.floatBar.hide(); return true; }
-    if (!this.floatBar.root.hidden) { this.floatBar.hide(); return true; }
-    void this.collapse(); return true;
+    if (
+      active instanceof Element &&
+      active.closest('#researchWorkspace') &&
+      active.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"])')
+    )
+      return false;
+    if (this.activeModule?.handleEscape?.()) {
+      this.floatBar.hide();
+      return true;
+    }
+    if (!this.floatBar.root.hidden) {
+      this.floatBar.hide();
+      return true;
+    }
+    void this.collapse();
+    return true;
   }
 
   private resumeFromPill(syncHistory = true): void {
     this.host.prepareOpen();
-    const snap = this.snapshot; this.snapshot = undefined; this.returnPill.hidden = true; this.opened = true;
-    byId('reader').hidden = true; this.root.hidden = false;
+    const snap = this.snapshot;
+    this.snapshot = undefined;
+    this.returnPill.hidden = true;
+    this.opened = true;
+    byId('reader').hidden = true;
+    this.root.hidden = false;
     this.switchView(snap?.activeView ?? this.activeView, snap?.viewState, snap?.scrollTop ?? 0, syncHistory);
     this.main.focus({ preventScroll: true });
   }
 
-  private dismissReturn(): void { this.returnPill.hidden = true; this.snapshot = undefined; this.returnAnchor = undefined; }
+  private dismissReturn(): void {
+    this.returnPill.hidden = true;
+    this.snapshot = undefined;
+    this.returnAnchor = undefined;
+  }
   private toggleRail(): void {
     if (innerWidth <= COMPACT_BP) this.overlayOpen = !this.overlayOpen;
-    else { const kind = researchViewMeta(this.activeView).dense ? 'dense' : 'regular'; this.railPref[kind] = !(this.railPref[kind] ?? kind === 'dense'); }
+    else {
+      const kind = researchViewMeta(this.activeView).dense ? 'dense' : 'regular';
+      this.railPref[kind] = !(this.railPref[kind] ?? kind === 'dense');
+    }
     this.syncRail();
   }
   private syncRail(): void {
-    const compact = innerWidth <= COMPACT_BP, dense = researchViewMeta(this.activeView).dense;
+    const compact = innerWidth <= COMPACT_BP,
+      dense = researchViewMeta(this.activeView).dense;
     const collapsed = compact ? true : (this.railPref[dense ? 'dense' : 'regular'] ?? dense);
     if (!compact) this.overlayOpen = false;
-    this.root.dataset.railCollapsed = String(collapsed); this.root.dataset.railOverlay = this.overlayOpen ? 'open' : 'closed';
+    this.root.dataset.railCollapsed = String(collapsed);
+    this.root.dataset.railOverlay = this.overlayOpen ? 'open' : 'closed';
     this.backdrop.hidden = !this.overlayOpen;
-    const expanded = !collapsed || this.overlayOpen, tip = expanded ? researchText.collapseRail() : researchText.expandRail();
-    this.railToggle.setAttribute('aria-expanded', String(expanded)); this.railToggle.ariaLabel = this.railToggle.title = this.railToggle.dataset.tooltip = tip;
+    const expanded = !collapsed || this.overlayOpen,
+      tip = expanded ? researchText.collapseRail() : researchText.expandRail();
+    this.railToggle.setAttribute('aria-expanded', String(expanded));
+    this.railToggle.ariaLabel = this.railToggle.title = this.railToggle.dataset.tooltip = tip;
   }
 
   private ensureViews(): Promise<void> {
     if (this.modules.size) return Promise.resolve();
-    return (this.viewsPromise ??= import('./index.js').then(({ registerResearchViews }) => {
-      registerResearchViews(this);
-    }, err => { this.viewsPromise = undefined; throw err; }));
+    return (this.viewsPromise ??= import('./index.js').then(
+      ({ registerResearchViews }) => {
+        registerResearchViews(this);
+      },
+      err => {
+        this.viewsPromise = undefined;
+        throw err;
+      }
+    ));
   }
 
   private switchView(view: ResearchViewId, restoredState?: unknown, scrollTop = 0, syncHistory = true): void {
     const seq = ++this.viewSeq;
-    closeTagPopover(); this.floatBar.hide();
-    this.activeModule?.unmount?.(); this.activeModule = undefined; this.activeView = view; this.mobileSelect.value = view;
+    closeTagPopover();
+    this.floatBar.hide();
+    this.activeModule?.unmount?.();
+    this.activeModule = undefined;
+    this.activeView = view;
+    this.mobileSelect.value = view;
     if (syncHistory) pushWorkspaceHash(view);
-    for (const [id, btn] of this.navButtons) { if (id === view) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current'); }
-    this.syncRail(); this.main.replaceChildren();
+    for (const [id, btn] of this.navButtons) {
+      if (id === view) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    }
+    this.syncRail();
+    this.main.replaceChildren();
     const mod = this.modules.get(view);
     if (!mod) {
       if (!this.modules.size) {
         this.main.append(el('p', 'hint', label('Loading…', '正在加载…')));
-        void this.ensureViews().then(() => { if (seq === this.viewSeq && this.modules.has(view)) this.switchView(view, restoredState, scrollTop, false); })
+        void this.ensureViews()
+          .then(() => {
+            if (seq === this.viewSeq && this.modules.has(view)) this.switchView(view, restoredState, scrollTop, false);
+          })
           .catch(error => {
             if (seq !== this.viewSeq) return;
             const text = message(error);
@@ -212,18 +373,33 @@ export class ResearchWorkspace {
     }
     this.activeModule = mod;
     const ctx: ResearchShellContext = {
-      activeDocId: () => this.host.activeDocId(), activeTopic: () => this.activeTopicTag, setActiveTopic: tag => { this.activeTopicTag = tag; },
-      openContext: () => this.openCtx, openView: (next, nextCtx) => this.open(next, nextCtx),
-      inspectInReader: target => this.inspectInReader(target), notifyDocumentMutated: (docId, deleted) => this.notifyDocumentMutated(docId, deleted),
-      refreshNotebook: docId => this.host.refreshNotebook?.(docId), paperFloatBar: this.floatBar, openSettings: tab => this.host.openSettings?.(tab), arxivFormat: () => this.host.arxivFormat?.() ?? 'html',
-      createModelPicker: this.host.createModelPicker, currentQuestionModel: this.host.currentQuestionModel,
-      aiConfigured: this.host.aiConfigured, syncActiveDocMeta: this.host.syncActiveDocMeta
+      activeDocId: () => this.host.activeDocId(),
+      activeTopic: () => this.activeTopicTag,
+      setActiveTopic: tag => {
+        this.activeTopicTag = tag;
+      },
+      openContext: () => this.openCtx,
+      openView: (next, nextCtx) => this.open(next, nextCtx),
+      inspectInReader: target => this.inspectInReader(target),
+      notifyDocumentMutated: (docId, deleted) => this.notifyDocumentMutated(docId, deleted),
+      refreshNotebook: docId => this.host.refreshNotebook?.(docId),
+      paperFloatBar: this.floatBar,
+      openSettings: tab => this.host.openSettings?.(tab),
+      arxivFormat: () => this.host.arxivFormat?.() ?? 'html',
+      createModelPicker: this.host.createModelPicker,
+      currentQuestionModel: this.host.currentQuestionModel,
+      aiConfigured: this.host.aiConfigured,
+      syncActiveDocMeta: this.host.syncActiveDocMeta
     };
     this.shellCtx = ctx;
-    void Promise.resolve(mod.mount(this.main, ctx)).then(() => {
-      if (seq !== this.viewSeq) return;
-      if (restoredState !== undefined) mod.restoreState?.(restoredState);
-      this.main.scrollTop = scrollTop;
-    }).catch(error => { if (seq === this.viewSeq) toast(message(error)); });
+    void Promise.resolve(mod.mount(this.main, ctx))
+      .then(() => {
+        if (seq !== this.viewSeq) return;
+        if (restoredState !== undefined) mod.restoreState?.(restoredState);
+        this.main.scrollTop = scrollTop;
+      })
+      .catch(error => {
+        if (seq === this.viewSeq) toast(message(error));
+      });
   }
 }

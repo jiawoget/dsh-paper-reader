@@ -41,7 +41,11 @@ export function matchGlossary(text: string, entries: readonly GlossaryEntry[]): 
 export function formatGlossaryPrompt(raw: string | undefined, text: string): string {
   const matched = matchGlossary(text, parseGlossary(raw));
   if (!matched.length) return '';
-  return 'Follow this glossary for matching terms: '
-    + matched.map(entry => entry.translation ? `${entry.term} => ${entry.translation}` : `${entry.term} (keep unchanged)`).join('; ')
-    + '.';
+  return (
+    'Follow this glossary for matching terms: ' +
+    matched
+      .map(entry => (entry.translation ? `${entry.term} => ${entry.translation}` : `${entry.term} (keep unchanged)`))
+      .join('; ') +
+    '.'
+  );
 }

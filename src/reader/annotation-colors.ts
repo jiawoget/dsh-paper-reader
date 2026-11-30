@@ -1,4 +1,9 @@
-import { ANNOTATION_COLORS, ANNOTATION_COLOR_META, type AnnotationColor, type PaperAnnotation } from '../shared/annotations.js';
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_COLOR_META,
+  type AnnotationColor,
+  type PaperAnnotation
+} from '../shared/annotations.js';
 import { button, el, readerLabel as label } from './ui.js';
 
 export { ANNOTATION_COLORS };
@@ -47,7 +52,8 @@ export function filterAnnotations(
   return items
     .filter(note => {
       if (filter.kind !== 'all' && note.kind !== filter.kind) return false;
-      if (filter.kind !== 'pin' && filter.color !== 'all' && (note.kind !== 'highlight' || note.color !== filter.color)) return false;
+      if (filter.kind !== 'pin' && filter.color !== 'all' && (note.kind !== 'highlight' || note.color !== filter.color))
+        return false;
       if (!needle) return true;
       return [quoteOf(note), note.quote, note.text, note.label].some(part => part.toLowerCase().includes(needle));
     })
@@ -64,7 +70,11 @@ export function buildMarksFilters(
   const categories = el('div', 'annotation-filters');
   categories.setAttribute('role', 'group');
   categories.ariaLabel = label('Filter marks', '筛选标记');
-  for (const [value, caption] of [['all', label('All', '全部')], ['highlight', label('Highlights', '高亮')], ['pin', label('Page notes', '页边笔记')]] as const) {
+  for (const [value, caption] of [
+    ['all', label('All', '全部')],
+    ['highlight', label('Highlights', '高亮')],
+    ['pin', label('Page notes', '页边笔记')]
+  ] as const) {
     const choice = button(caption, () => onKind(value), 'annotation-filter');
     choice.dataset.filter = value;
     kindButtons.set(value, choice);
@@ -107,11 +117,7 @@ export function hasActiveMarksFilter(filter: AnnotationFilter): boolean {
   return (filter.kind !== 'pin' && filter.color !== 'all') || filter.query.trim().length > 0;
 }
 
-export function buildEmptyMarksNotice(
-  hasAny: boolean,
-  filter: AnnotationFilter,
-  onClear: () => void
-): HTMLElement {
+export function buildEmptyMarksNotice(hasAny: boolean, filter: AnnotationFilter, onClear: () => void): HTMLElement {
   if (hasAny && hasActiveMarksFilter(filter)) {
     const empty = el('div', 'annotation-empty');
     empty.append(
@@ -120,25 +126,30 @@ export function buildEmptyMarksNotice(
     );
     return empty;
   }
-  return el('p', 'hint', filter.kind === 'all'
-    ? label('Your highlights and page notes appear here.', '这里会显示高亮和页边笔记。')
-    : filter.kind === 'pin'
-      ? label('No page notes for this paper.', '本篇暂无页边笔记。')
-      : label('No highlights for this paper.', '本篇暂无高亮。'));
+  return el(
+    'p',
+    'hint',
+    filter.kind === 'all'
+      ? label('Your highlights and page notes appear here.', '这里会显示高亮和页边笔记。')
+      : filter.kind === 'pin'
+        ? label('No page notes for this paper.', '本篇暂无页边笔记。')
+        : label('No highlights for this paper.', '本篇暂无高亮。')
+  );
 }
 
-export function buildColorPalette(
-  current: AnnotationColor,
-  onSelect: (color: AnnotationColor) => void
-): HTMLElement {
+export function buildColorPalette(current: AnnotationColor, onSelect: (color: AnnotationColor) => void): HTMLElement {
   const palette = el('fieldset', 'annotation-palette');
   palette.append(el('legend', '', label('Highlight color', '高亮颜色')));
   const buttons: HTMLButtonElement[] = [];
   for (const color of ANNOTATION_COLORS) {
-    const choice = button(colorName(color), () => {
-      onSelect(color);
-      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.color === color));
-    }, 'annotation-swatch');
+    const choice = button(
+      colorName(color),
+      () => {
+        onSelect(color);
+        for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.color === color));
+      },
+      'annotation-swatch'
+    );
     const role = el('span', 'annotation-swatch-role', ' · ' + colorMeaning(color));
     role.setAttribute('aria-hidden', 'true');
     choice.append(role);

@@ -2,7 +2,8 @@ import type { DocumentInfo } from '../shared/types.js';
 import { button, byId, el, readerLabel as label } from './ui.js';
 
 export function showSectionControls(doc: DocumentInfo, page: number): void {
-  const previous = byId<HTMLButtonElement>('previousSection'), next = byId<HTMLButtonElement>('nextSection');
+  const previous = byId<HTMLButtonElement>('previousSection'),
+    next = byId<HTMLButtonElement>('nextSection');
   const sections = doc.book?.sections;
   byId('articleNavigation').hidden = previous.hidden = next.hidden = !sections;
   if (!sections) return;
@@ -10,7 +11,12 @@ export function showSectionControls(doc: DocumentInfo, page: number): void {
   next.disabled = page >= sections.length;
 }
 
-export function sectionFooter(sheet: HTMLElement, doc: DocumentInfo, page: number, go: (page: number) => Promise<void>): void {
+export function sectionFooter(
+  sheet: HTMLElement,
+  doc: DocumentInfo,
+  page: number,
+  go: (page: number) => Promise<void>
+): void {
   if (!doc.book) return;
   const controls = el('nav', 'book-section-footer');
   controls.ariaLabel = label('Continue reading', '继续阅读');
