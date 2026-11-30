@@ -70,7 +70,7 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
   assert.ok(zhFb.questions.length === 3 && /[\u4e00-\u9fff]/.test(zhFb.questions[0].question));
 
   const full = await act('deepSearch.run', { query: userQuery, answers: { scope: 'Single GPU' }, rounds: 2, maxResults: 10 });
-  assert.equal(full.aborted, false); assert.equal(full.roundsCompleted, 2); assert.equal(full.saturationCurve.length, 2); assert.equal(rewriteCalled, true);
+  assert.equal(full.aborted, false); assert.equal(full.completionStatus, 'partial_failure'); assert.equal(full.roundsCompleted, 2); assert.equal(full.saturationCurve.length, 2); assert.equal(rewriteCalled, true);
   assert.ok(full.degraded.includes('s2') && full.overview.includes('[#1]') && full.categories.length >= 2);
   const foundA = full.candidates.find(c => c.doi === '10.1000/pa'), foundB = full.candidates.find(c => c.doi === '10.1000/pb');
   assert.ok(foundA && foundA.foundRound === 1 && foundA.inLibrary === true && foundB && foundB.foundRound === 2 && foundB.matchScore >= 85 && foundB.rationale.length > 10);
@@ -81,10 +81,10 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
   const partial = await act('deepSearch.run', { query: userQuery, rounds: 3 }, {
     signal: ac.signal, onDelta: d => { const ev = JSON.parse(d) as Record<string, unknown>; events.push(ev); if (ev.round === 1 && ev.stage === 'score' && Number(ev.evaluatedCount) > 0) ac.abort(); }
   });
-  assert.equal(partial.aborted, true); assert.equal(partial.roundsCompleted, 1); assert.equal(round2Called, false); assert.equal(rewriteCalled, false);
+  assert.equal(partial.aborted, true); assert.equal(partial.completionStatus, 'stopped'); assert.equal(partial.roundsCompleted, 1); assert.equal(round2Called, false); assert.equal(rewriteCalled, false);
   const scoreEv = events.find(e => e.type === 'progress' && e.stage === 'score' && Array.isArray(e.candidates));
   assert.ok(partial.candidates.some(c => c.doi === '10.1000/pa') && !partial.candidates.some(c => c.doi === '10.1000/pb') && scoreEv && (scoreEv.candidates as { doi?: string; inLibrary?: boolean }[]).some(c => c.doi === '10.1000/pa' && c.inLibrary));
-  for (const bad of [{ query: '   ' }, { query: 'ok', rounds: 'bad' }, { query: 'ok', answers: 'bad' }, { query: 'ok', questionModel: { provider: '' } }])
+  for (const bad of [{ query: '   ' }, { query: 'ok', rounds: 'bad' }, { query: 'ok', answers: 'bad' }, { query: 'ok', hardFilters: { yearFrom: 1800 } }, { query: 'ok', hardFilters: { excludeSurveys: 'yes' } }, { query: 'ok', questionModel: { provider: '' } }])
     await assert.rejects(() => Promise.resolve(act('deepSearch.run', bad)), statusIs(400));
   await assert.rejects(() => Promise.resolve(act('deepSearch.clarify', { query: 'ok', questionModel: 'bad' })), statusIs(400));
 
@@ -161,4 +161,61 @@ test('watchlist tracks topic and paper incrementally with zero LLM tokens, dedup
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true }); t.after(() => db.close());
   assert.ok(hasResearchSchema(db) && Number((db.prepare('SELECT COUNT(*) AS n FROM watchlist WHERE doc_id=?').get(doc.id) as { n: number }).n) === 0);
   assert.equal((await act('watchlist.delete', { id: topicW.id })).deleted, true);
+});
+
+test('deep search enforces hard filters before ranking, marks unknown venue as needs_check, distinguishes 4 completion states, and respects ZH locale', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-ds-filters-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const mkOa = (id: string, title: string, year: number, doi: string, words: string[], extra: Record<string, unknown> = {}) => ({
+    ...oaWork(id, title, year, `${year}-05-01`, doi, words), ...extra
+  });
+  const surveyPaper = mkOa('W1', 'A Comprehensive Survey of KV-Cache Memory Fragmentation', 2024, '10.1000/sv', ['KV', 'cache', 'memory', 'fragmentation', 'survey'], { type: 'review', cited_by_count: 900, primary_location: { source: { display_name: 'ACM Computing Surveys' } } });
+  const preprintPaper = mkOa('W2', 'KV-Cache Memory Fragmentation Preprint Analysis', 2024, '10.48550/arxiv.2401.00001', ['KV', 'cache', 'memory', 'fragmentation'], { type: 'preprint', cited_by_count: 500, primary_location: { source: { display_name: 'arXiv' } } });
+  const peerPaper = mkOa('W3', 'Block Paging for KV-Cache Memory Fragmentation', 2023, '10.1000/sosp', ['KV', 'cache', 'memory', 'fragmentation', 'paging'], { type: 'article', cited_by_count: 120, primary_location: { source: { display_name: 'SOSP' } } });
+  const unknownVenue = mkOa('W4', 'Slab Allocation for KV-Cache Memory Fragmentation', 2024, '10.1000/unk', ['KV', 'cache', 'memory', 'fragmentation', 'slab'], { type: 'article', cited_by_count: 180 });
+  const oldPaper = mkOa('W5', 'Early KV-Cache Memory Fragmentation Study', 2019, '10.1000/old', ['KV', 'cache', 'memory', 'fragmentation'], { type: 'article', primary_location: { source: { display_name: 'OSDI' } } });
+  const excludedTerm = mkOa('W6', 'Egocentric Vision KV-Cache Memory Fragmentation', 2024, '10.1000/ego', ['egocentric', 'KV', 'cache', 'memory', 'fragmentation'], { type: 'article', primary_location: { source: { display_name: 'CVPR' } } });
+
+  let mode: 'ok' | 'partial' | 'all_fail' = 'ok';
+  const fetchImpl: typeof fetch = async input => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    if (mode === 'all_fail') return new Response('down', { status: 503, headers: { 'retry-after': '0' } });
+    if (url.hostname === 'api.semanticscholar.org') return mode === 'partial' ? new Response('limit', { status: 429, headers: { 'retry-after': '0' } }) : jsonRes({ data: [] });
+    if (url.hostname === 'www.ebi.ac.uk') return jsonRes({ resultList: { result: [] } });
+    if (url.hostname === 'export.arxiv.org') return new Response('<feed><entry><id>http://arxiv.org/abs/2402.12345v1</id><title>ArXiv KV-Cache Memory Fragmentation</title><published>2024-02-01T00:00:00Z</published><author><name>Bob</name></author></entry></feed>', { status: 200 });
+    if (url.hostname === 'api.openalex.org') return jsonRes({ results: [surveyPaper, preprintPaper, peerPaper, unknownVenue, oldPaper, excludedTerm] });
+    return new Response('', { status: 404 });
+  };
+  const noLlmHost = { llm: { listProviders: () => [], listModels: async () => [], stream: async function* () { throw new Error('LLM disabled'); } } };
+  const store = new ReaderStore(root), library = new Library(root, undefined, id => store.deleteDocument(id)), act = createServices({ root, ctx: noLlmHost, library, store, fetchImpl });
+
+  const zhClarify = await act('deepSearch.clarify', { query: 'KV-cache memory fragmentation in LLM serving', locale: 'zh-CN' });
+  assert.ok(zhClarify.questions.length === 3 && /[\u4e00-\u9fff]/.test(zhClarify.questions[0].question));
+
+  const res = await act('deepSearch.run', { query: 'KV-cache memory fragmentation, exclude surveys, peer-reviewed original research, 2022-2025', hardFilters: { excludeTerms: ['egocentric'] }, rounds: 1 });
+  assert.equal(res.completionStatus, 'complete');
+  assert.equal(res.aborted, false);
+  assert.ok((res.excludedByConstraints ?? 0) >= 4);
+  assert.deepEqual(res.candidates.map(c => c.doi), ['10.1000/sosp', '10.1000/unk']);
+  assert.equal(res.candidates[0].constraintStatus, 'pass');
+  assert.ok(res.candidates[0].matchEvidence?.includes('Peer-reviewed venue (SOSP)'));
+  assert.ok(res.candidates[0].matchEvidence?.includes('Keyword match only (AI ranking unavailable)'));
+  assert.equal(res.candidates[1].constraintStatus, 'needs_check');
+  assert.ok(res.candidates[1].matchEvidence?.includes('Needs check: venue metadata missing'));
+  for (const c of res.candidates) assert.ok(!c.rationale.includes('Relevant to') && /Keyword match only/.test(c.rationale));
+
+  mode = 'partial';
+  const partRes = await act('deepSearch.run', { query: 'partial failure check', rounds: 1 });
+  assert.equal(partRes.completionStatus, 'partial_failure');
+  assert.ok(partRes.degraded.includes('s2'));
+
+  mode = 'all_fail';
+  const failRes = await act('deepSearch.run', { query: 'all sources failed check', rounds: 1 });
+  assert.equal(failRes.completionStatus, 'all_failed');
+  assert.equal(failRes.candidates.length, 0);
+  assert.ok(failRes.degraded.length >= 4);
+
+  const ac = new AbortController(); ac.abort();
+  const stopRes = await act('deepSearch.run', { query: 'stopped check', rounds: 1 }, { signal: ac.signal });
+  assert.equal(stopRes.completionStatus, 'stopped');
+  assert.equal(stopRes.aborted, true);
 });
