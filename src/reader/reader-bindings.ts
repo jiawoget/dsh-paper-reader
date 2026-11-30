@@ -21,6 +21,9 @@ import type { ResearchWorkspace } from './research/workspace-shell.js';
 import type { SelectionCard } from './selection-card.js';
 import { settingsDialog } from './settings-dialog.js';
 import { installShortcuts } from './shortcuts.js';
+import { mountInkFolio } from './skin/ink-folio.js';
+import { mountInkTouches } from './skin/ink-touches.js';
+import { inkActive, inkFlip, toggleSkin } from './skin/skin.js';
 import { button, byId, message, readerLabel as label, sourceUrl, toast, type Glyph, type ReaderPort } from './ui.js';
 
 interface ReaderBindingHost {
@@ -116,8 +119,15 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
       search.paintPage();
     }
   });
-  click('originalMode', () => host.setReadingMode('source'));
-  click('parallel', () => host.setReadingMode('bilingual'));
+  const setMode = (mode: ReadingMode) =>
+    inkFlip(
+      () => host.setReadingMode(mode),
+      () => [byId('original')]
+    );
+  click('originalMode', () => setMode('source'));
+  click('parallel', () => setMode('bilingual'));
+  mountInkFolio();
+  mountInkTouches();
   bindSidebarTabs(click, tab => host.selectTab(tab));
   click('closeDialog', () => byId<HTMLDialogElement>('dialog').close());
   const shortcuts = installShortcuts({
@@ -142,7 +152,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     jumpForward: () => {
       void host.jumpInHistory('forward').catch(e => toast(message(e)));
     },
-    toggleBilingual: () => host.setReadingMode(desk.mode === 'bilingual' ? 'source' : 'bilingual'),
+    toggleBilingual: () => setMode(desk.mode === 'bilingual' ? 'source' : 'bilingual'),
     toggleSidebar: tab => host.toggleSidebar(tab),
     stepZoom: delta => pdfControls.stepZoom(delta),
     isResearchWorkspaceOpen: () => research.isOpen(),
@@ -174,6 +184,10 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     onBack: () => host.jumpInHistory('back'),
     onForward: () => host.jumpInHistory('forward')
   });
+  const skinLabel = () =>
+    inkActive()
+      ? label('Switch to Classic skin', '切换到经典皮肤')
+      : label('Switch to Blue Ink skin', '切换到蓝墨皮肤');
   const syncMenuActions = (): void => {
     const narrow = desk.isMobileBar,
       pin = byId('placePin'),
@@ -182,6 +196,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     menuPin.lastChild!.textContent = pin.textContent;
     menuRead.hidden = !narrow || read.hidden;
     menuRead.lastChild!.textContent = read.textContent;
+    menuSkin.lastChild!.textContent = skinLabel();
     jumpControls.sync();
   };
   click('more', () => {
@@ -197,6 +212,15 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     byId('more').setAttribute('aria-expanded', 'true');
     menu.querySelector<HTMLElement>('button:not([hidden])')?.focus();
   });
+  const menuSkin = button(
+    skinLabel(),
+    () => {
+      closeMenu(true);
+      toggleSkin();
+    },
+    '',
+    'drop'
+  );
   const items: [string, Glyph, () => unknown][] = [
     [label('Find in document', '文档内搜索'), 'search', () => search.open()],
     [
@@ -241,6 +265,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
         glyph
       )
     );
+  byId('menu').append(menuSkin);
   desk.connect(
     mode => host.pdfView()?.setFocusMode(mode),
     () => host.refreshNotebookHighlights()

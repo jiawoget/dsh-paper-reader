@@ -1,0 +1,110 @@
+:root[data-skin="ink"] {
+  /* Controls are ink on paper: a hairline box at most, never a pill. */
+  .btn { border-color: var(--ink-rule); border-radius: 3px; background: transparent; font-weight: 500; }
+  .btn:hover { background: var(--ink-wash-strong); }
+  .btn.primary { border-color: var(--accent-solid); background: var(--accent-solid); font-weight: 600; box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 34%); }
+  .btn.primary:hover { border-color: var(--accent-solid-hover); background: var(--accent-solid-hover); }
+  .icon-btn { border-radius: 3px; }
+  .icon-btn:hover { background: var(--ink-wash-strong); }
+  :is(.btn, .icon-btn, .topbar > button, .reader-mode-switch button, .rw-sw-btn, .rw-nav-btn, #pageCount, #menu button):active { opacity: .6; }
+  .text-btn { text-underline-offset: 3px; }
+  .source-chip { border-radius: 2px; background: transparent; font: italic 400 13px/1.4 var(--ink-serif); text-decoration: underline; text-underline-offset: 3px; }
+  .source-chip:hover { background: var(--ink-wash-strong); }
+  .section-title, .shortcuts-group h3 { font: italic 400 14px/1.3 var(--ink-serif); color: var(--muted); }
+  .rule { border-top-color: var(--ink-hair); }
+  .field input, .field select, .field textarea, .search { border-radius: 3px; background: var(--paper); }
+  :is(.field input, .field select, .field textarea, .search):focus-visible { border-color: var(--desk-ink); outline-offset: 1px; }
+  .tabs :is([aria-pressed="true"], [aria-selected="true"]) { color: var(--ink-on-fill); background: var(--ink-fill); border-color: var(--ink-fill); }
+  :is(.settings-advanced, .settings-prompts) { border-color: var(--ink-hair); border-radius: 3px; background: transparent; }
+  :is(.settings-advanced, .settings-prompts) > summary { color: var(--desk-ink); }
+  .arxiv-fmt-seg { border-color: var(--ink-rule); border-radius: 3px; background: transparent; }
+  .arxiv-fmt-btn[aria-pressed="true"] { background: var(--ink-fill); color: var(--ink-on-fill); box-shadow: none; }
+  .translation-provenance { border: 0; background: transparent; padding: 0; font: italic 400 13px/20px var(--ink-serif); }
+  .tr-diag-code, .shortcuts-table kbd { border-radius: 2px; }
+  .shortcuts-table kbd { background: transparent; }
+  .shortcuts-table th, .shortcuts-table td { border-color: var(--ink-hair); }
+
+  /* Dialogs are sheets laid over the desk; the desk behind takes a wash of ink. */
+  #card, dialog { border: 0; }
+  dialog { border-radius: 3px; }
+  dialog::backdrop { background: var(--backdrop); }
+  dialog > header { padding: 20px 24px 12px; border-bottom-color: var(--ink-hair); }
+  dialog:has(.reader-library) > header { padding-inline: 22px; }
+  dialog h2, dialog:has(.reader-library) h2 { font: 600 26px/1.15 var(--ink-serif); letter-spacing: -.012em; }
+  #dialogBody h3 { font: 600 17px/1.3 var(--ink-serif); }
+  .dialog-footer { border-top-color: var(--ink-hair); }
+  .list-row { border-top-color: var(--ink-hair); }
+  .pin-replace-option { border-color: var(--ink-rule); border-radius: 3px; }
+
+  /* Menus and popovers: small slips with a hairline, no rounded corners. */
+  #menu, #pageJump, .pdf-theme-menu, .pdf-capture-actions, .question-model-popover, .selection-more-menu, .tp-popover, .annotation-popover, .citation-preview, .annotation-chooser {
+    border: 0; border-radius: 3px; box-shadow: var(--shadow-popover);
+  }
+  #menu button, .pdf-theme-option, .selection-more-item, .question-model-option { border-radius: 2px; }
+  #menu button:hover, .pdf-theme-option:hover, .selection-more-item:hover, .selection-more-item:focus-visible { background: var(--ink-wash-strong); color: var(--desk-ink); }
+  .pdf-theme-option[aria-checked="true"] { background: transparent; color: var(--desk-ink); box-shadow: inset 2px 0 0 var(--desk-ink); }
+  .pdf-theme-swatch { border-radius: 1px; }
+  #pageJump label { font: italic 400 14px/1.3 var(--ink-serif); color: var(--muted); }
+  #pageJump input { border-radius: 3px; font: 500 18px/1 var(--ink-serif); }
+  #toast { border-radius: 3px; padding: 10px 18px; font-size: 13px; box-shadow: var(--shadow-popover); }
+  .figure-pin-card { border: 0; border-radius: 2px; }
+  .figure-pin-body img, .thumb img { border-radius: 1px; border-color: var(--ink-hair); }
+
+  /* The library is typeset as a bibliography: title in the text face, details in italic, hairlines between entries. */
+  .library-toolbar { border-bottom-color: var(--ink-hair); }
+  .library-tab { color: var(--muted); }
+  .library-tab[aria-selected="true"] { color: var(--desk-ink); }
+  .reader-library :is(.search, select) { border-radius: 3px; }
+  .library-row-text strong { font: 600 17px/1.3 var(--ink-serif); letter-spacing: -.003em; }
+  .library-results { counter-reset: ink-ref; }
+  .library-results > :is(.library-device-item, .zotero-item, .doc-row) { counter-increment: ink-ref; }
+  .library-results > :is(.library-device-item, .zotero-item, .doc-row) .library-row-text strong::before {
+    content: "[" counter(ink-ref) "]\00a0"; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums lining-nums;
+  }
+  .reader-library .library-row-text small { font: italic 400 13px/1.45 var(--ink-serif); }
+  .zotero-item + .zotero-item, .library-results > :is(.doc-row, .library-device-item, .library-rename) + :is(.doc-row, .library-device-item, .library-rename) { border-top-color: var(--ink-hair); }
+  .library-status-btn { border-radius: 2px; font-style: italic; font-family: var(--ink-serif); font-size: 13px; }
+  .library-status-btn[data-status="reading"] { color: var(--ink-on-fill); background: var(--ink-fill); border-color: var(--ink-fill); }
+  .doc-row { border-radius: 2px; }
+  .doc-row:hover { background: var(--ink-wash); }
+  .tp-chip, .tp-trigger, .doc-res-chip, .library-bulk-chip, .doc-res-backlink-chip { border-radius: 2px; }
+
+  /* Marks and search. */
+  .annotation-workspace h2, .annotation-editor h2, .annotation-popover h2, .ref-meta-head h1, .doc-res-head h3 { font-family: var(--ink-serif); font-weight: 600; letter-spacing: -.005em; }
+  .annotation-entry { border-radius: 2px; }
+  .annotation-entry strong, .annotation-quote, .annotation-excerpt, .citation-title { font-family: var(--ink-serif); }
+  .annotation-page-title { font: italic 400 14px/1.3 var(--ink-serif); color: var(--muted); }
+  .doc-search { border: 0; border-radius: 3px; box-shadow: var(--shadow-popover); }
+  .doc-search-input { border-radius: 3px; }
+  .doc-search-hit { border-radius: 2px; }
+  .doc-search-hit[aria-current="true"] { background: var(--ink-wash-strong); border-color: transparent; box-shadow: inset 2px 0 0 var(--desk-ink); }
+  .doc-search-page { font: italic 400 13px/1.3 var(--ink-serif); }
+  .citation-export { border-color: var(--ink-hair); border-radius: 3px; background: transparent; }
+
+  /* On the sheet itself the second ink marks what the reader is touching; translated text is set in it too. */
+  /* Marks and selections are ink laid over print: they tint the paper and leave the type black. */
+  .pdf-native-text { mix-blend-mode: multiply; }
+  .pdf-native-text ::selection { color: transparent; background: rgb(42 72 245 / 26%); }
+  .pdf-translated-text { color: #15239b; }
+  .pdf-translated-text::selection { color: #0c1566; background: #cdd6fb; }
+  .pdf-link:hover { background: rgb(42 72 245 / 10%); outline-color: rgb(42 72 245 / 40%); }
+  .pdf-link:focus-visible { background: rgb(42 72 245 / 12%); }
+  .pdf-anchor.is-active { border-radius: 0; background: rgb(42 72 245 / 6%); outline: 0; box-shadow: -7px 0 0 -5px #15239b; }
+  .pdf-figure.is-active { border-radius: 1px; background: rgb(42 72 245 / 6%); outline-color: rgb(21 35 155 / 55%); }
+  .pdf-quote-mark { border-radius: 1px; background: rgb(42 72 245 / 20%); }
+  .pdf-anchor.is-reading { background: rgb(42 72 245 / 5%); border-inline-start-color: #15239b; }
+  .pdf-region-marker { border-color: #15239b; background: rgb(42 72 245 / 6%); }
+  .pdf-region-marker[data-reopen="true"]:hover { background: rgb(42 72 245 / 14%); }
+  .pdf-capture-cutout { border: 1px solid #15239b; box-shadow: 0 0 0 9999px rgb(10 14 60 / 46%), inset 0 0 0 1px rgb(255 255 255 / 80%); }
+  .pdf-sheet > .pdf-capture-surface:not([data-has-box="true"]) { background: rgb(10 14 60 / 30%); }
+  .pdf-translation-state { font: italic 400 15px/1.4 var(--ink-serif); }
+  .pdf-status-action { border-radius: 3px; color: var(--desk-ink); font: 500 12px/1.4 var(--font-sans); }
+  .reading-passage { border-radius: 2px; }
+
+  /* Provenance by ink: the author's words stay in the author's ink wherever they are shown or quoted; translations, notes and answers are in ours. */
+  .web-reading-sheet, .pdf-reading-text { border: 0; border-radius: 1px; color: var(--ink-author); font-family: var(--ink-serif); }
+  .web-reading-sheet :is(h1, h2, h3, h4, h5, h6), .reading-passage :is(p, h2) { color: var(--ink-author); font-family: var(--ink-serif); }
+  .web-reading-sheet[data-side="translation"], .web-reading-sheet[data-side="translation"] :is(h1, h2, h3, h4, h5, h6) { color: var(--desk-ink); font-family: var(--ink-serif); }
+  .quote, .paper-chat-quote, .annotation-quote, .annotation-entry strong, .notebook-highlight :is(blockquote, p), .doc-search-snippet,
+  #card .selection-excerpt blockquote, #card .discussion-source blockquote { color: var(--ink-author); }
+}

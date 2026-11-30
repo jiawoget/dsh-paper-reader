@@ -107,7 +107,8 @@ const paths = {
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14m9 16-4.35-4.35',
   up: 'm6 14 6-6 6 6',
-  down: 'm6 10 6 6 6-6'
+  down: 'm6 10 6 6 6-6',
+  drop: 'M12 3.5c4 4.6 6 7.9 6 10.7a6 6 0 0 1-12 0c0-2.8 2-6.1 6-10.7z'
 } as const;
 export type Glyph = keyof typeof paths;
 export function icon(name: Glyph, size = 16): SVGSVGElement {
