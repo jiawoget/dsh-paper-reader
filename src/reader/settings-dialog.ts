@@ -65,7 +65,7 @@ export function settingsDialog(app: ReaderPort, focus: boolean | SettingsTab = '
   glossaryInput.value = data.glossary ?? '';
   glossaryInput.placeholder = label('One entry per line: KV = key-value cache (term only to keep unchanged)', '每行一条：KV = 键值缓存（仅填术语则保留原文）');
   glossaryRow.append(el('span', '', label('Translation glossary', '翻译术语表')), glossaryInput);
-  const glossaryHint = el('p', 'hint', label('Matched terms are locked during AI translation. Lines starting with # are ignored.', '翻译时会自动锁定匹配到的术语，以 # 开头的行会被忽略。'));
+  const glossaryHint = el('p', 'hint', label('Applies to Online LLM & Local EN→ZH on new or re-translated pages; # lines ignored.', '适用于在线 LLM 与本地英译中（新译或重新翻译页面后生效）；以 # 开头的行会被忽略。'));
   const promptsDetails = el('details', 'settings-prompts');
   const promptsRow = el('label', 'field'), promptsInput = el('textarea');
   promptsInput.id = 'settingsCustomPrompts';

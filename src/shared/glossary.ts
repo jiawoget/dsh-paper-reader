@@ -25,16 +25,17 @@ export function parseGlossary(raw?: string): GlossaryEntry[] {
   return [...entries.values()];
 }
 
+export function glossaryTermPattern(term: string): string {
+  const escaped = escapeRegex(term).replace(/\s+/g, '\\s+');
+  const prefix = /^[A-Za-z0-9_]/.test(term) ? '(?<![A-Za-z0-9_])' : '';
+  const suffix = /[A-Za-z0-9_]$/.test(term) ? '(?![A-Za-z0-9_])' : '';
+  return prefix + escaped + suffix;
+}
+
 export function matchGlossary(text: string, entries: readonly GlossaryEntry[]): GlossaryEntry[] {
   if (!text || !entries.length) return [];
   const normText = text.normalize('NFKC');
-  return entries.filter(entry => {
-    const normTerm = entry.term.normalize('NFKC');
-    const escaped = escapeRegex(normTerm).replace(/\s+/g, '\\s+');
-    const prefix = /^[A-Za-z0-9_]/.test(normTerm) ? '(?<![A-Za-z0-9_])' : '';
-    const suffix = /[A-Za-z0-9_]$/.test(normTerm) ? '(?![A-Za-z0-9_])' : '';
-    return new RegExp(prefix + escaped + suffix, 'iu').test(normText);
-  });
+  return entries.filter(entry => new RegExp(glossaryTermPattern(entry.term.normalize('NFKC')), 'iu').test(normText));
 }
 
 export function formatGlossaryPrompt(raw: string | undefined, text: string): string {

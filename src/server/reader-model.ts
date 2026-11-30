@@ -1,9 +1,9 @@
 import { readJson, send, type Fetcher } from './provider-http.js';
 import { checkRegionAnswer, hostAttachments, imageInputRejected, readPreviousMaterial, readReaderNotes, readRegionImage, responseRejectsImage, UnsupportedImageInput, type RegionImage } from './region-image.js';
 import type { ChatRequest, PaperEvidence, QuestionCatalog, QuestionModel } from '../shared/types.js';
-import { localTranslationAvailable, translateLocally } from './local-translation.js';
+import { localTranslationAvailable, localTranslationCacheScope, translateLocally } from './local-translation.js';
 import { translationQualityError, targetsSimplifiedChinese } from '../shared/translation-quality.js';
-import { formatGlossaryPrompt } from '../shared/glossary.js';
+import { formatGlossaryPrompt, parseGlossary } from '../shared/glossary.js';
 import { groundingPrompt, isEvidenceScope, paperEvidenceMeta, passageEvidenceMeta } from '../shared/chat-grounding.js';
 import {
   initialSettings, isObject, onLoopback, readQuestionModel, readTargetLanguage, ServiceError, single, stringValue, zoteroModeFor,
@@ -315,6 +315,9 @@ export class ReaderModel {
       'Return only JSON. A printed heading uses {"id":"<source id>","level":1}. A topic in unheaded prose uses {"id":"<source id>","level":1,"title":"Concise topic label"}. Put the entries in {"entries":[...]}, copying ids exclusively from this batch. Use an empty entries array if there is no new section.';
     return this.#complete(settings, system, data);
   }
+  async cacheScope(settings: PrivateSettings, targetLanguage: string): Promise<string> {
+    return targetsSimplifiedChinese(targetLanguage) && settings.baseUrl === initialSettings.baseUrl && (await this.#route(settings)).kind === 'unconfigured' ? localTranslationCacheScope(settings.glossary) : '';
+  }
   async blocks(settings: PrivateSettings, input: Input, streamOptions?: StreamOptions): Promise<ServiceResults['ai.blocks']> {
     if (!Array.isArray(input.blocks) || !input.blocks.length || input.blocks.length > 128) throw new ServiceError(400, 'Invalid number of passages to translate.');
     const ids = new Set<string>();
@@ -333,11 +336,8 @@ export class ReaderModel {
       raw = await this.#complete(settings, role + 'Translate each passage in full into ' + target + '. Return only JSON shaped as {"translations":{"original-passage-id":"translation"}}. Include each original ID exactly once.' + (glossary ? ' ' + glossary : ''), { blocks }, undefined, undefined, streamOptions);
     } catch (error) {
       if (!(error instanceof MissingDefaultModel) || !chinese) throw error;
-      const translations = await translateLocally(blocks);
-      for (const block of blocks) {
-        const problem = translationQualityError(block.text, translations[block.id]);
-        if (problem) throw new ServiceError(502, problem);
-      }
+      const translations = await translateLocally(blocks, undefined, parseGlossary(settings.glossary));
+      for (const { id, text } of blocks) { const problem = translationQualityError(text, translations[id]); if (problem) throw new ServiceError(502, problem); }
       return { translations, provider: 'local' };
     }
     raw = raw.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, '');
