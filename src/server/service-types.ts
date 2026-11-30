@@ -179,7 +179,11 @@ export interface ServiceResults {
   'library.abstract': Operations['library.abstract'][1];
   'library.rename': Operations['library.rename'][1];
   'library.updateMeta': Operations['library.updateMeta'][1];
+  'library.deletePreview': Operations['library.deletePreview'][1];
   'library.delete': Operations['library.delete'][1];
+  'library.listTrash': Operations['library.listTrash'][1];
+  'library.restore': Operations['library.restore'][1];
+  'library.purgeTrash': Operations['library.purgeTrash'][1];
   'library.bulkDelete': Operations['library.bulkDelete'][1];
   'library.createAbstract': Operations['library.createAbstract'][1];
   'library.importRefs': Operations['library.importRefs'][1];

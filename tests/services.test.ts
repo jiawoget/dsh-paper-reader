@@ -328,7 +328,8 @@ test('unified createServices wires web.open, library.updateMeta, and library.del
   assert.equal(updated.doc.authors, 'Ada Lovelace'); assert.equal(updated.doc.year, '2024');
   await act('note.save', { docId: opened.doc.id, title: opened.doc.title, page: 1, anchor: 'p1', label: 'p. 1', sourceUrl: 'http://127.0.0.1/a', quote: 'q', text: 'Note to cascade' });
   assert.equal((await act('state')).notes.length, 1);
-  assert.deepEqual(await act('library.delete', { id: opened.doc.id }), { id: opened.doc.id, deleted: true });
+  const del = await act('library.delete', { id: opened.doc.id });
+  assert.equal(del.id, opened.doc.id); assert.equal(del.deleted, true); assert.equal(del.recoverable, true); assert.equal(del.counts?.notes, 1);
   assert.equal((await act('state')).notes.length, 0);
 });
 

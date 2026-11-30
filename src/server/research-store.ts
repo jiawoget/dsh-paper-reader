@@ -17,8 +17,8 @@ function extractionCellColumns(db: DatabaseSync): Set<string> {
 }
 
 export function hasResearchSchema(db: DatabaseSync): boolean {
-  const row = db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources')").get();
-  if (Number(row?.n ?? 0) !== 10) return false;
+  const row = db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources','doc_trash')").get();
+  if (Number(row?.n ?? 0) !== 11) return false;
   const cols = extractionCellColumns(db);
   return EXTRACTION_CELL_MIGRATION_COLS.every(c => cols.has(c));
 }
@@ -43,6 +43,7 @@ export function ensureResearchSchema(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL DEFAULT '["openalex","europepmc","arxiv"]', cursor_date TEXT NOT NULL, seen_keys_json TEXT NOT NULL DEFAULT '[]', unread_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`);
   db.exec('CREATE TABLE IF NOT EXISTS citation_stances(target_key TEXT NOT NULL, direction TEXT NOT NULL, citing_key TEXT NOT NULL, doc_id TEXT, source TEXT NOT NULL, citing_doc_id TEXT, citing_page INTEGER, citing_title TEXT NOT NULL, citing_authors_json TEXT NOT NULL, citing_year INTEGER, citing_doi TEXT, citing_arxiv TEXT, citing_url TEXT, section TEXT NOT NULL, context TEXT NOT NULL, stance TEXT NOT NULL, rationale TEXT NOT NULL, is_influential INTEGER NOT NULL DEFAULT 0, is_self_citation INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(target_key, direction, citing_key)) STRICT');
   ensureDocResourcesSchema(db);
+  db.exec('CREATE TABLE IF NOT EXISTS doc_trash(doc_id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, deleted_at TEXT NOT NULL, counts_json TEXT NOT NULL, snapshot_json TEXT NOT NULL) STRICT');
 }
 
 export function deleteResearchDocument(db: DatabaseSync, docId: string): void {

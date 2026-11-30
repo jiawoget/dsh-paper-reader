@@ -106,7 +106,8 @@ const localizedErrors: Record<string, string> = {
   'The uploaded PDF has no readable pages.': '上传的 PDF 中没有可读取的页面。',
   'Only abstract-only records can attach a PDF.': '仅「仅摘要」文献支持附加 PDF。',
   'The file exceeds the size limit.': '文件超过了大小限制。',
-  'Import at most 500 references at once.': '单次最多导入 500 条文献引文。'
+  'Import at most 500 references at once.': '单次最多导入 500 条文献引文。',
+  'This document is already in your library.': '该文档已在你的资料库中。'
 };
 export const message = (error: unknown) => {
   if (!(error instanceof Error)) return readerLabel('The request failed.', '请求失败。');

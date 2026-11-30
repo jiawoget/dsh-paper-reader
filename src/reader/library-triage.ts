@@ -6,10 +6,11 @@ import type { DocStatus, DocumentInfo, LibrarySearchHit, LibrarySearchKind, Topi
 import { abstractOnlyLabel } from './abstract-view.js';
 import { localBookPlace } from './book-position.js';
 import { LibraryBulkController } from './library-bulk.js';
+import { LibraryTrashController } from './library-trash.js';
 import { researchText } from './research/labels.js';
 import { PaperFloatBar } from './research/paper-float-bar.js';
 import { broadcastDocTags, closeTagPopover, isTagPopoverOpen, mountTagPicker } from './tag-picker.js';
-import { api, button, byId, el, icon, message, readerLabel as t, toast, type ReaderPort } from './ui.js';
+import { api, button, byId, el, icon, message, readerLabel as t, toast, undoLabel, type ReaderPort } from './ui.js';
 
 const nextStatus: Record<DocStatus, DocStatus> = { unread: 'reading', reading: 'done', done: 'unread' };
 const statusText = (s: DocStatus) => s === 'done' ? t('Done', '已读') : s === 'reading' ? t('Reading', '在读') : t('Unread', '未读');
@@ -57,6 +58,20 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
   let pageLimit = LIBRARY_PAGE_SIZE, allDocs: DocumentInfo[] = [], allTopics: TopicRecord[] = [];
   let rerender: (() => void) | null = null;
   let syncTags: (() => void) | null = null;
+  const trash = new LibraryTrashController({
+    app,
+    isOpen: () => Boolean(panel.closest('dialog[open]')),
+    onToggleView: open => {
+      floatBar.hide(); closeTagPopover();
+      search.hidden = controls.hidden = bulk.stripEl.hidden = list.hidden = status.hidden = open;
+      if (open) bulk.bulkEl.hidden = bulk.pagerEl.hidden = matches.hidden = true;
+      else rerender?.();
+    },
+    onRestored: doc => {
+      if (!allDocs.some(d => d.id === doc.id)) allDocs.unshift(doc);
+      syncTags?.(); rerender?.();
+    }
+  });
   const applyBulkTag = async (docIds: string[], tag: string, mode: 'add' | 'remove') => {
     const clean = normalizeTag(tag);
     if (!clean || isInternalTag(clean)) return;
@@ -90,12 +105,13 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
       bulk.clear();
       if (wasActive) await app.navigate('pagedattention');
       else if (res.deletedIds.length) await app.refresh();
-      syncTags?.(); rerender?.();
+      await trash.refresh(); syncTags?.(); rerender?.();
       toast(researchText.libraryBulkDeleted(res.deletedIds.length, res.skippedIds.length));
     }
   });
   bulk.bindList(list);
-  panel.append(search, controls, bulk.stripEl, bulk.bulkEl, status, list, bulk.pagerEl, matches);
+  bulk.stripEl.append(trash.toggleBtn);
+  panel.append(search, controls, bulk.stripEl, bulk.bulkEl, status, list, bulk.pagerEl, matches, trash.panelEl);
   const floatBar = new PaperFloatBar(panel, {
     onRead: async target => { if (target.doc) await read(target.doc); },
     onAskAi: async target => { if (target.doc) { await read(target.doc); app.openPaperChat?.(); } },
@@ -140,9 +156,13 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
     }, 180);
   }
 
-  void Promise.all([api('library.list', {}), api('topics.list', {}).catch(() => ({ topics: [] }))]).then(([{ docs }, { topics }]) => {
+  void Promise.all([
+    api('library.list', {}),
+    api('topics.list', {}).catch(() => ({ topics: [] })),
+    api('library.listTrash', {}).catch(() => ({ items: [] }))
+  ]).then(([{ docs }, { topics }, { items }]) => {
     if (!panel.closest('dialog[open]')) return;
-    allDocs = docs; allTopics = topics;
+    allDocs = docs; allTopics = topics; trash.setItems(items);
     const editions = new Map<string, DocumentInfo[]>(), order = new Map(allDocs.map((d, i) => [d.id, i]));
     for (const doc of [...allDocs].reverse()) {
       const key = doc.title.toLocaleLowerCase(), group = editions.get(key);
@@ -164,6 +184,7 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
     syncTagOptions();
 
     function render(): void {
+      if (trash.isShowing()) return;
       const query = search.value.trim().toLocaleLowerCase(), sFilter = statusSelect.value, tFilter = typeSelect.value, tagFilter = tagSelect.value.toLocaleLowerCase(), sortBy = sortSelect.value;
       const shown = allDocs.filter(doc => {
         if (query && ![doc.title, doc.paperTitle, doc.authors, doc.url, ...(doc.meta?.tags ?? [])].some(f => f?.toLocaleLowerCase().includes(query))) return false;
@@ -249,17 +270,34 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
         const wrap = el('div', 'library-device-item'), actions = el('div', 'library-item-actions'), check = bulk.makeCheckbox(doc.id);
         wrap.dataset.docId = doc.id;
         if (confirmingId === doc.id) {
-          const delBtn = button(t('Delete', '确认删除'), async () => {
-            const wasActive = app.doc.id === doc.id;
-            await api('library.delete', { id: doc.id }); app.discardDocument?.(doc.id); clearDocumentStorage(doc.id);
-            const idx = allDocs.indexOf(doc); if (idx >= 0) allDocs.splice(idx, 1);
-            bulk.remove(doc.id); confirmingId = '';
-            if (wasActive) await app.navigate('pagedattention'); else await app.refresh();
-            syncTagOptions(); render(); toast(t('Document removed from this device.', '已从本机删除文档。'));
-          }, 'btn library-delete-confirm');
-          delBtn.ariaLabel = delBtn.title = t('Confirm delete', '确认删除');
-          const cancelBtn = button(t('Cancel', '取消'), () => { confirmingId = ''; focusDeleteId = doc.id; render(); });
-          actions.append(delBtn, cancelBtn); wrap.append(check, main, actions); list.append(wrap); cancelBtn.focus({ preventScroll: true }); continue;
+          const activeTag = tagSelect.value ? (doc.meta?.tags ?? []).find(tag => tag.toLocaleLowerCase() === tagSelect.value.toLocaleLowerCase()) : undefined;
+          const confirmUI = trash.buildConfirm({
+            docId: doc.id, activeTag, isConfirming: () => confirmingId === doc.id,
+            onRemoveTag: activeTag ? async () => {
+              const { meta } = await api('library.triage', { docId: doc.id, removeTags: [activeTag] });
+              doc.meta = meta; if (app.doc.id === doc.id) app.doc.meta = meta;
+              broadcastDocTags(doc.id, meta); confirmingId = ''; syncTagOptions(); render(); app.notifyDocumentMutated?.(doc.id);
+              toast(t(`Removed from "${activeTag}".`, `已从「${activeTag}」移出。`), {
+                label: undoLabel(),
+                run: async () => {
+                  const res = await api('library.triage', { docId: doc.id, addTags: [activeTag] });
+                  doc.meta = res.meta; if (app.doc.id === doc.id) app.doc.meta = res.meta;
+                  broadcastDocTags(doc.id, res.meta); app.notifyDocumentMutated?.(doc.id);
+                  if (panel.closest('dialog[open]')) { syncTags?.(); rerender?.(); }
+                }
+              });
+            } : undefined,
+            onMoveToTrash: async () => {
+              const wasActive = app.doc.id === doc.id;
+              await api('library.delete', { docId: doc.id }); app.discardDocument?.(doc.id); clearDocumentStorage(doc.id);
+              const idx = allDocs.indexOf(doc); if (idx >= 0) allDocs.splice(idx, 1);
+              bulk.remove(doc.id); confirmingId = ''; trash.clearPreview(doc.id);
+              if (wasActive) await app.navigate('pagedattention'); else await app.refresh();
+              await trash.refresh(); syncTagOptions(); render(); trash.showMovedToast(doc.id, wasActive);
+            },
+            onCancel: () => { confirmingId = ''; focusDeleteId = doc.id; render(); }
+          });
+          wrap.append(check, main, confirmUI.panel); list.append(wrap); confirmUI.panel.scrollIntoView({ block: 'nearest' }); confirmUI.cancelBtn.focus({ preventScroll: true }); continue;
         }
         const starred = Boolean(doc.meta?.starred), curStatus: DocStatus = doc.meta?.status ?? 'unread';
         const starBtn = button('', async () => { doc.meta = (await api('library.triage', { docId: doc.id, starred: !starred })).meta; render(); }, 'icon-btn library-star', 'star');
@@ -270,7 +308,7 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
         if (doc.id !== 'pagedattention') {
           const renameBtn = button('', () => { confirmingId = ''; editingId = doc.id; render(); }, 'icon-btn', 'edit');
           renameBtn.ariaLabel = renameBtn.title = t('Rename document', '重命名文档');
-          const delBtn = button('', () => { confirmingId = doc.id; render(); }, 'icon-btn', 'trash');
+          const delBtn = button('', () => { trash.clearPreview(doc.id); confirmingId = doc.id; render(); }, 'icon-btn', 'trash');
           delBtn.ariaLabel = delBtn.title = t('Delete document', '删除文档');
           actions.append(renameBtn, delBtn); wrap.append(check, main, actions); list.append(wrap);
           if (focusDeleteId === doc.id) { focusDeleteId = ''; delBtn.focus({ preventScroll: true }); }

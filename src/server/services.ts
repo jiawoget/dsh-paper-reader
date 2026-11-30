@@ -6,6 +6,7 @@ import { exportBulkRefs, parseBulkRefs, type BulkRefFormat } from '../shared/cit
 import type { ResourceReader } from './academic-intake.js';
 import { discoverDocResources, scheduleResourceDiscovery } from './doc-resources-discover.js';
 import { bulkDeleteDocuments, bulkUpdateDocTriage, readBulkDocIds, suggestDocTags } from './doc-meta.js';
+import { createTrashHandlers, deleteDocumentWithTrash } from './doc-trash.js';
 import { addDocResource, listDocResources, pendingResourceCounts, removeDocResource, updateDocResourceStatus } from './doc-resources-store.js';
 import { exploreCitationGraph, readGraphPaperInput, resolveAcademicPaper, searchAcademicPapers, type GraphContext } from './academic-graph.js';
 import { saveGraphPaper } from './paper-save.js';
@@ -89,8 +90,8 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
     'library.abstract': input => resolveDocAbstract(input, { store: database, library: documents }),
     'library.rename': async input => ({ doc: await documents.rename(input.id, input.title) }),
     'library.updateMeta': async input => ({ doc: await documents.updateMeta(input) }),
-    'library.delete': input => documents.delete(input.id),
-    'library.bulkDelete': input => bulkDeleteDocuments(documents, input.docIds),
+    ...createTrashHandlers(resourceDeps),
+    'library.bulkDelete': input => bulkDeleteDocuments({ hasSync: id => documents.hasSync(id), delete: id => deleteDocumentWithTrash(resourceDeps, { docId: id }) }, input.docIds),
     'library.createAbstract': async input => {
       const doc = await documents.createAbstract(input);
       await indexDoc(doc, doc.kind === 'abstract').catch(() => 0);

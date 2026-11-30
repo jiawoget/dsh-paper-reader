@@ -2,7 +2,7 @@ import type { AnnotationColor, PaperAnnotation } from '../shared/annotations.js'
 import type { BookInfo, SourceRecord } from '../shared/types.js';
 import { readTranslatedLocator } from '../shared/source-link.js';
 import { ANNOTATION_COLORS, buildColorPalette, buildEmptyMarksNotice, buildMarksFilters, colorMeaning, filterAnnotations, highlightName, type AnnotationFilter, type MarksFilterControls } from './annotation-colors.js';
-import { api, button, byId, el, icon, message, readerLabel as label, removeLabel, sourceUrl, toast } from './ui.js';
+import { api, button, byId, el, icon, message, readerLabel as label, removeLabel, sourceUrl, toast, undoLabel } from './ui.js';
 
 type Point = NonNullable<PaperAnnotation['point']>;
 const storageKey = (docId: string) => 'reader.annotation-drafts.' + docId;
@@ -169,7 +169,7 @@ export class AnnotationWorkspace {
         const saved = await this.write(note);
         if (this.docId !== saved.docId) return;
         if (existing) toast(label('Highlight color updated.', '已更新高亮颜色。'));
-        else toast(label('Highlight saved.', '已保存高亮。'), { label: label('Undo', '撤销'), run: () => this.remove(saved, false) });
+        else toast(label('Highlight saved.', '已保存高亮。'), { label: undoLabel(), run: () => { const cur = this.drafts.get(saved.id) ?? this.records.get(saved.id) ?? saved; return this.remove(cur, Boolean(cur.text.trim())); } });
       } catch (error) {
         if (this.docId === note.docId) { this.renderIndex(); this.controls.repaintPage(); this.open(note.id, undefined, true); this.showProblem(message(error)); }
         throw error;
@@ -277,7 +277,7 @@ export class AnnotationWorkspace {
       await this.controls.cite(saved,visibleQuote(saved)||saved.text||label('Page note','页边笔记'));
     },'btn','arrow');
     const remove=button(removeLabel(),()=>{
-      problem.replaceChildren(el('p','',label('Remove this mark? Citations in your notes will still open its source.','移除此标记？笔记中的引用仍可回到出处。')),
+      problem.replaceChildren(el('p','',note.text.trim()?label('Remove this mark and its comment? Citations in your notes will still open its source.','移除此标记及其备注？笔记中的引用仍可回到出处。'):label('Remove this mark? Citations in your notes will still open its source.','移除此标记？笔记中的引用仍可回到出处。')),
         button(label('Remove mark','移除标记'),()=>this.remove(note,true),'btn'),button(label('Keep mark','保留标记'),()=>problem.replaceChildren(),'text-btn'));
     },'text-btn annotation-remove');
     end.append(save,cite,remove);
@@ -339,11 +339,12 @@ export class AnnotationWorkspace {
     } finally {e.saving=false;e.root.inert=false;}
   }
   private async remove(note:PaperAnnotation,undo:boolean):Promise<void> {
-    if(note.updatedAt) await api('annotation.delete',{docId:note.docId,id:note.id,expectedUpdatedAt:note.updatedAt});
-    if(this.docId!==note.docId)return;
-    this.revision++;this.drafts.delete(note.id);this.records.delete(note.id);this.remember();
-    if(this.editor?.note.id===note.id)this.closeEditor(!!this.returnFromInline);
+    const snapshot:PaperAnnotation={...note,...(note.point?{point:{...note.point}}:{})};
+    if(snapshot.updatedAt) await api('annotation.delete',{docId:snapshot.docId,id:snapshot.id,expectedUpdatedAt:snapshot.updatedAt});
+    if(this.docId!==snapshot.docId)return;
+    this.revision++;this.drafts.delete(snapshot.id);this.records.delete(snapshot.id);this.remember();
+    if(this.editor?.note.id===snapshot.id)this.closeEditor(!!this.returnFromInline);
     this.renderIndex();this.controls.repaintPage();
-    if(undo)toast(label('Mark removed.','标记已移除。'),{label:label('Undo','撤销'),run:()=>this.write({...note,updatedAt:''})});
+    if(undo)toast(snapshot.text.trim()?label('Mark and comment removed.','已移除标记及备注。'):label('Mark removed.','标记已移除。'),{label:undoLabel(),run:async()=>{await this.write({...snapshot,updatedAt:''});toast(label('Mark restored.','已恢复标记。'));}});
   }
 }

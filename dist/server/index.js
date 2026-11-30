@@ -1,12 +1,12 @@
 // src/server/index.ts
-import { existsSync as existsSync6, readdirSync } from "node:fs";
-import path16 from "node:path";
+import { existsSync as existsSync7, readdirSync } from "node:fs";
+import path17 from "node:path";
 import os from "node:os";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/server/host-tools.ts
-import { existsSync as existsSync4 } from "node:fs";
-import path8 from "node:path";
+import { existsSync as existsSync5 } from "node:fs";
+import path9 from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
 // src/shared/citation-authors.ts
@@ -1336,8 +1336,8 @@ function extractionCellColumns(db) {
   return new Set(db.prepare("PRAGMA table_info(extraction_cells)").all().map((r) => String(r.name ?? "")));
 }
 function hasResearchSchema(db) {
-  const row = db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources')").get();
-  if (Number(row?.n ?? 0) !== 10) return false;
+  const row = db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources','doc_trash')").get();
+  if (Number(row?.n ?? 0) !== 11) return false;
   const cols = extractionCellColumns(db);
   return EXTRACTION_CELL_MIGRATION_COLS.every((c) => cols.has(c));
 }
@@ -1361,6 +1361,7 @@ function ensureResearchSchema(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL DEFAULT '["openalex","europepmc","arxiv"]', cursor_date TEXT NOT NULL, seen_keys_json TEXT NOT NULL DEFAULT '[]', unread_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`);
   db.exec("CREATE TABLE IF NOT EXISTS citation_stances(target_key TEXT NOT NULL, direction TEXT NOT NULL, citing_key TEXT NOT NULL, doc_id TEXT, source TEXT NOT NULL, citing_doc_id TEXT, citing_page INTEGER, citing_title TEXT NOT NULL, citing_authors_json TEXT NOT NULL, citing_year INTEGER, citing_doi TEXT, citing_arxiv TEXT, citing_url TEXT, section TEXT NOT NULL, context TEXT NOT NULL, stance TEXT NOT NULL, rationale TEXT NOT NULL, is_influential INTEGER NOT NULL DEFAULT 0, is_self_citation INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(target_key, direction, citing_key)) STRICT");
   ensureDocResourcesSchema(db);
+  db.exec("CREATE TABLE IF NOT EXISTS doc_trash(doc_id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, deleted_at TEXT NOT NULL, counts_json TEXT NOT NULL, snapshot_json TEXT NOT NULL) STRICT");
 }
 function deleteResearchDocument(db, docId) {
   db.prepare("DELETE FROM doc_pages WHERE docId=?").run(docId);
@@ -4073,7 +4074,7 @@ var ReaderModel = class {
 // src/server/reader-store.ts
 import { createHash as createHash3, randomInt, randomUUID as randomUUID5 } from "node:crypto";
 import { closeSync, lstatSync, mkdirSync, openSync } from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/server/annotations.ts
@@ -4474,6 +4475,257 @@ function searchLibrary(db, query, docs) {
   return [...docHits, ...contentHits].slice(0, 60);
 }
 
+// src/server/doc-trash.ts
+import { existsSync as existsSync4 } from "node:fs";
+import { cp, mkdir as mkdir4, rename as rename2, rm as rm3 } from "node:fs/promises";
+import path7 from "node:path";
+var VALID_TRASH_ID = /^(?:pdf|web|book|abs)-[a-f0-9]{64}$/;
+var SIMPLE_DOC_TABLES = [
+  ["entries", "docId"],
+  ["annotations", "docId"],
+  ["chat_exchanges", "docId"],
+  ["book_positions", "docId"],
+  ["pdf_outlines", "docId"],
+  ["doc_meta", "docId"],
+  ["doc_pages", "docId"],
+  ["paper_cards", "doc_id"],
+  ["extraction_cells", "doc_id"],
+  ["watchlist", "doc_id"]
+];
+var PREFIX_TABLES = ["notebook_documents", "notebook_vaults", "notebooks"];
+var RESTORABLE_TABLES = /* @__PURE__ */ new Set([...SIMPLE_DOC_TABLES.map(([t]) => t), ...PREFIX_TABLES, "citations", "citation_stances", "doc_resources"]);
+var docLocks = /* @__PURE__ */ new Map();
+var rootLocks = /* @__PURE__ */ new Map();
+async function withTrashLock(root, docId, run) {
+  const base = path7.resolve(root), map = docId === null ? rootLocks : docLocks, key2 = docId === null ? base : base + "\0" + docId;
+  const prevRoot = rootLocks.get(base), prevDoc = docId === null ? void 0 : docLocks.get(key2);
+  const prevActive = docId === null ? [...docLocks.entries()].filter(([k]) => k.startsWith(base + "\0")).map(([, p]) => p.catch(() => void 0)) : [];
+  const job = (async () => {
+    await prevRoot?.catch(() => void 0);
+    if (prevActive.length) await Promise.all(prevActive);
+    else await prevDoc?.catch(() => void 0);
+    return run();
+  })();
+  map.set(key2, job);
+  try {
+    return await job;
+  } finally {
+    if (map.get(key2) === job) map.delete(key2);
+  }
+}
+function readDocId(input, allowSample = false) {
+  const raw = input.docId ?? input.id;
+  if (raw === "pagedattention") {
+    if (allowSample) return raw;
+    throw new ServiceError(400, "The bundled sample paper cannot be deleted.");
+  }
+  if (typeof raw !== "string" || !VALID_TRASH_ID.test(raw)) throw new ServiceError(404, "Invalid document ID.");
+  return raw;
+}
+var docArtifactPaths = (id) => [
+  path7.join("documents", id + ".json"),
+  path7.join("documents", id + ".pdf"),
+  path7.join("documents", id + ".source-url"),
+  path7.join("documents", id + ".layout.json"),
+  path7.join("documents", "book-sections", id),
+  path7.join("translations", id),
+  path7.join("article-images", id)
+];
+async function movePath(src, dst) {
+  await mkdir4(path7.dirname(dst), { recursive: true });
+  try {
+    await rename2(src, dst);
+  } catch (error) {
+    if (isObject(error) && error.code === "EXDEV") {
+      await cp(src, dst, { recursive: true });
+      await rm3(src, { recursive: true, force: true });
+      return;
+    }
+    throw error;
+  }
+}
+var rollbackMoved = async (moved) => {
+  for (const [src, dst] of moved.reverse()) await movePath(dst, src).catch(() => void 0);
+};
+async function moveArtifacts(fromRoot, toRoot, rels) {
+  const moved = [];
+  try {
+    for (const rel of rels) {
+      const src = path7.join(fromRoot, rel), dst = path7.join(toRoot, rel);
+      if (!existsSync4(src)) continue;
+      await movePath(src, dst);
+      moved.push([src, dst]);
+    }
+    return moved;
+  } catch (error) {
+    await rollbackMoved(moved);
+    throw error;
+  }
+}
+function toJsonRow(row) {
+  const out = {};
+  for (const [k, v] of Object.entries(row)) if (typeof v === "string" || typeof v === "number" || v === null) out[k] = v;
+  else if (typeof v === "bigint") out[k] = Number(v);
+  return out;
+}
+var countQuery = (db, sql, ...params) => Number(db.prepare(sql).get(...params)?.n ?? 0);
+function cascadeDeleteDocRows(db, docId) {
+  const prefix2 = docId + "";
+  for (const table of ["entries", "annotations", "chat_exchanges", "book_positions", "pdf_outlines", "article_captures"]) db.prepare(`DELETE FROM ${table} WHERE docId=?`).run(docId);
+  for (const table of PREFIX_TABLES) db.prepare(`DELETE FROM ${table} WHERE docId=? OR substr(docId,1,?)=?`).run(docId, prefix2.length, prefix2);
+  deleteDocMeta(db, docId);
+  deleteResearchDocument(db, docId);
+  db.prepare("DELETE FROM citations WHERE identity=?").run("document/" + docId);
+}
+function computeDeleteCounts(db, docId) {
+  const prefix2 = docId + "";
+  const entryNotes = countQuery(db, "SELECT COUNT(*) AS n FROM entries WHERE docId=? AND kind='note'", docId);
+  const notebookDocs = countQuery(db, "SELECT COUNT(*) AS n FROM notebook_documents WHERE (docId=? OR substr(docId,1,?)=?) AND trim(markdown)!=''", docId, prefix2.length, prefix2);
+  return {
+    highlights: countQuery(db, "SELECT COUNT(*) AS n FROM annotations WHERE docId=? AND content IS NOT NULL", docId),
+    notes: Math.max(entryNotes, notebookDocs),
+    chats: countQuery(db, "SELECT COUNT(*) AS n FROM chat_exchanges WHERE docId=?", docId),
+    reviewCells: countQuery(db, "SELECT COUNT(*) AS n FROM extraction_cells WHERE doc_id=?", docId),
+    resources: countQuery(db, "SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? AND status='linked'", docId),
+    tags: (listDocMeta(db, docId).get(docId)?.tags ?? []).filter((tag) => !isInternalTag(tag))
+  };
+}
+function captureDocSnapshot(db, docId) {
+  const prefix2 = docId + "", tables = {};
+  for (const [table, col2] of SIMPLE_DOC_TABLES) tables[table] = db.prepare(`SELECT * FROM ${table} WHERE ${col2}=?`).all(docId).map(toJsonRow);
+  for (const table of PREFIX_TABLES) tables[table] = db.prepare(`SELECT * FROM ${table} WHERE docId=? OR substr(docId,1,?)=?`).all(docId, prefix2.length, prefix2).map(toJsonRow);
+  tables.citations = db.prepare("SELECT * FROM citations WHERE identity=?").all("document/" + docId).map(toJsonRow);
+  tables.citation_stances = db.prepare("SELECT * FROM citation_stances WHERE doc_id=? OR citing_doc_id=?").all(docId, docId).map(toJsonRow);
+  tables.doc_resources = db.prepare("SELECT * FROM doc_resources WHERE doc_id=?").all(docId).map(toJsonRow);
+  const captures = [];
+  for (const r of db.prepare("SELECT docId,page,anchor,image,regionText,label FROM article_captures WHERE docId=?").all(docId)) {
+    if (r.image instanceof Uint8Array) captures.push({ docId: String(r.docId), page: Number(r.page), anchor: String(r.anchor), imageBase64: Buffer.from(r.image).toString("base64"), regionText: String(r.regionText ?? ""), label: String(r.label ?? "") });
+  }
+  const inboundResources = db.prepare("SELECT * FROM doc_resources WHERE target_doc_id=? AND (url IS NULL OR url='')").all(docId).map(toJsonRow);
+  const unlinkedResourceIds = db.prepare("SELECT id FROM doc_resources WHERE target_doc_id=? AND url IS NOT NULL AND url!=''").all(docId).map((r) => String(r.id ?? "")).filter(Boolean);
+  return { tables, captures, inboundResources, unlinkedResourceIds };
+}
+function insertRows(db, table, rows) {
+  if (!rows.length || !RESTORABLE_TABLES.has(table)) return;
+  const allowed = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((r) => String(r.name ?? "")));
+  for (const row of rows) {
+    const cols = Object.keys(row).filter((c) => allowed.has(c));
+    if (cols.length) db.prepare(`INSERT OR REPLACE INTO ${table}(${cols.join(",")}) VALUES(${cols.map(() => "?").join(",")})`).run(...cols.map((c) => row[c]));
+  }
+}
+async function deletePreview(deps, input) {
+  const doc = await deps.library.get(readDocId(input, true));
+  return { docId: doc.id, title: doc.title, ...deps.store.withDb(false, (db) => computeDeleteCounts(db, doc.id)) };
+}
+async function deleteDocumentWithTrash(deps, input) {
+  const docId = readDocId(input);
+  if (input.permanent !== void 0 && typeof input.permanent !== "boolean") throw new ServiceError(400, "Invalid permanent option.");
+  return withTrashLock(deps.root, docId, async () => {
+    const permanent = input.permanent === true, trashDir = path7.join(deps.root, "trash", docId);
+    if (!deps.library.hasSync(docId)) {
+      if (permanent) {
+        const removed = deps.store.withDb(true, (db) => Boolean(db.prepare("DELETE FROM doc_trash WHERE doc_id=?").run(docId).changes));
+        const hadDir = existsSync4(trashDir);
+        if (hadDir) await rm3(trashDir, { recursive: true, force: true });
+        if (removed || hadDir) return { ok: true, id: docId, docId, deleted: true, recoverable: false };
+      }
+      return { id: docId, deleted: false };
+    }
+    if (permanent) {
+      const counts = deps.store.withDb(false, (db) => computeDeleteCounts(db, docId));
+      const res = await deps.library.delete(docId);
+      deps.store.withDb(true, (db) => {
+        db.prepare("DELETE FROM doc_trash WHERE doc_id=?").run(docId);
+      });
+      await rm3(trashDir, { recursive: true, force: true });
+      return res.deleted ? { ok: true, id: docId, docId, deleted: true, recoverable: false, counts } : { id: docId, deleted: false };
+    }
+    const doc = await deps.library.get(docId);
+    await rm3(trashDir, { recursive: true, force: true });
+    const moved = await moveArtifacts(deps.root, trashDir, docArtifactPaths(docId));
+    try {
+      const counts = deps.store.withDb(true, (db) => {
+        const nextCounts = computeDeleteCounts(db, docId), snapshot2 = captureDocSnapshot(db, docId);
+        db.prepare("INSERT OR REPLACE INTO doc_trash(doc_id,title,kind,deleted_at,counts_json,snapshot_json) VALUES(?,?,?,?,?,?)").run(docId, doc.title, doc.kind, (/* @__PURE__ */ new Date()).toISOString(), JSON.stringify(nextCounts), JSON.stringify(snapshot2));
+        cascadeDeleteDocRows(db, docId);
+        return nextCounts;
+      });
+      return { ok: true, id: docId, docId, deleted: true, recoverable: true, counts };
+    } catch (error) {
+      await rollbackMoved(moved);
+      await rm3(trashDir, { recursive: true, force: true }).catch(() => void 0);
+      throw error;
+    }
+  });
+}
+function listTrashDocuments(store) {
+  return store.withDb(false, (db) => db.prepare("SELECT doc_id,title,kind,deleted_at,counts_json FROM doc_trash ORDER BY deleted_at DESC").all().map((row) => {
+    const kind = row.kind === "pdf" || row.kind === "web" || row.kind === "abstract" ? row.kind : "pdf";
+    let counts = { highlights: 0, notes: 0, chats: 0, reviewCells: 0, resources: 0, tags: [] };
+    try {
+      const parsed = JSON.parse(String(row.counts_json ?? "{}"));
+      if (isObject(parsed)) counts = { ...counts, ...parsed };
+    } catch {
+    }
+    return { docId: String(row.doc_id ?? ""), title: String(row.title ?? ""), kind, deletedAt: String(row.deleted_at ?? ""), counts };
+  }));
+}
+async function restoreTrashedDocument(deps, input) {
+  const docId = readDocId(input);
+  return withTrashLock(deps.root, docId, async () => {
+    if (deps.library.hasSync(docId)) throw new ServiceError(409, "This document is already in your library.");
+    const raw = deps.store.withDb(false, (db) => db.prepare("SELECT snapshot_json FROM doc_trash WHERE doc_id=?").get(docId));
+    if (!raw || typeof raw.snapshot_json !== "string") throw new ServiceError(404, "Trashed document not found.");
+    const trashDir = path7.join(deps.root, "trash", docId);
+    if (!existsSync4(path7.join(trashDir, "documents", docId + ".json"))) throw new ServiceError(404, "Trashed document files are missing.");
+    const snapshot2 = JSON.parse(raw.snapshot_json);
+    const moved = await moveArtifacts(trashDir, deps.root, docArtifactPaths(docId).reverse());
+    const cleanOutbound = (rows) => rows.flatMap(
+      (r) => typeof r.target_doc_id !== "string" || !r.target_doc_id || deps.library.hasSync(r.target_doc_id) ? [r] : typeof r.url === "string" && r.url ? [{ ...r, target_doc_id: null }] : []
+    );
+    try {
+      deps.store.withDb(true, (db) => {
+        for (const [table, rows] of Object.entries(snapshot2.tables ?? {})) insertRows(db, table, table === "doc_resources" ? cleanOutbound(rows) : rows);
+        const insCap = db.prepare("INSERT OR REPLACE INTO article_captures(docId,page,anchor,image,regionText,label) VALUES(?,?,?,?,?,?)");
+        for (const c of snapshot2.captures ?? []) insCap.run(c.docId, c.page, c.anchor, Buffer.from(c.imageBase64, "base64"), c.regionText, c.label);
+        db.prepare("DELETE FROM doc_pages_fts WHERE docId=?").run(docId);
+        const insFts = db.prepare("INSERT INTO doc_pages_fts(docId,page,text) VALUES(?,?,?)");
+        for (const p of snapshot2.tables?.doc_pages ?? []) {
+          const seg = segmentFtsText(String(p.text ?? ""));
+          if (seg) insFts.run(docId, Number(p.page), seg);
+        }
+        insertRows(db, "doc_resources", (snapshot2.inboundResources ?? []).filter((r) => typeof r.doc_id === "string" && deps.library.hasSync(r.doc_id)));
+        const relink = db.prepare("UPDATE doc_resources SET target_doc_id=? WHERE id=? AND target_doc_id IS NULL");
+        for (const id of snapshot2.unlinkedResourceIds ?? []) relink.run(docId, id);
+        db.prepare("DELETE FROM doc_trash WHERE doc_id=?").run(docId);
+      });
+      await rm3(trashDir, { recursive: true, force: true }).catch(() => void 0);
+      const doc = await deps.library.get(docId), meta = deps.store.listDocMeta(doc.id).get(doc.id);
+      return { ok: true, doc: meta ? { ...doc, meta } : doc };
+    } catch (error) {
+      await rollbackMoved(moved);
+      throw error;
+    }
+  });
+}
+async function purgeTrashDocuments(deps, input) {
+  const singleId = input.docId !== void 0 || input.id !== void 0 ? readDocId(input) : null;
+  return withTrashLock(deps.root, singleId, async () => {
+    const purged = deps.store.withDb(true, (db) => Number((singleId ? db.prepare("DELETE FROM doc_trash WHERE doc_id=?").run(singleId) : db.prepare("DELETE FROM doc_trash").run()).changes));
+    await rm3(singleId ? path7.join(deps.root, "trash", singleId) : path7.join(deps.root, "trash"), { recursive: true, force: true });
+    return { ok: true, purged };
+  });
+}
+function createTrashHandlers(deps) {
+  return {
+    "library.deletePreview": (input) => deletePreview(deps, input),
+    "library.delete": (input) => deleteDocumentWithTrash(deps, input),
+    "library.listTrash": () => ({ items: listTrashDocuments(deps.store) }),
+    "library.restore": (input) => restoreTrashedDocument(deps, input),
+    "library.purgeTrash": (input) => purgeTrashDocuments(deps, input)
+  };
+}
+
 // src/shared/article-region.ts
 function readArticleLocation(location) {
   if (location.length > 128) return;
@@ -4795,14 +5047,14 @@ var NotebookRecords = class {
 var ReaderStore = class {
   #root;
   constructor(root) {
-    if (!path7.isAbsolute(root)) throw new ServiceError(500, "Set an absolute data directory for the reader.");
-    this.#root = path7.resolve(root);
+    if (!path8.isAbsolute(root)) throw new ServiceError(500, "Set an absolute data directory for the reader.");
+    this.#root = path8.resolve(root);
   }
   #transaction(writer, run) {
     let db;
     try {
       mkdirSync(this.#root, { recursive: true, mode: 448 });
-      const file = path7.join(this.#root, "reader.sqlite");
+      const file = path8.join(this.#root, "reader.sqlite");
       try {
         closeSync(openSync(file, "wx", 384));
       } catch (error) {
@@ -4994,7 +5246,7 @@ var ReaderStore = class {
       const row = db.prepare("SELECT filename FROM notebooks WHERE vault=? AND docId=?").get(settings.vaultPath, docId);
       const entries = collect(db.prepare("SELECT * FROM entries WHERE docId=? ORDER BY page,createdAt,rowid").iterate(docId));
       const result = write({ settings, entries, annotations: listAnnotations(db, { docId }), filename: row && readColumn(row, "filename"), zotero: new NotebookRecords(db).zoteroSource(docId) });
-      db.prepare("INSERT OR REPLACE INTO notebooks VALUES(?,?,?)").run(settings.vaultPath, docId, path7.basename(result.path));
+      db.prepare("INSERT OR REPLACE INTO notebooks VALUES(?,?,?)").run(settings.vaultPath, docId, path8.basename(result.path));
       return result;
     });
   }
@@ -5022,14 +5274,7 @@ var ReaderStore = class {
   }
   deleteDocument(docId) {
     if (!docId || docId === "pagedattention") return;
-    const prefix2 = docId + "";
-    this.#transaction(true, (db) => {
-      for (const table of ["entries", "annotations", "chat_exchanges", "book_positions", "pdf_outlines", "article_captures"]) db.prepare(`DELETE FROM ${table} WHERE docId=?`).run(docId);
-      for (const table of ["notebook_documents", "notebook_vaults", "notebooks"]) db.prepare(`DELETE FROM ${table} WHERE docId=? OR substr(docId,1,?)=?`).run(docId, prefix2.length, prefix2);
-      deleteDocMeta(db, docId);
-      deleteResearchDocument(db, docId);
-      db.prepare("DELETE FROM citations WHERE identity=?").run("document/" + docId);
-    });
+    this.#transaction(true, (db) => cascadeDeleteDocRows(db, docId));
   }
 };
 
@@ -6312,8 +6557,8 @@ function parseJsonArray(raw) {
   }
 }
 function withReadOnlyDb(root, run) {
-  const dbPath = path8.join(root, "reader.sqlite");
-  if (!existsSync4(dbPath)) return run(void 0);
+  const dbPath = path9.join(root, "reader.sqlite");
+  if (!existsSync5(dbPath)) return run(void 0);
   const db = new DatabaseSync2(dbPath, { readOnly: true, timeout: 5e3 });
   try {
     return run(db);
@@ -6334,7 +6579,7 @@ function readSettingsReadOnly(root) {
   });
 }
 async function listDocsWithMeta(root, library) {
-  const docs = existsSync4(path8.join(root, "documents")) ? await library.list() : [sample];
+  const docs = existsSync5(path9.join(root, "documents")) ? await library.list() : [sample];
   const metas = withReadOnlyDb(root, (db) => hasSqliteTable(db, "doc_meta") ? listDocMeta(db) : /* @__PURE__ */ new Map());
   return docs.map((doc) => {
     const meta = metas.get(doc.id);
@@ -6500,7 +6745,7 @@ function registerPaperReaderTools(ctx, deps) {
 }
 
 // src/server/doc-resources-discover.ts
-import { existsSync as existsSync5 } from "node:fs";
+import { existsSync as existsSync6 } from "node:fs";
 var ARXIV_TEXT_RE = /\barxiv\s*:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\b/i;
 var ARXIV_URL_TEXT_RE = /arxiv\.org\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5})(?:v\d+)?/i;
 var STOP_TOKENS = /* @__PURE__ */ new Set([
@@ -6576,7 +6821,7 @@ async function discoverDocResources(deps, doc, opts) {
   const parts = [];
   if (full.abstract) parts.push(full.abstract);
   if (full.paragraphs?.length) parts.push(full.paragraphs.slice(0, 80).join("\n"));
-  if ((full.kind === "pdf" || Boolean(full.book) || !parts.length) && existsSync5(deps.root)) {
+  if ((full.kind === "pdf" || Boolean(full.book) || !parts.length) && existsSync6(deps.root)) {
     try {
       for (const p of deps.store.withDb(false, (db) => getDocPages(db, full.id).slice(0, 3))) if (p.text) parts.push(p.text);
     } catch {
@@ -6631,7 +6876,7 @@ async function discoverDocResources(deps, doc, opts) {
       }
     }
   }
-  if (!existsSync5(deps.root) || !deps.library.hasSync(full.id)) return { resources: [], backlinks: [], discovered: 0, degraded };
+  if (!existsSync6(deps.root) || !deps.library.hasSync(full.id)) return { resources: [], backlinks: [], discovered: 0, degraded };
   const discovered = candidates.length ? deps.store.withDb(true, (db) => {
     if (!deps.library.hasSync(full.id)) return 0;
     let count = 0;
@@ -6647,14 +6892,14 @@ function scheduleResourceDiscovery(deps, doc, includeRemote = true) {
   if (!doc.id || inflight.has(key2)) return;
   inflight.add(key2);
   void Promise.resolve().then(async () => {
-    if (existsSync5(deps.root) && deps.library.hasSync(doc.id)) await discoverDocResources(deps, doc, { includeRemote });
+    if (existsSync6(deps.root) && deps.library.hasSync(doc.id)) await discoverDocResources(deps, doc, { includeRemote });
   }).catch(() => void 0).finally(() => {
     inflight.delete(key2);
   });
 }
 
 // src/server/file-import.ts
-import path11 from "node:path";
+import path12 from "node:path";
 
 // src/server/academic-intake.ts
 var isPdfBytes = (bytes) => bytes.subarray(0, 1024).includes("%PDF-");
@@ -6805,7 +7050,7 @@ async function resolveAcademicIntake(library, target, readResource, parseArticle
 }
 
 // src/server/markdown-article.ts
-import path9 from "node:path";
+import path10 from "node:path";
 import { cjkFriendly } from "@mdit/plugin-cjk-friendly";
 import { katex } from "@mdit/plugin-katex";
 import MarkdownIt from "markdown-it";
@@ -6899,7 +7144,7 @@ function stripFrontmatter(raw) {
   return meta;
 }
 function cleanFilenameTitle(filename) {
-  const stem = path9.basename((filename || "").trim()).replace(/\.(?:markdown|md|html|htm|pdf|pptx|docx|ppt)$/i, "");
+  const stem = path10.basename((filename || "").trim()).replace(/\.(?:markdown|md|html|htm|pdf|pptx|docx|ppt)$/i, "");
   return stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 250) || "Document";
 }
 function parseMarkdownArticle(raw, filename) {
@@ -6920,7 +7165,7 @@ function parseMarkdownArticle(raw, filename) {
 }
 
 // src/server/ooxml-parser.ts
-import path10 from "node:path";
+import path11 from "node:path";
 
 // src/server/zip-reader.ts
 import { inflateRawSync } from "node:zlib";
@@ -7048,7 +7293,7 @@ function parseRels(xml, baseDir) {
     const tag = m[0];
     if (xmlAttr(tag, "TargetMode").toLowerCase() === "external") continue;
     const id = xmlAttr(tag, "Id"), rawTarget = xmlAttr(tag, "Target"), type = xmlAttr(tag, "Type");
-    const resolved = rawTarget.startsWith("/") ? rawTarget.replace(/^\/+/, "") : path10.posix.normalize(path10.posix.join(baseDir, rawTarget));
+    const resolved = rawTarget.startsWith("/") ? rawTarget.replace(/^\/+/, "") : path11.posix.normalize(path11.posix.join(baseDir, rawTarget));
     if (id && rawTarget && resolved && !resolved.startsWith("..") && !resolved.startsWith("/")) rels.set(id, { target: resolved, type });
   }
   return rels;
@@ -7155,7 +7400,7 @@ function parsePptxBuffer(bytes, filename) {
   for (let i = 0; i < slidePaths.length; i++) {
     const slidePath = slidePaths[i], xml = archive.readText(slidePath);
     if (!xml) continue;
-    const rels = parseRels(archive.readText(path10.posix.join(path10.posix.dirname(slidePath), "_rels", path10.posix.basename(slidePath) + ".rels")), path10.posix.dirname(slidePath));
+    const rels = parseRels(archive.readText(path11.posix.join(path11.posix.dirname(slidePath), "_rels", path11.posix.basename(slidePath) + ".rels")), path11.posix.dirname(slidePath));
     const col2 = makeCollector(), bodyXml = tagRe("p:spTree", "").exec(xml)?.[1] ?? xml;
     let slideTitle = "";
     for (const m of bodyXml.matchAll(/<p:sp(?:\s[^>]*)?(?<!\/)>[\s\S]*?<\/p:sp>|<p:pic(?:\s[^>]*)?(?<!\/)>[\s\S]*?<\/p:pic>|<a:tbl(?:\s[^>]*)?(?<!\/)>[\s\S]*?<\/a:tbl>/g)) {
@@ -7337,7 +7582,7 @@ function resolveImportFilename(headers, params) {
   return (params.get("filename") || params.get("title") || "").trim();
 }
 function resolveExtension(filename, contentType) {
-  const ext = path11.extname(filename.trim()).toLowerCase();
+  const ext = path12.extname(filename.trim()).toLowerCase();
   if (ext) return ext;
   const mime = (contentType || "").split(";")[0].trim().toLowerCase();
   return mime === "application/pdf" ? ".pdf" : mime === PPTX_MIME ? ".pptx" : mime === DOCX_MIME ? ".docx" : mime === "application/vnd.ms-powerpoint" ? ".ppt" : mime === "text/markdown" || mime === "text/x-markdown" ? ".md" : mime === "text/html" || mime === "application/xhtml+xml" ? ".html" : "";
@@ -7360,7 +7605,7 @@ async function indexImported(deps, doc, pdfBytes) {
   }
 }
 async function importLocalFile(deps, input) {
-  const filename = path11.basename(input.filename.trim());
+  const filename = path12.basename(input.filename.trim());
   const { ext, handler } = getHandler(filename, input.contentType);
   if (input.bytes.length > handler.limit) fail(ext === ".pdf" ? "Choose a PDF of up to 80 MB." : "Choose a file of up to 32 MB.", 413);
   if (!input.bytes.length) fail("The file is empty.", 400);
@@ -8754,7 +8999,7 @@ async function checkWatchlist(input, deps, signal) {
 // src/server/notebook.ts
 import { createHash as createHash8 } from "node:crypto";
 import { lstatSync as lstatSync4 } from "node:fs";
-import path14 from "node:path";
+import path15 from "node:path";
 
 // src/shared/annotations.ts
 var ANNOTATION_COLOR_META = {
@@ -8897,7 +9142,7 @@ import {
   unlinkSync as unlinkSync2,
   writeFileSync
 } from "node:fs";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // src/server/vault-markdown.ts
 import { createHash as createHash6 } from "node:crypto";
@@ -8905,14 +9150,14 @@ import { createHash as createHash6 } from "node:crypto";
 // src/server/vault-sources.ts
 import { createHash as createHash5, randomUUID as randomUUID7 } from "node:crypto";
 import { constants, copyFileSync, linkSync, lstatSync as lstatSync2, unlinkSync } from "node:fs";
-import path12 from "node:path";
+import path13 from "node:path";
 var readerRoute = /^\/api\/paper-reader\/app(?:\/(?:index\.html)?)?$/;
 function publicSource(value) {
   const url = value && URL.parse(value);
   if (url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !isLoopbackHost(url.hostname) && !readerRoute.test(url.pathname)) return url;
 }
 function publishPdf(original, file) {
-  const temp = path12.join(path12.dirname(file), ".source-" + randomUUID7() + ".tmp");
+  const temp = path13.join(path13.dirname(file), ".source-" + randomUUID7() + ".tmp");
   copyFileSync(original, temp, constants.COPYFILE_EXCL);
   try {
     try {
@@ -8960,7 +9205,7 @@ var VaultSources = class {
         const id = createHash5("sha256").update(doc.id + "/" + (section?.slug ?? "")).digest("hex").slice(0, 12);
         const title = section?.title ?? doc.title.replace(/\.pdf$/i, "");
         const name2 = filenameStem(title, 64) + " - " + id + (doc.kind === "pdf" ? ".pdf" : ".md");
-        const file = path12.join(vaultFolder(vault, "Sources", true), name2);
+        const file = path13.join(vaultFolder(vault, "Sources", true), name2);
         const existing = lstatSync2(file, { throwIfNoEntry: false });
         if (existing && !existing.isFile()) throw new ServiceError(409, "The library copy in the vault must be a regular file.");
         if (!existing) {
@@ -8971,7 +9216,7 @@ var VaultSources = class {
             writeMarkdown(file, void 0, ["# " + markdownHeading(title), ...original ? ["[Original source](<" + original.href + ">)"] : [], ...paragraphs].join("\n\n") + "\n");
           }
         }
-        copy = path12.relative(folder, file).split(path12.sep).map(encodeURIComponent).join("/");
+        copy = path13.relative(folder, file).split(path13.sep).map(encodeURIComponent).join("/");
         if (doc.kind === "pdf") copy += "#page=" + page;
         else if (/^p-[1-9]\d*$/.test(anchor) && material?.paragraphs?.[Number(anchor.slice(2)) - 1]) copy += "#^" + anchor;
       }
@@ -9091,10 +9336,10 @@ function vaultFolder(vaultPath, bookSlug2, create = false) {
     segments.push(name2 === bookSlug2 ? name2 : name2 + " - " + hash2(bookSlug2).slice(0, 12));
   }
   for (const part of segments) {
-    folder = path13.join(folder, part);
+    folder = path14.join(folder, part);
     if (create) mkdirSync2(folder, { recursive: true, mode: 448 });
     const info = lstatSync3(folder, { throwIfNoEntry: false });
-    if (info && (!info.isDirectory() || path13.relative(folder, realpathSync(folder)) !== "")) {
+    if (info && (!info.isDirectory() || path14.relative(folder, realpathSync(folder)) !== "")) {
       throw new ServiceError(409, "The notebook folder must be inside the selected vault.");
     }
   }
@@ -9193,7 +9438,7 @@ function fileContent(file) {
 }
 function writeMarkdown(file, observed, next) {
   if (observed === next) return;
-  const temp = path13.join(path13.dirname(file), ".paper-reader-" + randomUUID8() + ".tmp");
+  const temp = path14.join(path14.dirname(file), ".paper-reader-" + randomUUID8() + ".tmp");
   const fd = openSync2(temp, "wx", 384);
   try {
     try {
@@ -9231,8 +9476,8 @@ function exportNotebook(store, input, sources, notebook) {
     try {
       const folder = vaultFolder(settings.vaultPath, void 0, true);
       const name2 = filename ?? filenameFor(title, docId);
-      if (name2 !== path13.basename(name2) || !name2.endsWith(".md")) throw new ServiceError(500, "The stored note filename is invalid.");
-      const file = path13.join(folder, name2);
+      if (name2 !== path14.basename(name2) || !name2.endsWith(".md")) throw new ServiceError(500, "The stored note filename is invalid.");
+      const file = path14.join(folder, name2);
       const observed = fileContent(file);
       const doc = sources.doc ?? { id: docId, kind: "pdf", title, ...supplied ? { url: supplied } : {} };
       const liveMarks = annotations.filter(isLiveAnnotation);
@@ -9399,16 +9644,16 @@ function load(records, local, sources, stored = true) {
     let name2;
     if (binding) {
       name2 = binding.filename;
-      if (name2 !== path14.basename(name2) || !name2.endsWith(".md")) throw new ServiceError(500, "The saved notebook filename is invalid.");
+      if (name2 !== path15.basename(name2) || !name2.endsWith(".md")) throw new ServiceError(500, "The saved notebook filename is invalid.");
     } else {
       const stem = local.chapter ? filenameStem(local.chapter.title) : filenameFor(local.title.replace(/\.pdf$/i, ""), local.docId).slice(0, -3) + " - Notebook";
       const reserved = local.chapter && records.chapterFilenames(vault, local.docId);
       name2 = stem + ".md";
-      for (let n = 2; reserved?.has(name2.normalize("NFC").toLowerCase()) || lstatSync4(path14.join(folder, name2), { throwIfNoEntry: false }); n++) {
+      for (let n = 2; reserved?.has(name2.normalize("NFC").toLowerCase()) || lstatSync4(path15.join(folder, name2), { throwIfNoEntry: false }); n++) {
         name2 = stem + " (" + n + ").md";
       }
     }
-    book.file = path14.join(folder, name2);
+    book.file = path15.join(folder, name2);
     book.observed = binding ? fileContent(book.file) : void 0;
     book.baseline = binding?.baseline;
     if (binding && book.observed === void 0) {
@@ -9458,14 +9703,14 @@ function persist(records, book) {
   if (book.file) {
     const file = book.file;
     const projected = vaultAccess(() => {
-      if (vaultFolder(book.vault, doc.chapter?.bookSlug, true) !== path14.dirname(file)) throw new ServiceError(409, "The notebook location changed. Refresh before saving.");
+      if (vaultFolder(book.vault, doc.chapter?.bookSlug, true) !== path15.dirname(file)) throw new ServiceError(409, "The notebook location changed. Refresh before saving.");
       const zotero = records.zoteroSource(doc.docId);
       if (!book.sources.doc?.url) book.sources.useSavedSources([zotero?.original ?? "", ...records.entries("note", doc.docId, doc.chapter).map((note) => note.sourceUrl)]);
-      const portable = vaultMarkdown(book.markdown, doc.docId, (label, url) => portableCitation(label, book.sources.targets(url, book.vault, path14.dirname(file), zotero?.link)));
+      const portable = vaultMarkdown(book.markdown, doc.docId, (label, url) => portableCitation(label, book.sources.targets(url, book.vault, path15.dirname(file), zotero?.link)));
       writeMarkdown(file, book.observed, portable);
       return portable;
     });
-    if (book.baseline !== book.markdown) records.bind(book.vault, doc, path14.basename(book.file));
+    if (book.baseline !== book.markdown) records.bind(book.vault, doc, path15.basename(book.file));
     book.observed = projected;
   }
   if (book.local.markdown !== book.markdown || !book.stored) records.store(doc);
@@ -9633,7 +9878,7 @@ var PaperNotebooks = class {
 import { spawn } from "node:child_process";
 import { statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
-import path15 from "node:path";
+import path16 from "node:path";
 var isFile = (file) => {
   try {
     return Boolean(statSync3(file, { throwIfNoEntry: false })?.isFile());
@@ -9648,7 +9893,7 @@ var isDir = (file) => {
     return false;
   }
 };
-var onPath = (name2) => (process.env.PATH ?? "").split(path15.delimiter).filter((dir) => path15.isAbsolute(dir)).map((dir) => path15.join(dir, name2)).find(isFile);
+var onPath = (name2) => (process.env.PATH ?? "").split(path16.delimiter).filter((dir) => path16.isAbsolute(dir)).map((dir) => path16.join(dir, name2)).find(isFile);
 function launch(command, args, errorMessage) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { shell: false, detached: true, stdio: "ignore", windowsHide: false });
@@ -9661,13 +9906,13 @@ function launch(command, args, errorMessage) {
 }
 function installedObsidian() {
   if (process.platform === "win32") {
-    const directories = [process.env.LOCALAPPDATA && path15.join(process.env.LOCALAPPDATA, "Programs"), process.env.ProgramFiles];
-    const executable = directories.filter((dir) => Boolean(dir && path15.isAbsolute(dir))).map((dir) => path15.join(dir, "Obsidian", "Obsidian.exe")).find(isFile);
+    const directories = [process.env.LOCALAPPDATA && path16.join(process.env.LOCALAPPDATA, "Programs"), process.env.ProgramFiles];
+    const executable = directories.filter((dir) => Boolean(dir && path16.isAbsolute(dir))).map((dir) => path16.join(dir, "Obsidian", "Obsidian.exe")).find(isFile);
     if (!executable) return;
     return (uri) => launch(executable, [uri], "Windows could not start Obsidian. Open the notebook link with the Obsidian app.");
   }
   if (process.platform === "darwin") {
-    if (!["/Applications/Obsidian.app", path15.join(homedir(), "Applications/Obsidian.app")].some(isDir)) return;
+    if (!["/Applications/Obsidian.app", path16.join(homedir(), "Applications/Obsidian.app")].some(isDir)) return;
     return (uri) => launch("/usr/bin/open", ["-a", "Obsidian", uri], "macOS could not start Obsidian. Open the notebook link with the Obsidian app.");
   }
   if (process.platform === "linux") {
@@ -9675,7 +9920,7 @@ function installedObsidian() {
     const present = Boolean(onPath("obsidian") || [
       "/opt/Obsidian/obsidian",
       "/var/lib/flatpak/exports/bin/md.obsidian.Obsidian",
-      path15.join(homedir(), ".local/share/flatpak/exports/bin/md.obsidian.Obsidian")
+      path16.join(homedir(), ".local/share/flatpak/exports/bin/md.obsidian.Obsidian")
     ].some(isFile));
     if (!opener || !present) return;
     return (uri) => launch(opener, [uri], "Could not start Obsidian via xdg-open. Open the notebook link with the Obsidian app.");
@@ -10515,8 +10760,8 @@ function createServices({ root, ctx, fetchImpl = globalThis.fetch, openObsidian 
     "library.abstract": (input) => resolveDocAbstract(input, { store: database, library: documents }),
     "library.rename": async (input) => ({ doc: await documents.rename(input.id, input.title) }),
     "library.updateMeta": async (input) => ({ doc: await documents.updateMeta(input) }),
-    "library.delete": (input) => documents.delete(input.id),
-    "library.bulkDelete": (input) => bulkDeleteDocuments(documents, input.docIds),
+    ...createTrashHandlers(resourceDeps),
+    "library.bulkDelete": (input) => bulkDeleteDocuments({ hasSync: (id) => documents.hasSync(id), delete: (id) => deleteDocumentWithTrash(resourceDeps, { docId: id }) }, input.docIds),
     "library.createAbstract": async (input) => {
       const doc = await documents.createAbstract(input);
       await indexDoc(doc, doc.kind === "abstract").catch(() => 0);
@@ -10846,8 +11091,8 @@ function pdfBytesResponse(req, bytes) {
 var name = "paper-reader";
 var inject = ["connection"];
 var builtWeb = fileURLToPath5(new URL("../web/", import.meta.url));
-var publicDir = existsSync6(builtWeb) ? builtWeb : fileURLToPath5(new URL("../../public/", import.meta.url));
-var pdfDir = path16.dirname(fileURLToPath5(import.meta.resolve("pdfjs-dist/package.json")));
+var publicDir = existsSync7(builtWeb) ? builtWeb : fileURLToPath5(new URL("../../public/", import.meta.url));
+var pdfDir = path17.dirname(fileURLToPath5(import.meta.resolve("pdfjs-dist/package.json")));
 var mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -10910,7 +11155,7 @@ async function boundedBody(request, limit) {
   return Buffer.concat(chunks, bytes);
 }
 function apply(ctx) {
-  const root = process.env.PAPER_READER_HOME || path16.join(process.env.DSH_HOME || path16.join(os.homedir(), ".dsh"), "paper-reader");
+  const root = process.env.PAPER_READER_HOME || path17.join(process.env.DSH_HOME || path17.join(os.homedir(), ".dsh"), "paper-reader");
   const store = new ReaderStore(root);
   const library = new Library(root, publicResource, (id) => store.deleteDocument(id));
   const models = {};
@@ -10965,17 +11210,17 @@ function apply(ctx) {
       }
     }
   });
-  const asset = (url, file) => route(url, ["GET", "HEAD"], createStaticAssetHandler(url, file, mimeTypes[path16.extname(file)] ?? "application/octet-stream"));
+  const asset = (url, file) => route(url, ["GET", "HEAD"], createStaticAssetHandler(url, file, mimeTypes[path17.extname(file)] ?? "application/octet-stream"));
   function assets(url, dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const file = path16.join(dir, entry.name);
+      const file = path17.join(dir, entry.name);
       if (entry.isDirectory()) assets(url + entry.name + "/", file);
-      else if (entry.isFile() && Object.hasOwn(mimeTypes, path16.extname(entry.name))) asset(url + entry.name, file);
+      else if (entry.isFile() && Object.hasOwn(mimeTypes, path17.extname(entry.name))) asset(url + entry.name, file);
     }
   }
   assets("app/", publicDir);
-  for (const file of ["pdf.mjs", "pdf.worker.mjs", "pdf.renderer.mjs"]) asset("vendor/" + file, path16.join(pdfDir, "build", file));
-  for (const dir of ["cmaps", "standard_fonts", "wasm", "iccs"]) assets("vendor/" + dir + "/", path16.join(pdfDir, dir));
+  for (const file of ["pdf.mjs", "pdf.worker.mjs", "pdf.renderer.mjs"]) asset("vendor/" + file, path17.join(pdfDir, "build", file));
+  for (const dir of ["cmaps", "standard_fonts", "wasm", "iccs"]) assets("vendor/" + dir + "/", path17.join(pdfDir, dir));
   route("pdf", ["GET", "HEAD"], async (req) => pdfBytesResponse(req, await library.bytes(new URL(req.url).searchParams.get("id"))));
   route("article-image", ["GET"], async (req) => {
     const params = new URL(req.url).searchParams;

@@ -42,6 +42,16 @@ export interface DocMeta {
   status: DocStatus; starred: boolean; tags: string[];
   lastOpenedAt?: number; lastPage?: number; pageCount?: number; scrollFraction?: number;
 }
+export interface DocDeleteCounts {
+  highlights: number; notes: number; chats: number; reviewCells: number; resources: number; tags: string[];
+}
+export interface DocDeletePreview extends DocDeleteCounts { docId: string; title: string }
+export interface TrashedDocument {
+  docId: string; title: string; kind: DocumentInfo['kind']; deletedAt: string; counts: DocDeleteCounts;
+}
+export interface DocDeleteResult {
+  id: string; deleted: boolean; ok?: boolean; recoverable?: boolean; docId?: string; counts?: DocDeleteCounts;
+}
 export type LibrarySearchKind = 'doc' | 'note' | 'mark';
 export interface LibrarySearchHit {
   docId: string; docTitle: string; docKind: 'pdf' | 'web' | 'book' | 'abstract'; kind: LibrarySearchKind; snippet: string;
@@ -209,7 +219,11 @@ export interface Operations {
   'library.abstract': [{ docId: string }, { docId: string; abstract: string | null; source: 'metadata' | 'page_text' | 'none' }];
   'library.rename': [{ id: string; title: string }, { doc: DocumentInfo }];
   'library.updateMeta': [{ id: string; paperTitle?: string; authors?: string | string[]; venue?: string; year?: string; doi?: string; abstract?: string }, { doc: DocumentInfo }];
-  'library.delete': [{ id: string }, { id: string; deleted: boolean }];
+  'library.deletePreview': [{ docId: string }, DocDeletePreview];
+  'library.delete': [{ id?: string; docId?: string; permanent?: boolean }, DocDeleteResult];
+  'library.listTrash': [Record<string, never>, { items: TrashedDocument[] }];
+  'library.restore': [{ docId: string }, { ok: true; doc: DocumentInfo }];
+  'library.purgeTrash': [{ docId?: string }, { ok: true; purged: number }];
   'library.bulkDelete': [{ docIds: string[] }, { deletedIds: string[]; skippedIds: string[] }];
   'library.createAbstract': [CreateAbstractInput, { doc: DocumentInfo }];
   'library.importRefs': [{ text: string; format?: BulkRefFormat | 'auto'; tag?: string }, { created: number; existing: number; skipped: number; docs: DocumentInfo[] }];
