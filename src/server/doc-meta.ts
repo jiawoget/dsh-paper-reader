@@ -238,10 +238,6 @@ export async function bulkDeleteDocuments(
   return { deletedIds, skippedIds };
 }
 
-export function deleteDocMeta(db: DatabaseSync, docId: string): void {
-  db.prepare('DELETE FROM doc_meta WHERE docId=?').run(docId);
-}
-
 function snippetFor(raw: string, needle: string): string {
   const clean = raw.replace(/\s+/g, ' ').trim(),
     idx = clean.toLocaleLowerCase().indexOf(needle);

@@ -109,11 +109,7 @@ export function ensureResearchSchema(db: DatabaseSync): void {
 }
 
 export function deleteResearchDocument(db: DatabaseSync, docId: string): void {
-  db.prepare('DELETE FROM doc_pages WHERE docId=?').run(docId);
   db.prepare('DELETE FROM doc_pages_fts WHERE docId=?').run(docId);
-  db.prepare('DELETE FROM paper_cards WHERE doc_id=?').run(docId);
-  db.prepare('DELETE FROM extraction_cells WHERE doc_id=?').run(docId);
-  db.prepare('DELETE FROM watchlist WHERE doc_id=?').run(docId);
   db.prepare('DELETE FROM citation_stances WHERE doc_id=? OR citing_doc_id=?').run(docId, docId);
   deleteDocResourcesForDoc(db, docId);
 }
