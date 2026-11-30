@@ -20,7 +20,7 @@ interface SavedQuestions extends DiscussionRef {
 
 const prefix = (docId: string) => 'reader.question-draft.' + encodeURIComponent(docId) + '/';
 
-export function readQuestions(docId: string, thread: string): SavedQuestions | undefined {
+function readQuestions(docId: string, thread: string): SavedQuestions | undefined {
   try {
     const raw = sessionStorage.getItem(prefix(docId) + thread);
     if (!raw) return;
@@ -72,6 +72,21 @@ export function saveQuestions(ref: DiscussionRef, active: string, drafts: Map<st
   } catch {
     /* Storage can be unavailable. The current session still works. */
   }
+}
+
+export function hydrateSavedDrafts(
+  docId: string,
+  thread: string,
+  state: { drafts: Map<string, MessageDraft>; activeDraft: string; pending?: unknown },
+  draftEdited = false
+): boolean {
+  // INVARIANT: Only hydrate stored drafts when the composer is untouched and idle so user edits are never clobbered.
+  if (draftEdited || state.pending || [...state.drafts.values()].some(draft => draft.text)) return false;
+  const saved = readQuestions(docId, thread);
+  if (!saved) return false;
+  for (const [key, draft] of saved.drafts) state.drafts.set(key, draft);
+  state.activeDraft = saved.drafts.some(([key]) => key === saved.active) ? saved.active : saved.drafts[0][0];
+  return true;
 }
 
 export function paperQuestions(docId: string): SavedQuestions[] {

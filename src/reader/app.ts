@@ -165,6 +165,7 @@ class Reader implements ReaderPort {
   private zoom: ZoomSetting = this.desk.zoom;
   private bindings?: ReaderBindingsHandle;
   private tab: SidebarTab = 'notes';
+  private referenceDoc?: DocumentInfo;
   private get parallel(): boolean {
     return this.desk.mode === 'bilingual';
   }
@@ -500,6 +501,7 @@ class Reader implements ReaderPort {
       this.leaveProgress = undefined;
       this.notebook = undefined;
       this.notebookError = undefined;
+      this.referenceDoc = undefined;
     }
   }
   saveHighlight(source: SourceRecord, quote: string, color?: AnnotationColor): Promise<void> {
@@ -546,9 +548,12 @@ class Reader implements ReaderPort {
     byId<HTMLSelectElement>('highlightDisplay').closest('label')!.hidden =
       this.tab !== 'notes' || this.marks.savedHighlights().length === 0;
   }
-  repaintNotes(): void {
+  repaintNotes(preserveReference = false): void {
     const body = byId('railBody');
-    if (this.tab !== 'reference') closeTagPopover();
+    if (this.tab !== 'reference') {
+      closeTagPopover();
+      this.referenceDoc = undefined;
+    }
     this.desk.setContents(this.tab === 'contents');
     const contents = syncSidebarChrome(this.tab, body);
     this.syncHighlightPreference();
@@ -556,7 +561,10 @@ class Reader implements ReaderPort {
     if (this.tab === 'marks') this.marks.attach(body, readingPackBar(this, 'marks'));
     else if (this.tab === 'notes') notesPanel(this, body, this.desk.notebookOpen);
     else {
+      // INVARIANT: Keep an already-mounted Reference panel for the same document intact across page renders and repeat tab clicks so in-flight pickers are not destroyed.
+      if (preserveReference && this.referenceDoc === this.doc && body.hasChildNodes()) return;
       body.replaceChildren();
+      this.referenceDoc = this.doc;
       referencePanel(this, body);
     }
   }
@@ -907,7 +915,7 @@ class Reader implements ReaderPort {
     this.paintMarks();
     this.translation.syncRetranslate();
     byId('loading').hidden = true;
-    this.repaintNotes();
+    this.repaintNotes(true);
     this.search.syncPage();
     if (interacted) {
       this.remember(capturedAnchor);
@@ -1051,7 +1059,7 @@ class Reader implements ReaderPort {
   private selectTab(tab: SidebarTab): void {
     this.tab = tab;
     localStorage.setItem('reader.tab.' + this.doc.id, tab);
-    this.repaintNotes();
+    this.repaintNotes(true);
   }
   private toggleSidebar(tab: SidebarTab): void {
     if (this.desk.notebookOpen && this.tab === tab) {

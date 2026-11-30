@@ -132,3 +132,29 @@ export function buildZip(entries: ZipEntry[]): Buffer {
   eocd.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, cdBuf, eocd]);
 }
+
+export async function withSessionStorage<T>(run: (store: Map<string, string>) => T | Promise<T>): Promise<T> {
+  const store = new Map<string, string>();
+  const prevStorage = globalThis.sessionStorage;
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      get length() {
+        return store.size;
+      },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      }
+    }
+  });
+  try {
+    return await run(store);
+  } finally {
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: prevStorage });
+  }
+}
