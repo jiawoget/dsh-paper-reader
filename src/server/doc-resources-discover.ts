@@ -12,6 +12,7 @@ import {
 import type { DocumentInfo } from '../shared/types.js';
 import { cleanDoi, oaUrl } from './academic-graph.js';
 import type { ResourceReader } from './academic-intake.js';
+import { recordDiagnostic } from './diagnostics.js';
 import { addDocResource, listDocResources } from './doc-resources-store.js';
 import type { Library } from './library.js';
 import type { ReaderStore } from './reader-store.js';
@@ -133,7 +134,9 @@ export async function discoverDocResources(
     try {
       for (const p of deps.store.withDb(false, db => getDocPages(db, full.id).slice(0, 3)))
         if (p.text) parts.push(p.text);
-    } catch {}
+    } catch (error) {
+      recordDiagnostic('doc-resources', error, 'read-pages');
+    }
   }
   const combined = parts.join('\n'),
     ownClean = full.url ? sanitizeResourceUrl(full.url) : null;
@@ -245,7 +248,7 @@ export function scheduleResourceDiscovery(deps: ResourceDiscoveryDeps, doc: Docu
       if (existsSync(deps.root) && deps.library.hasSync(doc.id))
         await discoverDocResources(deps, doc, { includeRemote });
     })
-    .catch(() => undefined)
+    .catch(error => recordDiagnostic('doc-resources', error, 'background-discover'))
     .finally(() => {
       inflight.delete(key);
     });

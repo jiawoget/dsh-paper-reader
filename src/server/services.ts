@@ -1,6 +1,7 @@
 import type { DocumentInfo } from '../shared/types.js';
 import type { GraphContext } from './academic-graph.js';
 import type { ResourceReader } from './academic-intake.js';
+import { buildDiagnosticsSummary } from './diagnostics.js';
 import { scheduleResourceDiscovery } from './doc-resources-discover.js';
 import { Library } from './library.js';
 import { PaperNotebooks } from './notebook.js';
@@ -146,6 +147,7 @@ export function createServices({
       const { settings, ...entries } = database.state();
       return { ...entries, settings: await model.publicSettings(settings) };
     },
+    'diagnostics.summary': () => buildDiagnosticsSummary({ store: database, library: documents }),
     'ai.selectModel': async input => {
       if (input.questionModel === undefined) throw new ServiceError(400, 'Choose a question model.');
       const selection = readQuestionModel(input.questionModel);

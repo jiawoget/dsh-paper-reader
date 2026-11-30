@@ -1,3 +1,4 @@
+import { formatDiagnosticsReport } from '../shared/diagnostics.js';
 import {
   DEFAULT_TARGET_LANGUAGE,
   TARGET_LANGUAGE_MAX_LENGTH,
@@ -13,6 +14,7 @@ import {
   bindTablist,
   button,
   byId,
+  copyText,
   el,
   inputField,
   message,
@@ -27,11 +29,27 @@ const close = () => byId<HTMLDialogElement>('dialog').close();
 const CUSTOM_LANGUAGE = '__custom__';
 type SettingsTab = 'ai' | 'obsidian' | 'zotero' | 'academic';
 
-function clearField(input: HTMLInputElement, text: string, visible: boolean): HTMLElement {
-  const wrapper = el('label', 'check-row');
-  wrapper.hidden = !visible;
-  wrapper.append(input, text);
-  return wrapper;
+function secretField(title: string, clearText: string, saved: boolean, placeholder = label('Optional', '选填')) {
+  const field = inputField(title, '', 'password', saved ? label('Key saved', '已保存密钥') : placeholder);
+  const clear = el('input');
+  clear.type = 'checkbox';
+  const clearRow = el('label', 'check-row');
+  clearRow.hidden = !saved;
+  clearRow.append(clear, clearText);
+  return { ...field, clear, clearRow };
+}
+
+function selectField(title: string, options: readonly [string, string][], current: string) {
+  const row = el('label', 'field'),
+    select = el('select');
+  for (const [value, text] of options) {
+    const option = el('option', '', text);
+    option.value = value;
+    select.append(option);
+  }
+  select.value = current;
+  row.append(el('span', '', title), select);
+  return { row, select };
 }
 
 function tabPanel(id: string): HTMLDivElement {
@@ -54,27 +72,23 @@ export function settingsDialog(
 
   const base = inputField(label('API base URL', 'API 接口地址'), data.baseUrl, 'url');
   const model = inputField(label('Model', '模型'), data.model);
-  const key = inputField(
+  const key = secretField(
     label('API key', 'API 密钥'),
-    '',
-    'password',
-    data.hasApiKey ? label('Key saved', '已保存密钥') : label('Optional for local models', '本地模型可留空')
+    label('Remove saved model key', '移除已保存的模型密钥'),
+    data.hasApiKey,
+    label('Optional for local models', '本地模型可留空')
   );
   const currentLang = data.targetLanguage || DEFAULT_TARGET_LANGUAGE;
   const matchedPreset = findTargetLanguagePreset(currentLang);
-  const langRow = el('label', 'field'),
-    langSelect = el('select');
-  for (const preset of TARGET_LANGUAGE_PRESETS) {
-    const option = el('option', '', label(preset.labelEn, preset.labelZh));
-    option.value = preset.id;
-    langSelect.append(option);
-  }
-  const customOption = el('option', '', label('Custom…', '自定义…'));
-  customOption.value = CUSTOM_LANGUAGE;
-  langSelect.append(customOption);
-  langSelect.value = matchedPreset ? matchedPreset.id : CUSTOM_LANGUAGE;
+  const { row: langRow, select: langSelect } = selectField(
+    label('Translation language', '翻译目标语言'),
+    [
+      ...TARGET_LANGUAGE_PRESETS.map((p): [string, string] => [p.id, label(p.labelEn, p.labelZh)]),
+      [CUSTOM_LANGUAGE, label('Custom…', '自定义…')]
+    ],
+    matchedPreset ? matchedPreset.id : CUSTOM_LANGUAGE
+  );
   langSelect.ariaLabel = label('Translation language', '翻译目标语言');
-  langRow.append(el('span', '', label('Translation language', '翻译目标语言')), langSelect);
 
   const customLang = inputField(
     label('Custom target language', '自定义目标语言'),
@@ -146,86 +160,60 @@ export function settingsDialog(
   id.input.inputMode = 'numeric';
   id.input.pattern = '[1-9][0-9]*';
   id.input.maxLength = 24;
-  const zotKey = inputField(
+  const zotKey = secretField(
     label('Zotero API key', 'Zotero API 密钥'),
-    '',
-    'password',
-    data.hasZoteroKey ? label('Key saved', '已保存密钥') : label('Optional for public libraries', '公开资料库可留空')
+    label('Remove saved Zotero key', '移除已保存的 Zotero 密钥'),
+    data.hasZoteroKey,
+    label('Optional for public libraries', '公开资料库可留空')
   );
-  const modeRow = el('label', 'field'),
-    mode = el('select');
-  for (const [value, name] of [
-    ['desktop', label('Desktop app on this computer', '本机 Zotero')],
-    ['web', label('Web library', 'Zotero 网页资料库')]
-  ]) {
-    const option = el('option', '', name);
-    option.value = value;
-    mode.append(option);
-  }
-  mode.value = data.zoteroMode ?? (data.zoteroLibraryId ? 'web' : 'desktop');
-  modeRow.append(el('span', '', label('Zotero connection', '连接方式')), mode);
+  const { row: modeRow, select: mode } = selectField(
+    label('Zotero connection', '连接方式'),
+    [
+      ['desktop', label('Desktop app on this computer', '本机 Zotero')],
+      ['web', label('Web library', 'Zotero 网页资料库')]
+    ],
+    data.zoteroMode ?? (data.zoteroLibraryId ? 'web' : 'desktop')
+  );
+  const { row: libraryType, select } = selectField(
+    label('Library type', '资料库类型'),
+    [
+      ['user', label('Personal library', '个人资料库')],
+      ['group', label('Group library', '群组资料库')]
+    ],
+    data.zoteroLibraryType || 'user'
+  );
 
-  const libraryType = el('label', 'field'),
-    select = el('select');
-  for (const [value, name] of [
-    ['user', label('Personal library', '个人资料库')],
-    ['group', label('Group library', '群组资料库')]
-  ]) {
-    const option = el('option', '', name);
-    option.value = value;
-    select.append(option);
-  }
-  select.value = data.zoteroLibraryType || 'user';
-  libraryType.append(el('span', '', label('Library type', '资料库类型')), select);
-
-  const clearModel = el('input');
-  clearModel.type = 'checkbox';
-  const clearZot = el('input');
-  clearZot.type = 'checkbox';
-  const arxivRow = el('label', 'field'),
-    arxivSelect = el('select');
+  const { row: arxivRow, select: arxivSelect } = selectField(
+    researchText.arxivFormat(),
+    [
+      ['html', researchText.arxivHtmlDefault()],
+      ['pdf', 'PDF']
+    ],
+    data.arxivFormat === 'pdf' ? 'pdf' : 'html'
+  );
   arxivSelect.id = 'settingsArxivFormat';
   arxivSelect.ariaLabel = researchText.arxivFormat();
-  for (const [value, name] of [
-    ['html', researchText.arxivHtmlDefault()],
-    ['pdf', 'PDF']
-  ] as const) {
-    const option = el('option', '', name);
-    option.value = value;
-    arxivSelect.append(option);
-  }
-  arxivSelect.value = data.arxivFormat === 'pdf' ? 'pdf' : 'html';
-  arxivRow.append(el('span', '', researchText.arxivFormat()), arxivSelect);
   const oaEmail = inputField(
     label('OpenAlex email (polite pool)', 'OpenAlex 邮箱（高速通道）'),
     data.openAlexEmail ?? '',
     'email',
     label('you@university.edu', '选填，例如：邮箱地址')
   );
-  const oaKey = inputField(
+  const oaKey = secretField(
     label('OpenAlex API key', 'OpenAlex API 密钥'),
-    '',
-    'password',
-    data.hasOpenAlexApiKey ? label('Key saved', '已保存密钥') : label('Optional', '选填')
+    label('Remove saved OpenAlex key', '移除已保存的 OpenAlex 密钥'),
+    Boolean(data.hasOpenAlexApiKey)
   );
-  const s2Key = inputField(
+  const s2Key = secretField(
     label('Semantic Scholar API key', 'Semantic Scholar API 密钥'),
-    '',
-    'password',
-    data.hasSemanticScholarApiKey ? label('Key saved', '已保存密钥') : label('Optional', '选填')
+    label('Remove saved Semantic Scholar key', '移除已保存的 Semantic Scholar 密钥'),
+    Boolean(data.hasSemanticScholarApiKey)
   );
-  const ncbiKey = inputField(
+  const ncbiKey = secretField(
     label('NCBI / PubMed API key', 'NCBI / PubMed API 密钥'),
-    '',
-    'password',
-    data.hasNcbiApiKey ? label('Key saved', '已保存密钥') : label('Optional', '选填')
+    label('Remove saved NCBI key', '移除已保存的 NCBI 密钥'),
+    Boolean(data.hasNcbiApiKey)
   );
-  const clearOa = el('input');
-  clearOa.type = 'checkbox';
-  const clearS2 = el('input');
-  clearS2.type = 'checkbox';
-  const clearNcbi = el('input');
-  clearNcbi.type = 'checkbox';
   const status =
     data.aiMode === 'dsh'
       ? label(
@@ -256,7 +244,7 @@ export function settingsDialog(
     libraryType,
     id.row,
     zotKey.row,
-    clearField(clearZot, label('Remove saved Zotero key', '移除已保存的 Zotero 密钥'), data.hasZoteroKey),
+    zotKey.clearRow,
     el(
       'p',
       'hint',
@@ -276,7 +264,7 @@ export function settingsDialog(
     zoteroLibraryType: select.value === 'group' ? ('group' as const) : ('user' as const),
     zoteroLibraryId: id.input.value,
     zoteroApiKey: zotKey.input.value,
-    clearZoteroKey: clearZot.checked
+    clearZoteroKey: zotKey.clear.checked
   });
   let testVersion = 0;
   const test = button(
@@ -304,7 +292,7 @@ export function settingsDialog(
   };
   mode.onchange = switchMode;
   switchMode();
-  for (const field of [mode, select, id.input, zotKey.input, clearZot]) {
+  for (const field of [mode, select, id.input, zotKey.input, zotKey.clear]) {
     field.addEventListener('input', () => {
       testVersion++;
       testResult.textContent = '';
@@ -328,11 +316,6 @@ export function settingsDialog(
       )
     );
     aiPanel.append(aiHead, el('p', 'hint', status));
-    const clearModelRow = clearField(
-      clearModel,
-      label('Remove saved model key', '移除已保存的模型密钥'),
-      data.hasApiKey
-    );
     if (data.aiMode === 'dsh') {
       advanced = el('details', 'settings-advanced');
       advanced.append(
@@ -340,10 +323,10 @@ export function settingsDialog(
         base.row,
         model.row,
         key.row,
-        clearModelRow
+        key.clearRow
       );
       aiPanel.append(advanced);
-    } else aiPanel.append(base.row, model.row, key.row, clearModelRow);
+    } else aiPanel.append(base.row, model.row, key.row, key.clearRow);
     aiPanel.append(langRow, customLang.row, glossaryRow, glossaryHint, promptsDetails);
 
     const obsidianBtn = el('button', 'btn', 'Obsidian');
@@ -383,19 +366,11 @@ export function settingsDialog(
       arxivRow,
       oaEmail.row,
       oaKey.row,
-      clearField(
-        clearOa,
-        label('Remove saved OpenAlex key', '移除已保存的 OpenAlex 密钥'),
-        Boolean(data.hasOpenAlexApiKey)
-      ),
+      oaKey.clearRow,
       s2Key.row,
-      clearField(
-        clearS2,
-        label('Remove saved Semantic Scholar key', '移除已保存的 Semantic Scholar 密钥'),
-        Boolean(data.hasSemanticScholarApiKey)
-      ),
+      s2Key.clearRow,
       ncbiKey.row,
-      clearField(clearNcbi, label('Remove saved NCBI key', '移除已保存的 NCBI 密钥'), Boolean(data.hasNcbiApiKey))
+      ncbiKey.clearRow
     );
 
     tabs.append(aiBtn, obsidianBtn, zoteroBtn, academicBtn);
@@ -410,6 +385,31 @@ export function settingsDialog(
       ],
       initialTab
     );
+    const copyDiag = button(
+      label('Copy diagnostics', '复制诊断信息'),
+      async () => {
+        const text = formatDiagnosticsReport(await api('diagnostics.summary', {}));
+        toast(
+          (await copyText(text))
+            ? label('Diagnostics copied.', '已复制诊断信息。')
+            : label('Could not copy diagnostics.', '无法复制诊断信息。')
+        );
+      },
+      'btn'
+    );
+    copyDiag.id = 'copyDiagnostics';
+    const diagRow = el('div', 'settings-diag-row');
+    diagRow.append(
+      copyDiag,
+      infoTip(
+        label(
+          'Copies app version, SQLite status, and recent sanitized errors (no API keys or file paths).',
+          '复制应用版本、本地数据库状态与近期脱敏错误（不含密钥与本地路径）。'
+        ),
+        label('Diagnostics info', '诊断信息说明')
+      )
+    );
+    form.append(diagRow);
   } else form.append(modeRow, desktopHint, webFields, testLine);
 
   const actions = el('div', 'dialog-footer');
@@ -466,14 +466,14 @@ export function settingsDialog(
           glossary: glossaryInput.value,
           customPrompts: promptsInput.value,
           vaultPath: vault.input.value,
-          clearApiKey: clearModel.checked,
+          clearApiKey: key.clear.checked,
           openAlexEmail: oaEmail.input.value,
           openAlexApiKey: oaKey.input.value,
-          clearOpenAlexApiKey: clearOa.checked,
+          clearOpenAlexApiKey: oaKey.clear.checked,
           semanticScholarApiKey: s2Key.input.value,
-          clearSemanticScholarApiKey: clearS2.checked,
+          clearSemanticScholarApiKey: s2Key.clear.checked,
           ncbiApiKey: ncbiKey.input.value,
-          clearNcbiApiKey: clearNcbi.checked,
+          clearNcbiApiKey: ncbiKey.clear.checked,
           arxivFormat: arxivSelect.value === 'pdf' ? ('pdf' as const) : ('html' as const)
         }),
         ...zoteroSettings()

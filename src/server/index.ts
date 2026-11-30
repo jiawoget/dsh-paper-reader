@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { registerPaperReaderTools, type HostToolsRegistry } from './host-tools.js';
+import { recordDiagnostic } from './diagnostics.js';
 import { scheduleResourceDiscovery } from './doc-resources-discover.js';
 import { fileImportLimit, importLocalFile, resolveImportFilename } from './file-import.js';
 import { Library, PDF_LIMIT, fail, isRecord } from './library.js';
@@ -172,10 +173,14 @@ export function apply(ctx: ReaderHost): void {
         try {
           return await fetch(request);
         } catch (error: unknown) {
-          const status =
+          const explicitStatus =
             isRecord(error) && typeof error.status === 'number' && error.status >= 400 && error.status <= 599
               ? error.status
-              : 400;
+              : undefined;
+          const status = explicitStatus ?? 400;
+          if (status >= 500 || (explicitStatus === undefined && !(error instanceof SyntaxError))) {
+            recordDiagnostic('http', error, suffix);
+          }
           const message =
             error instanceof SyntaxError
               ? 'Invalid request format.'
@@ -241,7 +246,9 @@ export function apply(ctx: ReaderHost): void {
       try {
         const pages = await extractPdfPages(bytes);
         if (pages.length && library.hasSync(doc.id)) store.withDb(true, db => replaceDocPages(db, doc.id, pages));
-      } catch {}
+      } catch (error) {
+        recordDiagnostic('pdf-index', error, 'import-pdf');
+      }
       scheduleResourceDiscovery(resourceDeps, doc, true);
       return json({ doc });
     },

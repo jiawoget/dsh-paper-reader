@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { recordDiagnostic } from './diagnostics.js';
 import { REVIEW_PILOT_LIMIT } from '../shared/review-scope.js';
 import {
   computeScreeningStatus,
@@ -227,7 +228,10 @@ async function preparePaper(
     };
   }
   if (forceIndex || !deps.store.withDb(false, db => hasDocPages(db, doc.id)))
-    await deps.indexDoc(doc, forceIndex).catch(() => 0);
+    await deps.indexDoc(doc, forceIndex).catch(error => {
+      recordDiagnostic('review-table', error, 'index-doc');
+      return 0;
+    });
   const pages = deps.store.withDb(false, db => getDocPages(db, doc.id));
   const picked = new Map<number, string>(),
     add = (p?: DocPageRecord) => {
@@ -845,6 +849,7 @@ export async function rerankReviewDocs(
       }
     } catch (err) {
       if (options?.signal?.aborted || (err instanceof ServiceError && err.status === 499)) throw err;
+      recordDiagnostic('review-table', err, 'rerank');
       return { scores: scores.sort((a, b) => b.score - a.score), degraded: true };
     }
   }

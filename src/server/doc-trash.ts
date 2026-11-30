@@ -10,6 +10,7 @@ import type {
   DocumentInfo,
   TrashedDocument
 } from '../shared/types.js';
+import { recordDiagnostic } from './diagnostics.js';
 import { listDocMeta } from './doc-meta.js';
 import type { Library } from './library.js';
 import { deleteResearchDocument, segmentFtsText } from './research-store.js';
@@ -101,7 +102,8 @@ async function movePath(src: string, dst: string): Promise<void> {
 }
 
 const rollbackMoved = async (moved: [string, string][]) => {
-  for (const [src, dst] of moved.reverse()) await movePath(dst, src).catch(() => undefined);
+  for (const [src, dst] of moved.reverse())
+    await movePath(dst, src).catch(error => recordDiagnostic('doc-trash', error, 'rollback'));
 };
 
 async function moveArtifacts(fromRoot: string, toRoot: string, rels: readonly string[]): Promise<[string, string][]> {
@@ -298,7 +300,9 @@ function listTrashDocuments(store: DbStorePort): TrashedDocument[] {
         try {
           const parsed: unknown = JSON.parse(String(row.counts_json ?? '{}'));
           if (isObject(parsed)) counts = { ...counts, ...parsed };
-        } catch {}
+        } catch (error) {
+          recordDiagnostic('doc-trash', error, 'counts-json');
+        }
         return {
           docId: String(row.doc_id ?? ''),
           title: String(row.title ?? ''),

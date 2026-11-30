@@ -45,6 +45,7 @@
     "build": "npm run typecheck && tsx scripts/build.ts",
     "dev": "tsx scripts/build.ts --watch",
     "test": "tsx --test --test-concurrency=4 tests/*.test.ts",
+    "test:coverage": "tsx --test --experimental-test-coverage --test-coverage-include='src/**' --test-concurrency=4 tests/*.test.ts",
     "test:browser": "tsx tests/browser.ts && npm run test:pdf-translation && npm run test:pdf-recovery",
     "test:pdf-translation": "tsx tests/e2e/pdf-translation.ts",
     "test:pdf-recovery": "tsx tests/e2e/pdf-translation-recovery.ts",

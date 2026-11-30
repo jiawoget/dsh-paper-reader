@@ -4,7 +4,8 @@ import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import { listAnnotations, saveAnnotation, deleteAnnotation } from './annotations.js';
 import { listDocMeta, saveDocProgress, searchLibrary, updateDocTriage } from './doc-meta.js';
 import { cascadeDeleteDocRows } from './doc-trash.js';
-import { configureDatabase, diagnosticSummary, ensureSqliteFile, migrateDatabase } from './sqlite-migrations.js';
+import { diagnosticSummary, recordDiagnostic, type SqliteDiagnosticsInfo } from './diagnostics.js';
+import { configureDatabase, ensureSqliteFile, migrateDatabase, readSqliteDiagnostics } from './sqlite-migrations.js';
 import { readArticleLocation, readArticleRegion } from '../shared/article-region.js';
 import { bookPlace, type BookPlace } from '../shared/book-place.js';
 import type { PdfOutlineEntry } from '../shared/pdf-outline.js';
@@ -428,6 +429,7 @@ export class ReaderStore {
           continue;
         }
         this.close();
+        recordDiagnostic('sqlite', error, writer ? 'write' : 'read');
         console.error('[paper-reader:sqlite]', diagnosticSummary(error));
         throw new ServiceError(
           500,
@@ -438,6 +440,9 @@ export class ReaderStore {
   }
   withDb<T>(writer: boolean, run: (db: DatabaseSync) => T): T {
     return this.#transaction(writer, run);
+  }
+  sqliteDiagnostics(): SqliteDiagnosticsInfo {
+    return this.withDb(false, readSqliteDiagnostics);
   }
   withNotebook<T>(run: (records: NotebookRecords) => T): T {
     return this.#transaction(true, db => run(new NotebookRecords(db)));
