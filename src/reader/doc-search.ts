@@ -3,6 +3,7 @@ import { buildSearchSources, extractTranslatedBlocks, searchDocument, type Searc
 import { readPaper, type PaperPage } from './paper-evidence.js';
 import { findQuotes } from './pdf/selection.js';
 import type { PdfDocument } from './pdf-view.js';
+import { formatTranslatedSearchCoverage } from './reading-provenance.js';
 import { api, byId, el, icon, readerLabel as label, type Glyph } from './ui.js';
 
 interface DocSearchHost {
@@ -39,11 +40,12 @@ export class DocSearch {
   private readonly root = el('section', 'doc-search');
   private readonly input = el('input', 'doc-search-input');
   private readonly countEl = el('span', 'doc-search-count');
+  private readonly coverageEl = el('div', 'doc-search-coverage');
   private readonly resultsEl = el('div', 'doc-search-results');
   private readonly listBtn: HTMLButtonElement; private readonly prevBtn: HTMLButtonElement; private readonly nextBtn: HTMLButtonElement;
   private readonly translations = new Map<string, Map<number, SearchBlock[]>>();
   private readonly bookPages = new Map<string, Promise<PaperPage[]>>();
-  private doc: DocumentInfo; private pdf?: PdfDocument; private result: SearchResult = EMPTY;
+  private doc: DocumentInfo; private pdf?: PdfDocument; private result: SearchResult = EMPTY; private searchLang = '';
   private active = -1; private searching = false; private listOpen = false; private autoExpanded = false; private userToggledList = false; private pendingReveal = false;
   private searchEpoch = 0; private jumpEpoch = 0; private debounceTimer?: number; private repaintFrame = 0; private returnFocus?: HTMLElement; private fallbackLayer?: HTMLElement;
 
@@ -54,6 +56,7 @@ export class DocSearch {
     this.input.type = 'search'; this.input.autocomplete = 'off'; this.input.spellcheck = false;
     this.input.ariaLabel = this.input.placeholder = label('Find in document…', '搜索本文内容…');
     this.countEl.setAttribute('aria-live', 'polite'); this.countEl.setAttribute('aria-atomic', 'true');
+    this.coverageEl.hidden = true; this.coverageEl.setAttribute('role', 'status');
     this.resultsEl.id = 'docSearchResults'; this.resultsEl.hidden = true;
     this.listBtn = control('doc-search-list-btn', 'contents', () => { this.listOpen = !this.isListExpanded(); this.userToggledList = true; this.renderState(); });
     this.listBtn.setAttribute('aria-controls', this.resultsEl.id);
@@ -62,7 +65,7 @@ export class DocSearch {
     const closeBtn = control('doc-search-close', 'close', () => this.close(true), label('Close search', '关闭搜索'));
     const bar = el('div', 'doc-search-bar');
     bar.append(this.input, this.countEl, this.listBtn, this.prevBtn, this.nextBtn, closeBtn);
-    this.root.append(bar, this.resultsEl); this.workspace.append(this.root);
+    this.root.append(bar, this.coverageEl, this.resultsEl); this.workspace.append(this.root);
     this.input.addEventListener('input', () => {
       clearTimeout(this.debounceTimer); this.debounceTimer = undefined; this.userToggledList = false; this.searchEpoch++;
       if (!this.input.value.trim()) { this.clearState(); return; }
@@ -115,17 +118,19 @@ export class DocSearch {
     if (!this.root.hidden && this.input.value.trim() && docId === this.doc.id) void this.runSearch(false, true);
   }
   syncPage(): void {
-    const view = this.host.view();
+    const view = this.host.view(), lang = this.host.targetLanguage();
+    let changed = Boolean(this.searchLang && this.searchLang !== lang);
     if (view?.blocks.length) {
-      const translated = extractTranslatedBlocks(view.blocks), cache = this.cacheFor(this.doc.id);
-      if (translated.length) cache.set(this.host.page(), translated);
-      else if (!this.pdf) cache.delete(this.host.page());
+      const translated = extractTranslatedBlocks(view.blocks), cache = this.cacheFor(this.doc.id), page = this.host.page(), prev = cache.get(page);
+      if (translated.length) {
+        if (!prev || prev.length !== translated.length || prev.some((b, i) => b.id !== translated[i].id || b.text !== translated[i].text)) { cache.set(page, translated); changed = true; }
+      } else if (!this.pdf && prev) { cache.delete(page); changed = true; }
     }
-    if (!this.root.hidden && this.input.value.trim()) this.paintPage();
+    if (!this.root.hidden && this.input.value.trim()) { if (changed) void this.runSearch(false, true); else this.paintPage(); }
   }
   paintPage(): Range | undefined {
     const query = this.result.query;
-    if (this.root.hidden || !query) { this.clearHighlights(); return undefined; }
+    if (this.root.hidden || !query) { this.clearHighlights(); this.renderCoverage(); return undefined; }
     const allRanges: Range[] = [], orig = byId('original'), trans = byId('translated');
     let sourceHits: Range[][] = [], sourceByBlock = new Map<string, Range[][]>(), transByBlock = new Map<string, Range[][]>();
     const readText = orig.querySelector<HTMLElement>('.pdf-reading-text:not([hidden])'), native = !readText ? orig.querySelector<HTMLElement>('.pdf-native-text') : null;
@@ -149,11 +154,12 @@ export class DocSearch {
       currentRanges = hits ? (hits[active.occurrence] ?? hits[0]) : active.side === 'source' && sourceHits.length ? sourceHits[Math.min(active.occurrence, sourceHits.length - 1)] : undefined;
     }
     this.applyHighlights(allRanges, currentRanges ?? []);
+    this.renderCoverage();
     return currentRanges?.[0];
   }
 
   private clearState(): void {
-    this.searchEpoch++; this.result = EMPTY; this.active = -1;
+    this.searchEpoch++; this.result = EMPTY; this.searchLang = ''; this.active = -1;
     this.searching = this.autoExpanded = this.pendingReveal = false; this.clearHighlights(); this.renderState();
   }
   private cacheFor(docId: string): Map<number, SearchBlock[]> {
@@ -183,6 +189,7 @@ export class DocSearch {
     const query = this.input.value.trim(), epoch = ++this.searchEpoch;
     if (!query) return;
     const translated = this.host.view()?.blocks ? extractTranslatedBlocks(this.host.view()!.blocks) : [];
+    this.searchLang = this.host.targetLanguage();
     if (translated.length) this.cacheFor(this.doc.id).set(this.host.page(), translated);
     const prev = preserveActive && this.active >= 0 ? this.result.matches[this.active] : undefined;
     let pdfPages, bookPages;
@@ -270,9 +277,19 @@ export class DocSearch {
     if (rect.left < sRect.left + 16 || rect.right > sRect.right - 16) scroller.scrollTo({ left: Math.max(0, scroller.scrollLeft + (rect.left - sRect.left) - (sRect.width - rect.width) * 0.4), behavior: 'instant' });
   }
   private isListExpanded(): boolean { return Boolean(this.input.value.trim() && !this.searching && (this.userToggledList ? this.listOpen : this.autoExpanded)); }
+  private renderCoverage(): void {
+    const query = this.input.value.trim();
+    const coverage = this.searching || this.result.query !== query ? undefined : formatTranslatedSearchCoverage({
+      matchCount: this.result.matches.length, translatedPages: this.cacheFor(this.doc.id).size,
+      totalPages: this.pdf?.pages || this.doc.book?.sections.length || 1, bilingual: this.host.isBilingual(), query
+    });
+    this.coverageEl.hidden = !coverage; this.coverageEl.textContent = coverage?.text ?? '';
+    this.coverageEl.dataset.partial = String(Boolean(coverage?.partial)); this.coverageEl.dataset.emptyPartial = String(Boolean(coverage?.emptyPartial));
+  }
   private renderState(): void {
     const query = this.input.value.trim(), total = this.result.matches.length, expanded = this.isListExpanded();
     this.countEl.textContent = !query ? '' : this.searching ? label('Searching…', '正在搜索…') : !total ? '0 / 0' : this.active >= 0 ? (this.active + 1) + ' / ' + total : '– / ' + total;
+    this.renderCoverage();
     this.prevBtn.disabled = this.nextBtn.disabled = total === 0; this.listBtn.disabled = !query || this.searching;
     this.listBtn.setAttribute('aria-expanded', String(expanded));
     this.listBtn.ariaLabel = this.listBtn.title = expanded ? label('Hide matches', '收起匹配列表') : label('Show all matches', '展开匹配列表');

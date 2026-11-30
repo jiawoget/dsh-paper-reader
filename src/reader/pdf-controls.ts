@@ -1,6 +1,7 @@
 import { DEFAULT_TARGET_LANGUAGE, TARGET_LANGUAGE_PRESETS, findTargetLanguagePreset, targetLanguageLabel, targetsSimplifiedChinese } from '../shared/languages.js';
-import type { PageView, Settings } from '../shared/types.js';
+import type { PageView, Settings, TranslationEngine } from '../shared/types.js';
 import type { TranslationFocus } from './pdf/focus.js';
+import { buildPageProvenance, renderTranslationProvenance } from './reading-provenance.js';
 import { api, byId, el, icon, message, readerLabel as label, toast } from './ui.js';
 
 export type ZoomSetting = 'fit-page' | number;
@@ -32,7 +33,7 @@ interface PdfControlsHost {
 
 export async function runRetranslate(
   opts: { docId: string; page: number; isPdf: boolean; target: string; settings: Settings; view: PageView; blockIds?: string[]; isActive: () => boolean },
-  onApply: (translations: Record<string, string>) => void,
+  onApply: (translations: Record<string, string>, meta?: { engine?: TranslationEngine; cachedPages?: number }) => void,
   openSettings: () => void
 ): Promise<void> {
   const canLocal = Boolean(opts.settings.localTranslationAvailable && targetsSimplifiedChinese(opts.target));
@@ -40,10 +41,10 @@ export async function runRetranslate(
   const wanted = opts.blockIds?.length ? new Set(opts.blockIds) : undefined;
   const blocks = opts.view.blocks.filter(b => b.text.trim() && (!wanted || wanted.has(b.id)));
   if (!blocks.length) return;
-  const { translations } = await api('translation.page', { docId: opts.docId, page: opts.page, targetLanguage: opts.target, blocks: blocks.map(({ id, text }) => ({ id, text })), force: true });
+  const res = await api('translation.page', { docId: opts.docId, page: opts.page, targetLanguage: opts.target, blocks: blocks.map(({ id, text }) => ({ id, text })), force: true });
   if (!opts.isActive()) return;
-  opts.view.setTranslations?.(translations, true);
-  onApply(translations);
+  opts.view.setTranslations?.(res.translations, true);
+  onApply(res.translations, res);
 }
 
 export interface PdfControlsHandle {
@@ -53,6 +54,7 @@ export interface PdfControlsHandle {
   syncTargetLanguage(target: string): void;
   syncFocus(effective: TranslationFocus, focusLabel: string, degraded: boolean, preferred: TranslationFocus): void;
   syncRetranslate(visible: boolean): void;
+  syncProvenance(source?: 'bundled' | 'cache' | 'live', meta?: { engine?: TranslationEngine; cachedPages?: number }, settings?: Settings, totalPages?: number): void;
 }
 
 export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
@@ -61,6 +63,9 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
   const themeControl = byId('pdfThemeControl'), themeBtn = byId<HTMLButtonElement>('pdfThemeBtn'), themeMenu = byId('pdfThemeMenu');
   const langSelect = byId<HTMLSelectElement>('targetLang'), retranslateBtn = byId<HTMLButtonElement>('retranslatePage');
   const info = byId('translationInfo'), scope = byId<HTMLSelectElement>('translationMode');
+  const provenance = el('span', 'translation-provenance');
+  provenance.id = 'translationProvenance'; provenance.hidden = true; provenance.setAttribute('role', 'status');
+  info.after(provenance);
 
   zoomSelect.ariaLabel = label('Zoom', '缩放');
   byId('zoomControl').querySelector('label')!.textContent = zoomSelect.ariaLabel;
@@ -204,6 +209,9 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
       scope.value = degraded ? 'column' : preferred; scope.dataset.autoDegraded = String(degraded);
       scope.title = degraded ? label('Auto-switched to Active column for readability on a narrow pane.', '双语栏较窄，已自动切换为当前栏以保证字号清晰。') : label('Translation scope', '译文范围');
     },
-    syncRetranslate(visible: boolean) { retranslateBtn.hidden = !visible; }
+    syncRetranslate(visible: boolean) { retranslateBtn.hidden = !visible; },
+    syncProvenance(source, meta, settings, totalPages = 0) {
+      renderTranslationProvenance(provenance, source && settings ? buildPageProvenance(source, meta, settings, host.getTargetLanguage(), totalPages) : undefined);
+    }
   };
 }

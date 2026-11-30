@@ -1,5 +1,5 @@
 import type { AnnotationColor } from '../shared/annotations.js';
-import type { DocumentInfo, NotebookSnapshot, OpenDocument, PageView, ReaderState, RegionIntent, SelectionHit, SourceRecord } from '../shared/types.js';
+import type { DocumentInfo, NotebookSnapshot, OpenDocument, PageView, ReaderState, RegionIntent, SelectionHit, SourceRecord, TranslationResult } from '../shared/types.js';
 import { DEFAULT_TARGET_LANGUAGE, targetLanguageLabel, targetsSimplifiedChinese } from '../shared/languages.js';
 import { readArticleRegion } from '../shared/article-region.js';
 import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-authors.js';
@@ -102,7 +102,7 @@ class Reader implements ReaderPort {
   private epoch=0;
   private navigating?:number;
   private stateEpoch=0;
-  private readonly pdfTranslations = new Map<string, Promise<Record<string, string>>>();
+  private readonly pdfTranslations = new Map<string, Promise<TranslationResult>>();
   private translatingView?: PdfPageView;
   private readingText=false;
   private zoom: ZoomSetting = this.desk.zoom;
@@ -121,7 +121,7 @@ class Reader implements ReaderPort {
   private readonly articleTranslator=new ArticleTranslationController({
     doc:()=>this.doc, page:()=>this.page, view:()=>this.view, isPdf:()=>Boolean(this.pdf), isBilingual:()=>this.parallel,
     settings:()=>this.state.settings, targetLanguage:()=>this.targetLanguage, targetLanguageLabel:()=>this.targetLanguageLabel,
-    onApplied:(docId,page,translations)=>{this.search.recordTranslations(docId,page,translations);this.card.refresh();this.syncRetranslate();},
+    onApplied:(docId,page,translations,meta)=>{this.search.recordTranslations(docId,page,translations);this.card.refresh();this.syncRetranslate();this.pdfControls?.syncProvenance('live',meta,this.state.settings,this.pageCount);},
     openSettings:()=>settingsDialog(this,'ai'), refreshSettings:()=>this.refresh()
   });
   private readonly jumpHistory=new JumpHistory(()=>this.jumpControls?.sync()); private jumpControls?: ReturnType<typeof bindJumpHistoryControls>;
@@ -475,7 +475,7 @@ class Reader implements ReaderPort {
     this.articleTranslator.abort();this.card.close();this.view?.dispose?.();this.view=undefined;
     const pdf=this.pdf;
     const targetLanguage=this.targetLanguage;
-    const translations=pdf ? {} : (await api('translation.get',{docId:doc.id,page,targetLanguage})).translations;
+    const initial=pdf ? undefined : await api('translation.get',{docId:doc.id,page,targetLanguage}), translations=initial?.translations ?? {};
     if(version!==this.epoch)return;
     document.title=doc.title+' · Paper Reader';byId('docTitle').textContent=doc.title;
     this.firstRun?.sync(doc);
@@ -496,7 +496,7 @@ class Reader implements ReaderPort {
     const sourceEl=byId('original'),translationEl=byId('translated');
     const focusKey='reader.focus.'+doc.id+'.'+page;
     this.pdfControls?.syncDocument(Boolean(pdf));
-    this.pdfControls?.syncTargetLanguage(targetLanguage);
+    this.pdfControls?.syncTargetLanguage(targetLanguage); this.pdfControls?.syncProvenance(initial && Object.keys(translations).length ? 'cache' : undefined, initial, this.state.settings, this.pageCount);
     const opening=new AbortController();
     let interacted=false;
     let capturedAnchor='';
@@ -597,8 +597,8 @@ class Reader implements ReaderPort {
       return;
     }
     if (view.blocks.every(block => block.translation)) {
-      const cached = await api('translation.get', { docId: doc.id, page, targetLanguage: this.targetLanguage }).catch(() => ({ translations: {} as Record<string, string> }));
-      if (active() && Object.keys(cached.translations).length) { view.setTranslations?.(cached.translations, true); this.search.recordTranslations(doc.id, page, cached.translations); this.card.refresh(); }
+      const cached = await api('translation.get', { docId: doc.id, page, targetLanguage: this.targetLanguage }).catch((): TranslationResult => ({ translations: {} }));
+      if (active()) { const hit = Object.keys(cached.translations).length > 0; if (hit) { view.setTranslations?.(cached.translations, true); this.search.recordTranslations(doc.id, page, cached.translations); this.card.refresh(); } this.pdfControls?.syncProvenance(hit ? 'cache' : 'bundled', cached, this.state.settings, this.pageCount); }
       this.syncRetranslate(); return;
     }
     const target = this.targetLanguage, targetName = this.targetLanguageLabel;
@@ -617,7 +617,7 @@ class Reader implements ReaderPort {
       if (!active()) return;
       apply(cached.translations);
       const missing = view.blocks.filter(block => !block.translation);
-      if (!missing.length) return;
+      if (!missing.length) { this.pdfControls?.syncProvenance('cache', cached, this.state.settings, this.pageCount); return; }
       const localDiag = activeLocalDiagnostic(this.state.settings, target, retryLocal);
       if (localDiag) { showDiag(localDiag, localDiag.kind === 'load_failed' ? 'error' : 'unavailable'); return; }
       if (!canTranslateDocument(this.state.settings, target) && !retryLocal) {
@@ -630,16 +630,16 @@ class Reader implements ReaderPort {
       const key = doc.id + ':' + page + ':' + target;
       let request = this.pdfTranslations.get(key);
       if (!request) {
-        request = api('translation.page', {docId: doc.id, page, targetLanguage: target, blocks: missing.map(({id, text}) => ({id, text}))})
-          .then(result => result.translations);
+        request = api('translation.page', {docId: doc.id, page, targetLanguage: target, blocks: missing.map(({id, text}) => ({id, text}))});
         this.pdfTranslations.set(key, request);
         const clear = () => { if (this.pdfTranslations.get(key) === request) this.pdfTranslations.delete(key); };
         void request.then(clear, clear);
       }
       const translated = await request;
       if (!active()) return;
-      apply(translated);
+      apply(translated.translations);
       if (view.blocks.some(block => !block.translation)) throw new Error(label('The model returned incomplete translations for this page.','模型返回的本页译文不完整。'));
+      this.pdfControls?.syncProvenance('live', translated, this.state.settings, this.pageCount);
     } catch (error) {
       if (!active()) return;
       const localDiag = recordLocalTranslationError(error, this.state.settings, target);
@@ -655,7 +655,7 @@ class Reader implements ReaderPort {
     if(!blockIds?.length && !this.pdf){await this.articleTranslator.start(true);return;}
     const doc=this.doc,page=this.page,version=this.epoch,view=this.view;
     await runRetranslate({docId:doc.id,page,isPdf:Boolean(this.pdf),target:this.targetLanguage,settings:this.state.settings,view,blockIds,isActive:()=>version===this.epoch&&this.view===view},
-      translations=>{this.search.recordTranslations(doc.id,page,translations);this.card.refresh();this.syncRetranslate();},()=>settingsDialog(this,'ai'));
+      (translations,meta)=>{this.search.recordTranslations(doc.id,page,translations);this.card.refresh();this.syncRetranslate();this.pdfControls?.syncProvenance('live',meta,this.state.settings,this.pageCount);},()=>settingsDialog(this,'ai'));
   }
   private async attachAbstractPdf(file: File, rethrow = false): Promise<void> {
     if (this.attachingPdf) return;
