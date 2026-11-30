@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { FrameLocator, Page, Route } from 'playwright-core';
 import { until } from '../extension-controls.js';
+import { assertDarkAndContrast } from './contrast.js';
 import { rpc } from './reader.js';
 
 type ClipWin = Window & {
@@ -418,5 +419,77 @@ export async function assertReviewEntryStepPersistence(page: Page, origin: strin
     assert.deepEqual({ mode: reextractReq!.mode, docId: reextractReq!.docId, docIds: reextractReq!.docIds }, { mode: 'reextract', docId: webId, docIds: undefined });
   } finally {
     await page.unroute('**/api/paper-reader/action', reextractRoute);
+  }
+}
+
+export async function assertCitationEdgeInspection(page: Page): Promise<void> {
+  const prevSize = page.viewportSize() ?? { width: 1440, height: 900 };
+  const mk = (id: string, title: string, author: string, year: number, venue: string, citationCount: number, source: string, extra = {}) =>
+    ({ id, title, authors: [author], firstAuthor: author, lastAuthor: author, year, venue, citationCount, source, inLibrary: false, ...extra });
+  const cmSeed = mk('W1', 'PagedAttention: Efficient Memory Management', 'Woosuk Kwon', 2023, 'SOSP', 900, 'openalex', { openAlexId: 'W1', inLibrary: true, docId: 'pagedattention' });
+  const cmRef = mk('W2', 'FlashAttention: IO-Aware Exact Attention', 'Tri Dao', 2022, 'NeurIPS', 2400, 'openalex', { openAlexId: 'W2' });
+  const cmSim = mk('S2X', 'Disaggregated Prefill-Decode Serving', 'Eva Chen', 2025, 'OSDI', 110, 's2');
+  const cmEdges = [
+    { source: 'W1', target: 'W2', kind: 'cites', weight: 1, relationType: 'direct_citation', direction: 'source_cites_target', provider: 'openalex', reason: 'Direct citation' },
+    { source: 'W2', target: 'S2X', kind: 'related', weight: 0.62, relationType: 'bib_coupling', direction: 'undirected', provider: 'openalex', sharedCount: 3, sharedPapers: ['W901', 'W902', 'W903'], reason: '3 shared references' },
+    { source: 'W1', target: 'S2X', kind: 'related', weight: 0.4, relationType: 'external_rec', direction: 'undirected', provider: 's2', seedIds: ['W1', 'W2'], reason: 'Semantic Scholar similar recommendations' }
+  ];
+  const cmRoute = async (route: Route) => {
+    let body: { op?: string } | null = null;
+    if (route.request().method() === 'POST') try { body = route.request().postDataJSON() as { op?: string }; } catch {}
+    if (body?.op === 'graph.resolve') await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ paper: cmSeed, degraded: [], fromCache: false }) });
+    else if (body?.op === 'graph.explore') await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ seeds: [cmSeed], nodes: [{ ...cmSeed, isSeed: true }, cmRef, cmSim], edges: cmEdges, degraded: [], fromCache: false }) });
+    else await route.continue();
+  };
+  await page.route('**/api/paper-reader/action', cmRoute);
+  try {
+    await page.locator('.rw-nav-btn[data-view="citation-map"]').click();
+    await page.locator('.cm-node[data-node-id="S2X"]').waitFor({ state: 'visible' });
+    const edgesToggle = page.locator('.cm-edges-toggle'), edgePanel = page.locator('.cm-edge-panel'), selItem = edgePanel.locator('.cm-edge-item[aria-selected="true"]');
+    assert.equal((await edgesToggle.innerText()).trim(), 'Edges (3)');
+    await edgesToggle.click(); await edgePanel.waitFor({ state: 'visible' });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await assertDarkAndContrast(edgePanel.locator('.cm-edge-item').first(), 'T3-cm edge item', 0.12, 4.5);
+    await page.emulateMedia({ colorScheme: 'light' });
+    assert.equal(await edgePanel.locator('.cm-edge-item').count(), 3);
+    assert.match(await edgePanel.innerText(), /Cites[\s\S]*OpenAlex[\s\S]*Bib coupling[\s\S]*3 shared references[\s\S]*Similar[\s\S]*Semantic Scholar/);
+    const tipBtn = edgePanel.locator('.cm-edge-head .re-info-btn');
+    await tipBtn.click();
+    assert.ok(await tipBtn.evaluate(el => { const s = parseFloat(el.style.getPropertyValue('--tip-shift') || '0'), r = el.getBoundingClientRect(), p = el.closest('.cm-edge-panel')!.getBoundingClientRect(); return r.left + s >= p.left && r.left + s + Math.min(320, p.width - 24) <= p.right + 1; }));
+    await page.keyboard.press('Escape');
+    await edgePanel.locator('.cm-edge-item').first().focus(); await page.keyboard.press('ArrowDown');
+    assert.equal(await selItem.getAttribute('data-edge-key'), 'W2->S2X:bib_coupling');
+    assert.ok(await page.evaluate(() => Boolean(document.querySelector('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]') && document.querySelector('.cm-node[data-node-id="W2"].is-highlighted') && document.querySelector('.cm-node[data-node-id="S2X"].is-highlighted') && document.querySelector('.cm-node[data-node-id="W1"].is-dimmed'))));
+    assert.equal((await edgePanel.locator('.cm-edge-detail-basis').innerText()).trim(), '3 shared references');
+    await page.locator('.cm-graph-bar').getByRole('button', { name: 'Timeline', exact: true }).click();
+    assert.equal(await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(), 1);
+    await page.locator('.cm-graph-bar').getByRole('button', { name: 'Network', exact: true }).click();
+    assert.equal(await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(), 1);
+    await selItem.focus(); await page.keyboard.press('ArrowDown');
+    assert.equal(await selItem.getAttribute('data-edge-key'), 'W1->S2X:external_rec');
+    assert.match(await edgePanel.locator('.cm-edge-detail').innerText(), /Seed set \(2\): Kwon 2023, Dao 2022/);
+    await page.keyboard.press('ArrowUp'); assert.equal(await selItem.getAttribute('data-edge-key'), 'W2->S2X:bib_coupling');
+    await page.keyboard.press('Escape'); await edgePanel.waitFor({ state: 'hidden' });
+    assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('cm-edges-toggle')));
+    await edgesToggle.click(); await edgePanel.waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(), 1);
+    await page.locator('.cm-edge-hit[data-edge-key="W1->W2:direct_citation"]').click({ force: true });
+    assert.equal(await selItem.getAttribute('data-edge-key'), 'W1->W2:direct_citation');
+    await page.locator('.cm-node[data-node-id="S2X"]').click(); await edgePanel.locator('.cm-edge-node-filter').waitFor({ state: 'visible' });
+    assert.ok((await edgePanel.locator('.cm-edge-item').count()) === 2 && !(await edgePanel.locator('.cm-edge-detail').isVisible()) && (await page.locator('.cm-edge.is-edge-selected').count()) === 0);
+    assert.deepEqual(await edgePanel.locator('.cm-edge-filter').allInnerTexts(), ['All (2)', 'Bib coupling (1)', 'Similar (1)']);
+    await edgePanel.locator('.cm-edge-item[data-edge-key="W2->S2X:bib_coupling"]').click();
+    await edgePanel.locator('.cm-edge-paper-btn[data-node-id="W2"]').click(); await page.locator('.cm-detail').waitFor({ state: 'visible' });
+    assert.match(await page.locator('.cm-detail-title').innerText(), /FlashAttention/);
+    await page.locator('.cm-back-btn').click(); await page.locator('.cm-detail').waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(80);
+    const mobEdges = page.locator('.cm-mobile-edges'); await mobEdges.click(); await edgePanel.waitFor({ state: 'visible' });
+    assert.equal(await mobEdges.getAttribute('aria-expanded'), 'true');
+    const mobRows = await edgePanel.locator('.cm-edge-item').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { bottom: r.bottom, top: r.top, h: r.height }; }));
+    assert.ok(mobRows.length === 2 && mobRows.every(r => r.h >= 60) && mobRows[0].bottom <= mobRows[1].top + 1, JSON.stringify(mobRows));
+    await page.keyboard.press('Escape'); await edgePanel.waitFor({ state: 'hidden' });
+  } finally {
+    await page.setViewportSize(prevSize);
+    await page.unroute('**/api/paper-reader/action', cmRoute);
   }
 }

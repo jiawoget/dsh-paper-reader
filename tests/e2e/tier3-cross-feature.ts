@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { until } from './extension-controls.js';
 import { assertDarkAndContrast } from './helpers/contrast.js';
-import { assertReviewEntryStepPersistence, inspectTranslatedBlocks } from './helpers/dom-probes.js';
+import { assertCitationEdgeInspection, assertReviewEntryStepPersistence, inspectTranslatedBlocks } from './helpers/dom-probes.js';
 import { startVersatileLlmFixture } from './helpers/fixtures.js';
 import { authContext, openReaderPage, resetSettings, rpc, type ErrorScope } from './helpers/reader.js';
 import { withHost } from './host.js';
@@ -479,6 +479,7 @@ try {
           assert.equal((await page.locator('.wl-unread-badge').innerText()).trim(), '1');
           await page.unroute('**/api/paper-reader/action', wlRoute);
           await page.keyboard.press('Escape'); await page.locator('.wl-drawer').waitFor({ state: 'hidden' });
+          await assertCitationEdgeInspection(page);
           await page.locator('.rw-collapse-btn').click();
           console.log('PASS W3-2: Library triage, cross-surface TagPicker, bulk tag chips, cross-library jump, shortcuts & ? modal.');
         } finally { await ctx.close(); }

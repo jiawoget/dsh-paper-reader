@@ -5,6 +5,7 @@ import type { AnnotationColor, AnnotationSaveInput, PaperAnnotation } from './an
 import type { ArticleLayout, WebArticle } from './web-article.js';
 import type { BulkRefFormat } from './citation-bulk.js';
 import type {
+  GraphEdgeDirection, GraphEdgeProvider, GraphEdgeRelationType,
   LibraryChatInput, LibraryChatResult, PaperCardsInput, PaperCardsResult,
   TrendPapersInput, TrendPapersResult, TrendQueryInput, TrendQueryResult
 } from './research-types.js';
@@ -75,7 +76,11 @@ export interface GraphPaper {
   oaPdfUrl?: string; url?: string; topic?: string; source: GraphSource; inLibrary?: boolean; docId?: string; score?: number;
 }
 export interface GraphNode extends GraphPaper { isSeed?: boolean; direction?: GraphDirection | 'seed'; coCitations?: number }
-export interface GraphEdge { source: string; target: string; kind: 'cites' | 'related'; weight?: number }
+export interface GraphEdge {
+  source: string; target: string; kind: 'cites' | 'related'; weight?: number;
+  relationType?: GraphEdgeRelationType; direction?: GraphEdgeDirection; provider?: GraphEdgeProvider;
+  sharedCount?: number; sharedPapers?: string[]; seedIds?: string[]; reason?: string;
+}
 export interface PositionedGraphNode extends GraphNode { x: number; y: number; radius: number; clusterId?: string }
 export interface GraphExploreResult { seeds: GraphPaper[]; nodes: GraphNode[]; edges: GraphEdge[]; degraded: string[]; fromCache: boolean }
 export interface DocumentInfo extends DocMetadata {

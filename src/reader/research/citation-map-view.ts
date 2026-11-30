@@ -1,6 +1,7 @@
 import type { CitationCluster } from '../../shared/graph-clusters.js';
 import type { ArxivFormat, DocumentInfo, GraphDirection, GraphExploreResult, GraphNode, GraphPaper } from '../../shared/types.js';
 import { api, el, message, readerLabel as t, safeWeb, toast } from '../ui.js';
+import { CitationEdgePanel } from './citation-edge-list.js';
 import { CitationMapSvg, type AuthorLabelMode, type GraphViewMode } from './citation-map-svg.js';
 import { researchText, researchViewName } from './labels.js';
 import { formatDegradedSources, isAbortError, mkBtn, renderPaperActions, saveGraphPaper } from './paper-intake.js';
@@ -21,13 +22,13 @@ const seedKey = (p: GraphPaper) => p.openAlexId || p.doi || (p.arxivId ? `arXiv:
 
 export function createCitationMapView(): ResearchViewModule {
   let mounted = false, restored = false, reqSeq = 0, ctrl: AbortController | null = null, shell: ResearchShellContext | undefined;
-  let docs: DocumentInfo[] = [], trail: TrailStep[] = [], selectedId: string | null = null, mobileSearchOpen = false, seedPickerOpen = false;
+  let docs: DocumentInfo[] = [], trail: TrailStep[] = [], selectedId: string | null = null, mobileSearchOpen = false, seedPickerOpen = false, edgesOpen = false;
   let mode: GraphViewMode = 'network', authorMode: AuthorLabelMode = 'first', graphCollapsed = false, mobilePane: 'list' | 'graph' = 'list', seedDocId = '', seedQuery = '';
   let clusters: CitationCluster[] = [], clusterFilter: string | null = null;
-  let svg: CitationMapSvg | undefined, topEl: HTMLElement | undefined, splitEl: HTMLElement | undefined, crumbsEl: HTMLElement | undefined, degradedEl: HTMLElement | undefined;
+  let svg: CitationMapSvg | undefined, edgePanel: CitationEdgePanel | undefined, topEl: HTMLElement | undefined, splitEl: HTMLElement | undefined, crumbsEl: HTMLElement | undefined, degradedEl: HTMLElement | undefined;
   let statusEl: HTMLElement | undefined, listEl: HTMLElement | undefined, detailEl: HTMLElement | undefined, detailBackdrop: HTMLElement | undefined, capEl: HTMLElement | undefined;
   let seedWrap: HTMLElement | undefined, seedPillTitle: HTMLElement | undefined, seedChangeBtn: HTMLButtonElement | undefined, seedPicker: PaperPicker | undefined, clusterBarEl: HTMLElement | undefined;
-  let seedInput: HTMLInputElement | undefined, restoreGraphBtn: HTMLButtonElement | undefined;
+  let seedInput: HTMLInputElement | undefined, restoreGraphBtn: HTMLButtonElement | undefined, edgesBtn: HTMLButtonElement | undefined, mobileEdgesBtn: HTMLButtonElement | undefined;
   let mobileListBtn: HTMLButtonElement | undefined, mobileGraphBtn: HTMLButtonElement | undefined, mobileSearchBtn: HTMLButtonElement | undefined, dirBtns: HTMLButtonElement[] = [], syncToolbar: (() => void) | undefined;
   let outsideClickHandler: ((e: Event) => void) | undefined;
   const rowEls = new Map<string, HTMLElement>(), rowActions = new Map<string, HTMLElement>(), savingIds = new Set<string>();
@@ -38,9 +39,7 @@ export function createCitationMapView(): ResearchViewModule {
   const syncHover = (id: string | null) => { for (const [nid, row] of rowEls) row.classList.toggle('is-highlighted', nid === id); svg?.setHighlighted(id); };
   const closeSeedPicker = (refocus = false) => {
     if (!seedPickerOpen) return;
-    seedPickerOpen = false;
-    seedPicker?.close();
-    seedChangeBtn?.setAttribute('aria-expanded', 'false');
+    seedPickerOpen = false; seedPicker?.close(); seedChangeBtn?.setAttribute('aria-expanded', 'false');
     if (refocus && seedChangeBtn?.isConnected) seedChangeBtn.focus({ preventScroll: true });
   };
   const syncSeedPill = () => {
@@ -52,16 +51,11 @@ export function createCitationMapView(): ResearchViewModule {
   };
   const openSeedPicker = () => { seedPickerOpen = true; seedPicker?.open(); syncSeedPill(); };
   const applyClusterFilter = (nextId: string | null) => {
-    clusterFilter = nextId;
-    if (selectedId) closeDetail();
-    svg?.setClusterFilter(nextId);
+    clusterFilter = nextId; if (selectedId) closeDetail(); svg?.setClusterFilter(nextId);
     const allowed = nextId ? new Set(clusters.find(c => c.id === nextId)?.nodeIds ?? []) : null;
     for (const [nid, row] of rowEls) row.hidden = Boolean(allowed && !allowed.has(nid));
-    if (clusterBarEl) {
-      for (const b of clusterBarEl.querySelectorAll<HTMLButtonElement>('.cm-cluster-chip')) {
-        const cid = b.dataset.clusterId;
-        b.setAttribute('aria-pressed', String(cid === 'all' ? !clusterFilter : cid === clusterFilter));
-      }
+    for (const b of clusterBarEl?.querySelectorAll<HTMLButtonElement>('.cm-cluster-chip') ?? []) {
+      b.setAttribute('aria-pressed', String(b.dataset.clusterId === 'all' ? !clusterFilter : b.dataset.clusterId === clusterFilter));
     }
   };
   const renderClusterBar = () => {
@@ -76,14 +70,21 @@ export function createCitationMapView(): ResearchViewModule {
     clusterBarEl.append(allChip);
     for (const c of clusters) {
       const chip = mkBtn('btn cm-cluster-chip', '', () => applyClusterFilter(clusterFilter === c.id ? null : c.id));
-      chip.dataset.clusterId = c.id; chip.dataset.color = String(c.colorIndex);
-      chip.setAttribute('aria-pressed', String(clusterFilter === c.id));
+      chip.dataset.clusterId = c.id; chip.dataset.color = String(c.colorIndex); chip.setAttribute('aria-pressed', String(clusterFilter === c.id));
       const dot = el('i', 'cm-cluster-dot'); dot.dataset.color = String(c.colorIndex);
       chip.append(dot, el('span', 'cm-cluster-name', c.label), el('span', 'cm-cluster-count', String(c.count)));
       clusterBarEl.append(chip);
     }
   };
+  const selectNode = (id: string) => { selectedId = id; if (currentStep()) currentStep()!.selectedId = id; renderDetail(); };
   const closeDetail = () => { selectedId = null; if (currentStep()) currentStep()!.selectedId = null; renderDetail(); };
+  const setEdgesOpen = (open: boolean, refocus = false) => {
+    edgesOpen = open; if (open && selectedId) closeDetail(); edgePanel?.setOpen(open);
+    if (!open) { svg?.setHighlightedEdge(null); svg?.setSelectedEdge(null); }
+    if (detailBackdrop) detailBackdrop.hidden = !selectedId && !edgesOpen;
+    syncLayoutFlags();
+    if (!open && refocus) (matchMedia('(max-width: 700px)').matches ? mobileEdgesBtn : graphCollapsed ? restoreGraphBtn : edgesBtn)?.focus({ preventScroll: true });
+  };
   const reconcileMissing = (isMissing: (docId: string, id: string) => boolean) => {
     const ids = new Set<string>();
     for (const step of trail) for (const item of [...step.result.nodes, ...step.result.seeds]) if (item.docId && isMissing(item.docId, item.id)) ids.add(item.id);
@@ -96,8 +97,11 @@ export function createCitationMapView(): ResearchViewModule {
     for (const b of dirBtns) b.setAttribute('aria-pressed', String(b.dataset.dir === curDir));
     syncToolbar?.();
     if (!splitEl) return;
-    splitEl.dataset.graphCollapsed = String(graphCollapsed); splitEl.dataset.mobilePane = mobilePane; splitEl.dataset.detailOpen = String(Boolean(selectedId));
+    splitEl.dataset.graphCollapsed = String(graphCollapsed); splitEl.dataset.mobilePane = mobilePane;
+    splitEl.dataset.detailOpen = String(Boolean(selectedId)); splitEl.dataset.edgesOpen = String(edgesOpen);
     if (restoreGraphBtn) { restoreGraphBtn.hidden = !graphCollapsed; restoreGraphBtn.setAttribute('aria-expanded', String(!graphCollapsed)); }
+    edgesBtn?.setAttribute('aria-pressed', String(edgesOpen)); edgesBtn?.setAttribute('aria-expanded', String(edgesOpen));
+    mobileEdgesBtn?.setAttribute('aria-pressed', String(edgesOpen)); mobileEdgesBtn?.setAttribute('aria-expanded', String(edgesOpen));
     mobileListBtn?.setAttribute('aria-pressed', String(mobilePane === 'list')); mobileGraphBtn?.setAttribute('aria-pressed', String(mobilePane === 'graph'));
   };
   const renderDegraded = (sources: string[]) => {
@@ -146,7 +150,7 @@ export function createCitationMapView(): ResearchViewModule {
   const renderDetail = () => {
     if (!detailEl) return;
     const node = selectedId ? currentNodes().find(n => n.id === selectedId) : undefined;
-    if (detailBackdrop) detailBackdrop.hidden = !node;
+    if (detailBackdrop) detailBackdrop.hidden = !node && !edgesOpen;
     if (!node) { selectedId = null; detailEl.hidden = true; detailEl.replaceChildren(); svg?.setSelected(null); syncLayoutFlags(); return; }
     detailEl.hidden = false; detailEl.replaceChildren(); svg?.setSelected(node.id); syncLayoutFlags();
     const head = el('div', 'cm-detail-head'), body = el('div', 'cm-detail-body'), foot = el('div', 'cm-detail-foot');
@@ -177,6 +181,7 @@ export function createCitationMapView(): ResearchViewModule {
     if (!listEl || !capEl || !statusEl) return; listEl.replaceChildren();
     if (!step) {
       capEl.textContent = t(`Cap ${CAP}`, `上限 ${CAP}`); clusters = svg?.render([], [], mode, authorMode, null) ?? [];
+      edgePanel?.setData([], []); if (edgesBtn) edgesBtn.textContent = researchText.edgesToggle(0);
       renderClusterBar(); renderDegraded([]); renderDetail(); return;
     }
     const { nodes, edges, degraded } = step.result;
@@ -195,6 +200,7 @@ export function createCitationMapView(): ResearchViewModule {
       shell?.paperFloatBar?.attach(item, { paper: node, onSaved: doc => { rememberDoc(doc); updatePaperStatusInPlace(node.id, true, doc.id); } });
     }
     clusters = svg?.render(nodes, edges, mode, authorMode, selectedId) ?? [];
+    edgePanel?.setData(nodes, edges); if (edgesBtn) edgesBtn.textContent = researchText.edgesToggle(edges.length);
     renderClusterBar(); renderDetail();
   };
   const explorePaper = async (paper: GraphPaper, direction: GraphDirection, resetTrail: boolean) => {
@@ -266,16 +272,18 @@ export function createCitationMapView(): ResearchViewModule {
       const mobileTabs = el('div', 'cm-mobile-tabs');
       mobileListBtn = mkBtn('btn cm-mobile-tab', t('List', '列表'), () => { mobilePane = 'list'; syncLayoutFlags(); });
       mobileGraphBtn = mkBtn('btn cm-mobile-tab', t('Graph', '图谱'), () => { mobilePane = 'graph'; syncLayoutFlags(); });
+      mobileEdgesBtn = mkBtn('btn cm-mobile-tab cm-mobile-edges', researchText.edgesMobileTab(), () => setEdgesOpen(!edgesOpen));
       mobileSearchBtn = mkBtn('btn cm-mobile-search', t('Seeds', '种子'), () => { mobileSearchOpen = !mobileSearchOpen; syncLayoutFlags(); if (mobileSearchOpen) seedInput?.focus(); });
-      mobileSearchBtn.ariaLabel = t('Search or change seed paper', '检索或切换种子文献'); mobileTabs.append(mobileListBtn, mobileGraphBtn, mobileSearchBtn);
+      mobileSearchBtn.ariaLabel = t('Search or change seed paper', '检索或切换种子文献'); mobileTabs.append(mobileListBtn, mobileGraphBtn, mobileEdgesBtn, mobileSearchBtn);
       splitEl = el('div', 'cm-split'); const left = el('div', 'cm-left'), graphPane = el('div', 'cm-graph-pane'), graphBar = el('div', 'cm-graph-bar');
       statusEl = el('div', 'cm-status'); statusEl.setAttribute('role', 'status'); listEl = el('div', 'cm-list'); left.append(statusEl, listEl);
-      detailBackdrop = el('div', 'cm-detail-backdrop'); detailBackdrop.hidden = true; detailBackdrop.addEventListener('click', closeDetail);
+      detailBackdrop = el('div', 'cm-detail-backdrop'); detailBackdrop.hidden = true; detailBackdrop.addEventListener('click', () => { if (edgesOpen) setEdgesOpen(false); if (selectedId) closeDetail(); });
       detailEl = el('aside', 'cm-detail'); detailEl.hidden = true; detailEl.setAttribute('aria-label', t('Paper details', '论文详情'));
       const netBtn = mkBtn('btn', t('Network', '关系图'), () => { if (mode !== 'network') { mode = 'network'; renderStep(); } });
       const timeBtn = mkBtn('btn', t('Timeline', '时间轴'), () => { if (mode !== 'timeline') { mode = 'timeline'; renderStep(); } });
       const firstBtn = mkBtn('btn', t('First Author', '第一作者'), () => { authorMode = 'first'; syncLayoutFlags(); svg?.setAuthorMode('first'); });
       const lastBtn = mkBtn('btn', t('Last Author', '末位作者'), () => { authorMode = 'last'; syncLayoutFlags(); svg?.setAuthorMode('last'); });
+      edgesBtn = mkBtn('btn cm-edges-toggle', researchText.edgesToggle(0), () => setEdgesOpen(!edgesOpen));
       const hideBtn = mkBtn('btn cm-hide-graph', t('Hide Graph', '隐藏图谱'), () => { graphCollapsed = true; syncLayoutFlags(); }); hideBtn.setAttribute('aria-expanded', 'true');
       const zoomGroup = el('div', 'cm-zoom-group');
       const zOut = mkBtn('btn cm-zoom-btn', '−', () => svg?.zoomOut()); zOut.ariaLabel = researchText.zoomOut(); zOut.title = researchText.zoomOut(); zOut.dataset.zoomAct = 'out';
@@ -288,9 +296,18 @@ export function createCitationMapView(): ResearchViewModule {
         netBtn.setAttribute('aria-pressed', String(mode === 'network')); timeBtn.setAttribute('aria-pressed', String(mode === 'timeline'));
         firstBtn.setAttribute('aria-pressed', String(authorMode === 'first')); lastBtn.setAttribute('aria-pressed', String(authorMode === 'last'));
       };
-      graphBar.append(netBtn, timeBtn, firstBtn, lastBtn, zoomGroup, hideBtn);
-      svg = new CitationMapSvg({ onHover: id => { for (const [nid, row] of rowEls) row.classList.toggle('is-highlighted', nid === id); }, onSelect: id => { selectedId = id; if (currentStep()) currentStep()!.selectedId = id; renderDetail(); } });
-      graphPane.append(graphBar, clusterBarEl, svg.root); splitEl.append(left, detailBackdrop, detailEl, graphPane);
+      graphBar.append(netBtn, timeBtn, firstBtn, lastBtn, zoomGroup, edgesBtn, hideBtn);
+      edgePanel = new CitationEdgePanel({
+        onClose: refocus => setEdgesOpen(false, refocus), onHoverEdge: k => svg?.setHighlightedEdge(k), onSelectEdge: k => svg?.setSelectedEdge(k),
+        onInspectNode: id => { setEdgesOpen(false); selectNode(id); },
+        onOpenDoc: docId => { void shell?.inspectInReader({ docId, page: 1 }).catch(e => toast(message(e))); }
+      });
+      svg = new CitationMapSvg({
+        onHover: id => { for (const [nid, row] of rowEls) row.classList.toggle('is-highlighted', nid === id); edgePanel?.setHoveredNode(id); },
+        onSelect: id => { if (edgesOpen) { edgePanel?.setNodeFilter(id); return; } selectNode(id); },
+        onEdgeSelect: key => { if (!edgesOpen) setEdgesOpen(true); edgePanel?.selectEdgeByKey(key, true); }
+      });
+      graphPane.append(graphBar, clusterBarEl, svg.root); splitEl.append(left, detailBackdrop, detailEl, edgePanel.root, graphPane);
       topEl = el('div', 'cm-top'); topEl.append(bar, crumbsEl, degradedEl, mobileTabs); view.append(topEl, splitEl); host.append(view); renderStep();
       refreshDocs();
       const explicitSeed = Boolean(startCtx?.seedDocId || startCtx?.query);
@@ -301,7 +318,7 @@ export function createCitationMapView(): ResearchViewModule {
       });
     },
     unmount() {
-      mounted = false; seedPickerOpen = false; abortPending(); rowEls.clear(); rowActions.clear(); svg = undefined; seedPicker?.dispose(); seedPicker = undefined;
+      mounted = false; seedPickerOpen = false; edgesOpen = false; abortPending(); rowEls.clear(); rowActions.clear(); svg = undefined; edgePanel = undefined; edgesBtn = undefined; mobileEdgesBtn = undefined; seedPicker?.dispose(); seedPicker = undefined;
       if (outsideClickHandler) { document.removeEventListener('pointerdown', outsideClickHandler); outsideClickHandler = undefined; }
     },
     saveState: (): SavedState => ({ trail, selectedId, mode, authorMode, graphCollapsed, mobilePane, listScrollTop: listEl?.scrollTop ?? 0, seedDocId, seedQuery }),
@@ -315,7 +332,11 @@ export function createCitationMapView(): ResearchViewModule {
       if (seedInput) seedInput.value = seedQuery; syncSeedPill();
       renderStep(); if (listEl) listEl.scrollTop = s.listScrollTop ?? 0;
     },
-    handleEscape() { if (seedPickerOpen) { closeSeedPicker(true); return true; } if (!selectedId) return false; closeDetail(); return true; },
+    handleEscape() {
+      if (seedPickerOpen) { closeSeedPicker(true); return true; }
+      if (edgesOpen) { setEdgesOpen(false, true); return true; }
+      return selectedId ? (closeDetail(), true) : false;
+    },
     onDocumentMutated(docId, deleted) {
       if (!deleted) { refreshDocs(); return; }
       docs = docs.filter(d => d.id !== docId); if (seedDocId === docId) seedDocId = docs[0]?.id ?? '';
