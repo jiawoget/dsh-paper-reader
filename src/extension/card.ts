@@ -1,4 +1,4 @@
-import type { DocumentInfo, Operations, SourceRecord } from '../shared/types.js';
+import type { DocumentInfo, OpenDocument, Operations, SourceRecord } from '../shared/types.js';
 import { action, askWorker, errorText, extChinese, extLabel as t, getOrigin, readerAddress } from './protocol.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import { cardStyle } from './card-style.js';
@@ -72,6 +72,13 @@ export class WebSource {
       return this.bookRecord(doc, number, anchor || (this.pick ? 'p-1' : ''), label);
     }
     return this.record();
+  }
+
+  async saveSilent(): Promise<OpenDocument> {
+    if (openStaxLocation(this.url)) return action('web.open', { url: this.url, dedupe: true });
+    const { article, anchor } = this.page, opened = await action('web.import', { ...article, ...(this.pick ? { anchor } : {}), dedupe: true });
+    if (!opened?.doc?.id) throw new Error(t('DSH did not return an article ID. Try again.', 'DSH 未返回文章编号，请重试。'));
+    return opened;
   }
 
   async open(): Promise<void> {

@@ -718,7 +718,7 @@ function extractArticle(root, tree, address2, fallbackTitle, picked, limits) {
     const imageButton = bookSection && name2 === "button" && classes(node).includes("image-button-wrapper");
     return excludedTags.has(name2) && !imageButton || excludedRoles.has(role2) || excludedIds.has(id) || attr(node, "hidden") !== null || attr(node, "inert") !== null || attr(node, "aria-hidden") === "true" || attr(node, "data-dsh-paper-reader") !== null || attr(node, "contenteditable") !== null && attr(node, "contenteditable") !== "false" || classes(node).some((c) => excludedClassRe.test(c)) || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attr(node, "style") || "") || Boolean(tree.invisible?.(node));
   }
-  let articleRoot = root, rank = 0, documentBase, pageTitle = fallbackTitle;
+  let articleRoot = root, rank2 = 0, documentBase, pageTitle = fallbackTitle;
   const researchBlog = articleUrl(address2)?.hostname === "research.google";
   let storyHeader, storySummary, storyBody;
   const coverImages = /* @__PURE__ */ new Set(), figureDescriptions = /* @__PURE__ */ new Set();
@@ -794,8 +794,8 @@ function extractArticle(root, tree, address2, fallbackTitle, picked, limits) {
       if (name2 === "img" && storyPart === "body" && attr(node, "alt")) figureDescriptions.add(attr(node, "alt"));
     }
     const candidate = bookSection && attr(node, "id") === "main-content" ? 7 : bookSection && attr(node, "data-book-content") === "true" ? 6 : name2 === "article" ? 5 : attr(node, "itemprop") === "articleBody" || classes(node).includes("article") ? 4 : name2 === "main" || attr(node, "role") === "main" ? 3 : name2 === "body" ? 1 : 0;
-    if (candidate > rank) {
-      rank = candidate;
+    if (candidate > rank2) {
+      rank2 = candidate;
       articleRoot = node;
     }
     for (const child of children(node)) find2(child, depth + 1, storyPart);
@@ -3651,6 +3651,9 @@ async function readJson(response, name2, limit = 8 * 1024 * 1024) {
 }
 
 // src/shared/types.ts
+function captureArtifactKind(doc) {
+  return doc.kind === "pdf" ? "pdf" : doc.kind === "abstract" || /^https?:\/\/(?:[^/]+\.)?arxiv\.org\/abs\//i.test(doc.url ?? "") ? "abstract" : "html";
+}
 var maxPreviousMaterials = 7;
 
 // src/server/region-image.ts
@@ -10710,6 +10713,36 @@ var PdfOutlines = class {
   }
 };
 
+// src/server/capture-receipt.ts
+var TRACKING_RE = /^(?:utm_|fbclid$|gclid$)/i;
+var rank = (d) => d.kind === "pdf" ? 3 : d.kind === "web" ? 2 : 1;
+var str2 = (v) => typeof v === "string" ? v : void 0;
+function canonicalCaptureUrl(raw) {
+  const url = articleUrl(raw);
+  if (!url) return void 0;
+  url.hash = "";
+  for (const k of [...url.searchParams.keys()]) if (TRACKING_RE.test(k)) url.searchParams.delete(k);
+  return url.origin.toLowerCase() + (url.pathname.replace(/\/+$/, "") || "/") + url.search;
+}
+function findExistingCaptureDoc(docs, c) {
+  const doi = cleanDoi2(c.doi)?.toLowerCase(), ax = (c.arxivId || extractArxivId(c.url, c.doi))?.toLowerCase(), url = canonicalCaptureUrl(c.url), book = openStaxLocation(c.url)?.book;
+  return docs.filter((d) => d.id !== sample.id && (doi && cleanDoi2(d.doi)?.toLowerCase() === doi || ax && extractArxivId(d.url, d.doi)?.toLowerCase() === ax || book && d.book?.slug === book || Boolean(url && canonicalCaptureUrl(d.url) === url))).sort((a, b) => rank(b) - rank(a))[0];
+}
+async function runCapture(deps, dedupe, candidate, open2) {
+  const before = await deps.documents.list();
+  const hit = dedupe ? findExistingCaptureDoc(before, candidate) : void 0;
+  if (hit) return { doc: hit, page: hit.defaultPage ?? 1, duplicate: true, artifactKind: captureArtifactKind(hit) };
+  const opened = await open2();
+  await deps.indexDoc(opened.doc, true).catch(() => 0);
+  deps.scheduleDiscover(opened.doc);
+  return { ...opened, duplicate: before.some((d) => d.id === opened.doc.id), artifactKind: captureArtifactKind(opened.doc) };
+}
+var captureWebImport = (deps, input) => runCapture(deps, input.dedupe === true, { url: str2(input.url), doi: str2(input.doi), arxivId: extractArxivId(str2(input.url), str2(input.doi)) }, () => deps.documents.importWebDocument(input));
+var captureWebOpen = (deps, input) => {
+  const arxivFormat = input.arxivFormat === void 0 ? void 0 : deps.readArxivFormat(input.arxivFormat), url = str2(input.url), target = parseAcademicInput(url);
+  return runCapture(deps, input.dedupe === true && !arxivFormat, { url, doi: target?.kind === "doi" ? target.doi : void 0, arxivId: target?.kind === "arxiv" ? target.id : extractArxivId(url) }, () => openWebArticle(deps.documents, input.url, deps.readResource, { arxivFormat, defaultArxivFormat: deps.defaultArxivFormat }));
+};
+
 // src/server/zotero-attachment.ts
 import { open } from "node:fs/promises";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
@@ -11466,19 +11499,8 @@ function createServices({ root, ctx, fetchImpl = globalThis.fetch, openObsidian 
       return { resource };
     },
     "doc.resources.discover": async (input, options) => discoverDocResources(resourceDeps, await documents.get(input.docId), { includeRemote: true, signal: options?.signal }),
-    "web.import": async (input) => {
-      const opened = await documents.importWebDocument(input);
-      await indexDoc(opened.doc, true).catch(() => 0);
-      scheduleDiscover(opened.doc);
-      return opened;
-    },
-    "web.open": async (input) => {
-      const arxivFormat = input.arxivFormat === void 0 ? void 0 : readArxivFormat(input.arxivFormat);
-      const opened = await openWebArticle(documents, input.url, readResource, { arxivFormat, defaultArxivFormat: database.settings().arxivFormat });
-      await indexDoc(opened.doc, true).catch(() => 0);
-      scheduleDiscover(opened.doc);
-      return opened;
-    },
+    "web.import": (input) => captureWebImport({ documents, readResource, indexDoc, scheduleDiscover, defaultArxivFormat: database.settings().arxivFormat, readArxivFormat }, input),
+    "web.open": (input) => captureWebOpen({ documents, readResource, indexDoc, scheduleDiscover, defaultArxivFormat: database.settings().arxivFormat, readArxivFormat }, input),
     "book.section": async (input) => ({ doc: await documents.bookSection(input.docId, input.page) }),
     "book.pages": async (input) => {
       const doc = await documents.get(input.docId);

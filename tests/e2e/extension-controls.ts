@@ -4,11 +4,11 @@ import type { Page } from 'playwright-core';
 
 // Inspect the protected selection card through DevTools. All user actions below
 // are ordinary mouse or keyboard input; page scripts cannot enter its shadow root.
-export async function inCardShadow<T>(page: Page, functionDeclaration: string, args: unknown[] = []): Promise<T | null> {
+export async function inCardShadow<T>(page: Page, functionDeclaration: string, args: unknown[] = [], hostSelector = '[data-dsh-paper-reader]'): Promise<T | null> {
   const cdp = await page.context().newCDPSession(page);
   try {
     const { root } = await cdp.send('DOM.getDocument');
-    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-dsh-paper-reader]' });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: hostSelector });
     if (!nodeId) return null;
     const { node } = await cdp.send('DOM.describeNode', { nodeId, pierce: true });
     const shadow = node.shadowRoots?.[0];
@@ -26,7 +26,7 @@ export async function inCardShadow<T>(page: Page, functionDeclaration: string, a
   }
 }
 
-export async function cardElement(page: Page, selector: string): Promise<{ text: string; x: number; y: number } | null> {
+export async function cardElement(page: Page, selector: string, hostSelector = '[data-dsh-paper-reader]'): Promise<{ text: string; x: number; y: number } | null> {
   return inCardShadow(page, function(this: ShadowRoot, query: string) {
     const element = this.querySelector<HTMLElement>(query);
     if (!element) return null;
@@ -35,11 +35,11 @@ export async function cardElement(page: Page, selector: string): Promise<{ text:
       text: element instanceof HTMLTextAreaElement ? element.value : element.innerText,
       x: box.left + box.width / 2, y: box.top + box.height / 2
     };
-  }.toString(), [selector]);
+  }.toString(), [selector], hostSelector);
 }
 
-export async function clickCard(page: Page, selector: string): Promise<void> {
-  const element = await cardElement(page, selector);
+export async function clickCard(page: Page, selector: string, hostSelector = '[data-dsh-paper-reader]'): Promise<void> {
+  const element = await cardElement(page, selector, hostSelector);
   assert.ok(element, 'Missing card control ' + selector);
   await page.mouse.click(element.x, element.y);
 }

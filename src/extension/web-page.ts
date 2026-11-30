@@ -28,7 +28,7 @@ export function currentPick(): PickedText | null {
   const range = selection.getRangeAt(0);
   const start = elementOf(range.startContainer);
   const end = elementOf(range.endContainer);
-  const controls = 'input,textarea,select,button,[contenteditable]:not([contenteditable="false"]),[data-dsh-paper-reader]';
+  const controls = 'input,textarea,select,button,[contenteditable]:not([contenteditable="false"]),[data-dsh-paper-reader],[data-dsh-capture-receipt]';
   if (!start || !end || start.closest(controls) || end.closest(controls)) return null;
   const text = selection.toString().trim();
   if (!text) return null;
