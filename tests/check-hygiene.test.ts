@@ -23,7 +23,7 @@ function runHygiene(targetRoot: string, extraArgs: string[] = []): { ok: boolean
   }
 }
 
-test('check-hygiene allows Why-only tagged comments and rejects narration comments and oversized research-workspace.css', () => {
+test('check-hygiene allows Why-only tagged comments and rejects narration comments and oversized CSS files', () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'paper-reader-hygiene-'));
   try {
     execFileSync('git', ['init', '-q'], { cwd: tmp });
@@ -47,10 +47,10 @@ test('check-hygiene allows Why-only tagged comments and rejects narration commen
     assert.match(whatFail.output, /non-why comment lines/);
 
     writeFileSync(path.join(tmp, 'src/a.ts'), 'export const a = 1;\n');
-    writeFileSync(path.join(tmp, 'public/research-workspace.css'), '.rw { display: block; }\n'.repeat(1060));
+    writeFileSync(path.join(tmp, 'public/research-workspace.css'), '.rw { display: block; }\n'.repeat(455));
     const cssFail = runHygiene(tmp);
     assert.equal(cssFail.ok, false);
-    assert.match(cssFail.output, /public\/research-workspace\.css has 1060 lines/);
+    assert.match(cssFail.output, /public\/research-workspace\.css has 455 lines \(limit 450\)/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

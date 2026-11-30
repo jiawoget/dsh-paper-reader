@@ -15,7 +15,7 @@ import type {
   WorkspaceSnapshot
 } from './state.js';
 
-const COMPACT_BP = 1200;
+const COMPACT_BP = 1220;
 
 export class ResearchWorkspace {
   private readonly root = el('section', 'research-workspace');

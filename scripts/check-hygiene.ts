@@ -117,12 +117,7 @@ function checkFileSizes(
   check(srcFiles, 350, SRC_RATCHET);
   check(testFiles, 500, TEST_RATCHET);
   check(scriptFiles, 350, SCRIPT_RATCHET);
-  for (const rel of cssFiles) {
-    const base = CSS_RATCHET[rel];
-    if (base === undefined) continue;
-    const count = lineCount(readFileSync(path.join(root, rel), 'utf8'));
-    if (count > base + RATCHET_SLACK) failures.push(`size: ${rel} has ${count} lines (limit ${base + RATCHET_SLACK})`);
-  }
+  check(cssFiles, 450, CSS_RATCHET);
 }
 
 function checkCss(root: string, cssFiles: string[], failures: string[]): void {

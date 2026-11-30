@@ -40,7 +40,7 @@
 .web-reading-sheet .has-text-selection { background: transparent; box-shadow: none; }
 .web-reading-sheet .is-untranslated > *, .web-reading-sheet .web-reading-empty { color: var(--muted, #555970); font: 400 calc(13px * var(--article-zoom, 1))/1.5 var(--font-sans); letter-spacing: 0; }
 .web-reading-sheet .is-untranslated { user-select: none; }
-@media (min-width: 761px) {
+@media (min-width: 701px) {
   .web-reading-sheet[data-side="translation"] .web-reading-source { visibility: hidden; }
 }
 .web-reading-sheet ::selection { background: var(--selection-bg, #dfcff7); color: var(--selection-ink, #251a32); }

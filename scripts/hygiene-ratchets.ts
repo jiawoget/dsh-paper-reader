@@ -121,8 +121,7 @@ export const SCRIPT_RATCHET: Record<string, number> = {
 };
 
 export const CSS_RATCHET: Record<string, number> = {
-  'public/reading-desk.css': 928,
-  'public/research-workspace.css': 1046
+  'public/reading-desk.css': 917
 };
 
 export const CSS_LONG_LINE_CAP: Record<string, number> = {};

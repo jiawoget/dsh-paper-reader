@@ -159,7 +159,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-url label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
 .library-url-row .search { flex: 1; }
 .library-url .library-status { margin-bottom: 0; }
-@media (max-width: 560px) {
+@media (max-width: 520px) {
   dialog:has(.reader-library) { width: calc(100% - 16px); max-height: 94dvh; }
   dialog:has(.reader-library) > header { padding: 8px 14px 4px; }
   dialog:has(.reader-library) #dialogBody { padding: 0 14px 8px; }
@@ -167,30 +167,25 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
   .library-tabs { border-bottom: 1px solid var(--line); }
   .library-imports { margin: 4px 0; gap: 4px; }
   .library-bulk-bar { flex-direction: column; align-items: stretch; gap: 8px; }
-  .library-bulk-summary { min-width: 44px; min-height: 44px; padding: 8px 12px; }
-  .library-tab, .reader-library .btn, .library-footer :is(.text-btn, a), .library-zotero-link, .reader-library :is(.search, select) { min-height: 44px; }
+  .library-bulk-summary { padding: 8px 12px; }
   .library-device-item { grid-template-columns: auto minmax(0, 1fr); }
   .library-row-tags { padding: 0 4px 4px; }
   .library-check-wrap { margin-top: 8px; }
   .library-item-actions { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; gap: 4px; margin-top: 0; padding-bottom: 8px; }
-  .library-item-actions :is(.icon-btn, .btn) { min-width: 44px; min-height: 44px; height: 44px; }
   .library-triage-controls { margin-top: 4px; gap: 4px; }
-  .library-triage-controls select { min-width: 44px; min-height: 44px; flex: 1 1 140px; }
+  .library-triage-controls select { flex: 1 1 140px; }
   .library-sel-strip { margin-top: 4px; gap: 4px; }
   .library-bulk-actions { margin-top: 4px; padding: 4px 8px; gap: 4px; }
   .reader-library:has(.library-bulk-actions:not([hidden])) .library-imports { display: none; }
   .library-bulk-clear { margin-inline-start: 0; }
-  .library-filters { grid-template-columns: minmax(0, 3fr) minmax(7em, 2fr); }
+  .library-filters { grid-template-columns: minmax(0, 1fr); }
+  .library-footer { gap: 8px; }
+  .library-import-row { flex-wrap: wrap; gap: 8px; }
   .library-source { padding-top: 8px; }
   .library-zotero-link { width: 44px; }
   .library-trash-item { flex-direction: column; align-items: stretch; gap: 8px; }
   .library-trash-actions { justify-content: flex-end; }
   .library-rename-row { flex-wrap: wrap; }
-}
-@media (max-width: 460px) {
-  .library-filters { grid-template-columns: minmax(0, 1fr); }
-  .library-footer { gap: 8px; }
-  .library-import-row { flex-wrap: wrap; gap: 8px; }
 }
 .zotero-connection { border: 1px solid var(--line); background: var(--surface-sunken); border-radius: 7px; padding: 9px 10px; margin: 7px 0 12px; }
 .zotero-connection [role="status"] { margin: 0 0 7px; font-size: 12px; }
@@ -214,7 +209,9 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .zotero-cached-open { min-height: 36px; padding: 6px 12px; border-radius: var(--radius-sm); flex: none; }
 .zotero-cached-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-muted); }
 @media (pointer: coarse), (max-width: 700px), (max-width: 900px) and (max-height: 520px) {
-  .zotero-connection .btn, .library-item-actions .icon-btn { min-width: 44px; min-height: 44px; height: 44px; }
+  .library-tab, .reader-library .btn, .library-footer :is(.text-btn, a), .library-zotero-link, .reader-library :is(.search, select) { min-height: 44px; }
+  .zotero-connection .btn, .library-item-actions :is(.icon-btn, .btn) { min-width: 44px; min-height: 44px; height: 44px; }
+  .library-triage-controls select { min-width: 44px; min-height: 44px; }
   .zotero-offline-actions .btn, .zotero-cached-open, .zotero-cached-empty .text-btn,
   .library-sel-vis, .library-trash-toggle, .library-bulk-clear, .library-pager .btn, .library-bulk-summary, .library-bulk-bar .btn,
   .library-bulk-actions :is(.btn, input, .library-bulk-mode-btn, .library-bulk-chip),
