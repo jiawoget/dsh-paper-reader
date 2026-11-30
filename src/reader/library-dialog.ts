@@ -187,12 +187,13 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     cleanupPanel = undefined;
     holder.replaceChildren(panel);
     if (source === 'device') cleanupPanel = renderDeviceLibrary(app, panel, doc => read({ doc }), () => { if (active()) dialog.close(); }, ids => syncExportScope(ids));
-    else browseZotero(
+    else cleanupPanel = browseZotero(
       panel,
       position,
       read,
       () => settingsDialog(app, 'zotero', () => { void libraryDialog(app, 'zotero'); }),
-      () => localStorage.setItem('reader.zotero-connected', '1')
+      () => localStorage.setItem('reader.zotero-connected', '1'),
+      () => selectSource('device')
     );
   });
   refsFile.addEventListener('change', async () => {

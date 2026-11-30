@@ -183,6 +183,7 @@ export interface QuestionCatalog {
 }
 export interface ZoteroStatus {
   connected: boolean; mode: 'web' | 'desktop'; access: 'none' | 'read' | 'confirm' | 'write' | 'unknown'; detail: string;
+  linkedDocIds?: string[];
 }
 export interface Settings {
   baseUrl: string; model: string; hasApiKey: boolean; aiMode: 'api' | 'dsh' | 'unconfigured';
