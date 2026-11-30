@@ -204,16 +204,25 @@ function checkBannedPatterns(root: string, allFiles: string[], testFiles: string
 }
 
 function normalizeForDup(text: string): string[] {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .split(/\r?\n/)
-    .map(l =>
-      l
-        .replace(/^\s*\/\/.*$/, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-    )
-    .filter(l => l.length > 0 && !l.startsWith('import ') && !/^[{}[\]();,]+$/.test(l));
+  const out: string[] = [];
+  let inImport = false;
+  for (const raw of text.replace(/\/\*[\s\S]*?\*\//g, '').split(/\r?\n/)) {
+    const l = raw
+      .replace(/^\s*\/\/.*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!l) continue;
+    if (inImport) {
+      if (/from\s+['"][^'"]+['"](?:\s+(?:with|assert)\s*\{[^}]*\})?;?(?:\s*\/\/.*)?$/.test(l)) inImport = false;
+      continue;
+    }
+    if (/^import(?:\s+(?:type\s+)?(?:[{*A-Za-z_$]|['"])|\s*['"])/.test(l)) {
+      if (!/(?:from\s+)?['"][^'"]+['"](?:\s+(?:with|assert)\s*\{[^}]*\})?;?(?:\s*\/\/.*)?$/.test(l)) inImport = true;
+      continue;
+    }
+    if (!/^[{}[\]();,]+$/.test(l)) out.push(l);
+  }
+  return out;
 }
 
 function countCrossFileDupWindows(root: string, files: string[]): { count: number; samples: string[] } {

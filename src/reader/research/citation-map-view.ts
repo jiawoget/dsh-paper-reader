@@ -11,7 +11,14 @@ import { api, el, message, readerLabel as t, safeWeb, toast } from '../ui.js';
 import { CitationEdgePanel } from './citation-edge-list.js';
 import { CitationMapSvg, type AuthorLabelMode, type GraphViewMode } from './citation-map-svg.js';
 import { researchText, researchViewName } from './labels.js';
-import { formatDegradedSources, isAbortError, mkBtn, renderPaperActions, saveGraphPaper } from './paper-intake.js';
+import {
+  createRequestGuard,
+  formatDegradedSources,
+  isAbortError,
+  mkBtn,
+  renderPaperActions,
+  saveGraphPaper
+} from './paper-intake.js';
 import { PaperPicker } from './paper-picker.js';
 import type { ResearchShellContext, ResearchViewModule } from './state.js';
 
@@ -44,9 +51,8 @@ const seedKey = (p: GraphPaper) => p.openAlexId || p.doi || (p.arxivId ? `arXiv:
 export function createCitationMapView(): ResearchViewModule {
   let mounted = false,
     restored = false,
-    reqSeq = 0,
-    ctrl: AbortController | null = null,
     shell: ResearchShellContext | undefined;
+  const req = createRequestGuard();
   let docs: DocumentInfo[] = [],
     trail: TrailStep[] = [],
     selectedId: string | null = null,
@@ -93,16 +99,6 @@ export function createCitationMapView(): ResearchViewModule {
 
   const currentStep = () => trail.at(-1),
     currentNodes = () => currentStep()?.result.nodes ?? [];
-  const abortPending = () => {
-    ++reqSeq;
-    ctrl?.abort();
-    ctrl = null;
-  };
-  const beginRequest = () => {
-    abortPending();
-    ctrl = new AbortController();
-    return { seq: reqSeq, signal: ctrl.signal };
-  };
   const syncHover = (id: string | null) => {
     for (const [nid, row] of rowEls) row.classList.toggle('is-highlighted', nid === id);
     svg?.setHighlighted(id);
@@ -383,7 +379,7 @@ export function createCitationMapView(): ResearchViewModule {
       if (idx > 0) crumbsEl!.append(el('span', 'cm-crumb-sep', '›'));
       const b = mkBtn('cm-crumb', step.label, () => {
         if (idx === trail.length - 1) return;
-        abortPending();
+        req.abort();
         trail = trail.slice(0, idx + 1);
         selectedId = trail.at(-1)?.selectedId ?? null;
         renderStep();
@@ -462,12 +458,12 @@ export function createCitationMapView(): ResearchViewModule {
     renderDetail();
   };
   const explorePaper = async (paper: GraphPaper, direction: GraphDirection, resetTrail: boolean) => {
-    const { seq, signal } = beginRequest();
+    const { seq, signal } = req.begin();
     if (statusEl) statusEl.textContent = t(`Loading ${DIR_TEXT[direction]}…`, `正在加载 ${DIR_TEXT[direction]}…`);
     try {
       const seed = seedKey(paper),
         result = await api('graph.explore', { seeds: [seed], direction, limit: CAP }, false, signal);
-      if (!mounted || seq !== reqSeq) return;
+      if (!mounted || !req.isCurrent(seq)) return;
       const next: TrailStep = {
         label: `${shortTitle(paper.title)} · ${DIR_TEXT[direction]}`,
         direction,
@@ -479,7 +475,7 @@ export function createCitationMapView(): ResearchViewModule {
       selectedId = null;
       renderStep();
     } catch (err) {
-      if (mounted && seq === reqSeq && !isAbortError(err)) {
+      if (mounted && req.isCurrent(seq) && !isAbortError(err)) {
         if (statusEl) statusEl.textContent = message(err);
         toast(message(err));
       }
@@ -496,11 +492,11 @@ export function createCitationMapView(): ResearchViewModule {
       mobileSearchOpen = false;
       syncLayoutFlags();
     }
-    const { seq, signal } = beginRequest();
+    const { seq, signal } = req.begin();
     if (statusEl) statusEl.textContent = t('Resolving seed paper…', '正在解析种子文献…');
     try {
       const resolved = await api('graph.resolve', query ? { query } : { docId }, false, signal);
-      if (!mounted || seq !== reqSeq) return;
+      if (!mounted || !req.isCurrent(seq)) return;
       if (resolved.degraded.length) renderDegraded(resolved.degraded);
       if (!resolved.paper) {
         const fallbackTitle =
@@ -526,7 +522,7 @@ export function createCitationMapView(): ResearchViewModule {
       }
       await explorePaper(resolved.paper, direction, true);
     } catch (err) {
-      if (mounted && seq === reqSeq && !isAbortError(err)) {
+      if (mounted && req.isCurrent(seq) && !isAbortError(err)) {
         if (statusEl) statusEl.textContent = message(err);
         toast(message(err));
       }
@@ -757,7 +753,7 @@ export function createCitationMapView(): ResearchViewModule {
       mounted = false;
       seedPickerOpen = false;
       edgesOpen = false;
-      abortPending();
+      req.abort();
       rowEls.clear();
       rowActions.clear();
       svg = undefined;
@@ -786,7 +782,7 @@ export function createCitationMapView(): ResearchViewModule {
       if (!raw || typeof raw !== 'object') return;
       const s = raw as SavedState;
       restored = true;
-      abortPending();
+      req.abort();
       trail = Array.isArray(s.trail) ? s.trail : [];
       selectedId = s.selectedId ?? null;
       mode = s.mode === 'timeline' ? 'timeline' : 'network';

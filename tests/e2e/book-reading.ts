@@ -17,7 +17,7 @@ import {
   sections,
   startPublisherFixture
 } from './book-reading-fixture.js';
-import { openToolbar, until } from './extension-controls.js';
+import { saveOriginAndOpenReader, until } from './extension-controls.js';
 import { withHost, type HostFixture } from './host.js';
 import { withNativeNotebook } from './native-notebook.js';
 import { markdownLinks, vaultSource, visibleMarkdown } from './vault-links.js';
@@ -272,24 +272,7 @@ async function captureExtension(context: BrowserContext, host: HostFixture, url:
   const publisher = await context.newPage();
   const response = await publisher.goto(url, { waitUntil: 'domcontentloaded' });
   assert.ok(response?.ok(), 'Chrome must open the real publisher page.');
-  const setup = await openToolbar(publisher, id);
-  await setup.evaluate(value => {
-    document.querySelector<HTMLInputElement>('#origin')!.value = value;
-    document.querySelector('form')!.requestSubmit();
-  }, host.origin);
-  await until(
-    () =>
-      setup.evaluate(
-        () => /address was saved|地址已保存/.test(document.querySelector('#message')?.textContent ?? ''),
-        null
-      ),
-    'The extension did not save the isolated host address.'
-  );
-  const opened = context.waitForEvent('page', { timeout: 30_000 });
-  await setup.click('#read');
-  await setup.detach();
-  const page = await opened;
-  await page.waitForURL(address => address.origin === host.origin && address.pathname === appRoute);
+  const page = await saveOriginAndOpenReader(context, publisher, id, host.origin, appRoute);
   await publisher.close();
   return page;
 }

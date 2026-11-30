@@ -18,6 +18,7 @@ import { publicResource } from '../src/server/public-resource.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { saveTopic, setPaperCard, upsertCitationStances } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
+import { citationCoverage, seedExtractionCells } from './helpers/fixtures.js';
 
 const jsonRes = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -175,24 +176,7 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
         0.6,
         1700000000000
       );
-      const ins = db.prepare(
-        'INSERT INTO extraction_cells(table_id,doc_id,col_id,value,quote,page,reasoning,verified,manual_override,source_kind,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'
-      );
-      ins.run(
-        'ref-t1',
-        docC,
-        'method',
-        'PagedAttention',
-        'block table',
-        6,
-        'Grounded',
-        1,
-        0,
-        'pdf',
-        'done',
-        1700000000000
-      );
-      ins.run('ref-t1', docA.id, '__screen__', 'yes', '', null, 'Included', 0, 1, 'web', 'done', 1700000000000);
+      seedExtractionCells(db, 'ref-t1', docC, docA.id, 'web');
     });
     const summarize = (topic: string) =>
       tools.get('paper_reader_topic_summary')!.execute({ topic }) as Promise<{
@@ -277,16 +261,7 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
       )
     );
     const s1 = await readStance();
-    assert.deepEqual(s1.coverage, {
-      citingPapers: 19,
-      totalStatements: 25,
-      readableContexts: 25,
-      missingContexts: 0,
-      classifiedCount: 0,
-      unclassifiedCount: 25,
-      coverageState: 'unclassified',
-      scope: 'cached_external'
-    });
+    assert.deepEqual(s1.coverage, citationCoverage());
     assert.equal(
       formatCitationCoverageSummary(s1.coverage, false),
       '19 citing papers · 25 statements · 0/25 classified'
@@ -309,16 +284,7 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
     });
     const s2 = await readStance();
     assert.deepEqual(s2.coverage, over.coverage);
-    assert.deepEqual(s2.coverage, {
-      citingPapers: 19,
-      totalStatements: 25,
-      readableContexts: 25,
-      missingContexts: 0,
-      classifiedCount: 1,
-      unclassifiedCount: 24,
-      coverageState: 'partial',
-      scope: 'cached_external'
-    });
+    assert.deepEqual(s2.coverage, citationCoverage(1, 'partial'));
     assert.deepEqual([s2.tallies.supporting, s2.tallies.unclassified], [1, 24]);
     assert.deepEqual(formatStanceCount('supporting', s2.tallies.supporting, s2.coverage, false), {
       text: '1',
@@ -340,16 +306,7 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
       )
     );
     const s3 = await readStance();
-    assert.deepEqual(s3.coverage, {
-      citingPapers: 19,
-      totalStatements: 25,
-      readableContexts: 25,
-      missingContexts: 0,
-      classifiedCount: 25,
-      unclassifiedCount: 0,
-      coverageState: 'complete',
-      scope: 'cached_external'
-    });
+    assert.deepEqual(s3.coverage, citationCoverage(25, 'complete'));
     assert.deepEqual(
       [s3.tallies.supporting, s3.tallies.contrasting, s3.tallies.mentioning, s3.tallies.unclassified],
       [0, 5, 20, 0]

@@ -6,12 +6,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { unchangedArticleBlock } from '../src/reader/article-content.js';
 import { importLocalFile } from '../src/server/file-import.js';
-import { apply } from '../src/server/index.js';
 import { Library } from '../src/server/library.js';
 import { parseMarkdownArticle } from '../src/server/markdown-article.js';
 import { HTML_LIMIT } from '../src/server/public-resource.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { createServices } from '../src/server/services.js';
+import { mountPluginRoutes } from './helpers/fixtures.js';
 
 function makeLocalDeps(root: string) {
   const store = new ReaderStore(root);
@@ -213,23 +213,7 @@ test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, a
     status: 415
   });
 
-  const prevHome = process.env.PAPER_READER_HOME;
-  process.env.PAPER_READER_HOME = root;
-  t.after(() => {
-    if (prevHome === undefined) delete process.env.PAPER_READER_HOME;
-    else process.env.PAPER_READER_HOME = prevHome;
-  });
-  const routes = new Map<string, (req: Request) => Promise<Response>>();
-  apply({
-    connection: {
-      fetch: {
-        register(r: { path: string; fetch(req: Request): Promise<Response> }) {
-          routes.set(r.path, r.fetch);
-        }
-      }
-    },
-    inject: () => () => {}
-  });
+  const routes = mountPluginRoutes(t, root);
   const importRoute = routes.get('/api/paper-reader/import-file')!;
   const mdResp = await importRoute(
     new Request('http://dsh.internal/api/paper-reader/import-file', {

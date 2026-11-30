@@ -5,6 +5,7 @@ import { insertNotebookPassage } from './notebook-loader.js';
 import { SelectionChat, type ChatState } from './selection-chat.js';
 import { chatSource, selectionKey, type SelectionContext } from './selection-context.js';
 import { SelectionNotes, type NoteState } from './selection-notes.js';
+import { moveMenuFocus } from './shell-a11y.js';
 import { button, el, icon, readerLabel as label, type Glyph, type ReaderPort } from './ui.js';
 
 interface CardActionsOptions {
@@ -187,24 +188,7 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
       closeMenu(true);
       return;
     }
-    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])'));
-    if (!items.length) return;
-    const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      event.key === 'ArrowDown'
-        ? (index + 1) % items.length
-        : event.key === 'ArrowUp'
-          ? index <= 0
-            ? items.length - 1
-            : index - 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? items.length - 1
-              : -1;
-    if (next < 0) return;
-    event.preventDefault();
-    items[next].focus({ preventScroll: true });
+    moveMenuFocus(Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])')), event);
   });
 
   const syncLanguage = (narrow: boolean, comparing: boolean, hasWorkspace: boolean): void => {

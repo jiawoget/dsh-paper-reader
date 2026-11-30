@@ -22,38 +22,16 @@ import {
   type ReviewTable
 } from '../src/shared/review-types.js';
 import type { DocumentInfo } from '../src/shared/types.js';
-import { apply } from '../src/server/index.js';
 import { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { ensureResearchSchema, hasResearchSchema, replaceDocPages } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
+import { createLegacyResearchDb, makeMockLlmHost, mountPluginRoutes } from './helpers/fixtures.js';
 
 const samplePdfPath = path.resolve('public/assets/pagedattention.pdf');
 const statusIs = (code: number) => (e: unknown) =>
   e instanceof Error && 'status' in e && (e as { status: number }).status === code;
-const fakeHost = (
-  reply: (sys: string, data: Record<string, unknown>, sig?: AbortSignal) => Promise<string> | string
-) => ({
-  llm: {
-    listProviders: () => [{ id: 'mock' }],
-    listModels: async () => [{ id: 'mock-m', name: 'Mock', inputModalities: ['text'] }],
-    stream: async function* (req: {
-      system: string;
-      messages: { content: { text?: string }[] }[];
-      signal: AbortSignal;
-    }) {
-      yield {
-        type: 'text-delta',
-        text: await reply(
-          req.system,
-          JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<string, unknown>,
-          req.signal
-        )
-      };
-      yield { type: 'finish', reason: { kind: 'stop' } };
-    }
-  }
-});
+const fakeHost = makeMockLlmHost;
 
 test('verifyQuote normalizes whitespace/hyphens/ligatures, rejects fabricated quotes, and enforces abstract rules', () => {
   const pages = [
@@ -113,16 +91,7 @@ test('verifyQuote normalizes whitespace/hyphens/ligatures, rejects fabricated qu
 test('screening respects strictCriterion/threshold/manualOverride, syncs doc_meta, and upgrades legacy PR-3 schema', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-review-screen-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const mem = new DatabaseSync(':memory:');
-  t.after(() => mem.close());
-  for (const sql of [
-    'CREATE TABLE doc_pages(docId TEXT, page INTEGER, text TEXT, updatedAt INTEGER)',
-    'CREATE VIRTUAL TABLE doc_pages_fts USING fts5(docId, page, text)',
-    'CREATE TABLE topics(id TEXT PRIMARY KEY)',
-    'CREATE TABLE graph_cache(cacheKey TEXT PRIMARY KEY)',
-    'CREATE TABLE paper_cards(doc_id TEXT PRIMARY KEY)'
-  ])
-    mem.exec(sql);
+  const mem = createLegacyResearchDb(t);
   assert.equal(hasResearchSchema(mem), false);
   ensureResearchSchema(mem);
   assert.equal(hasResearchSchema(mem), true);
@@ -419,20 +388,7 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
   await act('library.delete', { id: docs[0].id });
   assert.equal(cellCount(docs[0].id), 0);
 
-  const prevHome = process.env.PAPER_READER_HOME;
-  process.env.PAPER_READER_HOME = root;
-  t.after(() => {
-    if (prevHome === undefined) delete process.env.PAPER_READER_HOME;
-    else process.env.PAPER_READER_HOME = prevHome;
-  });
-  const routes = new Map<string, (req: Request) => Promise<Response>>();
-  apply({
-    connection: { fetch: { register: r => routes.set(r.path, r.fetch) } },
-    inject: (svcs, setup) => {
-      if (svcs[0] === 'llm') setup({ llm: ctx.llm } as never);
-      return () => {};
-    }
-  });
+  const routes = mountPluginRoutes(t, root, ctx.llm);
   const streamRes = await routes.get('/api/paper-reader/action')!(
     new Request('http://dsh.internal/api/paper-reader/action', {
       method: 'POST',

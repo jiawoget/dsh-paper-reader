@@ -13,7 +13,7 @@ interface PageSlice<T> {
   hasMore: boolean;
 }
 
-const STOP_WORDS = new Set([
+export const STOP_WORDS = new Set([
   'the',
   'and',
   'for',

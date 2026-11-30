@@ -1,4 +1,5 @@
 import type { QuestionCatalog, QuestionModel, Settings } from '../shared/types.js';
+import { moveMenuFocus } from './shell-a11y.js';
 import { api, el, icon, message, readerLabel as label, type ReaderPort } from './ui.js';
 
 const CATALOG_CACHE_KEY = 'reader.question-model.catalog';
@@ -355,23 +356,9 @@ function ensurePopover(): PopoverNodes {
       return;
     }
     const items = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)'));
-    const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (!items.length || (index < 0 && document.activeElement !== root && document.activeElement !== list)) return;
-    const next =
-      event.key === 'ArrowDown'
-        ? (index + 1) % items.length
-        : event.key === 'ArrowUp'
-          ? index <= 0
-            ? items.length - 1
-            : index - 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? items.length - 1
-              : -1;
-    if (next < 0) return;
-    event.preventDefault();
-    items[next].focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (!items.length || (!items.includes(active as HTMLButtonElement) && active !== root && active !== list)) return;
+    moveMenuFocus(items, event);
   });
   return (popoverNodes = { root, list, efforts, effortRow, status, reload });
 }

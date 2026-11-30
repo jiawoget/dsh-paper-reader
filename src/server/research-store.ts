@@ -9,7 +9,7 @@ import {
   type CitationStance,
   type CitationStatement
 } from '../shared/citation-stance-types.js';
-import { cleanHardFilters, sanitizeCriteriaList, sanitizeHardFilters } from '../shared/deep-search-filters.js';
+import { pickWatchlistScope, sanitizeCriteriaList, sanitizeHardFilters } from '../shared/deep-search-filters.js';
 import type {
   WatchlistCheckStatus,
   WatchlistEntry,
@@ -374,9 +374,11 @@ function decodeWatchlist(r: Row): WatchlistEntry {
   const cursorDate = String(r.cursor_date ?? ''),
     scope = parseObj(r.scope_json),
     rawCursors = parseObj(r.cursors_json);
-  const hardFilters = cleanHardFilters(sanitizeHardFilters(scope.hardFilters).value);
-  const preferences = sanitizeCriteriaList(scope.preferences, 'preferences', 120).value;
-  const uninheritedCriteria = sanitizeCriteriaList(scope.uninheritedCriteria, 'uninheritedCriteria', 160).value;
+  const watchlistScope = pickWatchlistScope({
+    hardFilters: sanitizeHardFilters(scope.hardFilters).value,
+    preferences: sanitizeCriteriaList(scope.preferences, 'preferences', 120).value,
+    uninheritedCriteria: sanitizeCriteriaList(scope.uninheritedCriteria, 'uninheritedCriteria', 160).value
+  });
   const cursorsBySource: Partial<Record<GraphSource, string>> = {};
   for (const s of sources) {
     const c = rawCursors[s];
@@ -397,9 +399,7 @@ function decodeWatchlist(r: Row): WatchlistEntry {
     ...(typeof r.doc_id === 'string' && r.doc_id ? { docId: r.doc_id } : {}),
     ...(typeof r.work_id === 'string' && r.work_id ? { workId: r.work_id } : {}),
     sources,
-    ...(hardFilters ? { hardFilters } : {}),
-    ...(preferences ? { preferences } : {}),
-    ...(uninheritedCriteria ? { uninheritedCriteria } : {}),
+    ...watchlistScope,
     cursorDate,
     cursorsBySource,
     lastCheckStatus,
@@ -420,11 +420,7 @@ export const getWatchlistEntry = (db: DatabaseSync, id: string): WatchlistEntry 
   return r ? decodeWatchlist(r) : undefined;
 };
 export function upsertWatchlistEntry(db: DatabaseSync, e: WatchlistEntry): WatchlistEntry {
-  const scopeJson = JSON.stringify({
-    ...(e.hardFilters ? { hardFilters: e.hardFilters } : {}),
-    ...(e.preferences?.length ? { preferences: e.preferences } : {}),
-    ...(e.uninheritedCriteria?.length ? { uninheritedCriteria: e.uninheritedCriteria } : {})
-  });
+  const scopeJson = JSON.stringify(pickWatchlistScope(e));
   const cursors: Partial<Record<GraphSource, string>> = {};
   for (const s of e.sources) cursors[s] = e.cursorsBySource?.[s] ?? e.cursorDate;
   db.prepare(

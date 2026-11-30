@@ -1,5 +1,4 @@
 import { strict as assert } from 'node:assert';
-import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -9,19 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { cardElement, clickCard, openToolbar, until } from './e2e/extension-controls.js';
+import { findBrowserExecutable } from './e2e/host.js';
 import type { PageView, SelectionHit } from '../src/shared/types.js';
 import type { renderArticle } from '../src/reader/article-view.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const executablePath = [
-  process.env.PAPER_READER_TEST_BROWSER,
-  chromium.executablePath(),
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  '/usr/bin/chromium',
-  '/usr/bin/google-chrome',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-].find(p => p && existsSync(p));
+const executablePath = findBrowserExecutable();
 const skip = executablePath ? false : 'Set PAPER_READER_TEST_BROWSER to run the Chromium integration tests.';
 
 test(

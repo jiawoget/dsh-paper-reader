@@ -8,6 +8,7 @@ import {
 import type { PageView, Settings, TranslationEngine } from '../shared/types.js';
 import type { TranslationFocus } from './pdf/focus.js';
 import { buildPageProvenance, renderTranslationProvenance } from './reading-provenance.js';
+import { moveMenuFocus } from './shell-a11y.js';
 import { api, byId, el, icon, message, readerLabel as label, toast } from './ui.js';
 
 export type ZoomSetting = 'fit-page' | number;
@@ -211,24 +212,7 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
       themeBtn.focus({ preventScroll: true });
       return;
     }
-    const items = [...themeItems.values()],
-      index = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      event.key === 'ArrowDown'
-        ? (index + 1) % items.length
-        : event.key === 'ArrowUp'
-          ? index <= 0
-            ? items.length - 1
-            : index - 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? items.length - 1
-              : -1;
-    if (next >= 0) {
-      event.preventDefault();
-      items[next].focus({ preventScroll: true });
-    }
+    moveMenuFocus([...themeItems.values()], event);
   });
   window.addEventListener('resize', () => {
     if (themeMenu.matches(':popover-open')) themeMenu.hidePopover();

@@ -3,20 +3,21 @@ import type { Locator, Page } from 'playwright-core';
 
 type Point = { x: number; y: number };
 
-export async function dragBox(page: Page, start: Point, end: Point, touch: boolean): Promise<void> {
+export async function dragBox(page: Page, start: Point, end: Point, touch: boolean, steps = 12, pace = 0) {
   if (!touch) {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move(end.x, end.y, { steps: 12 });
+    await page.mouse.move(end.x, end.y, { steps });
     await page.mouse.up();
     return;
   }
   const input = await page.context().newCDPSession(page);
   try {
     await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    for (let step = 1; step <= 12; step++) {
-      const x = start.x + (end.x - start.x) * (step / 12),
-        y = start.y + (end.y - start.y) * (step / 12);
+    for (let step = 1; step <= steps; step++) {
+      if (pace) await new Promise<void>(resolve => setTimeout(resolve, pace));
+      const x = start.x + (end.x - start.x) * (step / steps),
+        y = start.y + (end.y - start.y) * (step / steps);
       await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
     }
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

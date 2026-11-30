@@ -9,6 +9,7 @@ import type { DocumentInfo } from '../../src/shared/types.js';
 import { blockClipboard, restoreClipboard } from './helpers/dom-probes.js';
 import { closeServer, startRichZoteroFixture } from './helpers/fixtures.js';
 import { makePdf, readDownload } from './helpers/reader.js';
+import { PAGED_ATTENTION_AUTHORS } from '../helpers/fixtures.js';
 import { withHost } from './host.js';
 
 const zoteroPreload = new URL('./integration-zotero-preload.ts', import.meta.url).href;
@@ -213,18 +214,7 @@ try {
               '  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},'
             )
           );
-          const expectedAuthors = [
-            'Woosuk Kwon',
-            'Zhuohan Li',
-            'Siyuan Zhuang',
-            'Ying Sheng',
-            'Lianmin Zheng',
-            'Cody Hao Yu',
-            'Joseph E. Gonzalez',
-            'Hao Zhang',
-            'Ion Stoica'
-          ];
-          assert.ok(copiedBib.includes(`  author = {${expectedAuthors.join(' and ')}},`), copiedBib);
+          assert.ok(copiedBib.includes(`  author = {${PAGED_ATTENTION_AUTHORS.join(' and ')}},`), copiedBib);
           assert.equal(copiedBib.includes('and others'), false);
           assert.ok(copiedBib.includes('  year = {2023},'));
           assert.ok(copiedBib.includes('  doi = {10.1145/3600006.3613165},'));
@@ -260,7 +250,7 @@ try {
           );
           assert.deepEqual(
             copiedRis.split('\n').filter(l => l.startsWith('AU  - ')),
-            expectedAuthors.map(a => `AU  - ${a}`)
+            PAGED_ATTENTION_AUTHORS.map(a => `AU  - ${a}`)
           );
           assert.ok(copiedRis.includes('PY  - 2023\n'));
           assert.ok(copiedRis.includes('DO  - 10.1145/3600006.3613165\n'));

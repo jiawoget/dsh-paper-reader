@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -7,16 +6,9 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { readRegionImage } from '../src/server/region-image.js';
+import { findBrowserExecutable } from './e2e/host.js';
 
-const executablePath = [
-  process.env.PAPER_READER_TEST_BROWSER,
-  chromium.executablePath(),
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  '/usr/bin/chromium',
-  '/usr/bin/google-chrome',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-].find(candidate => candidate && existsSync(candidate));
+const executablePath = findBrowserExecutable();
 
 test(
   'article screenshots keep the selected figure pixels and text at their live browser coordinates',

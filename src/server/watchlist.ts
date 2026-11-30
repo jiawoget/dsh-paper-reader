@@ -4,6 +4,7 @@ import {
   cleanHardFilters,
   evaluateHardFilters,
   parseHardFilters,
+  pickWatchlistScope,
   sanitizeCriteriaList,
   sanitizeHardFilters,
   stripConstraintClauses
@@ -196,9 +197,7 @@ export async function saveWatchlist(input: Input, deps: WatchlistDeps): Promise<
         ...(docId ? { docId } : {}),
         ...(workId ? { workId } : {}),
         sources,
-        ...(hardFilters ? { hardFilters } : {}),
-        ...(preferences ? { preferences } : {}),
-        ...(uninheritedCriteria ? { uninheritedCriteria } : {}),
+        ...pickWatchlistScope({ hardFilters, preferences, uninheritedCriteria }),
         cursorDate,
         cursorsBySource,
         lastCheckStatus,

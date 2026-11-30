@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Locator, type Page } from 'playwright-core';
-import { openToolbar, until } from './extension-controls.js';
+import { saveOriginAndOpenReader, until } from './extension-controls.js';
 import { withHost, type HostFixture } from './host.js';
 import { fixtureCollection, fixturePdfTitle, startLibraryFixture } from './web-zotero-delivery-fixture.js';
 
@@ -200,24 +200,7 @@ async function captureArticle(context: BrowserContext, host: HostFixture, url: s
   const publisher = await context.newPage();
   const response = await publisher.goto(url, { waitUntil: 'domcontentloaded' });
   assert.ok(response?.ok(), 'The publisher page must open in Chrome.');
-  const setup = await openToolbar(publisher, id);
-  await setup.evaluate(value => {
-    document.querySelector<HTMLInputElement>('#origin')!.value = value;
-    document.querySelector('form')!.requestSubmit();
-  }, host.origin);
-  await until(
-    () =>
-      setup.evaluate(
-        () => /address was saved|地址已保存/.test(document.querySelector('#message')?.textContent ?? ''),
-        null
-      ),
-    'The extension did not keep the isolated DSH address.'
-  );
-  const opened = context.waitForEvent('page', { timeout: 30_000 });
-  await setup.click('#read');
-  await setup.detach();
-  const reader = await opened;
-  await reader.waitForURL(url => url.origin === host.origin && url.pathname === appRoute);
+  const reader = await saveOriginAndOpenReader(context, publisher, id, host.origin, appRoute);
   const target = new URL(reader.url());
   assert.equal(target.origin, host.origin);
   assert.equal(target.pathname, appRoute);

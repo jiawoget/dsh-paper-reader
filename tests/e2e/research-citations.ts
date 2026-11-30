@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { computeCitationCoverage, computeCitationTallies } from '../../src/shared/citation-coverage.js';
 import type { CitationStance, CitationStatement } from '../../src/shared/citation-stance-types.js';
 import { withHost } from './host.js';
-import { openReaderPage } from './helpers/reader.js';
+import { openReaderPage, openResearchDesk } from './helpers/reader.js';
 import { assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertNoZhEnglishLeaks, collectChromeStrings } from './helpers/i18n.js';
 
@@ -29,15 +29,7 @@ async function run(): Promise<void> {
     async host => {
       const browser = await chromium.launch({ executablePath: host.executable, headless: true });
       try {
-        const pageErrors: string[] = [],
-          consoleErrors: string[] = [];
-        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
-        const page = await openReaderPage(ctx, host, '?doc=pagedattention&page=5', {
-          tag: 'cit-en',
-          scope: { allowZotero503: true },
-          pageErrors,
-          consoleErrors
-        });
+        const { ctx, page, pageErrors, consoleErrors, assertClean } = await openResearchDesk(browser, host, 'cit-en');
         const yr = new Date().getFullYear();
         const created = (await (
           await ctx.request.post(host.origin + '/api/paper-reader/action', {
@@ -1403,8 +1395,7 @@ async function run(): Promise<void> {
         );
         assertNoZhEnglishLeaks(zhRt, 'zh-CN Review Table Triage', ['pilot', 'screening', 'extraction', 'evidence']);
         await zhCtx.close();
-        assert.deepEqual(pageErrors, []);
-        assert.deepEqual(consoleErrors, []);
+        assertClean();
       } finally {
         await browser.close();
       }
@@ -1414,7 +1405,4 @@ async function run(): Promise<void> {
   );
 }
 
-run().catch(error => {
-  console.error(error);
-  process.exit(1);
-});
+await run();

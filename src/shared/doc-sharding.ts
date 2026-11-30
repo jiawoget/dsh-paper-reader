@@ -43,7 +43,7 @@ const cleanHeading = (text: string): string => text.replace(/\s+/g, ' ').trim().
 const sumChars = (items: readonly { length: number }[]): number => items.reduce((sum, x) => sum + x.length, 0);
 const itemsChars = (items: readonly IndexedBlock[]): number => items.reduce((sum, x) => sum + x.text.length, 0);
 
-function toSlug(raw: string, fallback: string): string {
+export function toSlug(raw: string, fallback: string): string {
   const cleaned = [
     ...raw
       .normalize('NFKC')

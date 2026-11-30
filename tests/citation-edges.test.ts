@@ -13,6 +13,8 @@ import {
   resolveEdgeMeta
 } from '../src/reader/research/citation-edge-list.js';
 
+import { makeOaWork } from './helpers/fixtures.js';
+
 const jsonRes = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -23,16 +25,7 @@ const makeOa = (
   citations: number,
   refs: string[] = [],
   extra: Record<string, unknown> = {}
-) => ({
-  id: `https://openalex.org/${id}`,
-  title,
-  publication_year: year,
-  cited_by_count: citations,
-  authorships: [{ author: { display_name: 'Alice Smith' } }],
-  referenced_works: refs.map(r => `https://openalex.org/${r}`),
-  related_works: [],
-  ...extra
-});
+) => makeOaWork(id, title, year, citations, refs, ['Alice Smith'], extra);
 
 const mkNode = (id: string, isSeed = false, extra: Partial<GraphNode> = {}): GraphNode => ({
   id,

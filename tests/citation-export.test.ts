@@ -17,6 +17,7 @@ import { parsePdfMetadata } from '../src/reader/pdf/metadata.js';
 import { mergeMeta } from '../src/server/academic-intake.js';
 import { sample } from '../src/server/library.js';
 import { sanitizeDocMeta } from '../src/server/library-meta.js';
+import { PAGED_ATTENTION_AUTHORS } from './helpers/fixtures.js';
 
 function assertBalancedBraces(bibtex: string): void {
   let depth = 0;
@@ -47,18 +48,6 @@ function assertLatexBalancedBraces(bibtex: string): void {
   }
   assert.equal(depth, 0, `Unbalanced LaTeX braces (final depth=${depth}) in:\n${bibtex}`);
 }
-
-const PAGED_ATTENTION_AUTHORS = [
-  'Woosuk Kwon',
-  'Zhuohan Li',
-  'Siyuan Zhuang',
-  'Ying Sheng',
-  'Lianmin Zheng',
-  'Cody Hao Yu',
-  'Joseph E. Gonzalez',
-  'Hao Zhang',
-  'Ion Stoica'
-];
 
 test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered authors and deterministic citekey', () => {
   const meta = buildCitationMetadata(sample);

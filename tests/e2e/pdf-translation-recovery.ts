@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { chromium, type FrameLocator, type Locator, type Page, type Response } from 'playwright-core';
 import { localTranslationAvailable } from '../../src/server/local-translation.js';
+import { startBlockTranslationFixture } from './helpers/fixtures.js';
 import { openReader, withHost } from './host.js';
 
 const sentences = [
@@ -15,57 +14,9 @@ const localFailSentences = [
   'The bridge crossed the wide valley at dawn.'
 ];
 type Translations = Record<string, string>;
-type Block = { id: string; text: string };
 const clean = (value: string) => value.replace(/\s+/g, ' ').trim();
 
-async function echoProvider() {
-  const requests: Block[][] = [];
-  const errors: string[] = [];
-  const model = 'paper-reader-echo-fault';
-  const server = createServer(async (request, response) => {
-    try {
-      assert.equal(request.method, 'POST');
-      assert.equal(request.url, '/v1/chat/completions');
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      assert.equal(body.model, model);
-      const message = body.messages.find((entry: { role: string }) => entry.role === 'user');
-      const { blocks }: { blocks: Block[] } = JSON.parse(message.content);
-      assert.ok(Array.isArray(blocks) && blocks.length > 0);
-      requests.push(blocks);
-      const translations = Object.fromEntries(blocks.map(block => [block.id, block.text]));
-      response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          choices: [
-            {
-              finish_reason: 'stop',
-              message: {
-                role: 'assistant',
-                content: JSON.stringify({ translations })
-              }
-            }
-          ]
-        })
-      );
-    } catch (error) {
-      errors.push(String(error));
-      response.writeHead(400).end();
-    }
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  return {
-    model,
-    requests,
-    errors,
-    url: 'http://127.0.0.1:' + address.port + '/v1',
-    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
-  };
-}
+const echoProvider = () => startBlockTranslationFixture('paper-reader-echo-fault', text => text, true);
 
 async function newPdf(page: Page, lines: readonly string[] = sentences): Promise<Buffer> {
   const source = await page.context().newPage();
@@ -145,47 +96,14 @@ async function started(signal: Promise<void>, description: string): Promise<void
   }
 }
 
-async function chineseProvider() {
-  const model = 'paper-reader-zh-recovery';
-  const server = createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    const message = body.messages.find((entry: { role: string }) => entry.role === 'user');
-    const { blocks }: { blocks: Block[] } = JSON.parse(message.content);
-    const translate = (text: string) => {
-      if (/apple trees/i.test(text)) return '去年春天农民在河边种了 37 棵苹果树。';
-      if (/passengers/i.test(text)) return '火车载着 84 名乘客从车站开往城市。';
-      if (/observatory/i.test(text)) return '天文台在黎明前记录了 19 颗明亮恒星。';
-      if (/bridge/i.test(text)) return '大桥在黎明时分跨越了宽阔的河谷。';
-      return '中文译文：' + text;
-    };
-    const translations = Object.fromEntries(blocks.map(block => [block.id, translate(block.text)]));
-    response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(
-      JSON.stringify({
-        choices: [
-          {
-            finish_reason: 'stop',
-            message: {
-              role: 'assistant',
-              content: JSON.stringify({ translations })
-            }
-          }
-        ]
-      })
-    );
+const chineseProvider = () =>
+  startBlockTranslationFixture('paper-reader-zh-recovery', text => {
+    if (/apple trees/i.test(text)) return '去年春天农民在河边种了 37 棵苹果树。';
+    if (/passengers/i.test(text)) return '火车载着 84 名乘客从车站开往城市。';
+    if (/observatory/i.test(text)) return '天文台在黎明前记录了 19 颗明亮恒星。';
+    if (/bridge/i.test(text)) return '大桥在黎明时分跨越了宽阔的河谷。';
+    return '中文译文：' + text;
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  return {
-    model,
-    url: 'http://127.0.0.1:' + address.port + '/v1',
-    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
-  };
-}
 
 await withHost(async host => {
   const browser = await chromium.launch({

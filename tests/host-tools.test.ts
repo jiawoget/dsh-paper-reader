@@ -19,6 +19,7 @@ import { publicResource } from '../src/server/public-resource.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { replaceDocPages, saveTopic, setPaperCard, upsertCitationStances } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
+import { seedExtractionCells } from './helpers/fixtures.js';
 
 const EXPECTED_TOOLS = [
   'paper_reader_search',
@@ -654,24 +655,7 @@ describe('DSH host read-only tools', () => {
           0.6,
           1700000000000
         );
-        const insCell = db.prepare(
-          'INSERT INTO extraction_cells(table_id,doc_id,col_id,value,quote,page,reasoning,verified,manual_override,source_kind,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'
-        );
-        insCell.run(
-          't1',
-          'pagedattention',
-          'method',
-          'PagedAttention',
-          'block table',
-          6,
-          'Grounded',
-          1,
-          0,
-          'pdf',
-          'done',
-          1700000000000
-        );
-        insCell.run('t1', docB.id, '__screen__', 'yes', '', null, 'Included', 0, 1, 'abstract', 'done', 1700000000000);
+        seedExtractionCells(db, 't1', 'pagedattention', docB.id, 'abstract');
       });
       const summarize = (args: Record<string, unknown>) =>
         bindTools(root, library).get('paper_reader_topic_summary')!.execute(args) as Promise<{
