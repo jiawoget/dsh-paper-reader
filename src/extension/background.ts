@@ -1,30 +1,27 @@
-import { errorText, extensionActions, getOrigin, isDirectPaperUrl, readerAddress } from './protocol.js';
-import type { Envelope, ExtensionAction, TabCommand, WorkerRequest } from './protocol.js';
-import type { OpenDocument } from '../shared/types.js';
+import { buildCaptureReceipt, buildErrorReceipt, errorText, extensionActions, getOrigin, isDirectPaperUrl, readerAddress, receiptStatusLabel, type Envelope, type ExtensionAction, type TabCommand, type TabReply, type WorkerRequest } from './protocol.js';
+import type { CaptureReceipt, OpenDocument } from '../shared/types.js';
 
-const badgeTimers = new Map<number, ReturnType<typeof setTimeout>>();
-
-function clearBadgeTimer(tabId: number): void {
-  const prior = badgeTimers.get(tabId);
-  if (prior !== undefined) { clearTimeout(prior); badgeTimers.delete(tabId); }
+const badgeTimers = new Map<number, ReturnType<typeof setTimeout>>(), badgeSeq = new Map<number, number>(), tabReceipts = new Map<number, CaptureReceipt>();
+const nextBadgeSeq = (tabId: number): number => { const seq = (badgeSeq.get(tabId) ?? 0) + 1; badgeSeq.set(tabId, seq); return seq; };
+const clearBadgeTimer = (tabId: number): void => { const prior = badgeTimers.get(tabId); if (prior !== undefined) { clearTimeout(prior); badgeTimers.delete(tabId); } };
+async function resetBadge(tabId: number): Promise<void> {
+  const seq = nextBadgeSeq(tabId); clearBadgeTimer(tabId);
+  await chrome.action?.setBadgeText?.({ tabId, text: '' }).catch(() => {});
+  if (badgeSeq.get(tabId) === seq) await chrome.action?.setTitle?.({ tabId, title: 'DSH Paper Reader' }).catch(() => {});
+}
+async function applyReceiptBadge(tabId: number, receipt: CaptureReceipt): Promise<void> {
+  const seq = nextBadgeSeq(tabId), failed = receipt.status === 'retryable_error';
+  tabReceipts.set(tabId, receipt); clearBadgeTimer(tabId);
+  await chrome.action?.setBadgeBackgroundColor?.({ tabId, color: failed ? '#9c2b2b' : receipt.status === 'duplicate' ? '#0066cc' : '#1f7a4c' }).catch(() => {});
+  if (badgeSeq.get(tabId) !== seq) return;
+  await chrome.action?.setBadgeText?.({ tabId, text: failed ? '!' : '✓' }).catch(() => {});
+  if (badgeSeq.get(tabId) !== seq) return;
+  await chrome.action?.setTitle?.({ tabId, title: (failed && receipt.error) || receiptStatusLabel(receipt, bgLabel) }).catch(() => {});
+  if (!failed && badgeSeq.get(tabId) === seq) badgeTimers.set(tabId, setTimeout(() => { badgeTimers.delete(tabId); if (badgeSeq.get(tabId) === seq) void resetBadge(tabId); }, 3000));
 }
 
-async function flashSavedBadge(tabId: number): Promise<void> {
-  clearBadgeTimer(tabId);
-  await chrome.action?.setBadgeBackgroundColor?.({ tabId, color: '#1f7a4c' }).catch(() => {});
-  await chrome.action?.setBadgeText?.({ tabId, text: '✓' }).catch(() => {});
-  await chrome.action?.setTitle?.({ tabId, title: bgLabel('Saved to Paper Reader library', '已保存到文库') }).catch(() => {});
-  badgeTimers.set(tabId, setTimeout(() => {
-    badgeTimers.delete(tabId);
-    void chrome.action?.setBadgeText?.({ tabId, text: '' }).catch(() => {});
-    void chrome.action?.setTitle?.({ tabId, title: 'DSH Paper Reader' }).catch(() => {});
-  }, 3000));
-}
-
-function bgLabel(english: string, chinese: string): string {
-  const locale = (typeof navigator !== 'undefined' && navigator.language) || chrome.i18n?.getUILanguage?.() || '';
-  return /^zh(?:-|$)/i.test(locale) ? chinese : english;
-}
+const bgChinese = (): boolean => /^zh(?:-|$)/i.test((typeof navigator !== 'undefined' && navigator.language) || chrome.i18n?.getUILanguage?.() || '');
+const bgLabel = (english: string, chinese: string): string => bgChinese() ? chinese : english;
 
 // Chrome serializes this function when it runs in the chosen DSH tab's isolated world.
 // Keep the request destination and request shape inside the function.
@@ -55,8 +52,7 @@ async function postToReader(origin: string, op: string, payload: unknown, fromTa
 
 async function serviceAction(op: ExtensionAction, payload: unknown): Promise<unknown> {
   if (!extensionActions.includes(op)) throw new Error(bgLabel('This operation is unavailable in the extension.', '扩展中不支持此操作。'));
-  const origin = await getOrigin();
-  const chinese = /^zh(?:-|$)/i.test((typeof navigator !== 'undefined' && navigator.language) || chrome.i18n?.getUILanguage?.() || '');
+  const origin = await getOrigin(), chinese = bgChinese();
   const url = new URL(origin);
   const tabs = await chrome.tabs.query({ url: url.protocol + '//' + url.hostname + '/*' });
   const localTab = tabs.find(tab => tab.id !== undefined && tab.url && new URL(tab.url).origin === origin && !tab.discarded);
@@ -64,35 +60,44 @@ async function serviceAction(op: ExtensionAction, payload: unknown): Promise<unk
   if (localTab?.id !== undefined) {
     const result = await chrome.scripting.executeScript({
       target: { tabId: localTab.id }, world: 'ISOLATED', func: postToReader, args: [origin, op, payload, true, chinese]
-    });
-    reply = result[0]?.result || null;
+    }).catch(() => null);
+    reply = result?.[0]?.result || null;
   } else reply = await postToReader(origin, op, payload, false, chinese);
   if (!reply) throw new Error(bgLabel('The local DSH tab was closed. Reopen it and try again.', '本机 DSH 标签页已关闭，请重新打开后重试。'));
   if (!reply.ok) throw new Error(reply.error);
   return reply.data;
 }
 
-async function commandTab(tabId: number, command: TabCommand, frameId = 0, tabUrl?: string): Promise<unknown> {
+async function commandTab(tabId: number, command: TabCommand, frameId = 0, tabUrl?: string): Promise<TabReply> {
   const message = { channel: 'paper-reader-page', command };
   if (command === 'status') {
+    const receipt = tabReceipts.get(tabId);
     try {
-      const reply: Envelope<unknown> = await chrome.tabs.sendMessage(tabId, message, { frameId });
-      if (reply?.ok) return reply.data;
+      const reply: Envelope<TabReply> = await chrome.tabs.sendMessage(tabId, message, { frameId });
+      if (reply?.ok) return { ...reply.data, ...(receipt ? { receipt } : {}) };
     } catch {}
-    return { enabled: false };
+    return { enabled: false, ...(receipt ? { receipt } : {}) };
   }
   if (command === 'capture' || command === 'save') {
-    const url = tabUrl ?? (await chrome.tabs.get?.(tabId).catch(() => undefined))?.url;
+    const tabInfo = await chrome.tabs.get?.(tabId).catch(() => undefined), url = tabUrl ?? tabInfo?.url;
     if (isDirectPaperUrl(url)) {
-      const opened = await serviceAction('web.open', { url }) as OpenDocument;
-      if (!opened?.doc?.id) throw new Error(bgLabel('Could not import this document.', '无法导入该文档。'));
       if (command === 'capture') {
+        const opened = await serviceAction('web.open', { url }) as OpenDocument;
+        if (!opened?.doc?.id) throw new Error(bgLabel('Could not import this document.', '无法导入该文档。'));
         await chrome.tabs.create({ url: readerAddress(await getOrigin(), opened.doc.id, opened.anchor || '', opened.page ?? null) });
-        clearBadgeTimer(tabId);
-        await chrome.action?.setBadgeText?.({ tabId, text: '' }).catch(() => {});
-        await chrome.action?.setTitle?.({ tabId, title: 'DSH Paper Reader' }).catch(() => {});
-      } else await flashSavedBadge(tabId);
-      return { enabled: false, saved: true };
+        await resetBadge(tabId); return { enabled: false };
+      }
+      const fallbackTitle = (tabInfo?.title || '').trim() || new URL(url!).pathname.split('/').filter(Boolean).pop() || url!;
+      let receipt: CaptureReceipt;
+      try {
+        const opened = await serviceAction('web.open', { url, dedupe: true }) as OpenDocument;
+        if (!opened?.doc?.id) throw new Error(bgLabel('Could not import this document.', '无法导入该文档。'));
+        receipt = buildCaptureReceipt(opened, await getOrigin(), fallbackTitle);
+      } catch (error) { receipt = buildErrorReceipt(error, fallbackTitle, /\.pdf(?:$|[?#])/i.test(url!) ? 'pdf' : 'html'); }
+      await applyReceiptBadge(tabId, receipt);
+      await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content.js'] })
+        .then(() => chrome.tabs.sendMessage(tabId, { channel: 'paper-reader-page', command: 'receipt', receipt }, { frameId })).catch(() => {});
+      return { enabled: false, receipt };
     }
   }
   try {
@@ -100,14 +105,10 @@ async function commandTab(tabId: number, command: TabCommand, frameId = 0, tabUr
   } catch {
     throw new Error(bgLabel('Open the extension on a regular webpage. Browser settings, extension stores, and restricted frames cannot be read.', '请在普通网页上打开扩展。浏览器设置页、扩展商店和受限页面无法读取。'));
   }
-  const reply: Envelope<unknown> = await chrome.tabs.sendMessage(tabId, message, { frameId });
+  const reply: Envelope<TabReply> = await chrome.tabs.sendMessage(tabId, message, { frameId });
   if (!reply?.ok) throw new Error(reply?.error || bgLabel('The webpage did not respond. Refresh it and try again.', '当前网页没有响应，请刷新后重试。'));
-  if (command === 'save') await flashSavedBadge(tabId);
-  else {
-    clearBadgeTimer(tabId);
-    await chrome.action.setBadgeText({ tabId, text: '' });
-    await chrome.action.setTitle({ tabId, title: 'DSH Paper Reader' });
-  }
+  if (command === 'save' && reply.data.receipt) await applyReceiptBadge(tabId, reply.data.receipt);
+  else await resetBadge(tabId);
   return reply.data;
 }
 
@@ -118,6 +119,7 @@ async function handle(request: WorkerRequest, sender: chrome.runtime.MessageSend
       if (!sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) throw new Error(bgLabel('Use the extension menu to act on the current tab.', '请通过扩展菜单操作当前标签页。'));
       return commandTab(request.tabId, request.command, 0, request.tabUrl);
     case 'action': return serviceAction(request.op, request.payload);
+    case 'receipt': if (sender.tab?.id !== undefined) await applyReceiptBadge(sender.tab.id, request.receipt); return {};
     case 'reader':
       if (!request.doc || (request.anchor && !/^p-[1-9]\d*$/.test(request.anchor)) ||
           (request.page != null && (!Number.isSafeInteger(request.page) || request.page < 1))) throw new Error(bgLabel('The excerpt is missing its article location.', '摘录缺少原文位置。'));
@@ -127,6 +129,9 @@ async function handle(request: WorkerRequest, sender: chrome.runtime.MessageSend
   }
 }
 
+chrome.tabs.onRemoved?.addListener(tabId => { badgeSeq.delete(tabId); clearBadgeTimer(tabId); tabReceipts.delete(tabId); });
+chrome.tabs.onUpdated?.addListener((tabId, changeInfo) => { if (changeInfo.url) { nextBadgeSeq(tabId); clearBadgeTimer(tabId); tabReceipts.delete(tabId); } });
+
 chrome.runtime.onMessage.addListener((request: WorkerRequest, sender, respond: (value: Envelope<unknown>) => void) => {
   void handle(request, sender).then(data => respond({ ok: true, data }), err => respond({ ok: false, error: errorText(err) }));
   return true;
@@ -134,17 +139,17 @@ chrome.runtime.onMessage.addListener((request: WorkerRequest, sender, respond: (
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
-    const documentUrlPatterns = ['http://*/*', 'https://*/*'];
-    const chinese = /^zh(?:-|$)/i.test(chrome.i18n.getUILanguage());
+    const documentUrlPatterns = ['http://*/*', 'https://*/*'], chinese = bgChinese();
     chrome.contextMenus.create({ id: 'translate-selection', title: chinese ? '用 DSH 翻译选区' : 'Translate selection with DSH', contexts: ['selection'], documentUrlPatterns });
     chrome.contextMenus.create({ id: 'read-this-page', title: chinese ? '在阅读器中打开' : 'Open in Paper Reader', contexts: ['page', 'selection'], documentUrlPatterns });
+    chrome.contextMenus.create({ id: 'save-this-page', title: chinese ? '静默保存到文库' : 'Save silently to library', contexts: ['page', 'selection'], documentUrlPatterns });
   });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab?.id === undefined) return;
   const tabId = tab.id;
-  const command = info.menuItemId === 'translate-selection' ? 'translate' : 'capture';
+  const command = info.menuItemId === 'translate-selection' ? 'translate' : info.menuItemId === 'save-this-page' ? 'save' : 'capture';
   void commandTab(tabId, command, info.frameId ?? 0, tab.url ?? info.pageUrl).catch(async error => {
     clearBadgeTimer(tabId);
     await chrome.action.setBadgeText({ tabId, text: '!' });

@@ -1,7 +1,8 @@
+import type { CaptureReceipt } from '../shared/types.js';
 import { showCard, WebSource, type WebCardDraft } from './card.js';
+import { showReceipt, type ReceiptHandle } from './receipt.js';
 import { currentPick, type PickedText } from './web-page.js';
-import { errorText, extLabel as t } from './protocol.js';
-import type { Envelope, TabCommand } from './protocol.js';
+import { action, askWorker, buildCaptureReceipt, buildErrorReceipt, errorText, extLabel as t, getOrigin, isDirectPaperUrl, type Envelope, type TabCommand, type TabReply } from './protocol.js';
 
 interface PageWorld extends Window { dshPaperReaderReady?: boolean }
 const world = window as PageWorld;
@@ -11,6 +12,8 @@ if (!world.dshPaperReaderReady) {
   world.dshPaperReaderReady = true;
   let enabled = false;
   let card: ReturnType<typeof showCard> | undefined;
+  let receiptToast: ReceiptHandle | undefined;
+  let receiptSeq = 0;
   let scheduled = 0;
   const drafts = new WeakMap<Node, {pick: PickedText; draft: WebCardDraft}[]>();
 
@@ -56,14 +59,35 @@ if (!world.dshPaperReaderReady) {
   }, true);
   document.addEventListener('keydown', event => {
     if (!event.isTrusted || event.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Escape') dismiss();
+    if (event.key === 'Escape') { dismiss(); receiptToast?.dispose(); }
   }, true);
   document.addEventListener('keyup', event => {
     if (!event.isTrusted || event.isComposing || event.keyCode === 229) return;
     if (enabled && (!card || !event.composedPath().includes(card.host)) && (event.shiftKey || event.key === 'Shift')) schedule();
   }, true);
 
-  async function handle(command: TabCommand): Promise<{ enabled: boolean }> {
+  function displayReceipt(next: CaptureReceipt): void {
+    if (receiptToast?.host.isConnected) { receiptToast.update(next); return; }
+    receiptToast = showReceipt(next, {
+      onOpen: async item => { if (item.docId) await askWorker({ type: 'reader', doc: item.docId, anchor: item.anchor ?? '', page: item.page ?? null }); },
+      onRetry: async () => { await savePage(true); }, onClose: () => { receiptToast = undefined; }
+    });
+  }
+  async function savePage(notifyWorker: boolean): Promise<CaptureReceipt> {
+    const seq = ++receiptSeq, title = document.title.trim() || location.hostname;
+    let receipt: CaptureReceipt;
+    try {
+      const opened = isDirectPaperUrl(location.href) ? await action('web.open', { url: location.href, dedupe: true }) : await new WebSource(currentPick()).saveSilent();
+      if (!opened?.doc?.id) throw new Error(t('Could not import this document.', '无法导入该文档。'));
+      receipt = buildCaptureReceipt(opened, await getOrigin(), title);
+    } catch (error) { receipt = buildErrorReceipt(error, title, /\.pdf(?:$|[?#])/i.test(location.href) ? 'pdf' : 'html'); }
+    if (seq !== receiptSeq) return receipt;
+    displayReceipt(receipt);
+    if (notifyWorker) await askWorker({ type: 'receipt', receipt }).catch(() => {});
+    return receipt;
+  }
+
+  async function handle(command: TabCommand, incomingReceipt?: CaptureReceipt): Promise<TabReply> {
     if (command === 'enable') { enabled = true; select(); }
     if (command === 'disable') { enabled = false; cancelAnimationFrame(scheduled); dismiss(); }
     if (command === 'translate') {
@@ -71,21 +95,22 @@ if (!world.dshPaperReaderReady) {
       if (!open) throw new Error(t('Select a word or sentence on the page to translate.', '请先在网页中选中要翻译的词句。'));
       await open.translate();
     }
-    if (command === 'capture' || command === 'save') {
+    if (command === 'save') return { enabled, receipt: await savePage(false) };
+    if (command === 'receipt' && incomingReceipt) { ++receiptSeq; displayReceipt(incomingReceipt); return { enabled, receipt: incomingReceipt }; }
+    if (command === 'capture') {
       const pick = currentPick();
       const previous = card?.source.pick;
       const same = previous && pick && previous.range.startContainer === pick.range.startContainer &&
         previous.range.startOffset === pick.range.startOffset && previous.text === pick.text;
       const source = same && card ? card.source : new WebSource(pick);
-      if (command === 'save') await source.collect();
-      else await source.open();
+      await source.open();
     }
     return { enabled };
   }
 
-  chrome.runtime.onMessage.addListener((message: { channel?: string; command: TabCommand }, sender, respond: (result: Envelope<unknown>) => void) => {
+  chrome.runtime.onMessage.addListener((message: { channel?: string; command: TabCommand; receipt?: CaptureReceipt }, sender, respond: (result: Envelope<unknown>) => void) => {
     if (message.channel !== 'paper-reader-page' || sender.id !== chrome.runtime.id) return;
-    void handle(message.command).then(data => respond({ ok: true, data }), error => respond({ ok: false, error: errorText(error) }));
+    void handle(message.command, message.receipt).then(data => respond({ ok: true, data }), error => respond({ ok: false, error: errorText(error) }));
     return true;
   });
 }

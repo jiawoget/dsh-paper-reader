@@ -1,7 +1,12 @@
 import { strict as assert } from 'node:assert';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { isDirectPaperUrl, localOrigin, readerAddress } from '../src/extension/protocol.js';
+import { artifactKindLabel, buildCaptureReceipt, buildErrorReceipt, isDirectPaperUrl, localOrigin, readerAddress, receiptActionLabel, receiptStatusLabel } from '../src/extension/protocol.js';
+import { canonicalCaptureUrl, captureWebImport, captureWebOpen, findExistingCaptureDoc } from '../src/server/capture-receipt.js';
+import { Library, sample } from '../src/server/library.js';
+import { readArxivFormat } from '../src/server/service-types.js';
 
 test('users can choose their local DSH port without redirecting selections to a remote host', () => {
   assert.equal(localOrigin(), 'http://127.0.0.1:29812');
@@ -34,4 +39,36 @@ test('isDirectPaperUrl detects direct PDF and arXiv paper URLs while rejecting n
   for (const bad of ['file:///tmp/a.pdf', 'https://user:pass@arxiv.org/abs/2309.06180', 'https://evil-arxiv.org/abs/2309.06180', 'https://arxiv.org/list/cs.AI/recent', 'https://example.org/view?file=a.pdf', '', null, 42]) {
     assert.equal(isDirectPaperUrl(bad), false, String(bad));
   }
+});
+
+test('capture receipt detects canonical URL, DOI, and arXiv duplicates and reports artifact kind and offline errors', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-capture-receipt-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const documents = new Library(root);
+  const deps = {
+    documents, indexDoc: async () => 0, scheduleDiscover: () => {}, readArxivFormat,
+    readResource: async (raw: unknown) => {
+      const url = new URL(String(raw)), pdf = url.pathname.endsWith('.pdf');
+      return { url, type: pdf ? 'application/pdf' : 'text/html', bytes: Buffer.from(pdf ? '%PDF-1.7\ncapture-receipt' : '<meta name="citation_title" content="ArXiv Paper"><article><p>Body.</p></article>') };
+    }
+  };
+  assert.equal(canonicalCaptureUrl('https://Example.org/post/?utm_source=x&fbclid=a&gclid=b&id=2#top'), 'https://example.org/post?id=2');
+  const first = await captureWebImport(deps, { title: 'Notes', url: 'https://example.org/post/', doi: '10.1000/abc', paragraphs: ['Hello.'], dedupe: true });
+  const dupUrl = await captureWebImport(deps, { title: 'Notes v2', url: 'https://example.org/post?utm_medium=share#p1', paragraphs: ['Changed.'], dedupe: true });
+  assert.deepEqual([first.duplicate, first.artifactKind, dupUrl.duplicate, dupUrl.doc.id, dupUrl.artifactKind], [false, 'html', true, first.doc.id, 'html']);
+  assert.equal(findExistingCaptureDoc([{ ...first.doc, url: 'https://example.org/post?id=1', doi: undefined }], { url: 'https://example.org/post?id=2' }), undefined);
+  const abs = await documents.createAbstract({ title: 'Abstract Paper', doi: '10.1000/abs-only', abstract: 'Summary.' });
+  const dupDoi = await captureWebImport(deps, { title: 'Landing', url: 'https://publisher.test/x', doi: 'https://doi.org/10.1000/ABS-ONLY', paragraphs: ['Teaser.'], dedupe: true });
+  assert.deepEqual([dupDoi.duplicate, dupDoi.doc.id, dupDoi.artifactKind], [true, abs.id, 'abstract']);
+  const pdfFirst = await captureWebOpen(deps, { url: 'https://arxiv.org/pdf/2501.00001.pdf', dedupe: true });
+  const pdfDup = await captureWebOpen(deps, { url: 'https://arxiv.org/abs/2501.00001', dedupe: true });
+  assert.deepEqual([pdfFirst.duplicate, pdfFirst.artifactKind, pdfDup.duplicate, pdfDup.doc.id, pdfDup.artifactKind], [false, 'pdf', true, pdfFirst.doc.id, 'pdf']);
+  assert.equal(findExistingCaptureDoc([sample], { url: sample.url, doi: sample.doi }), undefined);
+  const en = (e: string) => e, zh = (_: string, z: string) => z;
+  const saved = buildCaptureReceipt(pdfFirst, 'http://127.0.0.1:29812', 'Fallback');
+  const dup = buildCaptureReceipt(dupDoi, 'http://127.0.0.1:29812', 'Fallback');
+  const offline = buildErrorReceipt(new Error('Could not reach your local DSH.'), 'Notes', 'html');
+  assert.deepEqual([saved.status, saved.artifactKind, receiptStatusLabel(saved, en), receiptActionLabel(saved, en)], ['saved', 'pdf', 'Saved', 'Open']);
+  assert.deepEqual([dup.status, artifactKindLabel(dup.artifactKind, en), artifactKindLabel(dup.artifactKind, zh), receiptStatusLabel(dup, zh)], ['duplicate', 'Abstract', '摘要', '文库中已有']);
+  assert.deepEqual([offline.status, receiptStatusLabel(offline, en), receiptStatusLabel(offline, zh), receiptActionLabel(offline, zh)], ['retryable_error', 'Save failed — host offline', '保存失败 — 本机服务未连接', '重试']);
 });

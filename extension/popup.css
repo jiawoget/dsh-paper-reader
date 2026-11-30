@@ -70,6 +70,16 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .secondary:hover, .address button:hover { background: var(--surface-hover); }
 #message { margin: 10px 0 13px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #message.error { color: var(--error); }
+.receipt:not([hidden]) { display: grid; gap: 8px; margin-top: 12px; padding: 0 0 12px; }
+#message:not([hidden]) + .receipt:not([hidden]) { margin-top: 0; padding-top: 12px; border-top: 1px solid var(--border); }
+.receipt-head { display: flex; align-items: center; gap: 8px; }
+#receipt-status { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
+.receipt[data-status="retryable_error"] #receipt-status, #receipt-error { color: var(--error); }
+#receipt-kind { padding: 2px 8px; border-radius: 8px; background: var(--surface-sunken); color: var(--muted); font-size: 11px; font-weight: 500; }
+#receipt-title, #receipt-error { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.receipt-actions { display: flex; justify-content: flex-end; }
+#receipt-action { min-height: 28px; min-width: 64px; padding: 4px 12px; border: 0; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+.receipt[data-status="retryable_error"] #receipt-action { background: var(--primary); color: var(--primary-ink); }
 details { padding: 10px 17px 13px; border-top: 1px solid var(--border); background: var(--surface-sunken); }
 summary { cursor: pointer; color: var(--summary); }
 label { display: block; margin: 9px 0 4px; font-size: 12px; }

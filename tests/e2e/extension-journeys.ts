@@ -32,7 +32,7 @@ const fixture = createServer(async (req, res) => {
   const second = paragraph.replace('blocks', '<strong id="pick">blocks</strong>');
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(req.url === '/empty' ? '<body><canvas></canvas></body>' :
-    req.url === '/silent' ? '<title>Silent Saved Article</title><main><h1>Silent Saved Article</h1><p>Saved without switching browser tabs.</p></main>' :
+    req.url === '/silent' ? '<title>Silent Saved Article</title><style>body{min-height:2400px;padding:40px}</style><main><h1>Silent Saved Article</h1><p>Saved without switching browser tabs.</p></main>' :
     '<title>Reader capture test</title><main><h1><span id="other-pick">Test</span> article</h1><p>' + paragraph + '</p><p>' + second + '</p>' +
     (revised ? '<p>New paragraph in the second edition.</p>' : '') + '</main>');
 });
@@ -157,16 +157,33 @@ try {
       await until(() => popup.evaluate(() => /regular webpage/.test(document.querySelector('#message')!.textContent!), null), 'Restricted pages should explain the failure.');
       await popup.detach();
       const silentTab = await ctx.newPage(); await silentTab.goto(article + '/silent');
-      const tabsBeforeSilent = ctx.pages().length;
+      await silentTab.evaluate(() => window.scrollTo(0, 320));
+      const scrollBefore = await silentTab.evaluate(() => window.scrollY), tabsBeforeSilent = ctx.pages().length, receiptHost = '[data-dsh-capture-receipt]';
+      const assertUnmoved = async () => assert.deepEqual([ctx.pages().length, await silentTab.evaluate(() => window.scrollY)], [tabsBeforeSilent, scrollBefore]);
+      await configure('http://127.0.0.1:' + offline.port);
       popup = await menu(silentTab); await popup.click('#save');
-      await until(() => popup.evaluate(() => /Saved to library/.test(document.querySelector('#message')!.textContent!), null), 'Silent save should report success.');
-      assert.equal(ctx.pages().length, tabsBeforeSilent);
-      await popup.detach();
+      await until(() => popup.evaluate(() => document.querySelector('#receipt')?.getAttribute('data-status') === 'retryable_error' && /host offline/i.test(document.querySelector('#receipt-status')!.textContent!) && document.querySelector<HTMLElement>('#message')!.hidden === true, null), 'Offline silent save must surface retryable_error without duplicate #message.');
+      await assertUnmoved(); await popup.detach();
+      await until(async () => /host offline/i.test((await cardElement(silentTab, '.status', receiptHost))?.text ?? ''), 'In-page receipt must report host offline.');
+      assert.deepEqual([(await cardElement(silentTab, '.kind', receiptHost))?.text, (await cardElement(silentTab, '[data-do="primary"]', receiptHost))?.text], ['HTML', 'Retry']);
+      await configure(host.origin); await silentTab.bringToFront(); await clickCard(silentTab, '[data-do="primary"]', receiptHost);
+      await until(async () => (await cardElement(silentTab, '.status', receiptHost))?.text === 'Saved', 'Retrying after reconnect must update in-page receipt to Saved.');
+      assert.deepEqual([(await cardElement(silentTab, '.title', receiptHost))?.text, (await cardElement(silentTab, '[data-do="primary"]', receiptHost))?.text], ['Silent Saved Article', 'Open']);
+      await assertUnmoved();
+      popup = await menu(silentTab); await popup.click('#save');
+      await until(() => popup.evaluate(() => document.querySelector('#receipt')?.getAttribute('data-status') === 'duplicate' && /Already in library/.test(document.querySelector('#receipt-status')!.textContent!) && document.querySelector<HTMLElement>('#message')!.hidden === true, null), 'Duplicate silent save must report Already in library without duplicate #message.');
+      await assertUnmoved(); await popup.detach();
+      await until(async () => (await cardElement(silentTab, '.status', receiptHost))?.text === 'Already in library', 'In-page receipt must update to Already in library on duplicate.');
+      const openedFromToast = ctx.waitForEvent('page'); await clickCard(silentTab, '[data-do="primary"]', receiptHost);
+      await (await openedFromToast).locator('#original .web-reading-row').first().waitFor();
       const arxivPdfTab = await ctx.newPage(); await arxivPdfTab.goto('http://arxiv.org:' + address.port + '/pdf/2309.06180.pdf');
       popup = await menu(arxivPdfTab);
       const pdfOpened = ctx.waitForEvent('page'); await popup.click('#read'); await popup.detach();
-      const pdfReaderTab = await pdfOpened;
-      await pdfReaderTab.locator('#docTitle').waitFor({ state: 'visible' });
+      await (await pdfOpened).locator('#docTitle').waitFor({ state: 'visible' });
+      const tabsBeforePdfDup = ctx.pages().length;
+      popup = await menu(arxivPdfTab); await popup.click('#save');
+      await until(() => popup.evaluate(() => document.querySelector('#receipt')?.getAttribute('data-status') === 'duplicate' && document.querySelector('#receipt-kind')?.textContent === 'PDF', null), 'Re-saving an existing arXiv PDF must report duplicate with PDF artifact kind.');
+      assert.equal(ctx.pages().length, tabsBeforePdfDup); await popup.detach();
       const libRes = await ctx.request.post(host.origin + '/api/paper-reader/action', { data: { op: 'library.list', payload: {} } });
       const libDocs = (await libRes.json()).docs as { title: string; kind: string; paperTitle?: string }[];
       assert.ok(libDocs.some(d => d.title === 'Silent Saved Article'));

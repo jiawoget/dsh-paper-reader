@@ -98,7 +98,15 @@ export interface SaveGraphPaperResult {
   doc: DocumentInfo; upgraded?: boolean; mode: 'abstract' | 'oa-pdf' | 'oa-html';
   arxivFallback?: 'html-to-pdf'; fallback?: 'abstract_only'; attachPdfSuggested?: boolean;
 }
-export interface OpenDocument { doc: DocumentInfo; page?: number; anchor?: string; arxivFallback?: 'html-to-pdf'; intake?: IntakeMetadata }
+export type CaptureArtifactKind = 'html' | 'pdf' | 'abstract';
+export interface CaptureReceipt {
+  status: 'saved' | 'duplicate' | 'retryable_error'; title: string; artifactKind: CaptureArtifactKind;
+  docId?: string; openUrl?: string; page?: number; anchor?: string; error?: string;
+}
+export function captureArtifactKind(doc: Pick<DocumentInfo, 'kind' | 'url'>): CaptureArtifactKind {
+  return doc.kind === 'pdf' ? 'pdf' : (doc.kind === 'abstract' || /^https?:\/\/(?:[^/]+\.)?arxiv\.org\/abs\//i.test(doc.url ?? '')) ? 'abstract' : 'html';
+}
+export interface OpenDocument { doc: DocumentInfo; page?: number; anchor?: string; arxivFallback?: 'html-to-pdf'; intake?: IntakeMetadata; duplicate?: boolean; artifactKind?: CaptureArtifactKind }
 
 export interface SelectionHit {
   id: string;
@@ -271,8 +279,8 @@ export interface Operations {
   'doc.resources.remove': [{ id: string }, { removed: boolean }];
   'doc.resources.update': [{ id: string; status: 'linked' | 'dismissed' }, { resource: DocResource }];
   'doc.resources.discover': [{ docId: string }, DocResourcesDiscoverResult];
-  'web.import': [WebArticle & { anchor?: string }, OpenDocument];
-  'web.open': [{ url: string; arxivFormat?: ArxivFormat }, OpenDocument];
+  'web.import': [WebArticle & { anchor?: string; dedupe?: boolean }, OpenDocument];
+  'web.open': [{ url: string; arxivFormat?: ArxivFormat; dedupe?: boolean }, OpenDocument];
   'book.section': [{ docId: string; page: number }, { doc: DocumentInfo }];
   'book.pages': [{ docId: string }, { pages: DocPageRecord[] }];
   'article.capture.save': [{ docId: string; page: number; location: string; image: string; regionText: string; label: string }, { anchor: string }];

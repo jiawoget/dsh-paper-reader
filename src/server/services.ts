@@ -27,7 +27,7 @@ import { ReaderStore } from './reader-store.js';
 import { deleteTopic, getDocPages, hasDocPages, listTopics, replaceDocPages, saveTopic, searchDocPagesFts } from './research-store.js';
 import { hostAttachments } from './region-image.js';
 import { inputObject, isObject, mergeSettings, readArxivFormat, readQuestionModel, readTargetLanguage, ServiceError, single, stringValue, type Input, type ServiceResults } from './service-types.js';
-import { openWebArticle } from './web-article.js';
+import { captureWebImport, captureWebOpen } from './capture-receipt.js';
 import { ZoteroLibrary } from './zotero.js';
 import { Library } from './library.js';
 
@@ -261,14 +261,8 @@ export function createServices({ root, ctx, fetchImpl = globalThis.fetch, openOb
       return { resource };
     },
     'doc.resources.discover': async (input, options) => discoverDocResources(resourceDeps, await documents.get(input.docId), { includeRemote: true, signal: options?.signal }),
-    'web.import': async input => { const opened = await documents.importWebDocument(input); await indexDoc(opened.doc, true).catch(() => 0); scheduleDiscover(opened.doc); return opened; },
-    'web.open': async input => {
-      const arxivFormat = input.arxivFormat === undefined ? undefined : readArxivFormat(input.arxivFormat);
-      const opened = await openWebArticle(documents, input.url, readResource, { arxivFormat, defaultArxivFormat: database.settings().arxivFormat });
-      await indexDoc(opened.doc, true).catch(() => 0);
-      scheduleDiscover(opened.doc);
-      return opened;
-    },
+    'web.import': input => captureWebImport({ documents, readResource, indexDoc, scheduleDiscover, defaultArxivFormat: database.settings().arxivFormat, readArxivFormat }, input),
+    'web.open': input => captureWebOpen({ documents, readResource, indexDoc, scheduleDiscover, defaultArxivFormat: database.settings().arxivFormat, readArxivFormat }, input),
     'book.section': async input => ({ doc: await documents.bookSection(input.docId, input.page) }),
     'book.pages': async input => {
       const doc = await documents.get(input.docId);

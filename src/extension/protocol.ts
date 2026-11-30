@@ -1,4 +1,4 @@
-import type { Operations } from '../shared/types.js';
+import { captureArtifactKind, type CaptureArtifactKind, type CaptureReceipt, type OpenDocument, type Operations } from '../shared/types.js';
 
 const allowedHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const defaultOrigin = 'http://127.0.0.1:29812';
@@ -37,7 +37,8 @@ export function readerAddress(origin: string, doc: string, anchor: string, page:
 
 export const extensionActions = ['ai', 'ai.models', 'ai.selectModel', 'history.add', 'web.import', 'web.open', 'vocab.save', 'note.save'] as const;
 export type ExtensionAction = typeof extensionActions[number];
-export type TabCommand = 'status' | 'enable' | 'disable' | 'translate' | 'capture' | 'save';
+export type TabCommand = 'status' | 'enable' | 'disable' | 'translate' | 'capture' | 'save' | 'receipt';
+export interface TabReply { enabled: boolean; receipt?: CaptureReceipt }
 const directArxivPath = /^\/(?:abs|pdf)\/(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?(?:\.pdf)?\/?$/i;
 export function isDirectPaperUrl(raw: unknown): boolean {
   if (typeof raw !== 'string') return false;
@@ -48,7 +49,8 @@ export function isDirectPaperUrl(raw: unknown): boolean {
 }
 type ActionRequest = { [K in ExtensionAction]: { type: 'action'; op: K; payload: Operations[K][0] } }[ExtensionAction];
 export type WorkerRequest = ActionRequest | { type: 'tab'; tabId: number; command: TabCommand; tabUrl?: string }
-  | { type: 'reader'; doc: string; anchor: string; page?: number | null };
+  | { type: 'reader'; doc: string; anchor: string; page?: number | null }
+  | { type: 'receipt'; receipt: CaptureReceipt };
 export type Envelope<T> = { ok: true; data: T } | { ok: false; error: string };
 
 export async function askWorker<T>(message: WorkerRequest): Promise<T> {
@@ -65,3 +67,18 @@ export function action<K extends ExtensionAction>(op: K, payload: Operations[K][
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+const KIND_TEXT: Record<CaptureArtifactKind, [string, string]> = { html: ['HTML', 'HTML'], pdf: ['PDF', 'PDF'], abstract: ['Abstract', '摘要'] };
+const ACTION_TEXT: Record<'open' | 'retry' | 'saving' | 'opening', [string, string]> = { open: ['Open', '打开'], retry: ['Retry', '重试'], saving: ['Saving…', '正在保存…'], opening: ['Opening…', '正在打开…'] };
+const OFFLINE_RE = /Could not reach|无法连接|offline|ECONNREFUSED|Failed to fetch|network/i;
+export function buildCaptureReceipt(opened: OpenDocument, origin: string, fallbackTitle: string): CaptureReceipt {
+  const doc = opened.doc, page = opened.page ?? doc.defaultPage ?? 1, anchor = opened.anchor ?? '';
+  return { status: opened.duplicate ? 'duplicate' : 'saved', title: doc.paperTitle || doc.title || fallbackTitle, artifactKind: opened.artifactKind ?? captureArtifactKind(doc), docId: doc.id, page, anchor, openUrl: readerAddress(origin, doc.id, anchor, page) };
+}
+export const buildErrorReceipt = (error: unknown, title: string, artifactKind: CaptureArtifactKind = 'html'): CaptureReceipt => ({ status: 'retryable_error', title, artifactKind, error: errorText(error) });
+export const artifactKindLabel = (kind: CaptureArtifactKind, pick: (en: string, zh: string) => string = extLabel): string => pick(...KIND_TEXT[kind]);
+export const receiptActionLabel = (receipt: CaptureReceipt, pick: (en: string, zh: string) => string = extLabel, busy?: boolean | 'saving' | 'opening'): string =>
+  pick(...ACTION_TEXT[busy === 'saving' || busy === 'opening' ? busy : receipt.status === 'retryable_error' ? (busy ? 'saving' : 'retry') : (busy ? 'opening' : 'open')]);
+export const receiptStatusLabel = (receipt: CaptureReceipt, pick: (en: string, zh: string) => string = extLabel): string =>
+  receipt.status === 'saved' ? pick('Saved', '已保存') : receipt.status === 'duplicate' ? pick('Already in library', '文库中已有')
+    : OFFLINE_RE.test(receipt.error ?? '') ? pick('Save failed — host offline', '保存失败 — 本机服务未连接') : pick('Save failed', '保存失败');
