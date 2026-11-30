@@ -31,7 +31,7 @@ export function syncThemeColorMeta(theme: 'light' | 'dark', doc: ThemeMetaDoc = 
 }
 
 export const isTouchOrNarrowViewport = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+  typeof matchMedia === 'function' && matchMedia('(max-width: 700px), (pointer: coarse)').matches;
 
 export function initSkipLink(text: string): void {
   const link = document.getElementById('skipLink');

@@ -5,6 +5,7 @@ import {
   type ReviewColumnType,
   type ReviewPresetId
 } from '../../shared/review-types.js';
+import { isTouchOrNarrowViewport } from '../shell-a11y.js';
 import { el, readerLabel as t } from '../ui.js';
 import { researchIcon } from './icons.js';
 import { researchText } from './labels.js';
@@ -56,7 +57,6 @@ export const closeIconBtn = (cls: string, label: string, onClick: () => void) =>
 
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
-const isCompactOrTouch = () => matchMedia('(max-width: 768px), (pointer: coarse)').matches;
 
 export class ReviewColumnPicker {
   readonly root = el('dialog', 'rt-col-picker');
@@ -289,6 +289,6 @@ export class ReviewColumnPicker {
     }
     this.syncBusy();
     if (!this.root.open) this.root.showModal();
-    (isCompactOrTouch() ? this.closeBtn : this.nameIn).focus({ preventScroll: true });
+    (isTouchOrNarrowViewport() ? this.closeBtn : this.nameIn).focus({ preventScroll: true });
   }
 }

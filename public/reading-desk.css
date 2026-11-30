@@ -906,8 +906,6 @@
   }
   #mobileBar .paper-chat[data-open="true"] .paper-chat-toggle { width: 100%; min-height: 44px; padding: 4px 14px; justify-content: flex-start; }
   #returnDiscussion, body > #toast { bottom: calc(58px + env(safe-area-inset-bottom)); }
-}
-@media (max-width: 420px) {
   #mobileBar .reader-mode-switch :is(.mode-full, .mode-narrow) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #mobileBar .reader-mode-switch .mode-compact { display: inline; }
 }

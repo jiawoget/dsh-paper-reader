@@ -25,6 +25,7 @@ interface ScopeSection {
   groups: ScopeGroup[];
 }
 
+export const SCOPE_OVERLAY_BP = 1220;
 const AUTO_COLLAPSE_DOCS = 30,
   AUTO_COLLAPSE_GROUP = 25,
   GROUP_PAGE_SIZE = 30,
@@ -116,7 +117,7 @@ export class LibraryChatScope {
   private initialized = false;
   private autoCollapsed = false;
   private filter = '';
-  private open = innerWidth > 1080;
+  private open = innerWidth > SCOPE_OVERLAY_BP;
   private restoredScroll?: number;
   private groupRefs: { ids: string[]; input: HTMLInputElement; count: HTMLElement }[] = [];
   private docInputs = new Map<string, HTMLInputElement[]>();
@@ -194,7 +195,7 @@ export class LibraryChatScope {
     tools.append(this.search, smart, bulk);
     this.root.append(head, tools, this.body);
     this.root.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && this.open && innerWidth <= 1080) {
+      if (e.key === 'Escape' && this.open && innerWidth <= SCOPE_OVERLAY_BP) {
         e.stopPropagation();
         close();
       }

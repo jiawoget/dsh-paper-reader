@@ -14,7 +14,7 @@ import { bindChatComposer, copyAnswerButton, createSendStopPair, createStreamSlo
 import { api, apiStream, el, icon, message, readerLabel as t, sourceUrl, toast, undoLabel } from '../ui.js';
 import { infoTip } from './icons.js';
 import { researchText } from './labels.js';
-import { LibraryChatScope, type ScopeSavedState } from './library-chat-scope.js';
+import { LibraryChatScope, SCOPE_OVERLAY_BP, type ScopeSavedState } from './library-chat-scope.js';
 import { isAbortError, mkBtn } from './paper-intake.js';
 import type { ResearchShellContext, ResearchViewModule } from './state.js';
 
@@ -747,10 +747,10 @@ export function createLibraryChatView(): ResearchViewModule {
         'resize',
         () => {
           if (!mounted || !scope) return;
-          if (prevWidth > 1080 && innerWidth <= 1080 && scope.isOpen()) {
+          if (prevWidth > SCOPE_OVERLAY_BP && innerWidth <= SCOPE_OVERLAY_BP && scope.isOpen()) {
             scope.setOpen(false);
             syncHeader();
-          } else if (prevWidth <= 1080 && innerWidth > 1080 && !scope.isOpen()) {
+          } else if (prevWidth <= SCOPE_OVERLAY_BP && innerWidth > SCOPE_OVERLAY_BP && !scope.isOpen()) {
             scope.setOpen(true);
             syncHeader();
           }
@@ -808,7 +808,7 @@ export function createLibraryChatView(): ResearchViewModule {
         hidePopover();
         return true;
       }
-      if (scope?.isOpen() && innerWidth <= 1080) {
+      if (scope?.isOpen() && innerWidth <= SCOPE_OVERLAY_BP) {
         scope.setOpen(false);
         syncHeader();
         scopeToggleBtn?.focus({ preventScroll: true });
