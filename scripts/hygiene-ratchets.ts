@@ -54,7 +54,7 @@ export const SRC_RATCHET: Record<string, number> = {
   'src/reader/zotero-browser.ts': 523,
   'src/server/academic-graph.ts': 913,
   'src/server/citation-stance.ts': 1114,
-  'src/server/deep-search.ts': 813,
+  'src/server/deep-search.ts': 809,
   'src/server/doc-trash.ts': 424,
   'src/server/field-trends.ts': 819,
   'src/server/host-tools.ts': 495,
@@ -89,10 +89,9 @@ export const TEST_RATCHET: Record<string, number> = {
   'tests/e2e/collections-delete-hygiene.ts': 900,
   'tests/e2e/dark-theme-a11y.ts': 1293,
   'tests/e2e/discussion-continuity.ts': 710,
-  'tests/e2e/helpers/dom-probes.ts': 812,
+  'tests/e2e/helpers/dom-probes.ts': 810,
   'tests/e2e/integrations.ts': 736,
   'tests/e2e/notebook-scenarios.ts': 771,
-  'tests/e2e/passage-links.ts': 502,
   'tests/e2e/reader-selection.ts': 937,
   'tests/e2e/reading-a-question.ts': 603,
   'tests/e2e/reading-layout.ts': 707,
@@ -119,7 +118,7 @@ export const TEST_RATCHET: Record<string, number> = {
 };
 
 export const SCRIPT_RATCHET: Record<string, number> = {
-  'scripts/check-hygiene.ts': 415,
+  'scripts/check-hygiene.ts': 410,
   'scripts/verify-research-ground-truth.ts': 665
 };
 

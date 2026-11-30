@@ -321,7 +321,8 @@ const WHY_COMMENT_RE = /^\s*\/\/\s*(?:INVARIANT|SECURITY|COMPAT|WHY):\s+\S/;
 function checkAddedComments(root: string, ref: string, failures: string[]): void {
   const diff = execFileSync('git', ['diff', '-U0', ref, '--', 'src', 'tests', 'scripts'], {
     cwd: root,
-    encoding: 'utf8'
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024
   });
   let currentFile = '';
   const hits: string[] = [];
