@@ -23,6 +23,54 @@ dsh web
 
 The two `--allow-build` flags cover the only production dependencies with install scripts (`onnxruntime-node` and `protobufjs`). To uninstall later, open **Plugins → Installed plugins → dsh-paper-reader → Uninstall**.
 
+### Windows Installation, Proxy & Recovery
+
+Installing Paper Reader does not require the browser extension ZIP; load the [optional browser extension](#optional-browser-extension) separately only if you need lookup or capture on external websites.
+
+**GUI install (fresh DSH profile):**
+
+1. Open DSH Web, choose **Continue** on Preview Notice, and click **Close** on Get started.
+2. Open **Plugins → Add plugin**, enter `github:jiawoget/dsh-paper-reader`, keep the default source, and choose **Install**.
+3. When prompted for postinstall build scripts, verify `onnxruntime-node` and `protobufjs`, then choose **Allow these scripts and retry**.
+4. Choose **Enable now**, open **Paper Reader** in the sidebar, and verify the bundled sample opens immediately (page 6/16) with working **Bilingual** view and no LLM credentials required.
+
+**CLI install (PowerShell):**
+
+If PowerShell blocks `dsh` scripts, allow local signed scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (or `Set-ExecutionPolicy -Scope Process Bypass` for the current session only). Stop any running `dsh web` process and run without a local source `--patch`:
+
+```powershell
+dsh plugin --profile web add github:jiawoget/dsh-paper-reader --allow-build=onnxruntime-node --allow-build=protobufjs
+dsh web --host localhost --port 0 --no-open
+```
+
+To prepare offline English-to-Chinese translation weights before disconnecting from the internet, run:
+
+```powershell
+dsh plugin --profile web exec paper-reader-install-model
+```
+
+**Network, proxy, Git, and mainland China mirror recovery:**
+
+| Symptom | Cause | Recovery |
+|---|---|---|
+| `Cannot access GitHub`, `ENOTFOUND`, `ERR_PNPM_GIT_RESOLVE_FAILED`, `Could not resolve host: github.com` | GitHub DNS unreachable or proxy not inherited by Node/pnpm | Set process-scoped `HTTP_PROXY`, `HTTPS_PROXY`, `NODE_USE_ENV_PROXY=1`, and loopback `NO_PROXY`, then rerun `dsh`. |
+| `missing config key GIT_CONFIG_KEY_0` | Stray `GIT_CONFIG_*` variables injected into the shell | Clear `Env:GIT_CONFIG_*` in the current shell and retry. |
+| **Use mainland China mirror** clears the URL into an empty package-name field (`Install` disabled) | DSH host GUI behavior (tracked in DSH host core, outside this plugin repo) | Keep the default source with the proxy variables below, or install via the PowerShell CLI commands above. |
+
+```powershell
+$env:HTTP_PROXY = "http://<proxy-host>:<port>"
+$env:HTTPS_PROXY = "http://<proxy-host>:<port>"
+$env:NODE_USE_ENV_PROXY = "1"
+$env:NO_PROXY = "127.0.0.1,localhost"
+Remove-Item Env:GIT_CONFIG_* -ErrorAction SilentlyContinue
+```
+
+**Uninstall and clean-restart check:**
+
+1. Open **Plugins → Installed plugins → dsh-paper-reader → Uninstall**, confirm, and reload the Plugins page.
+2. Stop and restart `dsh web`, then confirm 0 Paper Reader sidebar entries and 0 installed `dsh-paper-reader` entries.
+3. Uninstalling removes the plugin package; local reading data lives separately under `%DSH_HOME%\paper-reader` (default `%USERPROFILE%\.dsh\paper-reader`, overridable via `PAPER_READER_HOME`).
+
 ## Library and reading modes
 
 ### Sources and local document management
