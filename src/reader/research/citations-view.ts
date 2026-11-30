@@ -23,7 +23,14 @@ import {
   type CitationsTarget
 } from './citations-workbench.js';
 import { researchText, researchViewName } from './labels.js';
-import { formatDegradedSources, isAbortError, mkBtn, renderPaperActions, saveGraphPaper } from './paper-intake.js';
+import {
+  createRequestGuard,
+  formatDegradedSources,
+  isAbortError,
+  mkBtn,
+  renderPaperActions,
+  saveGraphPaper
+} from './paper-intake.js';
 import { STANCE_ITEMS, stanceBadge, stanceText } from './reference-citations.js';
 import type { ResearchShellContext, ResearchViewModule } from './state.js';
 
@@ -98,9 +105,8 @@ const mkSelect = (
 export function createCitationsView(): ResearchViewModule {
   let mounted = false,
     restored = false,
-    reqSeq = 0,
-    ctrl: AbortController | null = null,
     shell: ResearchShellContext | undefined;
+  const req = createRequestGuard();
   let docs: DocumentInfo[] = [],
     report: CitationReport | null = null,
     otherCount: number | null = null,
@@ -142,16 +148,6 @@ export function createCitationsView(): ResearchViewModule {
     sortSelect: HTMLSelectElement | undefined;
   let matchCountEl: HTMLElement | undefined, statusEl: HTMLElement | undefined, listEl: HTMLElement | undefined;
 
-  const abortPending = () => {
-    ++reqSeq;
-    ctrl?.abort();
-    ctrl = null;
-  };
-  const beginRequest = () => {
-    abortPending();
-    ctrl = new AbortController();
-    return { seq: reqSeq, signal: ctrl.signal };
-  };
   const activeFacetCount = () =>
     stanceFilter.size +
     (filters.section ? 1 : 0) +
@@ -609,12 +605,12 @@ export function createCitationsView(): ResearchViewModule {
       if (statusEl) statusEl.textContent = researchText.citationsPromptSelect();
       return;
     }
-    const { seq, signal } = beginRequest();
+    const { seq, signal } = req.begin();
     if (refreshBtn) refreshBtn.disabled = true;
     if (statusEl) statusEl.textContent = t('Analyzing citations…', '正在分析引用立场…');
     try {
       const res = await api('citations.analyze', payload, false, signal);
-      if (!mounted || seq !== reqSeq) return;
+      if (!mounted || !req.isCurrent(seq)) return;
       report = res;
       targetTitleHint = '';
       const docId = target.docId || res.target.docId || '',
@@ -641,12 +637,12 @@ export function createCitationsView(): ResearchViewModule {
       workbench?.recordAnalyzed(res.target);
       renderAll();
     } catch (err) {
-      if (mounted && seq === reqSeq && !isAbortError(err)) {
+      if (mounted && req.isCurrent(seq) && !isAbortError(err)) {
         if (statusEl) statusEl.textContent = message(err);
         toast(message(err));
       }
     } finally {
-      if (mounted && seq === reqSeq && refreshBtn) refreshBtn.disabled = false;
+      if (mounted && req.isCurrent(seq) && refreshBtn) refreshBtn.disabled = false;
     }
   };
 
@@ -917,7 +913,7 @@ export function createCitationsView(): ResearchViewModule {
     },
     unmount() {
       mounted = false;
-      abortPending();
+      req.abort();
       workbench?.dispose();
       workbench = undefined;
       tallyBtns.clear();
@@ -937,7 +933,7 @@ export function createCitationsView(): ResearchViewModule {
       if (!raw || typeof raw !== 'object') return;
       const s = raw as SavedCitationsState;
       restored = true;
-      abortPending();
+      req.abort();
       report = s.report ?? null;
       otherCount = s.otherCount ?? null;
       direction = s.direction === 'references' ? 'references' : 'cited_by';

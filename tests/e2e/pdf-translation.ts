@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
-import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type FrameLocator, type Locator, type Page } from 'playwright-core';
 import { localTranslationAvailable } from '../../src/server/local-translation.js';
+import { startBlockTranslationFixture } from './helpers/fixtures.js';
 import { openReader, withHost } from './host.js';
 
 type Reader = Page | FrameLocator;
@@ -142,46 +141,13 @@ async function verifyFigureAndTextPixels(page: Page, reader: Reader): Promise<vo
   );
 }
 
-async function translationFixture() {
-  const model = 'paper-reader-zh-fixture';
-  const server = createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    const message = body.messages.find((entry: { role: string }) => entry.role === 'user');
-    const { blocks }: { blocks: { id: string; text: string }[] } = JSON.parse(message.content);
-    const translate = (text: string) => {
-      const count = /\b(\d+)\b/.exec(text)?.[1];
-      if (/library|table/i.test(text)) return `图书馆有 ${count ?? ''} 本书。蓝色盒子在桌子上。`;
-      if (/cat|chair|water/i.test(text)) return '猫正在椅子上睡觉。水在零度结冰。';
-      return '中文译文：' + text;
-    };
-    const translations = Object.fromEntries(blocks.map(block => [block.id, translate(block.text)]));
-    response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(
-      JSON.stringify({
-        choices: [
-          {
-            finish_reason: 'stop',
-            message: {
-              role: 'assistant',
-              content: JSON.stringify({ translations })
-            }
-          }
-        ]
-      })
-    );
+const translationFixture = () =>
+  startBlockTranslationFixture('paper-reader-zh-fixture', text => {
+    const count = /\b(\d+)\b/.exec(text)?.[1];
+    if (/library|table/i.test(text)) return `图书馆有 ${count ?? ''} 本书。蓝色盒子在桌子上。`;
+    if (/cat|chair|water/i.test(text)) return '猫正在椅子上睡觉。水在零度结冰。';
+    return '中文译文：' + text;
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  return {
-    model,
-    url: 'http://127.0.0.1:' + address.port + '/v1',
-    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
-  };
-}
 
 async function importedPdf(browserPage: Page, reader: Reader, scratch: string): Promise<void> {
   const useLocalModel = localTranslationAvailable();

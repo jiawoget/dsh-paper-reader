@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import type { APIRequestContext, BrowserContext, Download, FrameLocator, Locator, Page } from 'playwright-core';
+import type {
+  APIRequestContext,
+  Browser,
+  BrowserContext,
+  Download,
+  FrameLocator,
+  Locator,
+  Page
+} from 'playwright-core';
 import type { Operations } from '../../../src/shared/types.js';
 import type { HostFixture } from '../host.js';
 
@@ -286,4 +294,56 @@ export async function cardMoreAction(
   if (opts?.key) await btn.press(opts.key);
   else if (opts?.mobile) await btn.tap();
   else await btn.click();
+}
+
+export async function selectBlockTables(page: Page): Promise<void> {
+  const sel = '#original .pdf-native-text [data-block-id="block-tables"]';
+  await page
+    .locator(sel)
+    .filter({ hasText: /mapping between logical/i })
+    .first()
+    .evaluate((e, s) => {
+      const text = e.firstChild as Text;
+      const all = [...document.querySelectorAll(s)];
+      const last = all.slice(all.indexOf(e)).find(n => n.textContent?.includes('each request'))?.firstChild as Text;
+      if (!last || text.data.indexOf('the mapping') < 0) throw Error('Missing the block table mapping in the real PDF');
+      const [start, end] = [text.data.indexOf('the mapping'), last.data.indexOf('each request') + 12];
+      document.getSelection()!.setBaseAndExtent(text, start, last, end);
+      e.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    }, sel);
+}
+
+export async function samplePdfCanvas<T extends 'rgba' | 'png'>(
+  page: Page,
+  box: readonly [number, number, number, number],
+  format: T,
+  size?: readonly [number, number]
+): Promise<T extends 'rgba' ? number[] : string> {
+  return page.locator('#original canvas.pdf-raster').evaluate(
+    (node, o) => {
+      const src = node as HTMLCanvasElement,
+        b = src.getBoundingClientRect(),
+        [sx, sy] = [src.width / b.width, src.height / b.height],
+        [x, y, w, h] = o.box;
+      const c = document.createElement('canvas');
+      [c.width, c.height] = o.size ?? [Math.ceil(w * sx), Math.ceil(h * sy)];
+      const ctx = c.getContext('2d')!;
+      if (o.size) ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(src, (x - b.left) * sx, (y - b.top) * sy, w * sx, h * sy, 0, 0, c.width, c.height);
+      return o.format === 'rgba'
+        ? Array.from(ctx.getImageData(0, 0, c.width, c.height).data)
+        : c.toDataURL('image/png');
+    },
+    { box, format, size }
+  ) as Promise<T extends 'rgba' ? number[] : string>;
+}
+
+export async function openResearchDesk(browser: Browser, host: HostFixture, tag: string) {
+  const pageErrors: string[] = [],
+    consoleErrors: string[] = [];
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
+  const scope = { allowZotero503: true };
+  const page = await openReaderPage(ctx, host, '?doc=pagedattention&page=5', { tag, scope, pageErrors, consoleErrors });
+  const assertClean = () => assert.deepEqual([pageErrors, consoleErrors], [[], []]);
+  return { ctx, page, pageErrors, consoleErrors, assertClean };
 }

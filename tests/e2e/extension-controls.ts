@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { writeFile } from 'node:fs/promises';
-import type { Page } from 'playwright-core';
+import type { BrowserContext, Page } from 'playwright-core';
 
 // Inspect the protected selection card through DevTools. All user actions below
 // are ordinary mouse or keyboard input; page scripts cannot enter its shadow root.
@@ -175,4 +175,26 @@ export async function openToolbar(source: Page, id: string) {
       await cdp.detach();
     }
   };
+}
+
+export async function saveOriginAndOpenReader(
+  ctx: BrowserContext,
+  pub: Page,
+  id: string,
+  origin: string,
+  route: string
+) {
+  const setup = await openToolbar(pub, id);
+  await setup.evaluate(v => {
+    document.querySelector<HTMLInputElement>('#origin')!.value = v;
+    document.querySelector('form')!.requestSubmit();
+  }, origin);
+  const saved = () => /address was saved|地址已保存/.test(document.querySelector('#message')?.textContent ?? '');
+  await until(() => setup.evaluate(saved, null), 'The extension did not save the isolated host address.');
+  const opened = ctx.waitForEvent('page', { timeout: 30_000 });
+  await setup.click('#read');
+  await setup.detach();
+  const page = await opened;
+  await page.waitForURL(u => u.origin === origin && u.pathname === route);
+  return page;
 }

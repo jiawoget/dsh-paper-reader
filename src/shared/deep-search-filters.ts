@@ -156,6 +156,15 @@ export function stripConstraintClauses(query: string): string {
   return cleaned.length >= 3 ? cleaned : query.trim();
 }
 
+export function pickWatchlistScope(scope: WatchlistScope): WatchlistScope {
+  const hardFilters = cleanHardFilters(scope.hardFilters);
+  return {
+    ...(hardFilters ? { hardFilters } : {}),
+    ...(scope.preferences?.length ? { preferences: scope.preferences } : {}),
+    ...(scope.uninheritedCriteria?.length ? { uninheritedCriteria: scope.uninheritedCriteria } : {})
+  };
+}
+
 export function buildWatchlistScope(
   query: string,
   answers?: Record<string, string>,

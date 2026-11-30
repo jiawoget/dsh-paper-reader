@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import sharp from 'sharp';
+import { startChatModelFixture } from './helpers/fixtures.js';
+import { samplePdfCanvas } from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
+import { dragBox } from './selection-gestures.js';
 
 const firstQuestion = '图 6 中，块表的箭头指向哪里？';
 const followupQuestion = '对照图 7，两个请求如何复用同一片物理内存？';
@@ -26,69 +28,16 @@ const mode = process.argv.includes('--mobile') ? [true] : process.argv.includes(
 
 type Point = { x: number; y: number };
 type Capture = { width: number; height: number; pixels: number[] };
-type Part = { type: string; text?: string; image_url?: { url: string } };
-type Message = { role: string; content: string | Part[] };
 type ModelCall = { question: string; history?: unknown; images: string[] };
 
-async function localModel() {
-  const key = randomUUID();
-  const name = 'reading-two-figures';
-  const calls: ModelCall[] = [];
-  const server = createServer(async (request, response) => {
-    if (
-      request.method !== 'POST' ||
-      request.url !== '/v1/chat/completions' ||
-      request.headers.authorization !== 'Bearer ' + key
-    ) {
-      response.writeHead(403).end();
-      return;
-    }
-    try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(Buffer.from(chunk));
-      const envelope = JSON.parse(Buffer.concat(chunks).toString()) as { model: string; messages: Message[] };
-      const images = envelope.messages.flatMap(message =>
-        typeof message.content === 'string'
-          ? []
-          : message.content.flatMap(part => (part.image_url ? [part.image_url.url] : []))
-      );
-      const inputs = envelope.messages
-        .filter(message => message.role === 'user')
-        .flatMap(message =>
-          typeof message.content === 'string'
-            ? [message.content]
-            : message.content.flatMap(part => (part.text ? [part.text] : []))
-        );
-      const input = JSON.parse(inputs.at(-1) || '{}') as { question: string; history?: unknown };
-      const answer = answers.get(input.question);
-      if (envelope.model !== name || !answer) {
-        response.writeHead(422).end();
-        return;
-      }
-      calls.push({ ...input, images });
-      response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(
-        JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer } }] })
-      );
-    } catch {
-      response.writeHead(400).end();
-    }
+const localModel = () =>
+  startChatModelFixture<ModelCall>('reading-two-figures', ({ model, userText, allImages }, record) => {
+    const input = JSON.parse(userText || '{}') as { question: string; history?: unknown };
+    const answer = answers.get(input.question);
+    if (model !== 'reading-two-figures' || !answer) return { status: 422 };
+    record({ ...input, images: allImages });
+    return { content: answer };
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  return {
-    key,
-    name,
-    url: 'http://127.0.0.1:' + address.port + '/v1',
-    calls,
-    close: () =>
-      new Promise<void>(resolve => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      })
-  };
-}
 
 function options(mobile: boolean) {
   return {
@@ -144,28 +93,8 @@ async function connect(page: Page, model: Awaited<ReturnType<typeof localModel>>
   await page.getByText('连接设置已保存。', { exact: true }).waitFor({ state: 'hidden' });
 }
 
-async function gesture(page: Page, start: Point, end: Point, touch = false, pace = 0) {
-  if (!touch) {
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(end.x, end.y, { steps: 14 });
-    await page.mouse.up();
-    return;
-  }
-  const input = await page.context().newCDPSession(page);
-  try {
-    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    for (let step = 1; step <= 14; step++) {
-      if (pace) await new Promise<void>(resolve => setTimeout(resolve, pace));
-      const x = start.x + ((end.x - start.x) * step) / 14,
-        y = start.y + ((end.y - start.y) * step) / 14;
-      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
-    }
-    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally {
-    await input.detach();
-  }
-}
+const gesture = (page: Page, start: Point, end: Point, touch = false, pace = 0) =>
+  dragBox(page, start, end, touch, 14, pace);
 
 function figure(page: Page, number: 6 | 7) {
   return page.locator('#original .pdf-figure[data-block-id="figure-' + number + '"]');
@@ -181,33 +110,7 @@ async function drawFigure(page: Page, number: 6 | 7, mobile: boolean): Promise<C
   const end = { x: Math.round(rect.x + rect.width * 0.99), y: Math.round(rect.y + rect.height * 0.975) };
   const width = end.x - start.x,
     height = end.y - start.y;
-  // The canvas is the PDF raster visible beneath the screenshot tool.
-  const pixels = await page.locator('#original canvas.pdf-raster').evaluate(
-    (node, area) => {
-      const source = node as HTMLCanvasElement,
-        bounds = source.getBoundingClientRect();
-      const sample = document.createElement('canvas');
-      sample.width = 48;
-      sample.height = 32;
-      const context = sample.getContext('2d')!;
-      context.imageSmoothingQuality = 'high';
-      const sx = source.width / bounds.width,
-        sy = source.height / bounds.height;
-      context.drawImage(
-        source,
-        (area.start.x - bounds.left) * sx,
-        (area.start.y - bounds.top) * sy,
-        area.width * sx,
-        area.height * sy,
-        0,
-        0,
-        sample.width,
-        sample.height
-      );
-      return Array.from(context.getImageData(0, 0, sample.width, sample.height).data);
-    },
-    { start, width, height }
-  );
+  const pixels = await samplePdfCanvas(page, [start.x, start.y, width, height], 'rgba', [48, 32]);
   await gesture(page, start, end, mobile);
   return { width, height, pixels };
 }

@@ -30,7 +30,7 @@ import {
 } from './helpers/dom-probes.js';
 import { assertLibraryA11y } from './helpers/library-probes.js';
 import { closeServer } from './helpers/fixtures.js';
-import { action, attachErrorGuards, openReaderPage, type ErrorScope } from './helpers/reader.js';
+import { action, attachErrorGuards, openReaderPage, selectBlockTables, type ErrorScope } from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
@@ -526,25 +526,7 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await guideSummary.click();
 
       // Selection card dark check + highlight -> Marks tab (annotations.css cascade) + stale-revision .annotation-error.
-      const run = page
-        .locator('#original .pdf-native-text [data-block-id="block-tables"]')
-        .filter({ hasText: /mapping between logical/i })
-        .first();
-      await run.evaluate(e => {
-        const text = e.firstChild as Text;
-        const candidates = [...document.querySelectorAll('#original .pdf-native-text [data-block-id="block-tables"]')];
-        const last = candidates.slice(candidates.indexOf(e)).find(node => node.textContent?.includes('each request'))
-          ?.firstChild as Text;
-        document
-          .getSelection()!
-          .setBaseAndExtent(
-            text,
-            text.data.indexOf('the mapping'),
-            last,
-            last.data.indexOf('each request') + 'each request'.length
-          );
-        e.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
-      });
+      await selectBlockTables(page);
       const card = page.locator('#card');
       await card.waitFor({ state: 'visible' });
       await assertDarkSurface(card, '#card', 0.08);

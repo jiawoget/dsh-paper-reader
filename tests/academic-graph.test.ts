@@ -43,6 +43,7 @@ import { ReaderStore } from '../src/server/reader-store.js';
 import { ensureResearchSchema, getGraphCache, setGraphCache } from '../src/server/research-store.js';
 import { ServiceError } from '../src/server/service-types.js';
 import { createServices } from '../src/server/services.js';
+import { makeOaWork } from './helpers/fixtures.js';
 
 const jsonRes = (body: unknown, status = 200, headers?: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -53,16 +54,7 @@ const makeOa = (
   citations: number,
   refs: string[] = [],
   extra: Record<string, unknown> = {}
-) => ({
-  id: `https://openalex.org/${id}`,
-  title,
-  publication_year: year,
-  cited_by_count: citations,
-  authorships: [{ author: { display_name: 'Alice Smith' } }, { author: { display_name: 'Bob Zhang' } }],
-  referenced_works: refs.map(r => `https://openalex.org/${r}`),
-  related_works: [],
-  ...extra
-});
+) => makeOaWork(id, title, year, citations, refs, ['Alice Smith', 'Bob Zhang'], extra);
 
 test('reconstructInvertedAbstract handles multi-position words, punctuation, and empty inputs', () => {
   assert.equal(reconstructInvertedAbstract(null), '');

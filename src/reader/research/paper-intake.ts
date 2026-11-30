@@ -14,6 +14,28 @@ const SRC_NAME: Record<string, string> = {
 export const formatSourceName = (source: string): string => SRC_NAME[source] ?? source;
 export const isAbortError = (err: unknown): boolean =>
   err instanceof DOMException ? err.name === 'AbortError' : err instanceof Error && /abort|cancel/i.test(err.message);
+export function createRequestGuard(): {
+  begin: () => { seq: number; signal: AbortSignal };
+  abort: () => void;
+  isCurrent: (seq: number) => boolean;
+} {
+  let seq = 0,
+    ctrl: AbortController | null = null;
+  const abort = () => {
+    ++seq;
+    ctrl?.abort();
+    ctrl = null;
+  };
+  return {
+    abort,
+    begin: () => {
+      abort();
+      ctrl = new AbortController();
+      return { seq, signal: ctrl.signal };
+    },
+    isCurrent: n => n === seq
+  };
+}
 export const mkBtn = (cls: string, text: string, onClick: () => void): HTMLButtonElement => {
   const b = el('button', cls, text);
   b.type = 'button';

@@ -7,11 +7,11 @@ import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { unchangedArticleBlock } from '../src/reader/article-content.js';
 import { importLocalFile } from '../src/server/file-import.js';
-import { apply } from '../src/server/index.js';
 import { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { createServices } from '../src/server/services.js';
 import { openZip } from '../src/server/zip-reader.js';
+import { mountPluginRoutes } from './helpers/fixtures.js';
 
 interface ZipEntry {
   name: string;
@@ -283,23 +283,7 @@ test('ZIP security guards reject bombs, path traversal, oversized/corrupt archiv
       )
   );
 
-  const prevHome = process.env.PAPER_READER_HOME;
-  process.env.PAPER_READER_HOME = root;
-  t.after(() => {
-    if (prevHome === undefined) delete process.env.PAPER_READER_HOME;
-    else process.env.PAPER_READER_HOME = prevHome;
-  });
-  const routes = new Map<string, (req: Request) => Promise<Response>>();
-  apply({
-    connection: {
-      fetch: {
-        register(r: { path: string; fetch(req: Request): Promise<Response> }) {
-          routes.set(r.path, r.fetch);
-        }
-      }
-    },
-    inject: () => () => {}
-  });
+  const routes = mountPluginRoutes(t, root);
   const upload = routes.get('/api/paper-reader/import-file')!;
   const pptxResp = await upload(
     new Request('http://dsh.internal/api/paper-reader/import-file?filename=talk.pptx', {

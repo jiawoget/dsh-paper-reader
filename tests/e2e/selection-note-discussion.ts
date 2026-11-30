@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type Browser, type Locator, type Page, type Request, type Route } from 'playwright-core';
 import sharp from 'sharp';
+import { startChatModelFixture } from './helpers/fixtures.js';
+import { samplePdfCanvas } from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
+import { dragBox } from './selection-gestures.js';
 
 const note = '我需要你用德语解释下';
 const firstQuestion = '根据我的这里的笔记和截图，看一看你需要做什么，用一句话回答';
@@ -21,10 +23,7 @@ const devices = process.argv.includes('--mobile')
     ? [false]
     : [false, true];
 
-type Point = { x: number; y: number };
 type Capture = { width: number; height: number; raster: string };
-type Part = { type: string; text?: string; image_url?: { url: string } };
-type Message = { role: string; content: string | Part[] };
 type ModelCall = {
   system: string;
   input: {
@@ -37,61 +36,17 @@ type ModelCall = {
   images: string[];
 };
 
-async function requestRecorder() {
-  const key = randomUUID(),
-    model = 'reading-note-recorder';
-  const calls: ModelCall[] = [];
-  const server = createServer(async (request, response) => {
-    if (
-      request.method !== 'POST' ||
-      request.url !== '/v1/chat/completions' ||
-      request.headers.authorization !== 'Bearer ' + key
-    ) {
-      response.writeHead(403).end();
-      return;
-    }
-    try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string; messages: Message[] };
-      assert.equal(body.model, model);
-      const system = body.messages.find(message => message.role === 'system')?.content;
-      const user = body.messages.findLast(message => message.role === 'user')?.content;
-      assert.equal(typeof system, 'string');
-      assert.ok(user);
-      const parts = typeof user === 'string' ? [{ type: 'text', text: user }] : user;
-      const input = JSON.parse(
-        parts
-          .filter(part => part.type === 'text')
-          .map(part => part.text)
-          .join('')
-      ) as ModelCall['input'];
-      const images = parts.flatMap(part => (part.image_url ? [part.image_url.url] : []));
-      calls.push({ system: system as string, input, images });
-      // A receipt lets the discussion continue without simulating a correct model answer.
-      response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(
-        JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: receipt } }] })
-      );
-    } catch {
-      response.writeHead(422).end();
-    }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  return {
-    key,
-    model,
-    url: 'http://127.0.0.1:' + address.port + '/v1',
-    calls,
-    close: () =>
-      new Promise<void>(resolve => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      })
-  };
-}
+const requestRecorder = () =>
+  startChatModelFixture<ModelCall>(
+    'reading-note-recorder',
+    ({ model, system, userText, images }, record) => {
+      assert.equal(model, 'reading-note-recorder');
+      assert.ok(system && userText);
+      record({ system, input: JSON.parse(userText) as ModelCall['input'], images });
+      return { content: receipt };
+    },
+    422
+  );
 
 async function standaloneUrl(browser: Browser, host: HostFixture) {
   const context = await browser.newContext({ locale: 'en-US' });
@@ -124,28 +79,6 @@ async function connect(page: Page, model: Awaited<ReturnType<typeof requestRecor
   await tapOrClick(dialog.getByRole('button', { name: '保存连接设置' }), mobile);
   await dialog.waitFor({ state: 'hidden' });
   await page.getByText('连接设置已保存。', { exact: true }).waitFor({ state: 'hidden' });
-}
-
-async function drag(page: Page, start: Point, end: Point, mobile: boolean) {
-  if (!mobile) {
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(end.x, end.y, { steps: 12 });
-    await page.mouse.up();
-    return;
-  }
-  const input = await page.context().newCDPSession(page);
-  try {
-    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    for (let step = 1; step <= 12; step++) {
-      const x = start.x + ((end.x - start.x) * step) / 12;
-      const y = start.y + ((end.y - start.y) * step) / 12;
-      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
-    }
-    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally {
-    await input.detach();
-  }
 }
 
 const blockTableLines = [
@@ -183,33 +116,8 @@ async function captureArea(page: Page, lines: readonly [string, string], mobile:
       end.y <= page.viewportSize()!.height,
     `The page 6 text should be in view before capturing. ${JSON.stringify({ start, end })}`
   );
-  const raster = await page.locator('#original canvas.pdf-raster').evaluate(
-    (node, area) => {
-      const source = node as HTMLCanvasElement,
-        bounds = source.getBoundingClientRect();
-      const sample = document.createElement('canvas');
-      const sx = source.width / bounds.width,
-        sy = source.height / bounds.height;
-      sample.width = Math.ceil(area.width * sx);
-      sample.height = Math.ceil(area.height * sy);
-      sample
-        .getContext('2d')!
-        .drawImage(
-          source,
-          (area.start.x - bounds.left) * sx,
-          (area.start.y - bounds.top) * sy,
-          area.width * sx,
-          area.height * sy,
-          0,
-          0,
-          sample.width,
-          sample.height
-        );
-      return sample.toDataURL('image/png');
-    },
-    { start, width, height }
-  );
-  await drag(page, start, end, mobile);
+  const raster = await samplePdfCanvas(page, [start.x, start.y, width, height], 'png');
+  await dragBox(page, start, end, mobile);
   await page.locator('.pdf-capture-actions').waitFor();
   return { width, height, raster };
 }

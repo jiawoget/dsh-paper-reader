@@ -1,6 +1,5 @@
 import path from 'node:path';
-import type { ShardedBook } from '../shared/doc-sharding.js';
-import { bookSlug } from '../shared/openstax.js';
+import { toSlug, type ShardedBook } from '../shared/doc-sharding.js';
 import type { BookSection } from '../shared/types.js';
 import type { ArticleBlock, ArticleLayout, WebArticle } from '../shared/web-article.js';
 import { fail, hash } from './library-base.js';
@@ -188,19 +187,6 @@ function readCoreMeta(archive: ZipArchive): { title?: string; authors?: string }
   return { ...(title ? { title: title.slice(0, 250) } : {}), ...(authors ? { authors: authors.slice(0, 300) } : {}) };
 }
 
-function toSafeSlug(raw: string, fallback: string): string {
-  const cleaned = [
-    ...raw
-      .normalize('NFKC')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}_-]+/gu, '-')
-      .replace(/^[_-]+|[_-]+$/g, '')
-  ]
-    .slice(0, 80)
-    .join('');
-  return bookSlug(cleaned) ? cleaned : fallback;
-}
-
 export function parsePptxBuffer(
   bytes: Buffer,
   filename?: string
@@ -314,7 +300,7 @@ export function parsePptxBuffer(
   return {
     title: docTitle,
     ...(core.authors ? { authors: core.authors } : {}),
-    sharded: { slug: toSafeSlug(docTitle, 'slides'), sections, bookSections, anchorPages: {} },
+    sharded: { slug: toSlug(docTitle, 'slides'), sections, bookSections, anchorPages: {} },
     media: mediaReg.media
   };
 }

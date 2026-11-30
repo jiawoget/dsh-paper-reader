@@ -82,3 +82,22 @@ export function pushWorkspaceHash(target: 'reader' | ResearchViewId, replace = f
   const next = workspaceHashUrl(location.href, target);
   if (location.href !== next) history[replace ? 'replaceState' : 'pushState'](null, '', next);
 }
+
+export function moveMenuFocus(items: readonly HTMLElement[], event: KeyboardEvent): boolean {
+  if (!items.length) return false;
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  const next =
+    event.key === 'ArrowDown'
+      ? (index + 1) % items.length
+      : event.key === 'ArrowUp'
+        ? (index <= 0 ? items.length : index) - 1
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? items.length - 1
+            : -1;
+  if (next < 0) return false;
+  event.preventDefault();
+  items[next].focus({ preventScroll: true });
+  return true;
+}

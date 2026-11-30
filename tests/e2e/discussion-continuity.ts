@@ -4,7 +4,8 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright-core';
-import type { Operations } from '../../src/shared/types.js';
+import { closeServer } from './helpers/fixtures.js';
+import { action } from './helpers/reader.js';
 import { withHost, type HostFixture } from './host.js';
 
 const docId = 'pagedattention';
@@ -103,24 +104,11 @@ async function discussionModel(hold: boolean) {
     calls,
     gates,
     origin: 'http://127.0.0.1:' + address.port,
-    close: () =>
-      new Promise<void>(resolve => {
-        for (const gate of gates.values()) gate.release.resolve();
-        server.close(() => resolve());
-        server.closeAllConnections();
-      })
+    close: () => {
+      for (const gate of gates.values()) gate.release.resolve();
+      return closeServer(server);
+    }
   };
-}
-
-async function action<K extends keyof Operations>(
-  page: Page,
-  host: HostFixture,
-  op: K,
-  payload: Operations[K][0]
-): Promise<Operations[K][1]> {
-  const response = await page.request.post(host.origin + '/api/paper-reader/action', { data: { op, payload } });
-  assert.ok(response.ok(), op + ' returned HTTP ' + response.status());
-  return response.json();
 }
 
 async function drawCrop(page: Page, figureNumber = 6, intent = '提问'): Promise<void> {
@@ -211,8 +199,8 @@ await withHost(async host => {
     const translated = page
       .locator('#translated .pdf-translated-text[data-block-id="block-tables"]')
       .filter({ hasText: /逻辑/ });
-    const getBook = () => action(page, host, 'notebook.get', { docId, title, sourceUrl: entry });
-    const getHistory = () => action(page, host, 'chat.history', { docId });
+    const getBook = () => action(page, host.origin, 'notebook.get', { docId, title, sourceUrl: entry });
+    const getHistory = () => action(page, host.origin, 'chat.history', { docId });
     const questionRow = (value: string) => history.locator('.paper-chat-question').filter({ hasText: value });
     const answerRow = (value: string) => history.locator('.paper-chat-reply').filter({ hasText: value });
     const showHistory = async () => {
@@ -220,10 +208,11 @@ await withHost(async host => {
         await history.getByRole('button', { name: '全文问答', exact: true }).click();
     };
     await page.goto(host.authenticatedUrl);
-    await action(page, host, 'settings.save', { baseUrl: model.origin + '/v1', apiKey: model.key, model: model.model });
+    const base = host.origin;
+    await action(page, base, 'settings.save', { baseUrl: model.origin + '/v1', apiKey: model.key, model: model.model });
     if (sameReply) {
       const book = await getBook();
-      await action(page, host, 'notebook.write', {
+      await action(page, host.origin, 'notebook.write', {
         docId,
         title,
         sourceUrl: entry,
@@ -480,7 +469,7 @@ await withHost(async host => {
       await archived.getByRole('button', { name: '继续问这张截图', exact: true }).click();
       await chat.getByRole('button', { name: '记入笔记', exact: true }).waitFor();
       const legacy = savedMarkdown.replace('[p. 6 · 图 6]', '[p. 6 · 截图选区]');
-      await action(page, host, 'notebook.write', {
+      await action(page, host.origin, 'notebook.write', {
         docId,
         title,
         sourceUrl: entry,

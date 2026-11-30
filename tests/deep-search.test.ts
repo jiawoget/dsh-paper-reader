@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { buildWatchlistScope } from '../src/shared/deep-search-filters.js';
-import { apply } from '../src/server/index.js';
 import { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { ensureResearchSchema, hasResearchSchema } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
+import { createLegacyResearchDb, makeMockLlmHost, mountPluginRoutes } from './helpers/fixtures.js';
 
 const jsonRes = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -35,29 +35,7 @@ const oaWork = (
   related_works: [],
   abstract_inverted_index: Object.fromEntries(words.map((w, i) => [w, [i]]))
 });
-const makeHost = (
-  reply: (sys: string, data: Record<string, unknown>, sig?: AbortSignal) => Promise<string> | string
-) => ({
-  llm: {
-    listProviders: () => [{ id: 'mock' }],
-    listModels: async () => [{ id: 'mock-m', name: 'Mock', inputModalities: ['text'] }],
-    stream: async function* (req: {
-      system: string;
-      messages: { content: { text?: string }[] }[];
-      signal: AbortSignal;
-    }) {
-      yield {
-        type: 'text-delta',
-        text: await reply(
-          req.system,
-          JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<string, unknown>,
-          req.signal
-        )
-      };
-      yield { type: 'finish', reason: { kind: 'stop' } };
-    }
-  }
-});
+const makeHost = makeMockLlmHost;
 
 test('deep search holdout multi-round gain finds zero-keyword target B in round 2, supports clarify, degradation, abort, and NDJSON streaming', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-deep-search-'));
@@ -249,23 +227,12 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
     statusIs(400)
   );
 
-  const prevHome = process.env.PAPER_READER_HOME,
-    prevFetch = globalThis.fetch;
-  process.env.PAPER_READER_HOME = root;
+  const prevFetch = globalThis.fetch;
   globalThis.fetch = fetchImpl;
   t.after(() => {
     globalThis.fetch = prevFetch;
-    if (prevHome === undefined) delete process.env.PAPER_READER_HOME;
-    else process.env.PAPER_READER_HOME = prevHome;
   });
-  const routes = new Map<string, (req: Request) => Promise<Response>>();
-  apply({
-    connection: { fetch: { register: r => routes.set(r.path, r.fetch) } },
-    inject: (svcs, setup) => {
-      if (svcs[0] === 'llm') setup({ llm: ctx.llm } as never);
-      return () => {};
-    }
-  });
+  const routes = mountPluginRoutes(t, root, ctx.llm);
   const ndRes = await routes.get('/api/paper-reader/action')!(
     new Request('http://dsh.internal/api/paper-reader/action', {
       method: 'POST',
@@ -287,18 +254,10 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
 test('watchlist tracks topic and paper incrementally with zero LLM tokens, deduplicates cursor checks, and cascades on deleteDocument', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-watchlist-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const mem = new DatabaseSync(':memory:');
-  t.after(() => mem.close());
-  for (const sql of [
-    'CREATE TABLE doc_pages(docId TEXT, page INTEGER, text TEXT, updatedAt INTEGER)',
-    'CREATE VIRTUAL TABLE doc_pages_fts USING fts5(docId, page, text)',
-    'CREATE TABLE topics(id TEXT PRIMARY KEY)',
-    'CREATE TABLE graph_cache(cacheKey TEXT PRIMARY KEY)',
-    'CREATE TABLE paper_cards(doc_id TEXT PRIMARY KEY)',
+  const mem = createLegacyResearchDb(t, [
     'CREATE TABLE extraction_tables(id TEXT PRIMARY KEY)',
     'CREATE TABLE extraction_cells(table_id TEXT, doc_id TEXT, col_id TEXT)'
-  ])
-    mem.exec(sql);
+  ]);
   assert.equal(hasResearchSchema(mem), false);
   ensureResearchSchema(mem);
   assert.equal(hasResearchSchema(mem), true);

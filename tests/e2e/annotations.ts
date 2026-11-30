@@ -4,7 +4,7 @@ import path from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { assertContrast } from './helpers/contrast.js';
 import { assertMobilePanelTargets, blockClipboard, restoreClipboard } from './helpers/dom-probes.js';
-import { readDownload } from './helpers/reader.js';
+import { readDownload, selectBlockTables } from './helpers/reader.js';
 import { withHost } from './host.js';
 import type { NotebookSnapshot, Operations } from '../../src/shared/types.js';
 
@@ -41,26 +41,7 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     };
     await loaded(page);
     const initialBook = await book();
-    const run = page
-      .locator('#original .pdf-native-text [data-block-id="block-tables"]')
-      .filter({ hasText: /mapping between logical/i })
-      .first();
-    await run.evaluate(e => {
-      const text = e.firstChild as Text;
-      const candidates = [...document.querySelectorAll('#original .pdf-native-text [data-block-id="block-tables"]')];
-      const last = candidates.slice(candidates.indexOf(e)).find(node => node.textContent?.includes('each request'))
-        ?.firstChild as Text;
-      if (!last || text.data.indexOf('the mapping') < 0) throw Error('Missing the block table mapping in the real PDF');
-      document
-        .getSelection()!
-        .setBaseAndExtent(
-          text,
-          text.data.indexOf('the mapping'),
-          last,
-          last.data.indexOf('each request') + 'each request'.length
-        );
-      e.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
-    });
+    await selectBlockTables(page);
     const hlBtn = page.getByRole('button', { name: 'Highlight', exact: true });
     const noteBtn = page.locator('#card').getByRole('button', { name: 'Write note', exact: true });
     assert.ok((await page.locator('#card .card-actions > *').count()) <= 4);

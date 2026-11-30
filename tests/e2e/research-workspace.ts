@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright-core';
 import { withHost } from './host.js';
-import { openReaderPage } from './helpers/reader.js';
+import { openReaderPage, openResearchDesk } from './helpers/reader.js';
 import { assertMobileChromeBudget, assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertNoZhEnglishLeaks, collectChromeStrings } from './helpers/i18n.js';
 
@@ -14,15 +14,7 @@ async function run(): Promise<void> {
     async host => {
       const browser = await chromium.launch({ executablePath: host.executable, headless: true });
       try {
-        const pageErrors: string[] = [],
-          consoleErrors: string[] = [];
-        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
-        const page = await openReaderPage(ctx, host, '?doc=pagedattention&page=5', {
-          tag: 'rw-en',
-          scope: { allowZotero503: true },
-          pageErrors,
-          consoleErrors
-        });
+        const { ctx, page, pageErrors, consoleErrors, assertClean } = await openResearchDesk(browser, host, 'rw-en');
         assert.equal(await page.locator('#expandResearch').count(), 0);
         assert.equal(await page.locator('.topbar #workspaceSwitch .rw-sw-read[aria-pressed="true"]').count(), 1);
         await page.locator('.topbar #workspaceSwitch .rw-sw-research').click();
@@ -1493,8 +1485,7 @@ async function run(): Promise<void> {
           false
         );
         await zhCtx.close();
-        assert.deepEqual(pageErrors, []);
-        assert.deepEqual(consoleErrors, []);
+        assertClean();
       } finally {
         await browser.close();
       }
@@ -1504,7 +1495,4 @@ async function run(): Promise<void> {
   );
 }
 
-run().catch(error => {
-  console.error(error);
-  process.exit(1);
-});
+await run();

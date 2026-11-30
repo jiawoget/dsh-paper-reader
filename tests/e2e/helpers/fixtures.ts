@@ -320,3 +320,78 @@ export async function startVersatileLlmFixture(model = 'e2e-llm-fixture') {
     close: () => closeServer(server)
   };
 }
+
+type ChatPart = { type: string; text?: string; image_url?: { url: string } };
+type ChatEnv = { model: string; messages: { role: string; content: string | ChatPart[] }[] };
+type ChatReq = { model: string; system: string; userText: string; images: string[]; allImages: string[] };
+type ChatHandler<T> = (req: ChatReq, record: (call: T) => void) => { status: number } | { content: string };
+
+async function startCompletionServer(
+  onBody: (req: IncomingMessage, env: ChatEnv) => { status: number } | { content: string },
+  opts?: { key?: string; errorStatus?: number; onError?: (e: unknown) => void }
+) {
+  const server = createServer(async (req, res) => {
+    const authFail =
+      req.method !== 'POST' ||
+      req.url !== '/v1/chat/completions' ||
+      req.headers.authorization !== 'Bearer ' + opts?.key;
+    if (opts?.key && authFail) return void res.writeHead(403).end();
+    try {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.from(c));
+      const out = onBody(req, JSON.parse(Buffer.concat(chunks).toString('utf8')) as ChatEnv);
+      if ('status' in out) res.writeHead(out.status).end();
+      else sendCompletion(res, out.content);
+    } catch (e) {
+      opts?.onError?.(e);
+      res.writeHead(opts?.errorStatus ?? 400).end();
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  return { url: `http://127.0.0.1:${addr.port}/v1`, close: () => closeServer(server) };
+}
+
+export async function startBlockTranslationFixture(model: string, translate: (t: string) => string, strict = false) {
+  const requests: { id: string; text: string }[][] = [],
+    errors: string[] = [];
+  const srv = await startCompletionServer(
+    (req, body) => {
+      if (strict) assert.deepEqual([req.method, req.url, body.model], ['POST', '/v1/chat/completions', model]);
+      const raw = body.messages.find(e => e.role === 'user')!.content as string;
+      const { blocks } = JSON.parse(raw) as { blocks: { id: string; text: string }[] };
+      if (strict) assert.ok(Array.isArray(blocks) && blocks.length > 0);
+      requests.push(blocks);
+      const translations = Object.fromEntries(blocks.map(b => [b.id, translate(b.text)]));
+      return { content: JSON.stringify({ translations }) };
+    },
+    { onError: e => errors.push(String(e)) }
+  );
+  return { model, requests, errors, ...srv };
+}
+
+export async function startChatModelFixture<TCall>(model: string, handle: ChatHandler<TCall>, errorStatus = 400) {
+  const key = randomUUID(),
+    calls: TCall[] = [];
+  const imgs = (c: string | ChatPart[]) =>
+    typeof c === 'string' ? [] : c.flatMap(p => (p.image_url ? [p.image_url.url] : []));
+  const srv = await startCompletionServer(
+    (_req, env) => {
+      const sys = env.messages.find(m => m.role === 'system')?.content;
+      const last = env.messages.findLast(m => m.role === 'user')?.content;
+      const parts = typeof last === 'string' ? [{ type: 'text', text: last }] : (last ?? []);
+      const userText = parts.map(p => (p.type === 'text' ? (p.text ?? '') : '')).join('');
+      const req = {
+        model: env.model,
+        system: typeof sys === 'string' ? sys : '',
+        userText,
+        images: imgs(parts),
+        allImages: env.messages.flatMap(m => imgs(m.content))
+      };
+      return handle(req, c => calls.push(c));
+    },
+    { key, errorStatus }
+  );
+  return { key, model, name: model, calls, ...srv };
+}

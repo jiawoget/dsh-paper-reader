@@ -17,6 +17,7 @@ import { ReaderModel } from '../src/server/reader-model.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { ensureResearchSchema, hasResearchSchema, replaceDocPages } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
+import { citationCoverage } from './helpers/fixtures.js';
 
 const okJson = (payload: unknown) =>
   new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -558,16 +559,7 @@ test('citation coverage distinguishes unclassified pending, partial after manual
     stance: 'supporting',
     rationale: 'Verified by researcher'
   });
-  assert.deepEqual(overridden.coverage, {
-    citingPapers: 19,
-    totalStatements: 25,
-    readableContexts: 25,
-    missingContexts: 0,
-    classifiedCount: 1,
-    unclassifiedCount: 24,
-    coverageState: 'partial',
-    scope: 'cached_external'
-  });
+  assert.deepEqual(overridden.coverage, citationCoverage(1, 'partial'));
   assert.deepEqual(formatStanceCount('supporting', overridden.tallies.supporting, overridden.coverage, false), {
     text: '1',
     detail: '1 of 1 classified (24 pending)',

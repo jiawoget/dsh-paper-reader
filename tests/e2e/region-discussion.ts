@@ -4,7 +4,8 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright-core';
-import type { Operations } from '../../src/shared/types.js';
+import { closeServer } from './helpers/fixtures.js';
+import { action } from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
 import { dragBox } from './selection-gestures.js';
 
@@ -103,23 +104,8 @@ async function visionFixture() {
     model,
     key,
     baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
-    close: () =>
-      new Promise<void>(resolve => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      })
+    close: () => closeServer(server)
   };
-}
-
-async function action<K extends keyof Operations>(
-  page: Page,
-  host: HostFixture,
-  op: K,
-  payload: Operations[K][0]
-): Promise<Operations[K][1]> {
-  const response = await page.request.post(host.origin + '/api/paper-reader/action', { data: { op, payload } });
-  assert.ok(response.ok(), op + ' returned HTTP ' + response.status());
-  return response.json();
 }
 
 function figure(page: Page) {
@@ -318,7 +304,7 @@ await withHost(async host => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(host.authenticatedUrl);
-    await action(page, host, 'settings.save', { baseUrl: model.baseUrl, apiKey: model.key, model: model.model });
+    await action(page, host.origin, 'settings.save', { baseUrl: model.baseUrl, apiKey: model.key, model: model.model });
     await page.goto(entry);
     await figure(page).waitFor();
     assert.ok(await page.locator('#captureRegion').isVisible(), 'The PDF toolbar must offer screenshot questions.');
@@ -408,7 +394,7 @@ await withHost(async host => {
     assert.equal(await preview.getAttribute('src'), first.image);
     assert.equal(model.calls.length, 3);
 
-    const history = () => action(page, host, 'chat.history', { docId });
+    const history = () => action(page, host.origin, 'chat.history', { docId });
     const initial = (await history()).exchanges;
     const saved = initial.find(turn => turn.question === firstQuestion);
     assert.ok(saved?.source);

@@ -80,16 +80,25 @@ function cachedPlaywrightChromium(): string[] {
   return binaries;
 }
 
-export function browserExecutable(): string {
-  return installed('Set CHROME_PATH to the installed Chromium executable.', [
+export function findBrowserExecutable(): string | undefined {
+  return [
+    process.env.PAPER_READER_TEST_BROWSER,
     process.env.CHROME_PATH,
     process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome',
     '/usr/bin/chromium',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     chromium.executablePath(),
     ...cachedPlaywrightChromium()
-  ]);
+  ].find((file): file is string => Boolean(file && existsSync(file)));
+}
+
+export function browserExecutable(): string {
+  const target = findBrowserExecutable();
+  if (!target) throw new Error('Set CHROME_PATH to the installed Chromium executable.');
+  return target;
 }
 
 export async function withHost<T>(
