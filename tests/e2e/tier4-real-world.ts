@@ -62,8 +62,8 @@ async function deleteDocInLibrary(page: Page, title: string): Promise<void> {
   await dlg.getByRole('tab', { name: 'On this device', exact: true }).click();
   const row = dlg.locator('.library-device-item').filter({ hasText: title });
   await row.getByRole('button', { name: 'Delete document', exact: true }).click();
-  await row.getByRole('button', { name: 'Confirm delete', exact: true }).click();
-  await dlg.getByText('Document removed from this device.', { exact: true }).waitFor();
+  await row.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+  await page.locator('#toast').filter({ hasText: 'Moved to Trash.' }).waitFor({ state: 'visible' });
 }
 
 const publisherLog = path.join(os.tmpdir(), `paper-reader-tier4-pub-${randomUUID()}.ndjson`);
@@ -519,7 +519,7 @@ try {
                   await page.waitForURL(u => u.searchParams.get('doc') === 'pagedattention');
                   await page.locator('#loading').waitFor({ state: 'hidden' });
 
-                  assert.equal(existsSync(path.join(host.scratch, 'reader', 'book-sections', bookId)), false, 'book-sections/<id> must be removed');
+                  assert.equal(existsSync(path.join(host.scratch, 'reader', 'documents', 'book-sections', bookId)), false, 'documents/book-sections/<id> must be removed');
                   assertZeroSqliteRows(dbPath, bookId);
                   const leftoverKeys = await page.evaluate(id => Object.keys(localStorage).filter(k => k.includes(id)), bookId);
                   assert.deepEqual(leftoverKeys, [], 'Deleted OpenStax localStorage keys must be purged');
@@ -808,8 +808,8 @@ try {
 
                 const renamedRow = dlg.locator('.library-device-item').filter({ hasText: '重命名后的深度研究文章' });
                 await renamedRow.getByRole('button', { name: '删除文档', exact: true }).click();
-                await renamedRow.getByRole('button', { name: '确认删除', exact: true }).click();
-                await readerTab.locator('#toast').filter({ hasText: '已从本机删除文档。' }).waitFor();
+                await renamedRow.getByRole('button', { name: '移入回收站', exact: true }).click();
+                await readerTab.locator('#toast').filter({ hasText: '已移入回收站。' }).waitFor();
                 await readerTab.waitForURL(u => u.searchParams.get('doc') === 'pagedattention');
                 await readerTab.locator('#loading').waitFor({ state: 'hidden' });
 
