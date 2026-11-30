@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
+import { diagnosticSummary } from '../src/server/diagnostics.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { ServiceError } from '../src/server/service-types.js';
 import {
   CURRENT_MIGRATION_VERSION,
-  diagnosticSummary,
   DOC_PREFIX_TABLES,
   DOC_SCOPED_TABLE_NAMES,
   DOC_SIMPLE_TABLES,

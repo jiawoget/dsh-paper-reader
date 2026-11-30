@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { formatDiagnosticsReport, type DiagnosticEntry } from '../src/shared/diagnostics.js';
 import type { ExtractionCell, ReviewTable } from '../src/shared/review-types.js';
@@ -33,6 +34,7 @@ import {
 } from '../src/server/review-store.js';
 import { ServiceError } from '../src/server/service-types.js';
 import { createServices } from '../src/server/services.js';
+import { readSqliteDiagnostics } from '../src/server/sqlite-migrations.js';
 import {
   checkWatchlist,
   deleteWatchlist,
@@ -55,8 +57,9 @@ function makeTempEnv(t: TestContext, prefix: string) {
   return { root, store, library };
 }
 
-test('diagnostics sanitization, ring buffer FIFO eviction, and report formatting', () => {
+test('diagnostics sanitization, ring buffer FIFO eviction, and report formatting', t => {
   clearDiagnostics();
+  t.after(clearDiagnostics);
   const sample = sanitizeDiagnosticText(
     'Failed Bearer tok_abc123 sk-proj-9876543210 api_key=my_secret token=tok_9 key=k_7 /home/alice/reader.sqlite C:\\Users\\alice\\vault\\a.md "secret"... is not valid JSON'
   );
@@ -64,11 +67,32 @@ test('diagnostics sanitization, ring buffer FIFO eviction, and report formatting
   assert.match(sample, /\[redacted\]/);
   assert.match(sample, /<path>/);
   assert.match(sample, /<json> is not valid JSON/);
+  const secretVariants = sanitizeDiagnosticText(
+    'Authorization: Basic dXNlcjpwYXNz {"api_key":"json_secret_val","authorization":"Basic YWJj"} api_key="quoted_secret" token=\'single_quoted\' zotero_api_key=zot_secret_123 openAlexApiKey=oa_secret_456'
+  );
+  assert.doesNotMatch(
+    secretVariants,
+    /dXNlcjpwYXNz|json_secret_val|YWJj|quoted_secret|single_quoted|zot_secret_123|oa_secret_456/
+  );
+  const piiVariants = sanitizeDiagnosticText(
+    'mailto=user@uni.edu Contact alice.smith@example.org proxy user:secretpass@10.0.0.1:8080'
+  );
+  assert.doesNotMatch(piiVariants, /user@uni\.edu|alice\.smith@example\.org|secretpass/);
+  assert.match(piiVariants, /<email>/);
+  assert.match(piiVariants, /\[redacted\]@10\.0\.0\.1:8080/);
   assert.ok(sanitizeDiagnosticText('x'.repeat(400)).length <= 200);
   assert.equal(
     diagnosticSummary({ code: 'EIO', errcode: 10, message: 'disk error at /var/db/a' }),
     'code=EIO errcode=10 disk error at <path>'
   );
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  assert.equal(diagnosticSummary(circular), 'unknown error');
+  assert.equal(diagnosticSummary(null), 'null');
+  assert.equal(diagnosticSummary(Symbol('diag')), 'Symbol(diag)');
+  const emptyDb = new DatabaseSync(':memory:');
+  t.after(() => emptyDb.close());
+  assert.deepEqual(readSqliteDiagnostics(emptyDb).migrationVersions, []);
 
   for (let i = 1; i <= MAX_DIAGNOSTIC_ENTRIES + 5; i++) recordDiagnostic('unit', new Error(`err-${i}`), `ctx-${i}`);
   const listed: DiagnosticEntry[] = listDiagnostics();
@@ -92,11 +116,11 @@ test('diagnostics sanitization, ring buffer FIFO eviction, and report formatting
   assert.match(report, /Documents: 3/);
   assert.match(report, /Recent errors \(1\):/);
   assert.match(formatDiagnosticsReport({ ...baseSummary, recentErrors: [] }), /\(none\)/);
-  clearDiagnostics();
 });
 
 test('diagnostics.summary RPC records SQLite & 5xx HTTP errors while ignoring 4xx client errors', async t => {
   clearDiagnostics();
+  t.after(clearDiagnostics);
   const { root, store, library } = makeTempEnv(t, 'pr-diag-rpc-');
   const origErr = console.error;
   console.error = () => {};
@@ -137,7 +161,6 @@ test('diagnostics.summary RPC records SQLite & 5xx HTTP errors while ignoring 4x
   );
   assert.equal(serverErr.status, 503);
   assert.ok(listDiagnostics().some(e => e.source === 'http' && /^action:/.test(e.summary)));
-  clearDiagnostics();
 });
 
 test('provider-http send, providerFailure, bounded responses, and readJson', async () => {

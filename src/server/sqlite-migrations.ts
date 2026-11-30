@@ -156,16 +156,19 @@ export function ensureSqliteFile(root: string): { file: string; statKey: string 
   return { file, statKey: `${stat.dev}:${stat.ino}` };
 }
 
-export { diagnosticSummary } from './diagnostics.js';
-
 export function readSqliteDiagnostics(db: DatabaseSync): SqliteDiagnosticsInfo {
+  const hasMigrations = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='schema_migrations'").get()
+  );
   return {
     schemaUserVersion: Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0),
     journalMode: String(db.prepare('PRAGMA journal_mode').get()?.journal_mode ?? 'unknown'),
-    migrationVersions: db
-      .prepare('SELECT version FROM schema_migrations ORDER BY version')
-      .all()
-      .map(row => Number(row.version))
+    migrationVersions: hasMigrations
+      ? db
+          .prepare('SELECT version FROM schema_migrations ORDER BY version')
+          .all()
+          .map(row => Number(row.version))
+      : []
   };
 }
 

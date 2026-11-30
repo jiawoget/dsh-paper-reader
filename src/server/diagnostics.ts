@@ -28,7 +28,7 @@ function readPackageVersion(): string {
       return cachedVersion;
     }
   } catch {}
-  cachedVersion = '0.1.1';
+  cachedVersion = 'unknown';
   return cachedVersion;
 }
 
@@ -36,8 +36,17 @@ export function sanitizeDiagnosticText(raw: string): string {
   return raw
     .replace(/\s+/g, ' ')
     .replace(/"[^"]*"(?:\.\.\.)?\s+is not valid JSON/gi, '<json> is not valid JSON')
-    .replace(/\b(?:Bearer\s+\S+|sk-[A-Za-z0-9_-]{8,})/gi, '[redacted]')
-    .replace(/\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|key)\s*[=:]\s*)([^\s&;,'"]+)/gi, '$1[redacted]')
+    .replace(
+      /(["']?\bauthorization["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|(?:\b(?:Bearer|Basic|Token)\s+)?[^\s&;,'"}]+)/gi,
+      '$1[redacted]'
+    )
+    .replace(/\b(?:(?:Bearer|Basic)\s+[^\s&;,'"}]+|sk-[A-Za-z0-9_-]{8,})/gi, '[redacted]')
+    .replace(
+      /(["']?(?:\b[A-Za-z0-9_-]*(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret|password)|\b(?:token|key))["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,'"}]+)/gi,
+      '$1[redacted]'
+    )
+    .replace(/(?!mailto:)[^\s/@:'"]+:[^\s/@'"]+@/gi, '[redacted]@')
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '<email>')
     .replace(/(?:[A-Za-z]:\\|\/)[^\s'"]+/g, '<path>')
     .trim()
     .slice(0, 200);
@@ -49,7 +58,7 @@ export function diagnosticSummary(error: unknown): string {
   if (typeof error.code === 'string' && error.code) parts.push(`code=${sanitizeDiagnosticText(error.code)}`);
   if (typeof error.errcode === 'number') parts.push(`errcode=${error.errcode}`);
   if (typeof error.message === 'string' && error.message) parts.push(sanitizeDiagnosticText(error.message));
-  return (parts.join(' ') || 'unknown sqlite error').slice(0, 200);
+  return (parts.join(' ') || 'unknown error').slice(0, 200);
 }
 
 export function recordDiagnostic(source: string, error: unknown, context?: string): void {
