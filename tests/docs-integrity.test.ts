@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-interface PackageJson { name?: string; scripts?: Record<string, string>; bin?: Record<string, string> | string; }
+interface PackageJson { scripts?: Record<string, string>; bin?: Record<string, string> | string; }
 interface PackageLock { packages?: Record<string, { hasInstallScript?: boolean; dev?: boolean }>; }
 
 function stripFencedCode(md: string): string {
@@ -75,10 +75,8 @@ function findBrokenRelativeLinks(md: string, docRelPath: string, root: string, c
   return violations;
 }
 
-function extractRequiredAllowBuildPackages(pkgJson: PackageJson, lockJson: PackageLock): Set<string> {
+function extractRequiredAllowBuildPackages(lockJson: PackageLock): Set<string> {
   const required = new Set<string>();
-  const s = pkgJson.scripts ?? {};
-  if (pkgJson.name && (s.prepare || s.install || s.postinstall)) required.add(pkgJson.name);
   for (const [pkgPath, meta] of Object.entries(lockJson.packages ?? {})) {
     if (!meta.hasInstallScript || meta.dev) continue;
     const idx = pkgPath.lastIndexOf('node_modules/');
@@ -90,7 +88,10 @@ function extractRequiredAllowBuildPackages(pkgJson: PackageJson, lockJson: Packa
 function findInvalidCliCommands(md: string, pkgJson: PackageJson, lockJson: PackageLock): string[] {
   const violations: string[] = [], scripts = pkgJson.scripts ?? {};
   const bins = typeof pkgJson.bin === 'string' ? new Set([pkgJson.bin]) : new Set(Object.keys(pkgJson.bin ?? {}));
-  const required = extractRequiredAllowBuildPackages(pkgJson, lockJson);
+  const required = extractRequiredAllowBuildPackages(lockJson);
+  if (scripts.prepare && (!md.includes('allowBuilds') || !md.includes('pnpm-workspace.yaml'))) {
+    violations.push('missing git prepare allowBuilds / pnpm-workspace.yaml install guidance');
+  }
   for (const m of md.matchAll(/\bnpm\s+run\s+([A-Za-z0-9:_-]+)/g)) if (!(m[1] in scripts)) violations.push(`unknown npm script "npm run ${m[1]}"`);
   for (const m of md.matchAll(/\bdsh\s+plugin\b[^\n]*?\bexec\s+([A-Za-z0-9._-]+)/g)) if (!bins.has(m[1])) violations.push(`unknown dsh plugin exec binary "${m[1]}"`);
   for (const m of md.matchAll(/--allow-build=([@A-Za-z0-9._/-]+)/g)) if (!required.has(m[1])) violations.push(`stale or unknown --allow-build=${m[1]}`);

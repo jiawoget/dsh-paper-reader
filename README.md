@@ -11,17 +11,17 @@ The interface switches automatically between English and Simplified Chinese base
 Requires Node.js `>=24.9`. Tested with DeepSeek Harness Web `0.2.2-rc.5`.
 
 1. Open **Plugins → Add plugin** in the DSH sidebar.
-2. Paste `github:jiawoget/dsh-paper-reader` and choose **Install**. When DSH prompts for install scripts from `dsh-paper-reader` (which builds `dist/` locally via `prepare`), `onnxruntime-node`, or `protobufjs`, review the list and choose **Allow these scripts and retry**.
+2. Paste `github:jiawoget/dsh-paper-reader` and choose **Install**. When DSH prompts for `dsh-paper-reader`'s git build script (`prepare`, which compiles `dist/` locally) and then install scripts from `onnxruntime-node` or `protobufjs`, review the list and choose **Allow these scripts and retry**.
 3. Choose **Enable now** (and restart DSH if prompted), then open **Paper Reader** in the sidebar to view the bundled bilingual paper.
 
 To install from a terminal instead, stop any running `dsh web` process and run:
 
 ```sh
-dsh plugin --profile web add github:jiawoget/dsh-paper-reader --allow-build=dsh-paper-reader --allow-build=onnxruntime-node --allow-build=protobufjs
+dsh plugin --profile web add github:jiawoget/dsh-paper-reader --allow-build=onnxruntime-node --allow-build=protobufjs
 dsh web
 ```
 
-The `--allow-build` flags allow `dsh-paper-reader` to compile `dist/` locally during install alongside the two production dependencies with install scripts (`onnxruntime-node` and `protobufjs`). To uninstall later, open **Plugins → Installed plugins → dsh-paper-reader → Uninstall**.
+The `--allow-build` flags cover the two production dependencies with install scripts (`onnxruntime-node` and `protobufjs`). Because `dsh-paper-reader` builds `dist/` locally via its git `prepare` script, pnpm blocks that step on first run and prints an exact commit-pinned key (`dsh-paper-reader@git+https://github.com/jiawoget/dsh-paper-reader.git#<commit-sha>: true`). Add that key under `allowBuilds:` in `<DSH_HOME>/profiles/web/pnpm-workspace.yaml` (or pass it verbatim as `--allow-build=<printed-key>`) and re-run the command. To uninstall later, open **Plugins → Installed plugins → dsh-paper-reader → Uninstall**.
 
 ### Windows Installation, Proxy & Recovery
 
@@ -31,15 +31,15 @@ Installing Paper Reader does not require the browser extension ZIP; load the [op
 
 1. Open DSH Web, choose **Continue** on Preview Notice, and click **Close** on Get started.
 2. Open **Plugins → Add plugin**, enter `github:jiawoget/dsh-paper-reader`, keep the default source, and choose **Install**.
-3. When prompted for build/install scripts, verify `dsh-paper-reader`, `onnxruntime-node`, and `protobufjs`, then choose **Allow these scripts and retry**.
+3. When prompted for build/install scripts, allow `dsh-paper-reader`'s git `prepare` build script and verify `onnxruntime-node` and `protobufjs`, then choose **Allow these scripts and retry**.
 4. Choose **Enable now**, open **Paper Reader** in the sidebar, and verify the bundled sample opens immediately (page 6/16) with working **Bilingual** view and no LLM credentials required.
 
 **CLI install (PowerShell):**
 
-If PowerShell blocks `dsh` scripts, allow local signed scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (or `Set-ExecutionPolicy -Scope Process Bypass` for the current session only). Stop any running `dsh web` process and run without a local source `--patch`:
+If PowerShell blocks `dsh` scripts, allow local signed scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (or `Set-ExecutionPolicy -Scope Process Bypass` for the current session only). Stop any running `dsh web` process and run without a local source `--patch` (if pnpm prints a commit-pinned `allowBuilds` key for `dsh-paper-reader`, add it to `%DSH_HOME%\profiles\web\pnpm-workspace.yaml` and re-run):
 
 ```powershell
-dsh plugin --profile web add github:jiawoget/dsh-paper-reader --allow-build=dsh-paper-reader --allow-build=onnxruntime-node --allow-build=protobufjs
+dsh plugin --profile web add github:jiawoget/dsh-paper-reader --allow-build=onnxruntime-node --allow-build=protobufjs
 dsh web --host localhost --port 0 --no-open
 ```
 
