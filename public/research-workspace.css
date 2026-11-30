@@ -275,6 +275,38 @@ dialog .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::aft
 .cm-detail-link { display: inline-flex; align-items: center; min-height: 24px; overflow-wrap: anywhere; }
 .cm-detail-abstract { font-size: 13px; line-height: 1.62; color: var(--desk-ink); overflow-wrap: anywhere; }
 .cm-detail-foot { padding: 10px 12px; border-top: 1px solid var(--line); background: var(--paper); flex: none; }
+.cm-edge-panel { grid-column: 1; grid-row: 1; z-index: 4; display: flex; flex-direction: column; min-height: 0; background: var(--paper); border-inline-end: 1px solid var(--line); overflow: hidden; }
+.cm-edge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.cm-edge-title-wrap { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.cm-edge-title { font-size: 16px; font-weight: 650; color: var(--desk-ink); line-height: 1.25; }
+.cm-edge-count { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cm-edge-close { flex: none; min-width: 28px; min-height: 28px; padding: 4px; border-radius: var(--radius-sm); }
+.cm-edge-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface-sunken); flex: none; }
+.cm-edge-filter { min-height: 28px; padding: 4px 12px; border-radius: var(--radius-pill); font-size: 12px; }
+.cm-edge-filter[aria-pressed="true"] { background: var(--lavender); color: var(--purple); border-color: var(--quote-border); font-weight: 600; }
+.cm-edge-node-filter { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--lavender); color: var(--purple); font-size: 12px; flex: none; }
+.cm-edge-node-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cm-edge-node-inspect { flex: none; font-size: 12px; color: var(--purple); min-height: 24px; padding: 0 4px; }
+.cm-edge-node-clear { flex: none; min-width: 24px; min-height: 24px; padding: 4px; color: var(--purple); }
+.cm-edge-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.cm-edge-empty { padding: 24px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.cm-edge-item { flex: none; display: grid; gap: 4px; width: 100%; text-align: start; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--desk-ink); cursor: pointer; }
+.cm-edge-item:hover { background: var(--surface-sunken); } .cm-edge-item.is-incident { background: var(--cm-lib-bg); } .cm-edge-item.is-selected { background: var(--lavender); }
+.cm-edge-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.cm-edge-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cm-edge-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; background: var(--surface-sunken); color: var(--desk-ink); border: 1px solid var(--line); }
+.cm-edge-badge[data-relation="direct_citation"] { background: var(--lavender); color: var(--purple); border-color: var(--quote-border); }
+.cm-edge-provider { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cm-edge-pair { font-size: 13px; font-weight: 600; color: var(--desk-ink); line-height: 1.35; overflow-wrap: anywhere; }
+.cm-edge-basis { font-size: 12px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.cm-edge-detail { flex: none; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface-sunken); display: grid; gap: 8px; }
+.cm-edge-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cm-edge-detail-dir { font-size: 12px; font-weight: 600; color: var(--desk-ink); }
+.cm-edge-detail-basis { font-size: 12px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.cm-edge-endpoints { display: grid; gap: 4px; } .cm-edge-endpoint { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cm-edge-role { flex: none; min-width: 32px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+.cm-edge-paper-btn { flex: 1; min-width: 0; text-align: start; font-size: 12px; font-weight: 600; color: var(--purple); min-height: 24px; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-edge-read-btn { flex: none; min-height: 24px; padding: 2px 8px; font-size: 12px; }
 .cm-graph-pane { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--desk-shell); }
 .cm-graph-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--paper); }
 :is(.cm-dir-group .btn, .cm-graph-bar .btn, .cm-cluster-chip, .cm-mobile-tab)[aria-pressed="true"], .cm-mobile-search[aria-expanded="true"] {
@@ -311,11 +343,13 @@ dialog .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::aft
 .cm-axis-grid { stroke: var(--line); stroke-width: 1; opacity: 0.65; }
 .cm-axis-label, .cm-axis-y-label, .cm-axis-title { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .cm-axis-title { font-weight: 600; }
-.cm-edge { stroke: var(--border-strong); stroke-width: 1.2; opacity: 0.36; }
+.cm-edge { stroke: var(--border-strong); stroke-width: 1.2; opacity: 0.36; pointer-events: none; }
+.cm-edge-hit { stroke: transparent; stroke-width: 12; fill: none; cursor: pointer; }
 .cm-edge[data-kind="related"] { stroke-dasharray: 4 3; opacity: 0.28; }
 .cm-edge[data-backbone="0"] { opacity: 0.1; }
 .cm-edge.is-seed-path { stroke: var(--purple); stroke-width: 2; opacity: 0.9; stroke-dasharray: none; }
 .cm-edge.is-highlighted { stroke: var(--purple); stroke-width: 2.2; opacity: 1; }
+.cm-edge.is-edge-selected { stroke: var(--purple); stroke-width: 2.6; opacity: 1; stroke-dasharray: none; }
 .cm-edge.is-dimmed { opacity: 0.06; }
 .cm-node { cursor: pointer; outline: none; }
 .cm-node-circle { stroke: var(--cm-node-stroke); stroke-width: 1.6; }
@@ -938,7 +972,10 @@ a.ft-paper-title:hover { color: var(--purple); text-decoration: underline; }
   .cm-cluster-bar { order: 2; flex-wrap: nowrap; overflow-x: auto; border-top: 1px solid var(--line); border-bottom: 0; padding: 4px 8px; scrollbar-width: none; }
   .cm-split[data-mobile-pane="list"] .cm-graph-pane, .cm-split[data-mobile-pane="graph"] .cm-left { display: none; } .cm-split[data-mobile-pane="graph"] .cm-graph-pane { display: flex; }
   .cm-detail-backdrop:not([hidden]), .ft-drill-backdrop:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 24; background: var(--backdrop); }
-  .cm-detail, .ft-drill { position: fixed; inset: auto 0 0 0; max-height: 82dvh; z-index: 25; border-inline-end: 0; border-inline-start: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-dialog); }
+  .cm-detail, .cm-edge-panel, .ft-drill {
+    position: fixed; inset: auto 0 0 0; max-height: 82dvh; z-index: 25; border-inline-end: 0; border-inline-start: 0;
+    border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-dialog);
+  }
   .ft-drill { max-height: 75vh; max-height: 75dvh; }
   .ft-search-row { padding: 4px 8px; } .ft-filters-toggle { display: inline-flex; padding-inline: 10px; }
   .ft-top:not([data-filters-open="true"]) .ft-filters { display: none; } .ft-filters { padding: 6px 8px 8px; border-top: 1px solid var(--line); }
@@ -1003,7 +1040,7 @@ a.ft-paper-title:hover { color: var(--purple); text-decoration: underline; }
   :root:not([data-theme-switching]) :is(
     .abstract-attach-zone, .rw-sw-btn, .rw-collapse-btn, .rw-rail-active, .rw-nav-btn, .rw-rail-toggle,
     .re-info-btn, .pf-bar, .pf-btn, .return-workspace-go, .return-workspace-close, .cm-row, .cm-crumb,
-    .cm-seed-change, .cm-seed-opt, .cm-cluster-chip, .cm-halo, .cm-node, .cm-node-circle, .cm-edge, .ds-degraded-info,
+    .cm-seed-change, .cm-seed-opt, .cm-cluster-chip, .cm-edge-item, .cm-edge-filter, .cm-halo, .cm-node, .cm-node-circle, .cm-edge, .ds-degraded-info,
     .ft-cell, .ft-lib-btn, .ft-lib-empty, .ft-blind-tag, .ft-retry-missing-btn, .ft-link-local-btn, .ft-link-opt,
     .ft-paper-card, .ft-seg-btn, .ft-blind-btn, .ft-drill-tab,
     .ft-legend-item, .ft-rank-row, .ft-point-dot, .ft-point-missing, .ft-series-line, .ft-series-ytd, .ft-series-area,

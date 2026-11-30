@@ -41,85 +41,91 @@ export function buildCitationGraphEdges(
   seedFallbackEdges: readonly GraphEdge[] = []
 ): GraphEdge[] {
   if (!nodes.length) return [];
-  const oaToNodeId = new Map<string, string>(), nodeIds = new Set<string>(), seedIds = new Set<string>();
+  const orderedNodes = [...nodes].sort((a, b) => a.id.localeCompare(b.id));
+  const oaToNodeId = new Map<string, string>(), nodeById = new Map<string, GraphNode>(), seedIds = new Set<string>();
   const refSets = new Map<string, Set<string>>(), relSets = new Map<string, Set<string>>();
-  for (const n of nodes) {
-    nodeIds.add(n.id);
-    if (n.isSeed) seedIds.add(n.id);
-    oaToNodeId.set(n.id, n.id);
-    if (n.openAlexId) oaToNodeId.set(n.openAlexId, n.id);
-    const refs = refsByNodeId.get(n.id);
+  for (const n of orderedNodes) {
+    nodeById.set(n.id, n); if (n.isSeed) seedIds.add(n.id);
+    oaToNodeId.set(n.id, n.id); if (n.openAlexId) oaToNodeId.set(n.openAlexId, n.id);
+    const refs = refsByNodeId.get(n.id), rels = relatedByNodeId.get(n.id);
     if (refs?.length) refSets.set(n.id, new Set(refs));
-    const rels = relatedByNodeId.get(n.id);
     if (rels?.length) relSets.set(n.id, new Set(rels));
   }
-  const edges: GraphEdge[] = [], citesKeys = new Set<string>(), directPairs = new Set<string>(), coCites = new Map<string, number>();
-  for (const u of nodes) {
+  const edges: GraphEdge[] = [], citesKeys = new Set<string>(), directPairs = new Set<string>(), coCites = new Map<string, string[]>();
+  for (const u of orderedNodes) {
     const refs = refSets.get(u.id);
     if (!refs) continue;
     const inMap: string[] = [];
-    for (const refId of refs) {
+    for (const refId of [...refs].sort()) {
       const vId = oaToNodeId.get(refId);
       if (!vId || vId === u.id) continue;
       const ck = `${u.id}->${vId}`;
       if (!citesKeys.has(ck)) {
         citesKeys.add(ck); directPairs.add(edgePairKey(u.id, vId)); inMap.push(vId);
-        edges.push({ source: u.id, target: vId, kind: 'cites', weight: 1 });
+        edges.push({ source: u.id, target: vId, kind: 'cites', weight: 1, relationType: 'direct_citation', direction: 'source_cites_target', provider: 'openalex', reason: 'Direct citation' });
       }
     }
-    for (let i = 0; i < inMap.length; i++) {
-      for (let j = i + 1; j < inMap.length; j++) {
-        const pk = edgePairKey(inMap[i], inMap[j]);
-        coCites.set(pk, (coCites.get(pk) ?? 0) + 1);
-      }
+    inMap.sort();
+    for (let i = 0; i < inMap.length; i++) for (let j = i + 1; j < inMap.length; j++) {
+      const pk = edgePairKey(inMap[i], inMap[j]);
+      (coCites.get(pk) ?? (coCites.set(pk, []), coCites.get(pk)!)).push(u.id);
     }
   }
-  const simCandidates: { source: string; target: string; weight: number }[] = [];
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const u = nodes[i], v = nodes[j], pk = edgePairKey(u.id, v.id);
+  const simCandidates: GraphEdge[] = [];
+  for (let i = 0; i < orderedNodes.length; i++) {
+    for (let j = i + 1; j < orderedNodes.length; j++) {
+      const u = orderedNodes[i], v = orderedNodes[j], pk = edgePairKey(u.id, v.id);
       if (directPairs.has(pk)) continue;
-      const ru = refSets.get(u.id), rv = refSets.get(v.id);
-      let shared = 0;
+      const ru = refSets.get(u.id), rv = refSets.get(v.id), sharedRefs: string[] = [];
       if (ru && rv) {
         const [small, big] = ru.size <= rv.size ? [ru, rv] : [rv, ru];
-        for (const r of small) if (big.has(r)) shared++;
+        for (const r of small) if (big.has(r)) sharedRefs.push(r);
+        sharedRefs.sort();
       }
-      const bc = shared > 0 && ru && rv ? shared / Math.sqrt(ru.size * rv.size) : 0;
-      const co = coCites.get(pk) ?? 0;
-      const oaRel = Boolean(
-        (u.openAlexId && relSets.get(v.id)?.has(u.openAlexId)) || (v.openAlexId && relSets.get(u.id)?.has(v.openAlexId)) ||
-        relSets.get(u.id)?.has(v.id) || relSets.get(v.id)?.has(u.id)
-      );
-      if (shared >= 2 || co >= 2 || oaRel) {
-        const w = Number(clamp(bc + (co >= 2 ? Math.min(0.45, co * 0.12) : 0) + (oaRel ? 0.2 : 0), 0.15, 0.95).toFixed(3));
-        simCandidates.push({ source: u.id, target: v.id, weight: w });
+      const shared = sharedRefs.length, bc = shared > 0 && ru && rv ? shared / Math.sqrt(ru.size * rv.size) : 0;
+      const coCiters = coCites.get(pk) ?? [], co = coCiters.length;
+      const hasRel = (a: GraphNode, b: GraphNode) => Boolean(relSets.get(a.id)?.has(b.id) || (b.openAlexId && relSets.get(a.id)?.has(b.openAlexId)));
+      const oaRel = hasRel(u, v) || hasRel(v, u);
+      if (shared < 2 && co < 2 && !oaRel) continue;
+      const coScore = co >= 2 ? Math.min(0.45, co * 0.12) : 0;
+      const w = Number(clamp(bc + coScore + (oaRel ? 0.2 : 0), 0.15, 0.95).toFixed(3));
+      const base = { source: u.id, target: v.id, kind: 'related' as const, weight: w, direction: 'undirected' as const, provider: 'openalex' as const };
+      if (co >= 2 && (shared < 2 || coScore >= bc)) {
+        simCandidates.push({ ...base, relationType: 'co_citation', sharedCount: co, sharedPapers: coCiters.slice(0, 12), reason: `Co-cited by ${co} papers` });
+      } else if (shared >= 2) {
+        simCandidates.push({ ...base, relationType: 'bib_coupling', sharedCount: shared, sharedPapers: sharedRefs.slice(0, 12), reason: `${shared} shared references` });
+      } else {
+        const relSeeds = [u, v].filter(n => n.isSeed && hasRel(n, n === u ? v : u)).map(n => n.id).sort();
+        simCandidates.push({ ...base, relationType: 'external_rec', ...(relSeeds.length ? { seedIds: relSeeds } : {}), reason: 'OpenAlex related works' });
       }
     }
   }
-  simCandidates.sort((a, b) => b.weight - a.weight || a.source.localeCompare(b.source) || a.target.localeCompare(b.target));
-  const simCap = Math.ceil(nodes.length * 2.5), simDeg = new Map<string, number>();
+  simCandidates.sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || a.source.localeCompare(b.source) || a.target.localeCompare(b.target));
+  const simCap = Math.ceil(orderedNodes.length * 2.5), simDeg = new Map<string, number>();
   let simCount = 0;
   for (const c of simCandidates) {
     if (simCount >= simCap) break;
     if ((simDeg.get(c.source) ?? 0) >= 3 || (simDeg.get(c.target) ?? 0) >= 3) continue;
-    edges.push({ source: c.source, target: c.target, kind: 'related', weight: c.weight });
-    simDeg.set(c.source, (simDeg.get(c.source) ?? 0) + 1); simDeg.set(c.target, (simDeg.get(c.target) ?? 0) + 1);
-    simCount++;
+    edges.push(c); simDeg.set(c.source, (simDeg.get(c.source) ?? 0) + 1); simDeg.set(c.target, (simDeg.get(c.target) ?? 0) + 1); simCount++;
   }
   const deg = new Map<string, number>(), seen = new Set<string>();
   for (const e of edges) {
-    deg.set(e.source, (deg.get(e.source) ?? 0) + 1); deg.set(e.target, (deg.get(e.target) ?? 0) + 1);
-    seen.add(`${e.source}->${e.target}:${e.kind}`);
+    deg.set(e.source, (deg.get(e.source) ?? 0) + 1); deg.set(e.target, (deg.get(e.target) ?? 0) + 1); seen.add(`${e.source}->${e.target}:${e.kind}`);
   }
-  for (const e of seedFallbackEdges) {
-    if (!nodeIds.has(e.source) || !nodeIds.has(e.target) || e.source === e.target) continue;
-    const orphanSrc = !seedIds.has(e.source) && (deg.get(e.source) ?? 0) === 0;
-    const orphanTgt = !seedIds.has(e.target) && (deg.get(e.target) ?? 0) === 0;
+  const orderedFallbacks = [...seedFallbackEdges].sort((a, b) => a.source.localeCompare(b.source) || a.target.localeCompare(b.target) || a.kind.localeCompare(b.kind) || (a.relationType ?? '').localeCompare(b.relationType ?? ''));
+  for (const e of orderedFallbacks) {
+    if (!nodeById.has(e.source) || !nodeById.has(e.target) || e.source === e.target) continue;
+    const orphanSrc = !seedIds.has(e.source) && (deg.get(e.source) ?? 0) === 0, orphanTgt = !seedIds.has(e.target) && (deg.get(e.target) ?? 0) === 0;
     const key = `${e.source}->${e.target}:${e.kind}`;
     if ((!orphanSrc && !orphanTgt) || seen.has(key)) continue;
     seen.add(key);
-    edges.push({ ...e, weight: e.weight ?? (e.kind === 'cites' ? 1 : 0.4) });
+    const relationType = e.relationType ?? (e.kind === 'cites' ? 'direct_citation' : 'external_rec');
+    const direction = e.direction ?? (relationType === 'direct_citation' ? 'source_cites_target' : 'undirected');
+    const provider = e.provider ?? nodeById.get(e.source)?.source ?? 'openalex';
+    const sortedSeedIds = e.seedIds?.length ? [...new Set(e.seedIds)].sort() : undefined;
+    const sortedShared = e.sharedPapers?.length ? [...new Set(e.sharedPapers)].sort() : undefined;
+    const reason = e.reason ?? (relationType === 'direct_citation' ? 'Direct citation' : provider === 's2' ? 'Semantic Scholar similar recommendations' : 'OpenAlex related works');
+    edges.push({ ...e, weight: e.weight ?? (e.kind === 'cites' ? 1 : 0.4), relationType, direction, provider, reason, ...(sortedSeedIds ? { seedIds: sortedSeedIds } : {}), ...(sortedShared ? { sharedPapers: sortedShared } : {}) });
     deg.set(e.source, (deg.get(e.source) ?? 0) + 1); deg.set(e.target, (deg.get(e.target) ?? 0) + 1);
   }
   return edges;

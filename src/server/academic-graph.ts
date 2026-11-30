@@ -229,14 +229,18 @@ export async function exploreCitationGraph(params: { seeds: string[]; direction:
   const limit = Math.min(45, Math.max(25, Math.floor(params.limit ?? 35))), degraded = new Set<string>(), resolvedSeeds: ResolvedWork[] = [], seedKeySet = new Set<string>();
   for (const raw of params.seeds.slice(0, 5)) { const w = await resolveWorkInternal(raw, ctx, degraded); if (w && !seedKeySet.has(w.paper.id)) { seedKeySet.add(w.paper.id); resolvedSeeds.push(w); } }
   if (!resolvedSeeds.length) return { seeds: [], nodes: [], edges: [], degraded: [...degraded], fromCache: false };
+  const canonicalSeeds = [...resolvedSeeds].sort((a, b) => a.paper.id.localeCompare(b.paper.id)), canonicalSeedIds = canonicalSeeds.map(s => s.paper.id);
   const seedNodes: GraphNode[] = resolvedSeeds.map(s => ({ ...attachLibraryMatch(s.paper, ctx.docs), isSeed: true, direction: 'seed' }));
   const budget = Math.max(1, limit - seedNodes.length), discovered: GraphNode[] = [], edges: GraphEdge[] = [];
   const refsByNodeId = new Map<string, string[]>(), relatedByNodeId = new Map<string, string[]>();
-  const recordMeta = (id: string, w: ResolvedWork) => {
-    if (w.referencedIds.length) refsByNodeId.set(id, w.referencedIds);
-    if (w.relatedIds.length) relatedByNodeId.set(id, w.relatedIds);
-  };
-  for (const s of resolvedSeeds) recordMeta(s.paper.id, s);
+  const directEdge = (source: string, target: string, provider: GraphSource, seedIds?: string[]): GraphEdge => ({
+    source, target, kind: 'cites', relationType: 'direct_citation', direction: 'source_cites_target', provider, ...(seedIds ? { seedIds } : {}), reason: 'Direct citation'
+  });
+  const recEdge = (source: string, target: string, provider: GraphSource, seedIds: string[], reason: string): GraphEdge => ({
+    source, target, kind: 'related', relationType: 'external_rec', direction: 'undirected', provider, seedIds, reason
+  });
+  const recordMeta = (id: string, w: ResolvedWork) => { if (w.referencedIds.length) refsByNodeId.set(id, w.referencedIds); if (w.relatedIds.length) relatedByNodeId.set(id, w.relatedIds); };
+  for (const s of canonicalSeeds) recordMeta(s.paper.id, s);
   let fromCache = resolvedSeeds.every(s => s.fromCache);
   const negSet = new Set((params.negativeSeeds ?? []).flatMap(r => { const p = parseAcademicInput(r); return [r.trim().toLowerCase(), shortOaId(r)?.toLowerCase(), p?.kind === 'doi' ? p.doi.toLowerCase() : undefined, p?.kind === 'arxiv' ? p.id.toLowerCase() : undefined].filter((v): v is string => Boolean(v)); }));
   const pushDisc = (paper: GraphPaper, dir: GraphDirection, coCitations?: number) => {
@@ -246,43 +250,48 @@ export async function exploreCitationGraph(params: { seeds: string[]; direction:
   };
   if (params.direction === 'earlier') {
     const counts = new Map<string, number>();
-    for (const s of resolvedSeeds) for (const refId of new Set(s.referencedIds)) if (!seedKeySet.has(refId)) { counts.set(refId, (counts.get(refId) ?? 0) + 1); edges.push({ source: s.paper.id, target: refId, kind: 'cites' }); }
-    const batch = await fetchOpenAlexByIds([...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 100).map(([id]) => id), ctx, degraded);
+    for (const s of canonicalSeeds) for (const refId of [...new Set(s.referencedIds)].sort()) if (!seedKeySet.has(refId)) { counts.set(refId, (counts.get(refId) ?? 0) + 1); edges.push(directEdge(s.paper.id, refId, 'openalex')); }
+    const batch = await fetchOpenAlexByIds([...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 100).map(([id]) => id), ctx, degraded);
     const workById = new Map(batch.works.map(w => [w.paper.id, w]));
     fromCache = fromCache && batch.fromCache;
     for (const paper of rankEarlierByCoCitation(batch.works.map(w => w.paper), counts, budget)) {
       if (pushDisc(paper, 'earlier', counts.get(paper.id) ?? 1)) { const w = workById.get(paper.id); if (w) recordMeta(paper.id, w); }
     }
   } else if (params.direction === 'later') {
-    const oaIds = resolvedSeeds.map(s => s.paper.openAlexId).filter((v): v is string => Boolean(v));
-    const res = oaIds.length ? await fetchJson('openalex', 'oa:cites:' + [...oaIds].sort().join('|'), oaUrl('/works', { filter: 'cites:' + oaIds.join('|'), sort: 'cited_by_count:desc', 'per-page': '50' }, ctx.settings), ctx, degraded, TTL_EXPLORE) : undefined;
+    const oaIds = [...new Set(canonicalSeeds.map(s => s.paper.openAlexId).filter((v): v is string => Boolean(v)))].sort();
+    const res = oaIds.length ? await fetchJson('openalex', 'oa:cites:' + oaIds.join('|'), oaUrl('/works', { filter: 'cites:' + oaIds.join('|'), sort: 'cited_by_count:desc', 'per-page': '50' }, ctx.settings), ctx, degraded, TTL_EXPLORE) : undefined;
     fromCache = fromCache && Boolean(res?.fromCache);
     for (const row of arrOf(isObject(res?.data) ? res.data.results : undefined)) {
       const w = parseOaWork(row);
       if (!w || !pushDisc(w.paper, 'later')) continue;
       recordMeta(w.paper.id, w);
-      const hits = resolvedSeeds.filter(s => s.paper.openAlexId && w.referencedIds.includes(s.paper.openAlexId));
-      for (const t of hits.length ? hits : [resolvedSeeds[0]]) edges.push({ source: w.paper.id, target: t.paper.id, kind: 'cites' });
+      const hits = canonicalSeeds.filter(s => s.paper.openAlexId && w.referencedIds.includes(s.paper.openAlexId));
+      for (const t of hits.length ? hits : [canonicalSeeds[0]]) edges.push(directEdge(w.paper.id, t.paper.id, 'openalex', hits.length ? undefined : canonicalSeedIds));
     }
   } else {
-    const posIds = resolvedSeeds.map(s => s.paper.s2Id ?? (s.paper.doi ? 'DOI:' + s.paper.doi : s.paper.arxivId ? 'ARXIV:' + s.paper.arxivId : s.paper.pmid ? 'PMID:' + s.paper.pmid : '')).filter(Boolean);
-    const negIds = (params.negativeSeeds ?? []).map(r => { const p = parseAcademicInput(r); return p?.kind === 'doi' ? 'DOI:' + p.doi : p?.kind === 'arxiv' ? 'ARXIV:' + p.id : shortOaId(r) ? '' : r.trim(); }).filter(Boolean);
+    const posIds = [...new Set(canonicalSeeds.map(s => s.paper.s2Id ?? (s.paper.doi ? 'DOI:' + s.paper.doi : s.paper.arxivId ? 'ARXIV:' + s.paper.arxivId : s.paper.pmid ? 'PMID:' + s.paper.pmid : '')).filter(Boolean))].sort();
+    const negIds = [...new Set((params.negativeSeeds ?? []).map(r => { const p = parseAcademicInput(r); return p?.kind === 'doi' ? 'DOI:' + p.doi : p?.kind === 'arxiv' ? 'ARXIV:' + p.id : shortOaId(r) ? '' : r.trim(); }).filter(Boolean))].sort();
     if (posIds.length) {
       const res = await fetchJson('s2', `s2:rec:${posIds.join('|')}:${negIds.join('|')}`, `https://api.semanticscholar.org/recommendations/v1/papers/?fields=${S2_FIELDS}&limit=45`, ctx, degraded, TTL_EXPLORE, { method: 'POST', headers: s2Headers(ctx.settings, true), body: JSON.stringify({ positivePaperIds: posIds, negativePaperIds: negIds }) });
       fromCache = fromCache && Boolean(res?.fromCache);
-      for (const row of arrOf(isObject(res?.data) ? res.data.recommendedPapers : undefined)) { const paper = parseS2Paper(row); if (paper && pushDisc(paper, 'similar')) edges.push({ source: resolvedSeeds[0].paper.id, target: paper.id, kind: 'related' }); }
+      for (const row of arrOf(isObject(res?.data) ? res.data.recommendedPapers : undefined)) { const paper = parseS2Paper(row); if (paper && pushDisc(paper, 'similar')) edges.push(recEdge(canonicalSeedIds[0], paper.id, 's2', canonicalSeedIds, 'Semantic Scholar similar recommendations')); }
     }
     if (discovered.length < budget) {
-      const batch = await fetchOpenAlexByIds([...new Set(resolvedSeeds.flatMap(s => s.relatedIds).filter(id => !seedKeySet.has(id)))].slice(0, 50), ctx, degraded);
+      const batch = await fetchOpenAlexByIds([...new Set(canonicalSeeds.flatMap(s => s.relatedIds).filter(id => !seedKeySet.has(id)))].sort().slice(0, 50), ctx, degraded);
       fromCache = fromCache && batch.fromCache;
-      for (const w of batch.works) if (pushDisc(w.paper, 'similar')) { recordMeta(w.paper.id, w); edges.push({ source: (resolvedSeeds.find(s => s.relatedIds.includes(w.paper.id)) ?? resolvedSeeds[0]).paper.id, target: w.paper.id, kind: 'related' }); }
+      for (const w of [...batch.works].sort((a, b) => a.paper.id.localeCompare(b.paper.id))) {
+        if (!pushDisc(w.paper, 'similar')) continue;
+        recordMeta(w.paper.id, w);
+        const matched = canonicalSeeds.filter(s => s.relatedIds.includes(w.paper.id)).map(s => s.paper.id), edgeSeeds = matched.length ? matched : canonicalSeedIds;
+        edges.push(recEdge(edgeSeeds[0], w.paper.id, 'openalex', edgeSeeds, 'OpenAlex related works'));
+      }
     }
     if (discovered.filter(d => refsByNodeId.has(d.id)).length < 3) {
       const byDoi = new Map<string, GraphNode>();
       for (const d of discovered) if (!refsByNodeId.has(d.id) && d.doi) byDoi.set(d.doi.toLowerCase(), d);
-      const dois = [...byDoi.keys()].slice(0, 50);
+      const dois = [...byDoi.keys()].sort().slice(0, 50);
       if (dois.length) {
-        const res = await fetchJson('openalex', 'oa:doi-batch:' + [...dois].sort().join('|'), oaUrl('/works', { filter: 'doi:' + dois.join('|'), 'per-page': String(dois.length) }, ctx.settings), ctx, degraded);
+        const res = await fetchJson('openalex', 'oa:doi-batch:' + dois.join('|'), oaUrl('/works', { filter: 'doi:' + dois.join('|'), 'per-page': String(dois.length) }, ctx.settings), ctx, degraded);
         fromCache = fromCache && Boolean(res?.fromCache);
         for (const row of arrOf(isObject(res?.data) ? res.data.results : undefined)) {
           const w = parseOaWork(row), target = w?.paper.doi ? byDoi.get(w.paper.doi.toLowerCase()) : undefined;
@@ -293,11 +302,14 @@ export async function exploreCitationGraph(params: { seeds: string[]; direction:
       }
     }
   }
-  if (!discovered.length && params.direction !== 'similar' && resolvedSeeds.some(s => s.paper.pmid)) {
-    const pmidSeed = resolvedSeeds.find(s => s.paper.pmid)!, ep = params.direction === 'earlier' ? 'references' : 'citations';
+  if (!discovered.length && params.direction !== 'similar' && canonicalSeeds.some(s => s.paper.pmid)) {
+    const pmidSeed = canonicalSeeds.find(s => s.paper.pmid)!, ep = params.direction === 'earlier' ? 'references' : 'citations';
     const res = await fetchJson('europepmc', `epmc:${ep}:${pmidSeed.paper.pmid}`, `https://www.ebi.ac.uk/europepmc/webservices/rest/MED/${pmidSeed.paper.pmid}/${ep}?format=json&pageSize=45`, ctx, degraded, TTL_EXPLORE);
     const listObj = isObject(res?.data) ? res.data[ep === 'references' ? 'referenceList' : 'citationList'] : undefined;
-    for (const item of arrOf(isObject(listObj) ? listObj[ep === 'references' ? 'reference' : 'citation'] : undefined)) { const paper = parseEpmcItem(item); if (paper && pushDisc(paper, params.direction)) edges.push(params.direction === 'earlier' ? { source: pmidSeed.paper.id, target: paper.id, kind: 'cites' } : { source: paper.id, target: pmidSeed.paper.id, kind: 'cites' }); }
+    for (const item of arrOf(isObject(listObj) ? listObj[ep === 'references' ? 'reference' : 'citation'] : undefined)) {
+      const paper = parseEpmcItem(item);
+      if (paper && pushDisc(paper, params.direction)) edges.push(params.direction === 'earlier' ? directEdge(pmidSeed.paper.id, paper.id, 'europepmc') : directEdge(paper.id, pmidSeed.paper.id, 'europepmc'));
+    }
   }
   const nodes = [...seedNodes, ...discovered].slice(0, limit);
   return { seeds: seedNodes, nodes, edges: buildCitationGraphEdges(nodes, refsByNodeId, relatedByNodeId, edges), degraded: [...degraded], fromCache };

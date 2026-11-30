@@ -1,4 +1,8 @@
-import type { GraphPaper, QuestionModel } from './types.js';
+import type { GraphPaper, GraphSource, QuestionModel } from './types.js';
+
+export type GraphEdgeRelationType = 'direct_citation' | 'co_citation' | 'bib_coupling' | 'external_rec';
+export type GraphEdgeDirection = 'source_cites_target' | 'undirected';
+export type GraphEdgeProvider = GraphSource | 'local';
 
 export type TrendMetric = 'volume' | 'growth' | 'citations';
 export type TrendSort = 'fastest_growing' | 'hottest' | 'blind_spots_first';

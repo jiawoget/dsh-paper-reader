@@ -5,13 +5,14 @@ import {
 import { computeCitationMapLayout, timelineCitationScale } from '../../shared/graph-layout.js';
 import type { GraphEdge, GraphNode, PositionedGraphNode } from '../../shared/types.js';
 import { el, readerLabel as t } from '../ui.js';
+import { graphEdgeKey } from './citation-edge-list.js';
 import { researchText } from './labels.js';
 
 export type AuthorLabelMode = 'first' | 'last';
 export type GraphViewMode = 'network' | 'timeline';
 
 interface NodeRef { node: PositionedGraphNode; group: SVGGElement; label: SVGTextElement; anchor: 'start' | 'middle' | 'end'; lx: number }
-interface EdgeRef { el: SVGLineElement; source: string; target: string; kind: GraphEdge['kind']; pairKey: string }
+interface EdgeRef { el: SVGLineElement; hit: SVGLineElement; key: string; source: string; target: string; kind: GraphEdge['kind']; pairKey: string }
 interface HaloRef { clusterId: string; group: SVGGElement; label: SVGTextElement; hull: ClusterHull }
 const SVG_NS = 'http://www.w3.org/2000/svg', VIEW_W = 760, VIEW_H = 480, MIN_ZOOM = 0.5, MAX_ZOOM = 3.5;
 const textBoxW = (s: string, min = 44): number => Math.max(min, [...s].reduce((w, ch) => w + (ch.charCodeAt(0) > 127 ? 11.5 : 7), 10));
@@ -39,9 +40,14 @@ export class CitationMapSvg {
   private readonly refs = new Map<string, NodeRef>(); private readonly edgeEls: EdgeRef[] = []; private readonly haloEls: HaloRef[] = [];
   private currentNodes: PositionedGraphNode[] = []; private currentEdges: GraphEdge[] = [];
   private authorMode: AuthorLabelMode = 'first'; private hoveredId: string | null = null; private selectedId: string | null = null; private clusterFilter: string | null = null;
+  private hoveredEdgeKey: string | null = null; private selectedEdgeKey: string | null = null;
   private vb = { x: 0, y: 0, w: VIEW_W, h: VIEW_H }; private pan: { id: number; sx: number; sy: number; vx: number; vy: number; moved: boolean } | null = null; private suppressClickUntil = 0;
 
-  constructor(private readonly callbacks: { onHover: (id: string | null) => void; onSelect: (id: string) => void }) {
+  constructor(private readonly callbacks: {
+    onHover: (id: string | null) => void;
+    onSelect: (id: string) => void;
+    onEdgeSelect?: (edgeKey: string) => void;
+  }) {
     this.svg.setAttribute('aria-label', t('Citation map graph', '引文脉络图谱')); this.svg.dataset.zoom = '1.00';
     const defs = svgEl('defs');
     for (const [id, cls] of [['cm-arrow', 'cm-arrow-path'], ['cm-arrow-hi', 'cm-arrow-path is-hi']] as const) {
@@ -114,6 +120,7 @@ export class CitationMapSvg {
 
   render(nodes: GraphNode[], edges: GraphEdge[], mode: GraphViewMode, authorMode: AuthorLabelMode, selectedId: string | null): CitationCluster[] {
     this.authorMode = authorMode; this.hoveredId = null; this.selectedId = selectedId; this.clusterFilter = null;
+    this.hoveredEdgeKey = null; this.selectedEdgeKey = null;
     this.refs.clear(); this.edgeEls.length = 0; this.haloEls.length = 0;
     this.haloLayer.replaceChildren(); this.axisLayer.replaceChildren(); this.edgeLayer.replaceChildren(); this.nodeLayer.replaceChildren();
     this.fitView();
@@ -151,14 +158,21 @@ export class CitationMapSvg {
       if (!a || !b) continue;
       const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 1, pk = edgePairKey(edge.source, edge.target);
       const trim = dist > a.radius + b.radius + 6, sOff = trim ? a.radius + 1 : 0, eOff = trim ? b.radius + (edge.kind === 'cites' ? 4 : 2) : 0;
+      const key = graphEdgeKey(edge), x1 = (a.x + (dx / dist) * sOff).toFixed(1), y1 = (a.y + (dy / dist) * sOff).toFixed(1);
+      const x2 = (b.x - (dx / dist) * eOff).toFixed(1), y2 = (b.y - (dy / dist) * eOff).toFixed(1);
+      const rel = edge.relationType ?? (edge.kind === 'cites' ? 'direct_citation' : 'external_rec');
       const attrs: Record<string, string | number> = {
-        class: 'cm-edge', 'data-kind': edge.kind, 'data-backbone': backbone.has(pk) ? '1' : '0',
-        x1: (a.x + (dx / dist) * sOff).toFixed(1), y1: (a.y + (dy / dist) * sOff).toFixed(1),
-        x2: (b.x - (dx / dist) * eOff).toFixed(1), y2: (b.y - (dy / dist) * eOff).toFixed(1)
+        class: 'cm-edge', 'data-kind': edge.kind, 'data-relation': rel, 'data-edge-key': key,
+        'data-backbone': backbone.has(pk) ? '1' : '0', x1, y1, x2, y2
       };
       if (edge.kind === 'cites') attrs['marker-end'] = 'url(#cm-arrow)';
       else if (typeof edge.weight === 'number' && Number.isFinite(edge.weight)) attrs['stroke-width'] = (0.9 + Math.min(1, Math.max(0, edge.weight)) * 1.1).toFixed(2);
-      const line = svgEl('line', attrs); this.edgeLayer.append(line); this.edgeEls.push({ el: line, source: edge.source, target: edge.target, kind: edge.kind, pairKey: pk });
+      const line = svgEl('line', attrs);
+      const hit = svgEl('line', { class: 'cm-edge-hit', 'data-edge-key': key, x1, y1, x2, y2 });
+      hit.addEventListener('mouseenter', () => this.setHighlightedEdge(key));
+      hit.addEventListener('mouseleave', () => { if (this.hoveredEdgeKey === key) this.setHighlightedEdge(null); });
+      hit.addEventListener('click', e => { if (Date.now() < this.suppressClickUntil) return; e.stopPropagation(); this.callbacks.onEdgeSelect?.(key); });
+      this.edgeLayer.append(line, hit); this.edgeEls.push({ el: line, hit, key, source: edge.source, target: edge.target, kind: edge.kind, pairKey: pk });
     }
     for (const item of placed) {
       const ratio = typeof item.year === 'number' && Number.isFinite(item.year) && hiY > loY ? clamp((item.year - loY) / (hiY - loY), 0, 1) : 0.5;
@@ -212,27 +226,34 @@ export class CitationMapSvg {
   }
 
   private syncVisualState(): void {
-    const activeId = this.hoveredId ?? this.selectedId, active = Boolean(activeId), cf = this.clusterFilter, neighbors = new Set<string>();
+    const activeEdgeKey = this.hoveredId ? null : (this.hoveredEdgeKey ?? this.selectedEdgeKey);
+    const activeEdge = activeEdgeKey ? this.edgeEls.find(e => e.key === activeEdgeKey) : undefined;
+    const edgeEnds = activeEdge ? new Set([activeEdge.source, activeEdge.target]) : null;
+    const activeId = activeEdge ? null : (this.hoveredId ?? this.selectedId), active = Boolean(activeId), cf = this.clusterFilter, neighbors = new Set<string>();
     if (activeId) for (const e of this.edgeEls) { if (e.source === activeId) neighbors.add(e.target); else if (e.target === activeId) neighbors.add(e.source); }
     const path = activeId ? computeShortestPathToSeed(this.currentNodes, this.currentEdges, activeId) : { nodeIds: new Set<string>(), edgeKeys: new Set<string>() };
     const hasPath = path.nodeIds.size > 1;
     for (const [id, ref] of this.refs) {
-      const isSelf = id === activeId, isNbr = active && !isSelf && neighbors.has(id), onPath = hasPath && path.nodeIds.has(id);
+      const isSelf = edgeEnds ? edgeEnds.has(id) : id === activeId, isNbr = !edgeEnds && active && !isSelf && neighbors.has(id), onPath = !edgeEnds && hasPath && path.nodeIds.has(id);
       ref.group.classList.toggle('is-highlighted', isSelf); ref.group.classList.toggle('is-neighbor', isNbr);
       ref.group.classList.toggle('is-seed-path', onPath); ref.group.classList.toggle('is-selected', id === this.selectedId);
-      ref.group.classList.toggle('is-dimmed', active ? (!isSelf && !isNbr && !onPath) : Boolean(cf && ref.node.clusterId !== cf));
+      ref.group.classList.toggle('is-dimmed', edgeEnds ? !isSelf : active ? (!isSelf && !isNbr && !onPath) : Boolean(cf && ref.node.clusterId !== cf));
     }
     for (const edge of this.edgeEls) {
-      const hit = active && (edge.source === activeId || edge.target === activeId), onPath = hasPath && path.edgeKeys.has(edge.pairKey);
+      const hit = activeEdge ? edge.key === activeEdge.key : (active && (edge.source === activeId || edge.target === activeId));
+      const onPath = !activeEdge && hasPath && path.edgeKeys.has(edge.pairKey);
       const sameCluster = !cf || (this.refs.get(edge.source)?.node.clusterId === cf && this.refs.get(edge.target)?.node.clusterId === cf);
-      edge.el.classList.toggle('is-highlighted', hit); edge.el.classList.toggle('is-seed-path', onPath);
-      edge.el.classList.toggle('is-dimmed', active ? (!hit && !onPath) : Boolean(cf && !sameCluster));
+      edge.el.classList.toggle('is-highlighted', hit); edge.el.classList.toggle('is-edge-selected', edge.key === this.selectedEdgeKey);
+      edge.el.classList.toggle('is-seed-path', onPath);
+      edge.el.classList.toggle('is-dimmed', activeEdge ? !hit : active ? (!hit && !onPath) : Boolean(cf && !sameCluster));
       if (edge.kind === 'cites') edge.el.setAttribute('marker-end', hit || onPath ? 'url(#cm-arrow-hi)' : 'url(#cm-arrow)');
     }
-    const activeCluster = activeId ? this.refs.get(activeId)?.node.clusterId : null;
+    const activeClusters = activeEdge
+      ? new Set([this.refs.get(activeEdge.source)?.node.clusterId, this.refs.get(activeEdge.target)?.node.clusterId].filter(Boolean))
+      : activeId ? new Set([this.refs.get(activeId)?.node.clusterId].filter(Boolean)) : null;
     for (const h of this.haloEls) {
       h.group.classList.toggle('is-active', Boolean(cf && cf === h.clusterId));
-      h.group.classList.toggle('is-dimmed', active ? activeCluster !== h.clusterId : Boolean(cf && cf !== h.clusterId));
+      h.group.classList.toggle('is-dimmed', activeClusters ? !activeClusters.has(h.clusterId) : Boolean(cf && cf !== h.clusterId));
     }
   }
 
@@ -243,6 +264,8 @@ export class CitationMapSvg {
   }
   setHighlighted(nodeId: string | null): void { this.hoveredId = nodeId; this.syncVisualState(); }
   setSelected(nodeId: string | null): void { this.selectedId = nodeId; this.syncVisualState(); }
+  setHighlightedEdge(edgeKey: string | null): void { this.hoveredEdgeKey = edgeKey; this.syncVisualState(); }
+  setSelectedEdge(edgeKey: string | null): void { this.selectedEdgeKey = edgeKey; this.syncVisualState(); }
   setClusterFilter(clusterId: string | null): void { this.clusterFilter = clusterId; this.syncVisualState(); }
   updateNodeInLibrary(nodeId: string, docId?: string, inLibrary = true): void {
     const ref = this.refs.get(nodeId); if (!ref) return;
