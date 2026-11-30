@@ -360,6 +360,66 @@ try {
           await page.locator('.tp-popover').waitFor({ state: 'detached' });
           await page.locator('.rt-tag-filter').selectOption('review-cat');
           assert.equal(await page.locator('.rt-grid .rt-paper-btn').count(), 1);
+          await page.locator('.rt-tag-filter').selectOption('');
+          await page.locator('.rt-insp-close').click();
+          await rpc(ctx.request, host.origin, 'review.setCell', { docId: 'pagedattention', colId: 'method', value: 'Block KV Table' });
+          await rpc(ctx.request, host.origin, 'review.setCell', { docId: webId, colId: 'method', value: 'Long Web Scheduler' });
+          await page.locator('.rw-collapse-btn').click(); await page.getByRole('button', { name: 'Research', exact: true }).click();
+          await page.locator('.rt-seg-btn[data-extract-scope="all"]').click(); await page.locator('.rt-grid').waitFor({ state: 'visible' });
+          await page.locator('.rt-col-del[data-col-del-id="method"]').click();
+          await page.locator('.rt-design-confirm').waitFor({ state: 'visible' });
+          assert.match(await page.locator('.rt-design-msg').innerText(), /Remove "Method"\? 2 papers have values\./);
+          await page.keyboard.press('Escape'); await page.locator('.rt-design-confirm').waitFor({ state: 'hidden' });
+          assert.ok(await page.evaluate(() => document.activeElement?.matches('.rt-col-del[data-col-del-id="method"]')));
+          await page.locator('.rt-col-del[data-col-del-id="method"]').click(); await page.locator('.rt-design-remove').click();
+          await page.waitForFunction(() => !document.querySelector('.rt-col-del[data-col-del-id="method"]'));
+          await page.locator('#toast').getByRole('button', { name: 'Undo', exact: true }).click();
+          await page.locator('.rt-col-del[data-col-del-id="method"]').waitFor({ state: 'visible' });
+          assert.deepEqual((await page.locator('.rt-col-label').allTextContents()).map(s => s.trim()), ['Research Question', 'Method', 'Key Findings', 'Limitations']);
+          assert.match(await page.locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="method"]').innerText(), /Block KV Table/);
+          assert.match(await page.locator(`.rt-cell[data-doc-id="${webId}"][data-col-id="method"]`).innerText(), /Long Web Scheduler/);
+
+          await page.locator('.rt-step-btn[data-step="screening"]').click();
+          let failCritOnce = true;
+          const critRoute = async (route: import('playwright-core').Route) => {
+            const req = route.request();
+            let body: { op?: string } | null = null;
+            if (req.method() === 'POST') try { body = req.postDataJSON() as { op?: string }; } catch {}
+            if (failCritOnce && body?.op === 'review.saveTable') {
+              failCritOnce = false;
+              await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Injected criterion save failure' }) });
+            } else await route.continue();
+          };
+          await page.route('**/api/paper-reader/action', critRoute);
+          scope.allowExpected500 = true;
+          await page.locator('.rt-crit-in').fill('Peer reviewed benchmark'); await page.locator('.rt-crit-add').click();
+          await page.locator('#toast').filter({ hasText: 'Injected criterion save failure' }).waitFor({ state: 'visible' });
+          scope.allowExpected500 = false;
+          assert.equal(await page.locator('.rt-crit-in').inputValue(), 'Peer reviewed benchmark');
+          assert.equal(await page.locator('.rt-crit-chip').count(), 0);
+          assert.ok(await page.evaluate(() => document.activeElement?.matches('.rt-crit-in')));
+          await page.unroute('**/api/paper-reader/action', critRoute);
+          await page.locator('.rt-crit-in').press('Enter');
+          await page.locator('.rt-crit-chip', { hasText: 'Peer reviewed benchmark' }).waitFor({ state: 'visible' });
+          assert.equal(await page.locator('.rt-crit-chip').count(), 1); assert.equal(await page.locator('.rt-crit-in').inputValue(), '');
+          await page.locator('.rt-crit-chip .rt-crit-req').click(); await page.locator('.rt-crit-chip .rt-crit-req[aria-pressed="true"]').waitFor();
+          await page.locator('.rt-crit-in').fill('Open code'); await page.locator('.rt-crit-add').click();
+          await page.locator('.rt-crit-chip', { hasText: 'Open code' }).waitFor({ state: 'visible' });
+          await rpc(ctx.request, host.origin, 'review.setCell', { docId: 'pagedattention', colId: 'screen:peer_reviewed_benchmark', value: 'yes' });
+          await rpc(ctx.request, host.origin, 'review.setCell', { docId: webId, colId: 'screen:peer_reviewed_benchmark', value: 'no' });
+          await page.locator('.rw-collapse-btn').click(); await page.getByRole('button', { name: 'Research', exact: true }).click();
+          await page.locator('.rt-seg-btn[data-screen-filter="all"]').click();
+          await page.locator('.rt-crit-del[data-crit-del-id="peer_reviewed_benchmark"]').click();
+          await page.locator('.rt-design-confirm').waitFor({ state: 'visible' });
+          assert.match(await page.locator('.rt-design-msg').innerText(), /Remove "Peer reviewed benchmark"\? 2 papers have decisions\./);
+          await page.locator('.rt-design-remove').click();
+          await page.waitForFunction(() => !document.querySelector('.rt-crit-del[data-crit-del-id="peer_reviewed_benchmark"]'));
+          await page.locator('#toast').getByRole('button', { name: 'Undo', exact: true }).click();
+          await page.locator('.rt-crit-del[data-crit-del-id="peer_reviewed_benchmark"]').waitFor({ state: 'visible' });
+          assert.deepEqual((await page.locator('.rt-crit-lbl').allTextContents()).map(s => s.trim()), ['Peer reviewed benchmark', 'Open code']);
+          assert.equal(await page.locator('.rt-crit-chip').first().locator('.rt-crit-req').getAttribute('aria-pressed'), 'true');
+          assert.match(await page.locator('.rt-scrit-cell[data-doc-id="pagedattention"][data-col-id="screen:peer_reviewed_benchmark"]').innerText(), /Yes/);
+          assert.match(await page.locator(`.rt-scrit-cell[data-doc-id="${webId}"][data-col-id="screen:peer_reviewed_benchmark"]`).innerText(), /No/);
           await page.locator('.rw-collapse-btn').click();
           console.log('PASS W3-2: Library triage, cross-surface TagPicker, bulk tag chips, cross-library jump, shortcuts & ? modal.');
         } finally { await ctx.close(); }
