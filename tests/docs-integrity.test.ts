@@ -89,6 +89,9 @@ function findInvalidCliCommands(md: string, pkgJson: PackageJson, lockJson: Pack
   const violations: string[] = [], scripts = pkgJson.scripts ?? {};
   const bins = typeof pkgJson.bin === 'string' ? new Set([pkgJson.bin]) : new Set(Object.keys(pkgJson.bin ?? {}));
   const required = extractRequiredAllowBuildPackages(lockJson);
+  if (scripts.prepare && (!md.includes('allowBuilds') || !md.includes('pnpm-workspace.yaml'))) {
+    violations.push('missing git prepare allowBuilds / pnpm-workspace.yaml install guidance');
+  }
   for (const m of md.matchAll(/\bnpm\s+run\s+([A-Za-z0-9:_-]+)/g)) if (!(m[1] in scripts)) violations.push(`unknown npm script "npm run ${m[1]}"`);
   for (const m of md.matchAll(/\bdsh\s+plugin\b[^\n]*?\bexec\s+([A-Za-z0-9._-]+)/g)) if (!bins.has(m[1])) violations.push(`unknown dsh plugin exec binary "${m[1]}"`);
   for (const m of md.matchAll(/--allow-build=([@A-Za-z0-9._/-]+)/g)) if (!required.has(m[1])) violations.push(`stale or unknown --allow-build=${m[1]}`);

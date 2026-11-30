@@ -3,4 +3,3 @@
 *.png binary
 *.jpg binary
 *.woff2 binary
-dist/** linguist-generated=true

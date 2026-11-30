@@ -39,6 +39,7 @@
     "check": "tsx scripts/check-hygiene.ts",
     "check:ux-smoke": "tsx scripts/ux-smoke.ts",
     "install:translation-model": "tsx scripts/install-translation-model.ts",
+    "prepare": "tsx scripts/build.ts",
     "build": "npm run typecheck && tsx scripts/build.ts",
     "dev": "tsx scripts/build.ts --watch",
     "test": "tsx --test --test-concurrency=4 tests/*.test.ts",
