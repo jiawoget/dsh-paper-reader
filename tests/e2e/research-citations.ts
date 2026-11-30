@@ -371,6 +371,7 @@ async function run(): Promise<void> {
       await nonArxivCard.locator('.ds-attach-btn').waitFor({ state: 'visible' });
       assert.match(await page.locator('#toast').innerText(), /No public full text found/);
 
+      await page.locator('.rw-collapse-btn').click();
       await page.reload();
       await page.locator('.pdf-sheet').first().waitFor({ state: 'visible' });
       await page.locator('#library').click();

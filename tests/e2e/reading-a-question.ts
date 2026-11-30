@@ -281,8 +281,13 @@ async function readEarlierReply(page: Page, conversation: Locator, mobile: boole
     assert.ok(startsInLog, 'The reader should be able to start a swipe inside the discussion.');
     const offset = () => log.evaluate(node => node.scrollTop);
     const before = await offset();
-    await gesture(page, center, { x: center.x, y: Math.min(page.viewportSize()!.height - 15, center.y + area.height * .75) }, true, 20);
-    const after = await offset();
+    let after = before;
+    for (let i = 0; i < 3; i++) {
+      await gesture(page, center, { x: center.x, y: Math.min(page.viewportSize()!.height - 15, center.y + area.height * .75) }, true, 20);
+      after = await offset();
+      const box = await first.boundingBox();
+      if ((box && box.y >= area.y - 1 && box.y + box.height <= area.y + area.height + 1) || after === 0) break;
+    }
     console.log('390 px discussion touch scroll: ' + before + ' → ' + after);
     assert.ok(after < before, 'Swiping from the discussion should move toward the earlier reply.');
   } else {

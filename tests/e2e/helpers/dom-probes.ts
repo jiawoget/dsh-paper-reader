@@ -381,11 +381,11 @@ export async function assertReviewEntryStepPersistence(page: Page, origin: strin
   await page.locator('.rt-step-btn[data-step="extraction"]').click();
   await page.locator('.rt-seg-btn[data-extract-scope="included"]').waitFor({ state: 'visible' });
   await page.reload();
-  await page.locator('#workspaceSwitch .rw-sw-research').click();
-  await page.locator('.rw-nav-btn[data-view="review-table"]').click();
+  await page.locator('#researchWorkspace').waitFor({ state: 'visible' });
   await page.locator('.rt-step-btn[data-step="extraction"][aria-pressed="true"]').waitFor({ state: 'visible' });
   await page.locator('.rw-collapse-btn').click();
   await page.locator('#library').click();
+  await dlg.getByRole('searchbox').fill('');
   await dlg.locator('.library-device-item .library-check').first().click();
   await dlg.locator('.library-bulk-review-btn').click();
   await page.locator('.rt-batch-pill').waitFor({ state: 'visible' });
@@ -393,8 +393,7 @@ export async function assertReviewEntryStepPersistence(page: Page, origin: strin
   await page.locator('.rt-step-btn[data-step="extraction"]').click();
   await rpc(page.context().request, origin, 'review.saveTable', { id: 'study-b', name: 'Study B' });
   await page.reload();
-  await page.locator('#workspaceSwitch .rw-sw-research').click();
-  await page.locator('.rw-nav-btn[data-view="review-table"]').click();
+  await page.locator('#researchWorkspace').waitFor({ state: 'visible' });
   await page.locator('.rt-step-btn[data-step="screening"][aria-pressed="true"]').waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => localStorage.getItem('reader.review-step.default')), 'extraction');
   let reextractReq: { mode?: string; docId?: string; docIds?: string[]; tableId?: string } | null = null;
