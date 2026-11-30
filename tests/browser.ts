@@ -238,7 +238,7 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
     assert.match(before ?? '', /^pdf-[0-9a-f]{64}$/);
     await pane.getByRole('button', { name: 'Open library' }).click();
     await pane.getByRole('tab', { name: 'On this device' }).click();
-    await pane.getByRole('dialog').getByRole('button', { name: /PagedAttention\.pdf/ }).click();
+    await pane.getByRole('dialog').getByRole('link', { name: /PagedAttention\.pdf/ }).click();
     await screen(pane, 6);
     await rename(originalName, renamed);
     await upload(page, pane, renamed);
@@ -247,7 +247,7 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
     await pane.locator('.cm-line[data-note-id]').filter({ hasText: 'cache mapping' }).waitFor();
     await pane.getByRole('button', { name: 'Open library' }).click();
     await pane.getByRole('tab', { name: 'On this device' }).click();
-    await pane.getByRole('dialog').getByRole('button', { name: /Cache allocation\.pdf/ }).waitFor();
+    await pane.getByRole('dialog').getByRole('link', { name: /Cache allocation\.pdf/ }).waitFor();
     assert.equal(await pane.getByRole('dialog').locator('.doc-row').count(), 2);
     assert.deepEqual(errors, []);
     console.log('PASS PDF reader: source-first default, bilingual comparison, page-six diagrams, selection dock, sentence restoration, note backlinks, Obsidian export, zoom, and persistent imports under renamed files.');

@@ -275,7 +275,7 @@ try {
     assert.equal(await libSearch.getAttribute('autocomplete'), 'off');
     await libSearch.fill('note-only-needle-e16');
     const noteHitB = dialog.locator('.library-search-hit').filter({ hasText: 'note-only-needle-e16' });
-    await noteHitB.waitFor({ state: 'visible' });
+    await noteHitB.waitFor({ state: 'visible' }); assert.match((await noteHitB.getAttribute('href')) ?? '', /^\?doc=/);
     assert.equal(await libStatus.getAttribute('aria-live'), 'polite'); assert.equal(await libStatus.innerText(), '1 note match');
     assert.equal(await dialog.locator('.library-results').innerText(), '');
     await libSearch.fill('zzz-empty-e16'); await libStatus.filter({ hasText: 'No matches for "zzz-empty-e16".' }).waitFor({ state: 'visible' });
@@ -443,8 +443,8 @@ try {
       await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
       await dialog.locator('.library-device-item').nth(2).waitFor({ state: 'visible' });
       const totalDocs = await dialog.locator('.library-device-item').count();
-      const expLabel = dialog.locator('.library-bulk-label'), expWrap = dialog.locator('.library-bulk-export');
-      assert.equal(await expLabel.innerText(), 'Export all');
+      const bulkDisc = dialog.locator('.library-bulk-disclosure'), expLabel = dialog.locator('.library-bulk-label'), expWrap = dialog.locator('.library-bulk-export');
+      assert.equal(await bulkDisc.evaluate(e => (e as HTMLDetailsElement).open), false); await bulkDisc.locator('summary').click(); assert.equal(await expLabel.innerText(), 'Export all');
       assert.equal(await expWrap.locator('button[data-format="bibtex"]').getAttribute('aria-label'), 'Export all as BibTeX');
       const checks = dialog.locator('.library-device-item .library-check');
       const pickedIds = [await checks.nth(0).getAttribute('data-doc-id'), await checks.nth(1).getAttribute('data-doc-id')].filter((x): x is string => Boolean(x));

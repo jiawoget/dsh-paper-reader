@@ -7,13 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type FrameLocator, type Page } from 'playwright-core';
 import { cardElement, clickCard, openToolbar, until } from './extension-controls.js';
-import {
-  assertBorderContrast, assertBorderContrastBothThemes, assertContrast, assertDarkSurface,
-  composite, computeBorderMetrics, computeElementMetrics, contrastRatio,
-  inspectShadowCardMetrics, measureLocator, parseCssColor, relLum,
-  type RawBorderSample, type RawElementSample
-} from './helpers/contrast.js';
+import { assertBorderContrast, assertBorderContrastBothThemes, assertContrast, assertDarkSurface, composite, computeBorderMetrics, computeElementMetrics, contrastRatio, inspectShadowCardMetrics, measureLocator, parseCssColor, relLum, type RawBorderSample, type RawElementSample } from './helpers/contrast.js';
 import { assertMobileChromeBudget, assertReviewColumnDialogA11y, inspectTranslatedBlocks } from './helpers/dom-probes.js';
+import { assertLibraryA11y } from './helpers/library-probes.js';
 import { closeServer } from './helpers/fixtures.js';
 import { action, attachErrorGuards, openReaderPage, type ErrorScope } from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
@@ -488,7 +484,7 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await dialog.getByRole('button', { name: 'Read article', exact: true }).click();
       const libStatus = dialog.locator('.library-url .library-status');
       await libStatus.waitFor({ state: 'visible' });
-      await assertContrast(libStatus, 'libraryDialog invalid URL status', 4.5);
+      await assertContrast(libStatus, 'libraryDialog invalid URL status', 4.5); await assertLibraryA11y(page);
       await page.locator('#closeDialog').click();
       await dialog.waitFor({ state: 'hidden' });
 

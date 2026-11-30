@@ -9,7 +9,7 @@ import { researchIcon } from './research/icons.js';
 import { researchText } from './research/labels.js';
 import { createArxivFormatToggle } from './research/paper-intake.js';
 import { settingsDialog } from './settings-dialog.js';
-import { api, bindTablist, button, byId, downloadFile, el, message, modal, readerLabel as t, safeWeb, toast, webPageError, type ReaderPort } from './ui.js';
+import { api, bindTablist, button, byId, downloadFile, el, icon, message, modal, readerLabel as t, safeWeb, toast, webPageError, type ReaderPort } from './ui.js';
 import { browseZotero, type ZoteroBrowsePosition } from './zotero-browser.js';
 
 let lastSource: 'zotero' | 'device' | undefined;
@@ -59,7 +59,7 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   bindPdfDropTarget(root, files => { void handlePdfFiles(files); }, { signal: dropController.signal });
   const imports = el('div', 'library-imports');
   const form = el('form', 'library-url');
-  form.id = 'library-url-form'; form.hidden = true;
+  form.id = 'library-url-form'; form.hidden = true; form.noValidate = true;
   const address = el('input', 'search'), field = el('label');
   address.id = 'library-url'; address.type = 'text'; address.inputMode = 'url'; address.spellcheck = false; address.autocomplete = 'off'; address.required = true;
   address.placeholder = t('https://…, 2309.06180, or 10.1145/…', 'https://…、arXiv 编号（2309.06180）或 DOI（10.1145/…）');
@@ -78,8 +78,17 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   const arxivFmtToggle = createArxivFormatToggle(app.state.settings.arxivFormat ?? 'html', () => { arxivManual = true; syncArxivRow(); });
   arxivFmtRow.append(el('span', 'library-arxiv-lbl', researchText.arxivFormat()), arxivFmtToggle.root);
   const urlStatus = el('div', 'library-status');
+  urlStatus.id = 'library-url-status';
   urlStatus.setAttribute('role', 'status');
+  urlStatus.setAttribute('aria-live', 'polite');
   form.append(field, urlRow, intakeRow, arxivFmtRow, urlStatus);
+  const clearUrlError = () => { address.removeAttribute('aria-invalid'); address.removeAttribute('aria-describedby'); };
+  const setUrlError = (nodes: readonly (Node | string)[]) => {
+    urlStatus.replaceChildren(...nodes);
+    address.setAttribute('aria-invalid', 'true');
+    address.setAttribute('aria-describedby', urlStatus.id);
+    address.focus();
+  };
   const openWeb = button(t('Open web page', '打开网页'), () => {
     form.hidden = !form.hidden;
     openWeb.setAttribute('aria-expanded', String(!form.hidden));
@@ -92,12 +101,13 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     event.preventDefault();
     const raw = address.value.trim(), parsed = parseAcademicInput(raw);
     if (!parsed) {
-      urlStatus.textContent = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
+      setUrlError([/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
         ? t('Enter an http or https web address.', '请输入以 http 或 https 开头的网页地址。')
-        : t('Enter an http/https URL, arXiv ID, or DOI.', '请输入 http/https 网址、arXiv 编号或 DOI。');
+        : t('Enter an http/https URL, arXiv ID, or DOI.', '请输入 http/https 网址、arXiv 编号或 DOI。')]);
       return;
     }
     const version = ++openRequest;
+    clearUrlError();
     submit.disabled = true;
     const inputKind = openStaxLocation(raw) ? null : classifyAcademicInput(raw);
     const pref = parsed.kind === 'arxiv' ? arxivFmtToggle.value() : undefined;
@@ -115,8 +125,9 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
       }
     } catch (error) {
       if (version !== openRequest || !active()) return;
+      submit.disabled = false;
       const fallback = safeWeb(parsed.kind === 'arxiv' ? parsed.absUrl : parsed.url);
-      urlStatus.replaceChildren(document.createTextNode(webPageError(error) + (fallback ? ' ' : '')), ...(fallback ? [webLink(fallback, t('Open original page', '打开原网页'))] : []));
+      setUrlError([document.createTextNode(webPageError(error) + (fallback ? ' ' : '')), ...(fallback ? [webLink(fallback, t('Open original page', '打开原网页'))] : [])]);
     } finally { if (version === openRequest) submit.disabled = false; }
   });
   function syncArxivRow() {
@@ -134,7 +145,7 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
       intakeCarrierHint.textContent = intakePreviewText(kind, isArxiv ? arxivFmtToggle.value() : undefined);
     } else delete intakeRow.dataset.intakeKind;
   }
-  function clearRequest() { ++openRequest; submit.disabled = false; urlStatus.replaceChildren(); }
+  function clearRequest() { ++openRequest; submit.disabled = false; clearUrlError(); urlStatus.replaceChildren(); }
   address.addEventListener('input', () => { clearRequest(); syncArxivRow(); });
   openWeb.addEventListener('click', () => { clearRequest(); arxivManual = false; syncArxivRow(); });
   const openWorkspace = el('button', 'btn library-workspace-btn');
@@ -155,11 +166,16 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   let shownSource: 'zotero' | 'device' | undefined;
   let selectedDocIds: string[] = [];
   const exportBtns: { labelText: string; btn: HTMLButtonElement }[] = [];
+  const bulkDisclosure = el('details', 'library-bulk-disclosure');
+  const bulkSummary = el('summary', 'library-bulk-summary');
+  const bulkSummaryText = el('span', 'library-bulk-summary-label', t('Import & Export', '导入与导出'));
+  bulkSummary.append(icon('down', 14), bulkSummaryText);
   function syncExportScope(ids: readonly string[] = selectedDocIds): void {
     selectedDocIds = shownSource === 'device' ? [...ids] : [];
     const n = selectedDocIds.length;
     exportWrap.dataset.scope = n ? 'selected' : 'all';
     exportLabel.textContent = n ? t(`Export selected (${n})`, `导出所选 (${n})`) : t('Export all', '导出全库');
+    bulkSummaryText.textContent = n ? t(`Import & Export · Selected (${n})`, `导入与导出 · 已选 (${n})`) : t('Import & Export', '导入与导出');
     for (const { labelText, btn } of exportBtns) {
       btn.ariaLabel = btn.title = n
         ? t(`Export ${n} selected ${n === 1 ? 'item' : 'items'} as ${labelText}`, `导出所选 ${n} 篇文献为 ${labelText}`)
@@ -183,7 +199,8 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     exportWrap.append(expBtn);
   }
   const bulkBar = el('div', 'library-bulk-bar'); bulkBar.append(importRefsBtn, refsFile, exportWrap);
-  const holder = el('div', 'library-holder'); root.append(toolbar, bulkBar, importStatus, form, holder);
+  bulkDisclosure.append(bulkSummary, bulkBar);
+  const holder = el('div', 'library-holder'); root.append(toolbar, importStatus, form, holder, bulkDisclosure);
   const zotero = el('button', 'library-tab', 'Zotero');
   zotero.id = 'library-tab-zotero';
   zotero.dataset.source = 'zotero';

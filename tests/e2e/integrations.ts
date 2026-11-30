@@ -137,7 +137,7 @@ async function zotero(session: ReaderSession, fixture: Awaited<ReturnType<typeof
   assert.ok(seed.ok());
   await pane.getByRole('button', { name: 'Open library' }).click();
   await pane.getByRole('tab', { name: 'On this device' }).click();
-  await pane.getByRole('dialog').getByRole('button', { name: /Allocator companion/ }).click();
+  await pane.getByRole('dialog').getByRole('link', { name: /Allocator companion/ }).click();
   await pane.getByRole('tab', { name: 'Reference' }).click();
   await pane.getByRole('button', { name: 'Add to library' }).click();
   await pane.getByLabel('Attention mechanisms').check();
@@ -392,7 +392,7 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
   await pane.getByRole('tab', { name: 'On this device' }).click();
   const paperRow = pane.getByRole('dialog').locator('.library-device-item', { hasText: paper.title });
   await paperRow.locator('.library-res-dot').waitFor({ state: 'visible' });
-  await paperRow.getByRole('button', { name: /KV Study/ }).click();
+  await paperRow.getByRole('link', { name: /KV Study/ }).click();
   await pane.getByRole('tab', { name: 'Reference' }).click();
 
   const panel = pane.locator('.doc-res');

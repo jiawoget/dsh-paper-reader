@@ -228,7 +228,7 @@ await withHost(async host => {
       await importedPdf(page, reader, host.scratch);
       await reader.getByRole('button', { name: 'Open library' }).click();
       await reader.getByRole('tab', { name: 'On this device' }).click();
-      await reader.getByRole('dialog').getByRole('button', { name: /PagedAttention\.pdf/ }).click();
+      await reader.getByRole('dialog').getByRole('link', { name: /PagedAttention\.pdf/ }).click();
       await ready(reader, 4);
     }
     assert.deepEqual(errors, []);
