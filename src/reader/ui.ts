@@ -11,8 +11,7 @@ import type {
 import type { AnnotationColor, PaperAnnotation } from '../shared/annotations.js';
 import type { SavedSelectionRange, TranslatedLocator } from '../shared/source-link.js';
 import type { DiscussionRef } from './discussion-drafts.js';
-import type { ResearchViewId } from './research/labels.js';
-import type { ResearchOpenContext } from './research/state.js';
+import type { ResearchOpenContext, ResearchViewId } from './research/view-types.js';
 import { syncThemeColorMeta } from './shell-a11y.js';
 
 export interface ReaderPort {

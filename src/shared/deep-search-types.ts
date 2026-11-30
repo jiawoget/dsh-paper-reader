@@ -1,4 +1,4 @@
-import type { GraphPaper, GraphSource, QuestionModel } from './types.js';
+import type { GraphPaper, GraphSource, QuestionModel } from './core-types.js';
 
 export interface DeepSearchHardFilters {
   excludeSurveys?: boolean;

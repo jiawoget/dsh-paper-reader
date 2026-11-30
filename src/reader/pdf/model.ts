@@ -1,5 +1,7 @@
 import type { ReaderBlock } from '../../shared/types.js';
 
+export const bundledPdfUrl = '/api/paper-reader/app/assets/pagedattention.pdf';
+
 /** Coordinates are PDF.js viewport points at scale one, measured from the top-left. */
 export interface Box {
   x: number;

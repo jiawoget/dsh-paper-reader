@@ -60,7 +60,7 @@ export const SRC_RATCHET: Record<string, number> = {
   'src/server/host-tools.ts': 495,
   'src/server/index.ts': 381,
   'src/server/library-chat.ts': 627,
-  'src/server/library.ts': 600,
+  'src/server/library.ts': 576,
   'src/server/notebook.ts': 389,
   'src/server/ooxml-parser.ts': 414,
   'src/server/public-resource.ts': 367,
@@ -75,7 +75,7 @@ export const SRC_RATCHET: Record<string, number> = {
   'src/shared/graph-clusters.ts': 362,
   'src/shared/graph-layout.ts': 478,
   'src/shared/review-types.ts': 429,
-  'src/shared/types.ts': 724,
+  'src/shared/types.ts': 635,
   'src/shared/web-article.ts': 540
 };
 
@@ -118,7 +118,7 @@ export const TEST_RATCHET: Record<string, number> = {
 };
 
 export const SCRIPT_RATCHET: Record<string, number> = {
-  'scripts/check-hygiene.ts': 410,
+  'scripts/check-hygiene.ts': 408,
   'scripts/verify-research-ground-truth.ts': 665
 };
 

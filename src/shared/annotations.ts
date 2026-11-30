@@ -1,4 +1,4 @@
-import type { SourceRecord } from './types.js';
+import type { SourceRecord } from './core-types.js';
 
 export type AnnotationColor = 'yellow' | 'green' | 'purple';
 export const ANNOTATION_COLORS: readonly AnnotationColor[] = ['yellow', 'green', 'purple'];

@@ -1,5 +1,5 @@
 import { articleUrl, type ArticleBlock, type ArticleLayout, type ArticleSpan } from '../shared/web-article.js';
-import { fail, isRecord } from './library.js';
+import { fail, isRecord } from './library-base.js';
 
 export function readArticleLayout(raw: unknown, paragraphs: string[]): ArticleLayout {
   if (!isRecord(raw)) fail('Invalid article layout.');

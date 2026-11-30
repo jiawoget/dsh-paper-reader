@@ -3,7 +3,7 @@ import type { ShardedBook } from '../shared/doc-sharding.js';
 import { bookSlug } from '../shared/openstax.js';
 import type { BookSection } from '../shared/types.js';
 import type { ArticleBlock, ArticleLayout, WebArticle } from '../shared/web-article.js';
-import { fail, hash } from './library.js';
+import { fail, hash } from './library-base.js';
 import { cleanFilenameTitle } from './markdown-article.js';
 import { openZip, type ZipArchive } from './zip-reader.js';
 

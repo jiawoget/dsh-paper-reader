@@ -1,5 +1,5 @@
 import { quoteLocator, writeTranslatedLocator, type TranslatedLocator } from '../shared/source-link.js';
-import type { ResearchViewId } from './research/labels.js';
+import type { ResearchViewId } from './research/view-types.js';
 
 export const THEME_COLORS = { light: '#ffffff', dark: '#16181f' } as const;
 const WORKSPACE_VIEW_IDS: readonly ResearchViewId[] = [

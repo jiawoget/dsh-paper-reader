@@ -4,13 +4,9 @@ import { researchIcon, type ResearchIconName } from './icons.js';
 import { researchText, researchViewName } from './labels.js';
 import { saveGraphPaper } from './paper-intake.js';
 import type { ResearchShellContext } from './state.js';
+import type { PaperFloatTarget } from './view-types.js';
+export type { PaperFloatTarget } from './view-types.js';
 
-export interface PaperFloatTarget {
-  paper?: GraphPaper;
-  doc?: DocumentInfo;
-  inLibrary?: boolean;
-  onSaved?: (doc: DocumentInfo) => void;
-}
 export interface PaperFloatCallbacks {
   onRead: (target: PaperFloatTarget) => void | Promise<void>;
   onAskAi: (target: PaperFloatTarget) => void | Promise<void>;

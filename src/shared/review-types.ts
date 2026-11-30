@@ -1,5 +1,5 @@
 import { csvCell } from './citation-bulk.js';
-import type { DocMeta, DocPageRecord, DocumentInfo, QuestionModel } from './types.js';
+import type { DocMeta, DocPageRecord, DocumentInfo, QuestionModel } from './core-types.js';
 
 export type ReviewPresetId = 'general' | 'cs_ai' | 'pico' | 'custom';
 export const REVIEW_PRESET_IDS: readonly ReviewPresetId[] = ['general', 'cs_ai', 'pico', 'custom'];

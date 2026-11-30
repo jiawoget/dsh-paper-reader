@@ -1,16 +1,16 @@
 import type { DocResourceKind } from '../../shared/doc-resources.js';
 import { readerLabel as t, removeLabel } from '../ui.js';
+import type { ResearchViewId } from './view-types.js';
+export type { ResearchViewId } from './view-types.js';
 
-export const RESEARCH_VIEWS = [
+export const RESEARCH_VIEWS: readonly { id: ResearchViewId; en: string; zh: string; dense: boolean }[] = [
   { id: 'deep-search', en: 'Deep Search', zh: '深度检索', dense: false },
   { id: 'citation-map', en: 'Citation Map', zh: '引文脉络', dense: true },
   { id: 'citations', en: 'Citations', zh: '引用分析', dense: false },
   { id: 'review-table', en: 'Review Table', zh: '文献筛选与提取', dense: true },
   { id: 'field-trends', en: 'Field Trends', zh: '研究趋势', dense: true },
   { id: 'library-chat', en: 'Library Chat', zh: '文献库对话', dense: false }
-] as const;
-
-export type ResearchViewId = (typeof RESEARCH_VIEWS)[number]['id'];
+];
 
 export function researchViewMeta(id: ResearchViewId) {
   return RESEARCH_VIEWS.find(view => view.id === id) ?? RESEARCH_VIEWS[0];

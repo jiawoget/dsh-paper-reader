@@ -1,9 +1,11 @@
 import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_TARGET_LANGUAGE, parseTargetLanguage } from '../shared/languages.js';
 import type {
   ArxivFormat,
   ChatExchange,
   Collection,
+  DocMeta,
   JournalNote,
   LocalTranslationDiagnostic,
   NotebookSnapshot,
@@ -333,4 +335,10 @@ export interface ServiceResults {
   'zotero.get': { item: ZoteroItem | null };
   'zotero.search': { items: ZoteroItem[]; total: number; hasMore: boolean };
   'zotero.save': { key: string; collections: string[]; created: boolean };
+}
+
+export interface DbStorePort {
+  withDb<T>(writer: boolean, run: (db: DatabaseSync) => T): T;
+  settings(): PrivateSettings;
+  listDocMeta(docId?: string): Map<string, DocMeta>;
 }

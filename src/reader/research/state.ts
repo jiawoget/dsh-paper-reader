@@ -1,25 +1,10 @@
 import type { ArxivFormat, DocMeta, PageView, QuestionModel } from '../../shared/types.js';
 import type { ReadingPosition } from '../jump-history.js';
 import type { questionModelButton } from '../question-model.js';
-import type { ResearchViewId } from './labels.js';
-import type { PaperFloatBar } from './paper-float-bar.js';
-import type { ReviewTriageStep } from './review-triage-bar.js';
+import type { PaperFloatBarPort, ResearchOpenContext, ResearchViewId } from './view-types.js';
+export type { ResearchOpenContext } from './view-types.js';
 
 export type ReturnAnchor = ReadingPosition;
-export interface ResearchOpenContext {
-  docId?: string;
-  docIds?: readonly string[];
-  doi?: string;
-  arxivId?: string;
-  stance?: string;
-  direction?: string;
-  topic?: string;
-  filter?: string;
-  query?: string;
-  seedDocId?: string;
-  tableId?: string;
-  initialStep?: ReviewTriageStep;
-}
 export interface InspectTarget {
   docId: string;
   page: number;
@@ -43,7 +28,7 @@ export interface ResearchShellContext {
   inspectInReader: (target: InspectTarget) => Promise<void>;
   notifyDocumentMutated: (docId: string, deleted?: boolean) => void;
   refreshNotebook?: (docId: string) => void;
-  paperFloatBar?: PaperFloatBar;
+  paperFloatBar?: PaperFloatBarPort;
   openSettings?: (tab?: 'ai' | 'obsidian' | 'zotero' | 'academic') => void;
   arxivFormat?: () => ArxivFormat;
   createModelPicker?: () => ReturnType<typeof questionModelButton>;

@@ -1,4 +1,4 @@
-import type { DocumentInfo, ZoteroItem } from './types.js';
+import type { DocumentInfo, ZoteroItem } from './core-types.js';
 import { hasIncompleteAuthors, normalizeInlineText, parseAuthors, resolveAuthors } from './citation-authors.js';
 
 export { hasIncompleteAuthors, parseAuthors };
