@@ -66,12 +66,16 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
     const group = el('div', 'selection-highlight-group');
     group.setAttribute('role', 'group');
     group.ariaLabel = label('Highlight', '高亮');
-    group.append(button(label('Highlight', '高亮'), () => opts.onHighlight!('yellow'), 'btn selection-highlight', 'edit'));
+    const highlightBtn = button(label('Highlight', '高亮'), () => opts.onHighlight!('yellow'), 'btn selection-highlight', 'edit');
+    const highlightHint = label('Highlight only: mark passage in color without opening a note', '仅高亮：用颜色标记选段，不新建笔记');
+    highlightBtn.title = highlightHint;
+    highlightBtn.setAttribute('aria-description', highlightHint);
+    group.append(highlightBtn);
     for (const color of ANNOTATION_COLORS) {
       const dot = button('', () => opts.onHighlight!(color), 'highlight-dot');
       dot.dataset.color = color;
       dot.ariaLabel = highlightDotAriaLabel(color);
-      dot.title = highlightColorLabel(color);
+      dot.title = label(`${highlightColorLabel(color)}: highlight only`, `${highlightColorLabel(color)}：仅高亮`);
       group.append(dot);
     }
     actions.append(group);
@@ -133,7 +137,9 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   if (opts.onSaveWord) menu.append(item(label('Save word', '收藏词语'), opts.onSaveWord, 'star'));
   if (opts.onRetranslate) menu.append(item(label('Re-translate passage', '重译此段'), opts.onRetranslate, 'refresh'));
   const link = item(label('Insert passage link', '引用到笔记'), opts.onInsertLink, 'arrow');
-  link.title = label('Insert this passage at the cursor in Notes', '在笔记光标处插入原文出处');
+  const linkHint = label('Insert citation link at cursor in Notes without creating a new note', '仅在笔记光标处插入引文链接，不新建独立笔记');
+  link.title = linkHint;
+  link.setAttribute('aria-description', linkHint);
   menu.append(link, item(label('Locate', '定位选段'), opts.onLocate, 'pin'));
   const language = item('', opts.onToggleLanguage, 'columns', 'selection-language');
   const languageCaption = el('span');

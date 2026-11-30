@@ -11404,12 +11404,12 @@ function createServices({ root, ctx, fetchImpl = globalThis.fetch, openObsidian 
       if (format !== "auto" && format !== "bibtex" && format !== "ris" && format !== "csv") throw new ServiceError(400, "Choose BibTeX, RIS, CSV, or auto.");
       const tag = single(input.tag, "tag", 40), parsed = parseBulkRefs(text2, format);
       if (parsed.length > 500) throw new ServiceError(400, "Import at most 500 references at once.");
-      const before = new Set((await documents.list()).map((d) => d.id)), seen = /* @__PURE__ */ new Set(), docs = [];
+      const before = new Set((await documents.list()).map((d) => d.id)), seen = /* @__PURE__ */ new Set(), docs = [], items = [];
       let created = 0, existing = 0, skipped = 0;
       for (const entry of parsed) {
         try {
-          const doc = await documents.createAbstract(entry);
-          if (before.has(doc.id) || seen.has(doc.id)) existing++;
+          const doc = await documents.createAbstract(entry), dup = before.has(doc.id) || seen.has(doc.id);
+          if (dup) existing++;
           else created++;
           const extra = [...entry.tags ?? [], ...tag ? [tag] : []];
           let meta = database.listDocMeta(doc.id).get(doc.id);
@@ -11419,11 +11419,13 @@ function createServices({ root, ctx, fetchImpl = globalThis.fetch, openObsidian 
             seen.add(doc.id);
             docs.push(meta ? { ...doc, meta } : doc);
           }
-        } catch {
+          items.push({ label: entry.title, status: dup ? "duplicate" : "imported", docId: doc.id });
+        } catch (error) {
           skipped++;
+          items.push({ label: entry.title, status: "failed", reason: error instanceof Error ? error.message : "Import failed.", entry });
         }
       }
-      return { created, existing, skipped, docs };
+      return { created, existing, skipped, docs, items };
     },
     "library.exportRefs": async (input) => {
       const format = input.format;

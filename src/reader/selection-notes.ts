@@ -48,7 +48,9 @@ export class SelectionNotes {
   constructor(private app: ReaderPort, private item: SelectionContext, private state: NoteState,
     private changed: () => void) {
     this.draftKey = 'reader.selection-note-draft.' + selectionKey(item);
-    this.action.title = readerLabel('Write directly in Notes', '直接写入本篇笔记');
+    const noteHint = readerLabel('New note: create or edit a note linked to this passage', '新建笔记：创建或编辑关联到该选段的笔记');
+    this.action.title = noteHint;
+    this.action.setAttribute('aria-description', noteHint);
     this.state.draft ??= this.restoreDraft();
     this.root.ariaLabel = readerLabel('Notes for this selection', '当前选区笔记');
     this.root.tabIndex = -1;
@@ -199,7 +201,7 @@ export class SelectionNotes {
     const saved = this.saved(), draft = this.state.draft;
     this.version = saved.map(note => note.id + note.updatedAt).join();
     this.root.hidden = !saved.length && !draft;
-    this.action.replaceChildren(icon('edit', 14), saved.length ? readerLabel('Notes (' + saved.length + ')', '笔记（' + saved.length + '）') : readerLabel('Write note', '记笔记'));
+    this.action.replaceChildren(icon('note', 14), saved.length ? readerLabel('Notes (' + saved.length + ')', '笔记（' + saved.length + '）') : readerLabel('Write note', '记笔记'));
     this.savedList.replaceChildren();
     if (saved.length) {
       const header = el('div', 'saved-note-heading');
@@ -263,7 +265,7 @@ export class SelectionNotes {
     // Saved notes can change during a gesture. Keep the live editor, its focus, IME composition, and native undo history.
     if (this.editing?.draft !== draft) this.editing = this.createEditor(draft);
     const { editor, caption, submit, cancel } = this.editing;
-    caption.textContent = draft.base ? readerLabel('Edit note', '编辑笔记') : readerLabel('Write in Notes', '写入本篇笔记');
+    caption.textContent = draft.base ? readerLabel('Edit note', '编辑笔记') : readerLabel('New note (linked to passage)', '新建笔记（关联此选段）');
     editor.disabled = cancel.disabled = Boolean(draft.saving);
     submit.textContent = draft.saving ? readerLabel('Saving…', '保存中…') : draft.text.trim() ? readerLabel('Save note', '保存笔记') : readerLabel('Save quote', '保存引文');
     submit.disabled = Boolean(draft.saving || draft.conflict);

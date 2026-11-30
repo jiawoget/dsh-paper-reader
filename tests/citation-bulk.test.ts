@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { DocumentInfo } from '../src/shared/types.js';
+import { retryImportItem, summarizeImportReceipt, type BulkImportReceiptItem } from '../src/reader/bulk-import-receipt.js';
 import { exportBulkRefs, parseBulkRefs, type BulkRefEntry } from '../src/shared/citation-bulk.js';
 import { parseAuthors } from '../src/shared/citation-export.js';
 import { Library, sample } from '../src/server/library.js';
@@ -110,10 +111,12 @@ test('library.importRefs and library.exportRefs deduplicate, tag, index FTS5, an
   assert.equal(first.created, 2);
   assert.equal(first.existing, 0);
   assert.equal(first.skipped, 0);
+  assert.deepEqual(first.items.map(i => i.status), ['imported', 'imported']);
   assert.ok(first.docs.every(d => d.kind === 'abstract' && d.meta?.tags.includes('survey-2025')));
   const second = await act('library.importRefs', { text: bib, tag: 'batch-2' });
   assert.equal(second.created, 0);
   assert.equal(second.existing, 2);
+  assert.deepEqual(second.items.map(i => i.status), ['duplicate', 'duplicate']);
   assert.deepEqual(second.docs[0].meta?.tags, ['survey-2025', 'batch-2']);
 
   const ftsHits = (await act('pages.search', { query: 'semaglutide' })).hits;
@@ -170,4 +173,30 @@ test('library.exportRefs filters strictly by docIds across BibTeX, RIS, CSV and 
     const missing = await act('library.exportRefs', { format, docIds: ['nonexistent-doc-id'] });
     assert.equal(missing.count, 0);
   }
+});
+
+test('bulk import receipt summarizes outcomes and retries a single failed item without touching siblings', async () => {
+  let attempts = 0, updates = 0;
+  const items: BulkImportReceiptItem[] = [
+    { id: '0', label: 'ok.pdf', status: 'imported' },
+    { id: '1', label: 'dup.pdf', status: 'duplicate' },
+    { id: '2', label: 'flaky.pdf', status: 'failed', reason: 'Temporary error', retry: async () => {
+      attempts++;
+      if (attempts === 1) throw new Error('Still unavailable');
+      return { status: 'imported' };
+    } }
+  ];
+  assert.deepEqual(summarizeImportReceipt(items), { imported: 1, duplicate: 1, failed: 1, total: 3 });
+  assert.equal((await retryImportItem(items, '0')).ok, false);
+  assert.equal((await retryImportItem(items, '2', () => { updates++; })).ok, false);
+  assert.deepEqual([items[2].status, items[2].reason, items[2].retrying], ['failed', 'Still unavailable', false]);
+  assert.equal((await retryImportItem(items, '2', () => { updates++; })).ok, true);
+  assert.deepEqual([items[2].status, items[2].retry], ['imported', undefined]);
+  assert.deepEqual(summarizeImportReceipt(items), { imported: 2, duplicate: 1, failed: 0, total: 3 });
+  assert.deepEqual([updates, items[0].status, items[1].status], [4, 'imported', 'duplicate']);
+  let slowCalls = 0, release!: () => void;
+  const pending: BulkImportReceiptItem[] = [{ id: 's', label: 'batch.bib', status: 'failed', retry: () => new Promise(r => { slowCalls++; release = () => r({ status: 'imported', handled: true }); }) }];
+  const [p1, p2] = [retryImportItem(pending, 's'), retryImportItem(pending, 's')];
+  release();
+  assert.deepEqual([slowCalls, (await p2).ok, (await p1).handled, pending[0].retrying], [1, false, true, false]);
 });
