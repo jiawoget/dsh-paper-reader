@@ -1,20 +1,25 @@
+import { LIBRARY_PAGE_SIZE } from '../shared/library-relevance.js';
 import type { DocumentInfo } from '../shared/types.js';
 import {
   applyLibrarySearchError, applyLibrarySearchResult, beginLibrarySearch, bumpSearchSeq, createLibrarySearchState,
   formatGroupHeading, formatHitKind, formatSearchLiveSummary, removeDocsFromSearch, renameDocInSearch,
   summarizeLibrarySearch, type LibrarySearchState
 } from './library-search.js';
+import { createDocLink, docHref } from './library-url-state.js';
+import { researchText } from './research/labels.js';
 import { api, button, el, isZhLocale, message, readerLabel as t, toast, type ReaderPort } from './ui.js';
 
 export class LibrarySearchController {
   readonly matchesEl = el('section', 'library-search-matches');
   private state: LibrarySearchState = createLibrarySearchState();
   private timer = 0;
+  private hitLimit = LIBRARY_PAGE_SIZE;
 
   constructor(private readonly opts: { app: ReaderPort; isOpen: () => boolean; closeDialog: () => void; onUpdate: () => void }) { this.matchesEl.hidden = true; }
 
   schedule(rawQuery: string, immediate = false, keepHits = false): void {
     window.clearTimeout(this.timer);
+    if (!keepHits) this.hitLimit = LIBRARY_PAGE_SIZE;
     this.state = beginLibrarySearch(this.state, rawQuery, keepHits);
     if (this.state.phase !== 'pending') return;
     const { seq, query } = this.state;
@@ -50,20 +55,37 @@ export class LibrarySearchController {
     }
     this.matchesEl.hidden = !summary.groups.length && !summary.pending;
     if (!summary.groups.length && summary.pending) this.matchesEl.append(el('p', 'library-search-loading', t('Searching library…', '正在检索资料库…')));
+    let remaining = this.hitLimit, truncated = false;
     for (const group of summary.groups) {
+      if (remaining <= 0) { truncated = true; break; }
+      const visible = group.items.slice(0, remaining);
+      if (visible.length < group.items.length) truncated = true;
+      remaining -= visible.length;
       this.matchesEl.append(el('h3', 'library-matches-title', formatGroupHeading(group.kind, group.items.length, loc)));
-      for (const hit of group.items) {
-        const row = button('', async () => {
+      for (const hit of visible) {
+        const anchor = group.kind === 'page' ? '' : ('anchor' in hit ? hit.anchor || '' : '');
+        const quote = group.kind === 'page' ? '' : ('quote' in hit ? hit.quote || '' : '');
+        const row = createDocLink(docHref(hit.docId, hit.page, anchor, quote), 'doc-row library-search-hit', async () => {
           if (group.kind === 'page') await this.opts.app.navigate(hit.docId, hit.page);
-          else { await this.opts.app.navigate(hit.docId, hit.page, 'anchor' in hit ? hit.anchor || '' : '', 'quote' in hit ? hit.quote || '' : ''); if (group.kind === 'note') this.opts.app.showNotebook(); }
+          else { await this.opts.app.navigate(hit.docId, hit.page, anchor, quote); if (group.kind === 'note') this.opts.app.showNotebook(); }
           this.opts.closeDialog();
-        }, 'doc-row library-search-hit');
+        });
         row.dataset.docId = hit.docId;
         const badge = el('span', 'library-hit-kind', formatHitKind(group.kind, loc)); badge.dataset.kind = group.kind;
         const text = el('span', 'library-row-text');
         text.append(el('strong', '', hit.docTitle + (hit.page ? ' · ' + t('p. ' + hit.page, '第 ' + hit.page + ' 页') : '')), el('small', '', hit.snippet));
         row.append(badge, text); this.matchesEl.append(row);
       }
+    }
+    if (truncated) {
+      const pager = el('div', 'library-pager');
+      pager.append(button(researchText.triageShowMore(LIBRARY_PAGE_SIZE), () => {
+        const nextIdx = this.hitLimit;
+        this.hitLimit += LIBRARY_PAGE_SIZE;
+        this.opts.onUpdate();
+        this.matchesEl.querySelectorAll<HTMLElement>('.library-search-hit')[nextIdx]?.focus({ preventScroll: true });
+      }, 'btn library-search-more'));
+      this.matchesEl.append(pager);
     }
     return formatSearchLiveSummary(summary, query, loc);
   }

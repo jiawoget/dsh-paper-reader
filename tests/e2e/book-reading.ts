@@ -387,7 +387,7 @@ async function bookJourney(host: HostFixture, vault: string, trace: ReturnType<t
     await openLibrary(page);
     const library = page.getByRole('dialog', { name: 'Library', exact: true });
     await library.getByRole('tab', { name: 'On this device', exact: true }).click();
-    const row = library.getByRole('button', { name: /^Principles of Finance(?: |$)/ });
+    const row = library.getByRole('link', { name: /^Principles of Finance(?: |$)/ });
     await row.first().waitFor();
     assert.equal(await row.count(), 1);
     await row.click();

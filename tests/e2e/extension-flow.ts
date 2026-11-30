@@ -202,7 +202,7 @@ await withHost(async host => {
       await shell.bringToFront();
       await pane.getByRole('button', { name: 'Open library' }).click();
       await pane.getByRole('tab', { name: 'On this device' }).click();
-      await pane.getByRole('button', { name: new RegExp(title) }).click();
+      await pane.getByRole('link', { name: new RegExp(title) }).click();
       await pane.locator('#original .web-reading-row').first().waitFor();
       await pane.getByRole('button', { name: 'More actions' }).click();
       await pane.getByRole('button', { name: 'Vocabulary and history' }).click();

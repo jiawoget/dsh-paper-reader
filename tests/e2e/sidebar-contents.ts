@@ -210,7 +210,7 @@ async function mobilePdf(browser: Browser, host: HostFixture, model: OutlineMode
     await page.getByRole('button', { name: 'Open library', exact: true }).click();
     const library = page.getByRole('dialog', { name: 'Library', exact: true });
     await library.getByRole('tab', { name: 'On this device', exact: true }).click();
-    await library.getByRole('button').filter({ hasText: plainTitle }).click();
+    await library.getByRole('link').filter({ hasText: plainTitle }).click();
     await library.waitFor({ state: 'hidden' });
     assert.equal(new URL(page.url()).searchParams.get('doc'), doc);
     await toggle(page).waitFor();

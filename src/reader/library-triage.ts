@@ -9,6 +9,7 @@ import { LibraryBulkController } from './library-bulk.js';
 import { filterLibraryDocs } from './library-search.js';
 import { buildLibraryRenameForm, LibrarySearchController } from './library-search-ui.js';
 import { LibraryTrashController } from './library-trash.js';
+import { createDocLink, docHref, formatReadingProgress, loadLibraryFilterState, saveLibraryFilterState } from './library-url-state.js';
 import { researchText } from './research/labels.js';
 import { PaperFloatBar } from './research/paper-float-bar.js';
 import { broadcastDocTags, closeTagPopover, isTagPopoverOpen, mountTagPicker } from './tag-picker.js';
@@ -53,6 +54,16 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
   const sortSelect = makeSelect(t('Sort documents', '排序方式'), [
     ['recent', t('Recently read', '最近阅读')], ['added', t('Recently added', '最近添加')], ['title', t('Title', '标题')]
   ]);
+  const initialFilters = loadLibraryFilterState();
+  search.value = initialFilters.query;
+  statusSelect.value = initialFilters.status;
+  typeSelect.value = initialFilters.type;
+  sortSelect.value = initialFilters.sortBy;
+  let desiredTag = initialFilters.tag;
+  const persistFilters = () => saveLibraryFilterState({
+    query: search.value, status: statusSelect.value, type: typeSelect.value, tag: desiredTag || tagSelect.value, sortBy: sortSelect.value
+  });
+  persistFilters();
   const controls = el('div', 'library-triage-controls'); controls.append(statusSelect, typeSelect, tagSelect, sortSelect);
   const status = el('p', 'library-status', t('Loading documents…', '正在读取文档…'));
   status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.setAttribute('aria-atomic', 'true');
@@ -151,7 +162,7 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
     let focusAction: { id: string; kind: 'rename' | 'delete' } | null = null;
 
     function syncTagOptions(): void {
-      const prev = tagSelect.value, stats = collectLibraryTags(allDocs, allTopics);
+      const prev = desiredTag || tagSelect.value, stats = collectLibraryTags(allDocs, allTopics);
       const sorted = [...stats].sort((a, b) => (a.label ?? a.tag).localeCompare(b.label ?? b.tag));
       tagSelect.replaceChildren(
         new Option(researchText.triageTagAll(), ''),
@@ -159,6 +170,8 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
       );
       const match = sorted.find(s => s.tag.toLocaleLowerCase() === prev.toLocaleLowerCase());
       tagSelect.value = match ? match.tag : '';
+      desiredTag = tagSelect.value;
+      if (prev && !match) persistFilters();
     }
     syncTags = syncTagOptions;
     syncTagOptions();
@@ -199,13 +212,13 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
           if (venueYear) details.push(venueYear);
         } else {
           details.push(doc.url ? new URL(doc.url).hostname : researchText.localDocument());
-          if (doc.meta?.scrollFraction && doc.meta.scrollFraction > 0) details.push(Math.round(doc.meta.scrollFraction * 100) + '%');
+          if (doc.meta?.scrollFraction && doc.meta.scrollFraction > 0) details.push(formatReadingProgress(doc.meta.scrollFraction));
         }
         const compactAuthor = formatCompactAuthors(doc.authors, doc.authorList);
         if (compactAuthor) details.push(compactAuthor);
         if (group.length > 1) details.push(t('Copy ' + (group.indexOf(doc) + 1), '第 ' + (group.indexOf(doc) + 1) + ' 份'));
 
-        const row = button('', () => read(doc), 'doc-row library-document'), text = el('span', 'library-row-text');
+        const row = createDocLink(docHref(doc.id), 'doc-row library-document', () => read(doc)), text = el('span', 'library-row-text');
         const heading = el('span', 'library-row-heading');
         heading.append(el('strong', '', doc.title));
         if (doc.kind === 'abstract') heading.append(el('span', 'library-kind-badge', abstractOnlyLabel()));
@@ -285,8 +298,11 @@ export function renderDeviceLibrary(app: ReaderPort, panel: HTMLElement, read: (
       bulk.updateView(new Set(allDocs.map(d => d.id)), page.items.map(d => d.id), shown.map(d => d.id), allDocs.length, page.hasMore);
     }
     rerender = render;
-    search.addEventListener('input', () => { pageLimit = LIBRARY_PAGE_SIZE; searchCtrl.schedule(search.value); render(); });
-    for (const select of [statusSelect, typeSelect, tagSelect, sortSelect]) select.addEventListener('change', () => { pageLimit = LIBRARY_PAGE_SIZE; render(); });
+    search.addEventListener('input', () => { pageLimit = LIBRARY_PAGE_SIZE; persistFilters(); searchCtrl.schedule(search.value); render(); });
+    for (const select of [statusSelect, typeSelect, tagSelect, sortSelect]) select.addEventListener('change', () => {
+      if (select === tagSelect) desiredTag = tagSelect.value;
+      pageLimit = LIBRARY_PAGE_SIZE; persistFilters(); render();
+    });
     if (search.value.trim()) searchCtrl.schedule(search.value);
     render();
   }).catch(error => { setStatus(message(error)); });

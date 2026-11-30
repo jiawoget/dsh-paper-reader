@@ -70,7 +70,7 @@ async function library(page: Page): Promise<Locator> {
 function zotero(dialog: Locator) { return dialog.getByRole('tab', { name: 'Zotero', exact: true }); }
 function device(dialog: Locator) { return dialog.getByRole('tab', { name: 'On this device', exact: true }); }
 function row(dialog: Locator, title: string) {
-  return dialog.getByRole('button', { name: new RegExp('^' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?: |$)') });
+  return dialog.locator('.library-document').filter({ has: dialog.page().locator('strong').getByText(title, { exact: true }) });
 }
 function collection(dialog: Locator) { return dialog.getByRole('combobox', { name: 'Collection', exact: true }); }
 

@@ -26,6 +26,7 @@ import { broadcastDocTags, closeTagPopover } from './tag-picker.js';
 import { settingsDialog } from './settings-dialog.js';
 import { installShortcuts } from './shortcuts.js';
 import { libraryDialog } from './library-dialog.js';
+import { preserveLibraryFilterParams } from './library-url-state.js';
 import { SelectionCard } from './selection-card.js';
 import { PaperChat } from './paper-chat.js';
 import { questionModelButton } from './question-model.js';
@@ -367,13 +368,11 @@ class Reader implements ReaderPort {
     }
   }
   private remember(anchor='',quote='',target?:TranslatedLocator,range?:SavedSelectionRange):void{
-    const url=new URL(sourceUrl(this.doc.id,this.page,anchor));
+    const url=preserveLibraryFilterParams(new URL(sourceUrl(this.doc.id,this.page,anchor)));
     if(quote)url.searchParams.set('quote',quoteLocator(quote));
-    writeTranslatedLocator(url,target);
-    writeSelectionRange(url,range);
+    writeTranslatedLocator(url,target); writeSelectionRange(url,range);
     history.replaceState(null,'',url);
-    localStorage.setItem('reader.last-document',this.doc.id);
-    localStorage.setItem('reader.page.'+this.doc.id,String(this.page));
+    localStorage.setItem('reader.last-document',this.doc.id); localStorage.setItem('reader.page.'+this.doc.id,String(this.page));
   }
   openDocument(opened: OpenDocument): Promise<void> {
     const notice = formatIntakeToast(opened.intake) || (opened.arxivFallback === 'html-to-pdf' ? researchText.arxivHtmlFallback() : '');
