@@ -2,7 +2,7 @@ import type { TextContent, TextItem } from 'pdfjs-dist/types/src/display/api.js'
 import { extractArxivId } from '../shared/citation-export.js';
 import { safeWeb } from './ui.js';
 
-interface ReferencePaper {
+export interface ReferencePaper {
   pages: number;
   textContent(page: number): Promise<TextContent>;
 }

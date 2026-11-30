@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { checkModuleGraph, stripComments } from './hygiene-graph.js';
 import {
   AS_UNKNOWN_RATCHET,
   CSS_LONG_LINE_CAP,
@@ -38,10 +39,6 @@ function lineCount(text: string): number {
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function stripComments(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/(?<![:\\])\/\/[^\n]*/g, '');
 }
 
 function splitTopLevelCommas(s: string): string[] {
@@ -396,6 +393,7 @@ function main(): void {
   checkDuplication(root, srcFiles, testFiles, failures);
   checkDeadExports(root, srcFiles, allRefFiles, failures);
   checkRepeatedI18n(root, srcFiles, failures);
+  checkModuleGraph(root, srcFiles, failures);
   if (diffRef) runDiffReport(root, diffRef, strictDiff, failures);
   if (failures.length > 0) {
     console.error(`HYGIENE CHECK FAILED (${failures.length} violations):`);

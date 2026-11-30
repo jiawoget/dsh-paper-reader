@@ -18,8 +18,8 @@ import type { DocumentInfo, TopicRecord } from '../../shared/types.js';
 import { el, message, toast } from '../ui.js';
 import { researchText } from './labels.js';
 import { isAbortError, mkBtn } from './paper-intake.js';
-
-export type ReviewTriageStep = 'screening' | 'extraction';
+import type { ReviewTriageStep } from './view-types.js';
+export type { ReviewTriageStep } from './view-types.js';
 export interface SavedTriageState {
   topicQuery: string;
   tagFilter: string;

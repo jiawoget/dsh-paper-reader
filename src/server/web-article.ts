@@ -12,7 +12,7 @@ import {
   type ResourceReader
 } from './academic-intake.js';
 import { htmlTree } from './article-dom.js';
-import type { Library } from './library.js';
+import type { LibraryPort } from './library-base.js';
 import { publicResource } from './public-resource.js';
 
 const LARGE_ARTICLE_LIMITS = { maxBlocks: 25_000, maxChars: 16_000_000, maxBlockChars: 24_000 };
@@ -29,7 +29,7 @@ export function parseWebArticle(html: string, url = '', fallbackTitle = '') {
 }
 
 export async function openWebArticle(
-  library: Library,
+  library: LibraryPort,
   raw: unknown,
   readResource: ResourceReader = publicResource,
   options?: AcademicIntakeOptions

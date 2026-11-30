@@ -12,9 +12,8 @@ import type {
 } from '../shared/types.js';
 import { listDocMeta } from './doc-meta.js';
 import type { Library } from './library.js';
-import type { ReaderStore } from './reader-store.js';
 import { deleteResearchDocument, segmentFtsText } from './research-store.js';
-import { isObject, ServiceError, type Input } from './service-types.js';
+import { isObject, ServiceError, type DbStorePort, type Input } from './service-types.js';
 import { DOC_PREFIX_TABLES, DOC_RESTORABLE_TABLES, DOC_SIMPLE_TABLES } from './sqlite-migrations.js';
 
 type Row = Record<string, SQLOutputValue>;
@@ -36,7 +35,7 @@ interface DocTrashSnapshot {
 interface TrashDeps {
   root: string;
   library: Library;
-  store: ReaderStore;
+  store: DbStorePort;
 }
 
 const VALID_TRASH_ID = /^(?:pdf|web|book|abs)-[a-f0-9]{64}$/;
@@ -288,7 +287,7 @@ export async function deleteDocumentWithTrash(deps: TrashDeps, input: Input): Pr
   });
 }
 
-function listTrashDocuments(store: ReaderStore): TrashedDocument[] {
+function listTrashDocuments(store: DbStorePort): TrashedDocument[] {
   return store.withDb(false, db =>
     db
       .prepare('SELECT doc_id,title,kind,deleted_at,counts_json FROM doc_trash ORDER BY deleted_at DESC')

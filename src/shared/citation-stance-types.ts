@@ -1,4 +1,4 @@
-import type { QuestionModel } from './types.js';
+import type { QuestionModel } from './core-types.js';
 
 export type CitationStance = 'supporting' | 'extending' | 'contrasting' | 'mentioning' | 'unclassified';
 export type CitationSection = 'Introduction' | 'Methods' | 'Results' | 'Discussion' | 'Unknown';

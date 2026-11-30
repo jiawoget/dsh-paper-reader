@@ -1,4 +1,4 @@
-import type { DocumentInfo } from './types.js';
+import type { DocumentInfo } from './core-types.js';
 import { buildCitationMetadata, extractYear, formatBibTeX, formatRIS } from './citation-export.js';
 
 export type BulkRefFormat = 'bibtex' | 'ris' | 'csv';

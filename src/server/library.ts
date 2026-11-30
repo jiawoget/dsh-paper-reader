@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, link, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -17,11 +16,12 @@ import { hasDecoderRepetition, translationQualityError } from '../shared/transla
 import { attachPdfToRecord, createAbstractRecord, writeAtomic } from './abstract-library.js';
 import { readArticleLayout } from './article-layout.js';
 import { importShardedWebArticle } from './book-import.js';
+import { fail, hash, isFsError, isRecord, PDF_LIMIT, writeOnce } from './library-base.js';
 import { applyMetaPatch, missingDocMeta, sanitizeDocMeta } from './library-meta.js';
 import { parseOpenStaxPage, publishedEntry, type ReadBookResource } from './openstax.js';
 import { publicResource } from './public-resource.js';
 
-export const PDF_LIMIT = 80 * 1024 * 1024;
+export { fail, isRecord, PDF_LIMIT };
 const sampleDigest = '55b3b324d779a67c59dac2519445e3b07c14e6ff5c656fadb47a3d7b5997469e';
 const sampleAuthors = [
   'Woosuk Kwon',
@@ -46,7 +46,6 @@ export const sample: DocumentInfo = {
   doi: '10.1145/3600006.3613165',
   defaultPage: 6
 };
-export const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 export function translationCacheSlug(targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE): string {
   const parsed = parseTargetLanguage(targetLanguage);
   if (!parsed.ok) fail(parsed.error, 400);
@@ -59,31 +58,8 @@ export function translationCacheSlug(targetLanguage: unknown = DEFAULT_TARGET_LA
     .slice(0, 24);
   return 'custom-' + (ascii ? ascii + '-' : '') + hash(normalized).slice(0, 16);
 }
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-export function fail(message: string, status = 400): never {
-  throw Object.assign(new Error(message), { status });
-}
-function isFsError(error: unknown, code: string): boolean {
-  return isRecord(error) && error.code === code;
-}
 const validDocId = (id: unknown): id is string =>
   typeof id === 'string' && (id === sample.id || /^(pdf|web|book|abs)-[a-f0-9]{64}$/.test(id));
-
-export async function writeOnce(file: string, bytes: Buffer | string): Promise<void> {
-  const temporary = file + '.' + randomUUID() + '.tmp';
-  await writeFile(temporary, bytes, { flag: 'wx' });
-  try {
-    try {
-      await link(temporary, file);
-    } catch (error) {
-      if (!isFsError(error, 'EEXIST')) throw error;
-    }
-  } finally {
-    await rm(temporary, { force: true });
-  }
-}
 
 type Translate = (blocks: ReaderBlock[], documentKind: DocumentInfo['kind']) => Promise<Record<string, string>>;
 type ArticleImage = { type: string; bytes: Buffer };

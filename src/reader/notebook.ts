@@ -13,7 +13,7 @@ import {
   notebookDraftKey,
   readStoredNotebookDraft,
   type NotebookDraftHost
-} from './notebook-loader.js';
+} from './notebook-drafts.js';
 import { api, button, el, icon, message, readerLabel as label, sourceUrl, toast, type ReaderPort } from './ui.js';
 
 type MakeChip = (app: ReaderPort, note: JournalNote, quote?: string) => HTMLAnchorElement;

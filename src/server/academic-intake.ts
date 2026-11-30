@@ -7,7 +7,7 @@ import {
 } from '../shared/academic-intake.js';
 import type { ArxivFormat, DocMetadata, OpenDocument } from '../shared/types.js';
 import { articleUrl, type WebArticle } from '../shared/web-article.js';
-import { fail, isRecord, type Library } from './library.js';
+import { fail, isRecord, type LibraryPort } from './library-base.js';
 import { HTML_LIMIT, publicResource } from './public-resource.js';
 
 export type ResourceReader = typeof publicResource;
@@ -156,7 +156,7 @@ export function safeHtmlMeta(
 }
 
 export async function resolveAcademicIntake(
-  library: Library,
+  library: LibraryPort,
   target: Extract<AcademicTarget, { kind: 'arxiv' | 'doi' }>,
   readResource: ResourceReader,
   parseArticle: (html: string, url: string) => WebArticle,

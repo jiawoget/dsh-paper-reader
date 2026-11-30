@@ -5,7 +5,7 @@ import { bookSlug } from '../shared/openstax.js';
 import type { BookInfo, DocMetadata, DocumentInfo, OpenDocument } from '../shared/types.js';
 import { articleUrl, type ArticleLayout, type WebArticle } from '../shared/web-article.js';
 import { readArticleLayout } from './article-layout.js';
-import { fail, hash, isRecord, writeOnce, type Library } from './library.js';
+import { fail, hash, isRecord, writeOnce, type LibraryPort } from './library-base.js';
 import { sanitizeDocMeta } from './library-meta.js';
 import type { LocalMediaAsset } from './ooxml-parser.js';
 
@@ -61,7 +61,7 @@ function checkPreShardLayout(raw: unknown, count: number): ArticleLayout {
   return raw as ArticleLayout;
 }
 
-export async function importShardedBook(library: Library, input: ShardedBookInput): Promise<OpenDocument> {
+export async function importShardedBook(library: LibraryPort, input: ShardedBookInput): Promise<OpenDocument> {
   const { sharded } = input;
   if (!sharded.sections.length || !bookSlug(sharded.slug)) fail('Invalid sharded book contents.');
   const cleanTitle = cleanDocTitle(input.title);
@@ -132,7 +132,7 @@ export async function importShardedBook(library: Library, input: ShardedBookInpu
 }
 
 export async function importShardedWebArticle(
-  library: Library,
+  library: LibraryPort,
   input: Record<string, unknown>,
   url: URL,
   paragraphs: string[]
@@ -169,7 +169,7 @@ export async function importShardedWebArticle(
 }
 
 export async function importLocalArticle(
-  library: Library,
+  library: LibraryPort,
   article: WebArticle,
   media?: ReadonlyMap<string, LocalMediaAsset>
 ): Promise<OpenDocument> {

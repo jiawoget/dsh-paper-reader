@@ -1,5 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
-import { fail, isRecord } from './library.js';
+import { fail, isRecord } from './library-base.js';
 
 interface ZipEntryMeta {
   method: number;

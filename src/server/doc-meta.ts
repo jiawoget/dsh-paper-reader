@@ -4,9 +4,8 @@ import { collectLibraryTags, isInternalTag, mergeTags, normalizeTagList, suggest
 import type { DocMeta, DocStatus, DocumentInfo, LibrarySearchHit } from '../shared/types.js';
 import type { Library } from './library.js';
 import type { ReaderModel, StreamOptions } from './reader-model.js';
-import type { ReaderStore } from './reader-store.js';
 import { getDocPages, listTopics } from './research-store.js';
-import { pageNumber, ServiceError, single, type Input } from './service-types.js';
+import { pageNumber, ServiceError, single, type DbStorePort, type Input } from './service-types.js';
 
 type Row = Record<string, SQLOutputValue>;
 type AnnContent = Omit<PaperAnnotation, 'id' | 'docId' | 'createdAt' | 'updatedAt'>;
@@ -174,7 +173,7 @@ function parseSuggestedTags(raw: string, currentKeys: ReadonlySet<string>): stri
 
 export async function suggestDocTags(
   input: Input,
-  deps: { store: ReaderStore; library: Library; model: ReaderModel },
+  deps: { store: DbStorePort; library: Library; model: ReaderModel },
   options?: StreamOptions
 ): Promise<{ tags: string[]; source: 'ai' | 'offline' }> {
   const docId = single(input.docId, 'document ID', 512, true);

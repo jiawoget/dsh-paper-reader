@@ -1,5 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, copyFileSync, linkSync, lstatSync, unlinkSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  copyFileSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs';
 import path from 'node:path';
 import { readArticleRegion } from '../shared/article-region.js';
 import { markdownHeading } from '../shared/notebook-structure.js';
@@ -7,10 +22,89 @@ import { isLoopbackHost } from '../shared/reading-pack.js';
 import { quoteLocator } from '../shared/source-link.js';
 import type { DocumentInfo } from '../shared/types.js';
 import type { Library } from './library.js';
-import { filenameStem, vaultFolder, writeMarkdown } from './obsidian.js';
 import { isObject, ServiceError } from './service-types.js';
 
 export const readerRoute = /^\/api\/paper-reader\/app(?:\/(?:index\.html)?)?$/;
+
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+
+export function filenameStem(title: string, max = 75): string {
+  let name = title
+    .normalize('NFKC')
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[ .]+/g, '')
+    .slice(0, max)
+    .replace(/[ .]+$/g, '');
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i.test(name)) name = '_' + name;
+  return name || 'Paper';
+}
+
+export function vaultFolder(vaultPath: string, bookSlug?: string, create = false): string {
+  let folder = realpathSync(vaultPath);
+  if (!statSync(folder).isDirectory()) throw new ServiceError(400, 'Choose an existing Obsidian vault directory.');
+  const segments = ['Paper Reader'];
+  if (bookSlug) {
+    const name = filenameStem(bookSlug, 160);
+    segments.push(name === bookSlug ? name : name + ' - ' + sha256(bookSlug).slice(0, 12));
+  }
+  for (const part of segments) {
+    folder = path.join(folder, part);
+    if (create) mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const info = lstatSync(folder, { throwIfNoEntry: false });
+    if (info && (!info.isDirectory() || path.relative(folder, realpathSync(folder)) !== '')) {
+      throw new ServiceError(409, 'The notebook folder must be inside the selected vault.');
+    }
+  }
+  return folder;
+}
+
+export function fileContent(file: string): string | undefined {
+  try {
+    const info = lstatSync(file);
+    if (!info.isFile() || info.size > 16 * 1024 * 1024)
+      throw new ServiceError(409, 'The vault destination must be a regular Markdown file smaller than 16 MB.');
+    return readFileSync(file, 'utf8');
+  } catch (error) {
+    if (isObject(error) && error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+export function writeMarkdown(file: string, observed: string | undefined, next: string): void {
+  if (observed === next) return;
+  const temp = path.join(path.dirname(file), '.paper-reader-' + randomUUID() + '.tmp');
+  const fd = openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      writeFileSync(fd, next, 'utf8');
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    if (fileContent(file) !== observed)
+      throw new ServiceError(409, 'The file changed in Obsidian. Refresh the notebook and review your draft.');
+    if (observed === undefined) {
+      // INVARIANT: Publishing a new note must never replace a file created by another writer.
+      try {
+        linkSync(temp, file);
+      } catch (error) {
+        if (isObject(error) && error.code === 'EEXIST')
+          throw new ServiceError(409, 'Another file was created here. Refresh the notebook.');
+        if (!isObject(error) || !['EPERM', 'ENOSYS', 'ENOTSUP', 'EXDEV', 'EMLINK'].includes(String(error.code)))
+          throw error;
+        // COMPAT: Some removable and network volumes do not support hard links.
+        copyFileSync(temp, file, constants.COPYFILE_EXCL);
+      }
+    } else renameSync(temp, file);
+  } finally {
+    try {
+      unlinkSync(temp);
+    } catch (error) {
+      if (!isObject(error) || error.code !== 'ENOENT') throw error;
+    }
+  }
+}
 function publicSource(value?: string): URL | undefined {
   const url = value && URL.parse(value);
   if (

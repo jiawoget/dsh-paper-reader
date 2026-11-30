@@ -107,7 +107,7 @@ export interface PdfDocument {
   destroy(): Promise<void>;
 }
 
-export { bundledPdfUrl } from './pdf-loader.js';
+export { bundledPdfUrl } from './pdf/model.js';
 const vendor = '/api/paper-reader/vendor/';
 const hostOwners = new WeakMap<HTMLElement, AbortController>();
 

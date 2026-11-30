@@ -1,6 +1,11 @@
 import type { OpenDocument } from '../shared/types.js';
-import { bibliography, citationGroups, type BibliographyEntry, type CitationGroup } from './bibliography.js';
-import type { PdfDocument } from './pdf-view.js';
+import {
+  bibliography,
+  citationGroups,
+  type BibliographyEntry,
+  type CitationGroup,
+  type ReferencePaper
+} from './bibliography.js';
 
 export function dedupeCitePdfLinks(plane: ParentNode): void {
   const cites = Array.from(plane.querySelectorAll<HTMLElement>('.pdf-link[data-link-kind="cite"]'));
@@ -53,7 +58,10 @@ function entryOpenUrl(record: BibliographyEntry): string | undefined {
   );
 }
 
-export function installCitationPreviews(currentPaper: () => PdfDocument | undefined, actions?: CitationActions): void {
+export function installCitationPreviews(
+  currentPaper: () => ReferencePaper | undefined,
+  actions?: CitationActions
+): void {
   const popup = el('aside', 'citation-preview');
   popup.id = 'paper-citation-preview';
   popup.setAttribute('role', 'dialog');
@@ -70,7 +78,7 @@ export function installCitationPreviews(currentPaper: () => PdfDocument | undefi
   let pointer: { x: number; y: number } | undefined,
     down: { x: number; y: number } | undefined,
     closeTimer: ReturnType<typeof setTimeout> | undefined;
-  let activePaper: PdfDocument | undefined,
+  let activePaper: ReferencePaper | undefined,
     suppressFocusOpen = false;
   let frame = 0;
 

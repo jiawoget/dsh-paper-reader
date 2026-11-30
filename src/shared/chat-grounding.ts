@@ -1,6 +1,5 @@
-import type { ChatExchange, ChatSource, PaperEvidence } from './types.js';
-
-export type EvidenceScope = 'crop_only' | 'selection_only' | 'current_page' | 'retrieved_pages';
+import type { ChatExchange, ChatSource, EvidenceScope, PaperEvidence } from './core-types.js';
+export type { EvidenceScope } from './core-types.js';
 export interface ClaimEvidenceMeta {
   scope: EvidenceScope;
   inspectedPages: number[];

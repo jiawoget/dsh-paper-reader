@@ -3,7 +3,7 @@ import { bookSlug, openStaxLocation, openStaxUrl } from '../shared/openstax.js';
 import type { BookInfo, BookSection } from '../shared/types.js';
 import { articleUrl, extractArticle, type ArticleSpan, type WebArticle } from '../shared/web-article.js';
 import { htmlTree } from './article-dom.js';
-import { fail, isRecord } from './library.js';
+import { fail, isRecord } from './library-base.js';
 import type { PublicResource } from './public-resource.js';
 
 export type ReadBookResource = (url: string, kind: 'document' | 'json') => Promise<Pick<PublicResource, 'bytes'>>;

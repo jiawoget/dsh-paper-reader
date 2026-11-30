@@ -1,5 +1,5 @@
 import { extractArxivId } from './citation-export.js';
-import type { ArxivFormat } from './types.js';
+import type { ArxivFormat } from './core-types.js';
 
 export type IntakeInputKind = 'arxiv-id' | 'arxiv-abs' | 'arxiv-html' | 'arxiv-pdf' | 'doi' | 'pdf-url' | 'web-url';
 export type IntakeCarrier = 'html' | 'pdf';

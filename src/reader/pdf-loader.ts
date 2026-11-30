@@ -1,4 +1,4 @@
-export const bundledPdfUrl = '/api/paper-reader/app/assets/pagedattention.pdf';
+export { bundledPdfUrl } from './pdf/model.js';
 
 let pending: Promise<typeof import('./pdf-view.js')> | undefined;
 

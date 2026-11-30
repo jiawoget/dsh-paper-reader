@@ -12,7 +12,7 @@ import type { Duplex } from 'node:stream';
 import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { articleUrl } from '../shared/web-article.js';
-import { fail, PDF_LIMIT } from './library.js';
+import { fail, PDF_LIMIT } from './library-base.js';
 
 const special = new BlockList();
 for (const [address, prefix] of [

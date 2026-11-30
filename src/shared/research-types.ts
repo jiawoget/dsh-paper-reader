@@ -1,4 +1,4 @@
-import type { GraphPaper, GraphSource, QuestionModel } from './types.js';
+import type { GraphPaper, GraphSource, QuestionModel } from './core-types.js';
 
 export type GraphEdgeRelationType = 'direct_citation' | 'co_citation' | 'bib_coupling' | 'external_rec';
 export type GraphEdgeDirection = 'source_cites_target' | 'undirected';

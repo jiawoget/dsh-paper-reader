@@ -55,3 +55,86 @@ test('check-hygiene allows Why-only tagged comments and rejects narration commen
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('check-hygiene enforces 0-cycle module graph and cross-layer boundaries', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'paper-reader-graph-'));
+  try {
+    for (const dir of ['src/shared', 'src/reader', 'src/server', 'src/extension'])
+      mkdirSync(path.join(tmp, dir), { recursive: true });
+    writeFileSync(path.join(tmp, 'src/shared/core.ts'), 'export type Id = string;\n');
+    writeFileSync(
+      path.join(tmp, 'src/reader/view.ts'),
+      "import type { Id } from '../shared/core.js';\nexport const viewId: Id = 'v';\n"
+    );
+    writeFileSync(path.join(tmp, 'src/reader/entry.ts'), "import { viewId } from './view.js';\nconsole.log(viewId);\n");
+    writeFileSync(
+      path.join(tmp, 'src/server/svc.ts'),
+      "import type { Id } from '../shared/core.js';\nexport const svcId: Id = 's';\n"
+    );
+    writeFileSync(path.join(tmp, 'src/server/index.ts'), "import { svcId } from './svc.js';\nconsole.log(svcId);\n");
+    writeFileSync(
+      path.join(tmp, 'src/extension/bg.ts'),
+      "import type { Id } from '../shared/core.js';\nconst x: Id = 'e';\nconsole.log(x);\n"
+    );
+
+    const clean = runHygiene(tmp);
+    assert.equal(clean.ok, true, clean.output);
+
+    writeFileSync(
+      path.join(tmp, 'src/reader/view.ts'),
+      "import type { Id } from '../shared/core.js';\nimport type { entryTag } from './entry.js';\nexport const viewId: Id = 'v';\nexport type Used = typeof entryTag;\n"
+    );
+    writeFileSync(
+      path.join(tmp, 'src/reader/entry.ts'),
+      "import { viewId, type Used } from './view.js';\nexport const entryTag = 'e';\nconst u: Used = 'e';\nconsole.log(viewId, u);\n"
+    );
+    const typeCycle = runHygiene(tmp);
+    assert.equal(typeCycle.ok, false);
+    assert.match(typeCycle.output, /cycle: 2-file SCC \(src\/reader\/entry\.ts <-> src\/reader\/view\.ts\)/);
+
+    writeFileSync(
+      path.join(tmp, 'src/reader/view.ts'),
+      "import type { Id } from '../shared/core.js';\nexport const viewId: Id = 'v';\n"
+    );
+    writeFileSync(path.join(tmp, 'src/reader/entry.ts'), "import { viewId } from './view.js';\nconsole.log(viewId);\n");
+    writeFileSync(
+      path.join(tmp, 'src/reader/view.ts'),
+      "import { svcId } from '../server/svc.js';\nexport const viewId = svcId;\n"
+    );
+    const readerToServer = runHygiene(tmp);
+    assert.equal(readerToServer.ok, false);
+    assert.match(
+      readerToServer.output,
+      /layer: src\/reader\/view\.ts \(reader\) must not import src\/server\/svc\.ts \(server\)/
+    );
+
+    writeFileSync(
+      path.join(tmp, 'src/reader/view.ts'),
+      "import type { Id } from '../shared/core.js';\nexport const viewId: Id = 'v';\n"
+    );
+    writeFileSync(
+      path.join(tmp, 'src/shared/core.ts'),
+      "import { viewId } from '../reader/view.js';\nexport type Id = typeof viewId;\n"
+    );
+    const sharedToReader = runHygiene(tmp);
+    assert.equal(sharedToReader.ok, false);
+    assert.match(
+      sharedToReader.output,
+      /layer: src\/shared\/core\.ts \(shared\) must not import src\/reader\/view\.ts \(reader\)/
+    );
+
+    writeFileSync(path.join(tmp, 'src/shared/core.ts'), 'export type Id = string;\n');
+    writeFileSync(
+      path.join(tmp, 'src/extension/bg.ts'),
+      "import { svcId } from '../server/svc.js';\nconsole.log(svcId);\n"
+    );
+    const extToServer = runHygiene(tmp);
+    assert.equal(extToServer.ok, false);
+    assert.match(
+      extToServer.output,
+      /layer: src\/extension\/bg\.ts \(extension\) must not import src\/server\/svc\.ts \(server\)/
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

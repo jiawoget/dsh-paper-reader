@@ -2,7 +2,7 @@ import type { SavedSelectionRange, TranslatedLocator } from './source-link.js';
 import type { BookPlace } from './book-place.js';
 import type { PdfOutlineEntry, PdfOutlinePage } from './pdf-outline.js';
 import type { AnnotationColor, AnnotationSaveInput, PaperAnnotation } from './annotations.js';
-import type { ArticleLayout, WebArticle } from './web-article.js';
+import type { WebArticle } from './web-article.js';
 import type { BulkRefEntry, BulkRefFormat } from './citation-bulk.js';
 import type {
   GraphEdgeDirection,
@@ -58,42 +58,48 @@ import type {
   DocResourcesListResult
 } from './doc-resources.js';
 import type { IntakeMetadata } from './academic-intake.js';
-import type { EvidenceScope } from './chat-grounding.js';
+import type {
+  ArxivFormat,
+  BookInfo,
+  BookSection,
+  ChatExchange,
+  ChatRequest,
+  ChatSource,
+  DocMeta,
+  DocMetadata,
+  DocPageRecord,
+  DocStatus,
+  DocumentInfo,
+  EvidenceScope,
+  GraphPaper,
+  GraphSource,
+  PaperEvidence,
+  QuestionModel,
+  ReadingSide,
+  SourceRecord,
+  ZoteroItem
+} from './core-types.js';
+export type {
+  ArxivFormat,
+  BookInfo,
+  BookSection,
+  ChatExchange,
+  ChatRequest,
+  ChatSource,
+  DocMeta,
+  DocMetadata,
+  DocPageRecord,
+  DocStatus,
+  DocumentInfo,
+  GraphPaper,
+  GraphSource,
+  PaperEvidence,
+  QuestionModel,
+  ReadingSide,
+  SourceRecord,
+  ZoteroItem
+} from './core-types.js';
 
-export type ReadingSide = 'source' | 'translation';
-
-export interface BookSection {
-  slug: string;
-  title: string;
-  chapterId: string;
-  chapterTitle: string;
-  url: string;
-}
-export interface BookInfo {
-  slug: string;
-  sections: BookSection[];
-  anchorPages?: Record<string, number>;
-}
-export interface DocMetadata {
-  paperTitle?: string;
-  authors?: string;
-  authorList?: string[];
-  venue?: string;
-  year?: string;
-  doi?: string;
-  publisher?: string;
-  abstract?: string;
-}
-export type DocStatus = 'unread' | 'reading' | 'done';
-export interface DocMeta {
-  status: DocStatus;
-  starred: boolean;
-  tags: string[];
-  lastOpenedAt?: number;
-  lastPage?: number;
-  pageCount?: number;
-  scrollFraction?: number;
-}
 export interface DocDeleteCounts {
   highlights: number;
   notes: number;
@@ -135,10 +141,6 @@ export interface LibrarySearchHit {
   color?: AnnotationColor;
   updatedAt?: string;
 }
-export interface DocPageRecord {
-  page: number;
-  text: string;
-}
 export interface DocPageHit {
   docId: string;
   docTitle: string;
@@ -161,31 +163,6 @@ export interface CreateAbstractInput extends DocMetadata {
   url?: string;
 }
 export type GraphDirection = 'earlier' | 'later' | 'similar';
-export type GraphSource = 'openalex' | 's2' | 'europepmc' | 'arxiv';
-export interface GraphPaper {
-  id: string;
-  title: string;
-  authors: string[];
-  firstAuthor: string;
-  lastAuthor: string;
-  year?: number;
-  venue?: string;
-  doi?: string;
-  arxivId?: string;
-  pmid?: string;
-  openAlexId?: string;
-  s2Id?: string;
-  abstract?: string;
-  citationCount?: number;
-  workType?: string;
-  oaPdfUrl?: string;
-  url?: string;
-  topic?: string;
-  source: GraphSource;
-  inLibrary?: boolean;
-  docId?: string;
-  score?: number;
-}
 export interface GraphNode extends GraphPaper {
   isSeed?: boolean;
   direction?: GraphDirection | 'seed';
@@ -217,21 +194,6 @@ export interface GraphExploreResult {
   degraded: string[];
   fromCache: boolean;
 }
-export interface DocumentInfo extends DocMetadata {
-  id: string;
-  kind: 'pdf' | 'web' | 'abstract';
-  title: string;
-  url?: string;
-  paragraphs?: string[];
-  articleLayout?: ArticleLayout;
-  book?: BookInfo;
-  /** One-based contents index when this response includes a book section's text. */
-  sectionPage?: number;
-  defaultPage?: number;
-  createdAt?: string;
-  meta?: DocMeta;
-}
-export type ArxivFormat = 'html' | 'pdf';
 export type SavePaperMode = 'auto' | 'abstract' | 'oa-pdf';
 export interface SaveGraphPaperResult {
   doc: DocumentInfo;
@@ -329,14 +291,6 @@ export interface PageView {
   dispose?(): void;
 }
 
-export interface SourceRecord {
-  docId: string;
-  title: string;
-  page: number;
-  anchor: string;
-  label: string;
-  sourceUrl: string;
-}
 export interface JournalNote extends SourceRecord {
   id: string;
   text: string;
@@ -373,38 +327,6 @@ export interface WordRecord extends SourceRecord {
   context: string;
   createdAt: string;
   updatedAt?: string;
-}
-export interface ChatSource extends SourceRecord {
-  selected: string;
-  original: string;
-  context: string;
-  side: ReadingSide;
-}
-export interface ChatRequest {
-  docId: string;
-  requestId: string;
-  question: string;
-  source?: ChatSource;
-  answerQuote?: string;
-  answerTurn?: number;
-}
-export interface ChatExchange extends ChatRequest {
-  thread: string;
-  answer: string;
-  createdAt: string;
-  coverage?: { pageCount: number; pagesUsed: number; partial: boolean; inspectedPages?: number[] };
-  evidenceScope?: EvidenceScope;
-}
-export interface PaperEvidence {
-  title: string;
-  pageCount: number;
-  partial: boolean;
-  excerpts: { page: number; text: string }[];
-}
-export interface QuestionModel {
-  provider: string;
-  model: string;
-  reasoningEffort?: string;
 }
 export interface QuestionCatalog {
   selected?: QuestionModel;
@@ -462,17 +384,6 @@ export interface ReaderState {
   vocabulary: WordRecord[];
   history: WordRecord[];
   settings: Settings;
-}
-export interface ZoteroItem {
-  key: string;
-  title: string;
-  type: string;
-  creator: string;
-  date: string;
-  collections: string[];
-  url?: string;
-  doi?: string;
-  webUrl?: string;
 }
 export interface Collection {
   key: string;
