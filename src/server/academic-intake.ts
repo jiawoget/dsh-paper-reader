@@ -1,11 +1,11 @@
-import { parseAcademicInput, type AcademicTarget } from '../shared/academic-intake.js';
+import { parseAcademicInput, type AcademicTarget, type IntakeCarrier, type IntakeFallbackReason, type IntakeInputKind } from '../shared/academic-intake.js';
 import type { ArxivFormat, DocMetadata, OpenDocument } from '../shared/types.js';
 import { articleUrl, type WebArticle } from '../shared/web-article.js';
 import { fail, isRecord, type Library } from './library.js';
 import { HTML_LIMIT, publicResource } from './public-resource.js';
 
 export type ResourceReader = typeof publicResource;
-export interface AcademicIntakeOptions { arxivFormat?: ArxivFormat; defaultArxivFormat?: ArxivFormat; meta?: DocMetadata }
+export interface AcademicIntakeOptions { arxivFormat?: ArxivFormat; defaultArxivFormat?: ArxivFormat; meta?: DocMetadata; inputKind?: IntakeInputKind }
 export const isPdfBytes = (bytes: Buffer): boolean => bytes.subarray(0, 1024).includes('%PDF-');
 export const isArxivHtmlUnavailable = (parsed: WebArticle): boolean =>
   parsed.paragraphs.length <= 4 && /html\s+(?:is\s+)?not\s+available|no\s+html\s+(?:version|for)/i.test(`${parsed.title} ${parsed.paragraphs.slice(0, 3).join(' ')}`);
@@ -57,6 +57,11 @@ export function safeHtmlMeta(parseArticle: (html: string, url: string) => WebArt
 
 export async function resolveAcademicIntake(library: Library, target: Extract<AcademicTarget, { kind: 'arxiv' | 'doi' }>,
   readResource: ResourceReader, parseArticle: (html: string, url: string) => WebArticle, options?: AcademicIntakeOptions): Promise<OpenDocument> {
+  const inputKind: IntakeInputKind = options?.inputKind ?? (target.kind === 'doi' ? 'doi' : target.explicitFormat === 'pdf' ? 'arxiv-pdf' : target.explicitFormat === 'html' ? 'arxiv-html' : 'arxiv-id');
+  const withIntake = (opened: OpenDocument, preferred: IntakeCarrier, acquired: IntakeCarrier, fallback?: IntakeFallbackReason): OpenDocument => ({
+    ...opened,
+    intake: { inputKind, preferred, acquired, ...(fallback ? { fallback } : {}) }
+  });
   if (target.kind === 'arxiv') {
     const fmt: ArxivFormat = options?.arxivFormat ?? target.explicitFormat ?? options?.defaultArxivFormat ?? 'html';
     const baseMeta = options?.meta ?? {}, pdfName = (meta: DocMetadata) => meta.paperTitle || target.versionedId.replace(/\//g, '_') + '.pdf';
@@ -69,22 +74,22 @@ export async function resolveAcademicIntake(library: Library, target: Extract<Ac
       if (htmlRes.status === 'fulfilled') {
         if (isPdfBytes(htmlRes.value.bytes)) {
           const meta = mergeMeta(baseMeta, absInfo?.meta ?? {});
-          return { doc: await library.importPdf(pdfName(meta), htmlRes.value.bytes, target.absUrl, meta) };
+          return withIntake({ doc: await library.importPdf(pdfName(meta), htmlRes.value.bytes, target.absUrl, meta), arxivFallback: 'html-to-pdf' }, 'html', 'pdf', 'arxiv-html-unavailable');
         }
         const htmlInfo = safeHtmlMeta(parseArticle, htmlRes.value);
         if (htmlInfo.parsed && !isArxivHtmlUnavailable(htmlInfo.parsed)) {
           const meta = mergeMeta(baseMeta, mergeMeta(htmlInfo.meta, absInfo?.meta ?? {}));
-          return library.importWebDocument({ ...htmlInfo.parsed, ...meta, title: meta.paperTitle || htmlInfo.parsed.title });
+          return withIntake(await library.importWebDocument({ ...htmlInfo.parsed, ...meta, title: meta.paperTitle || htmlInfo.parsed.title }), 'html', 'html');
         }
       }
       const pdfRes = await readResource(target.pdfUrl, 'document').then(value => ({ status: 'fulfilled' as const, value }), reason => ({ status: 'rejected' as const, reason }));
       if (pdfRes.status === 'fulfilled' && isPdfBytes(pdfRes.value.bytes)) {
         const meta = mergeMeta(baseMeta, absInfo?.meta ?? {});
-        return { doc: await library.importPdf(pdfName(meta), pdfRes.value.bytes, target.absUrl, meta), arxivFallback: 'html-to-pdf' };
+        return withIntake({ doc: await library.importPdf(pdfName(meta), pdfRes.value.bytes, target.absUrl, meta), arxivFallback: 'html-to-pdf' }, 'html', 'pdf', 'arxiv-html-unavailable');
       }
       if (absInfo?.parsed) {
         const meta = mergeMeta(baseMeta, absInfo.meta);
-        return library.importWebDocument({ ...absInfo.parsed, ...meta, title: meta.paperTitle || absInfo.parsed.title });
+        return withIntake(await library.importWebDocument({ ...absInfo.parsed, ...meta, title: meta.paperTitle || absInfo.parsed.title }), 'html', 'html', 'arxiv-abs-fallback');
       }
       throw pdfRes.status === 'rejected' ? pdfRes.reason : htmlRes.status === 'rejected' ? htmlRes.reason : fail('This link did not return a readable HTML article or PDF.', 415);
     }
@@ -95,11 +100,11 @@ export async function resolveAcademicIntake(library: Library, target: Extract<Ac
     const absInfo = absRes.status === 'fulfilled' && absRes.value && !isPdfBytes(absRes.value.bytes) ? safeHtmlMeta(parseArticle, absRes.value) : undefined;
     if (pdfRes.status === 'fulfilled' && isPdfBytes(pdfRes.value.bytes)) {
       const meta = mergeMeta(baseMeta, absInfo?.meta ?? {});
-      return { doc: await library.importPdf(pdfName(meta), pdfRes.value.bytes, target.absUrl, meta) };
+      return withIntake({ doc: await library.importPdf(pdfName(meta), pdfRes.value.bytes, target.absUrl, meta) }, 'pdf', 'pdf');
     }
     if (absInfo?.parsed) {
       const meta = mergeMeta(baseMeta, absInfo.meta);
-      return library.importWebDocument({ ...absInfo.parsed, ...meta, title: meta.paperTitle || absInfo.parsed.title });
+      return withIntake(await library.importWebDocument({ ...absInfo.parsed, ...meta, title: meta.paperTitle || absInfo.parsed.title }), 'pdf', 'html', 'arxiv-pdf-unavailable');
     }
     throw pdfRes.status === 'rejected' ? pdfRes.reason : absRes.status === 'rejected' ? absRes.reason : fail('This link did not return a readable HTML article or PDF.', 415);
   }
@@ -107,17 +112,17 @@ export async function resolveAcademicIntake(library: Library, target: Extract<Ac
   const cr = crRes.status === 'fulfilled' ? parseCrossref(crRes.value.bytes) : { meta: {} };
   const tryPdf = async (candidate: string | undefined, sourceUrl: string, meta: DocMetadata): Promise<OpenDocument | null> => {
     const pdfRes = candidate ? await readResource(candidate, 'document').catch(() => null) : null;
-    return pdfRes && isPdfBytes(pdfRes.bytes) ? { doc: await library.importPdf(meta.paperTitle || pdfFilename(pdfRes.url), pdfRes.bytes, sourceUrl, meta) } : null;
+    return pdfRes && isPdfBytes(pdfRes.bytes) ? withIntake({ doc: await library.importPdf(meta.paperTitle || pdfFilename(pdfRes.url), pdfRes.bytes, sourceUrl, meta) }, 'pdf', 'pdf') : null;
   };
   if (landRes.status === 'fulfilled') {
     const land = landRes.value;
-    if (isPdfBytes(land.bytes)) { const meta = mergeMeta({}, cr.meta, target.doi); return { doc: await library.importPdf(meta.paperTitle || pdfFilename(land.url), land.bytes, land.url.href, meta) }; }
+    if (isPdfBytes(land.bytes)) { const meta = mergeMeta({}, cr.meta, target.doi); return withIntake({ doc: await library.importPdf(meta.paperTitle || pdfFilename(land.url), land.bytes, land.url.href, meta) }, 'pdf', 'pdf'); }
     const landInfo = safeHtmlMeta(parseArticle, land), merged = mergeMeta(landInfo.meta, cr.meta, target.doi), redirected = parseAcademicInput(land.url.href);
-    if (redirected?.kind === 'arxiv') return resolveAcademicIntake(library, { ...redirected, explicitFormat: undefined }, readResource, parseArticle, { ...options, meta: merged });
+    if (redirected?.kind === 'arxiv') return resolveAcademicIntake(library, { ...redirected, explicitFormat: undefined }, readResource, parseArticle, { ...options, meta: merged, inputKind });
     const primary = landInfo.pdfUrl, sourceUrl = land.url.href;
     const pdfDoc = await tryPdf(primary, sourceUrl, merged) ?? (cr.pdfUrl && cr.pdfUrl !== primary ? await tryPdf(cr.pdfUrl, sourceUrl, merged) : null);
     if (pdfDoc) return pdfDoc;
-    if (landInfo.parsed) return library.importWebDocument({ ...landInfo.parsed, ...merged });
+    if (landInfo.parsed) return withIntake(await library.importWebDocument({ ...landInfo.parsed, ...merged }), 'pdf', 'html', 'doi-pdf-unavailable');
     fail('This link did not return a readable HTML article or PDF.', 415);
   }
   return (await tryPdf(cr.pdfUrl, target.url, mergeMeta({}, cr.meta, target.doi))) ?? Promise.reject(landRes.reason);
