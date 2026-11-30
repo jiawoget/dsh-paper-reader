@@ -13,7 +13,7 @@ import {
   inspectShadowCardMetrics, measureLocator, parseCssColor, relLum,
   type RawBorderSample, type RawElementSample
 } from './helpers/contrast.js';
-import { assertMobileChromeBudget, inspectTranslatedBlocks } from './helpers/dom-probes.js';
+import { assertMobileChromeBudget, assertReviewColumnDialogA11y, inspectTranslatedBlocks } from './helpers/dom-probes.js';
 import { closeServer } from './helpers/fixtures.js';
 import { action, attachErrorGuards, openReaderPage, type ErrorScope } from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
@@ -601,7 +601,7 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await assertContrast(chooser.locator('button').first(), '.annotation-chooser button', 4.5);
       await page.keyboard.press('Escape');
       await chooser.waitFor({ state: 'hidden' });
-
+      await assertReviewColumnDialogA11y(page);
       await snap(page, 'phase3-dark-mode');
       await ctx.close();
       console.log('PASS Phase 3 (T1-F4-02/03/05, T1-F5-01/04/05, T2-F4-01/04/05/06, T2-F5-03): All core dark surfaces, dialogs, popovers, conflicts, Read text, and browser surfaces verified.');

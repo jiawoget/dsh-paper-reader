@@ -262,3 +262,112 @@ export async function assertDesktopChromeCraft(page: Page): Promise<void> {
   await dialog.waitFor({ state: 'hidden' });
   await page.setViewportSize(prevSize);
 }
+
+export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
+  const prevSize = page.viewportSize() ?? { width: 1440, height: 900 };
+  await page.keyboard.press('Control+Shift+R');
+  const ws = page.locator('#researchWorkspace');
+  await ws.waitFor({ state: 'visible' });
+  await ws.locator('.rw-nav-btn[data-view="review-table"]').click();
+  await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click();
+  await ws.locator('.rt-grid').waitFor({ state: 'visible' });
+  await ws.locator('.rt-cell').first().focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineOffset), '-2px');
+  const trigger = ws.locator('.rt-add-col-btn'), dlg = ws.locator('dialog.rt-col-picker');
+  await trigger.click();
+  await dlg.waitFor({ state: 'visible' });
+  const init = await page.evaluate(() => {
+    const d = document.querySelector<HTMLDialogElement>('dialog.rt-col-picker')!;
+    const n = d.querySelector<HTMLInputElement>('.rt-col-name-in')!, p = d.querySelector<HTMLTextAreaElement>('.rt-col-prompt-in')!, s = d.querySelector<HTMLSelectElement>('.rt-col-type-in')!;
+    return {
+      open: d.open, labelledBy: d.getAttribute('aria-labelledby'), activeName: document.activeElement === n,
+      attrs: [n.name, n.autocomplete, p.name, p.autocomplete, s.name, s.autocomplete],
+      ellipses: n.placeholder.includes('…') && p.placeholder.includes('…'),
+      titleWrap: getComputedStyle(d.querySelector('.rt-col-title')!).textWrap,
+      bodyOverscroll: getComputedStyle(document.querySelector('.rt-body-scroll')!).overscrollBehavior,
+      dlgOverscroll: getComputedStyle(d.querySelector('.rt-col-body')!).overscrollBehavior
+    };
+  });
+  assert.equal(init.open, true);
+  assert.equal(init.labelledBy, 'rtColPickerTitle');
+  assert.equal(init.activeName, true);
+  assert.deepEqual(init.attrs, ['columnName', 'off', 'extractionPrompt', 'off', 'outputType', 'off']);
+  assert.equal(init.ellipses, true);
+  assert.equal(init.titleWrap, 'balance');
+  assert.equal(init.bodyOverscroll, 'contain');
+  assert.equal(init.dlgOverscroll, 'contain');
+  for (const key of [...Array(14).fill('Tab'), ...Array(14).fill('Shift+Tab')] as string[]) {
+    await page.keyboard.press(key);
+    const trap = await page.evaluate(() => {
+      const d = document.querySelector('dialog.rt-col-picker')!, a = document.activeElement;
+      return { inside: Boolean(a && d.contains(a)), tag: a?.tagName ?? '', outline: a ? parseFloat(getComputedStyle(a).outlineWidth) || 0 : 0 };
+    });
+    assert.ok(trap.inside && trap.tag !== 'BODY' && trap.outline >= 2, `Focus trap/ring failed after ${key}: ${JSON.stringify(trap)}`);
+  }
+  await page.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
+  await trigger.click(); await dlg.waitFor({ state: 'visible' });
+  await page.mouse.click(8, 8); await dlg.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
+  await trigger.click(); await dlg.waitFor({ state: 'visible' });
+  await dlg.getByRole('button', { name: 'Cancel', exact: true }).click(); await dlg.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
+  let saveCalls = 0, releaseSave!: () => void;
+  const hitSave = new Promise<void>(r => { releaseSave = r; });
+  let finishSave!: () => void;
+  const gateSave = new Promise<void>(r => { finishSave = r; });
+  await page.route('**/api/paper-reader/action', async route => {
+    const b = route.request().postDataJSON() as { op?: string };
+    if (b.op === 'review.saveTable') {
+      saveCalls++; releaseSave(); await gateSave;
+      await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Save failed' }) });
+      return;
+    }
+    await route.fallback();
+  });
+  try {
+    await trigger.click(); await dlg.waitFor({ state: 'visible' });
+    await dlg.locator('.rt-col-name-in').fill('Latency');
+    await dlg.locator('.rt-col-prompt-in').fill('Report p95 latency');
+    await dlg.locator('.rt-col-submit').click();
+    await hitSave;
+    const pending = await dlg.locator('.rt-col-submit').evaluate(b => ({ dis: (b as HTMLButtonElement).disabled, busy: b.getAttribute('aria-busy'), txt: b.textContent?.trim() }));
+    assert.deepEqual(pending, { dis: true, busy: 'true', txt: 'Adding…' });
+    await page.keyboard.press('Escape');
+    assert.equal(await dlg.evaluate(d => (d as HTMLDialogElement).open), true);
+    await dlg.locator('.rt-col-name-in').press('Enter');
+    assert.equal(saveCalls, 1);
+    finishSave();
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.rt-col-submit')?.disabled);
+    const afterErr = await page.evaluate(() => ({
+      open: document.querySelector<HTMLDialogElement>('dialog.rt-col-picker')!.open,
+      busy: document.querySelector('.rt-col-submit')!.getAttribute('aria-busy'),
+      txt: document.querySelector('.rt-col-submit')!.textContent?.trim(),
+      name: document.querySelector<HTMLInputElement>('.rt-col-name-in')!.value,
+      prompt: document.querySelector<HTMLTextAreaElement>('.rt-col-prompt-in')!.value
+    }));
+    assert.deepEqual(afterErr, { open: true, busy: null, txt: 'Add column', name: 'Latency', prompt: 'Report p95 latency' });
+  } finally {
+    finishSave();
+    await page.unroute('**/api/paper-reader/action');
+  }
+  await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'hidden' });
+  await trigger.click(); await dlg.waitFor({ state: 'visible' });
+  await dlg.locator('.rt-tpl-btn[data-preset="general"]').click(); await dlg.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await ws.locator('.rt-add-col-m').click(); await dlg.waitFor({ state: 'visible' });
+  const mob = await page.evaluate(() => {
+    const d = document.querySelector<HTMLDialogElement>('dialog.rt-col-picker')!, a = document.activeElement;
+    return { open: d.open, inside: Boolean(a && d.contains(a)), tag: a?.tagName ?? '', isClose: Boolean(a?.matches('.rt-col-close')) };
+  });
+  assert.ok(mob.open && mob.inside && mob.tag !== 'INPUT' && mob.tag !== 'TEXTAREA' && mob.isClose, JSON.stringify(mob));
+  await assertMobilePanelTargets(page, 'dialog.rt-col-picker');
+  await page.keyboard.press('Escape'); await dlg.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-m'))), true);
+  await page.setViewportSize(prevSize);
+  await page.keyboard.press('Control+Shift+R');
+  await ws.waitFor({ state: 'hidden' });
+}
