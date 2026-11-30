@@ -1,11 +1,10 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import { closeSync, lstatSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
-import { annotationSchema, listAnnotations, saveAnnotation, deleteAnnotation } from './annotations.js';
-import { docMetaSchema, listDocMeta, saveDocProgress, searchLibrary, updateDocTriage } from './doc-meta.js';
+import { listAnnotations, saveAnnotation, deleteAnnotation } from './annotations.js';
+import { listDocMeta, saveDocProgress, searchLibrary, updateDocTriage } from './doc-meta.js';
 import { cascadeDeleteDocRows } from './doc-trash.js';
-import { ensureResearchSchema, hasResearchSchema } from './research-store.js';
+import { configureDatabase, diagnosticSummary, ensureSqliteFile, migrateDatabase } from './sqlite-migrations.js';
 import { readArticleLocation, readArticleRegion } from '../shared/article-region.js';
 import { bookPlace, type BookPlace } from '../shared/book-place.js';
 import type { PdfOutlineEntry } from '../shared/pdf-outline.js';
@@ -30,19 +29,23 @@ import {
 } from './service-types.js';
 
 type Row = Record<string, SQLOutputValue>;
-const setupSql = [
-  'CREATE TABLE IF NOT EXISTS prefs(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL) STRICT',
-  `CREATE TABLE IF NOT EXISTS entries(
-    id TEXT PRIMARY KEY, kind TEXT NOT NULL, identity TEXT NOT NULL, docId TEXT NOT NULL,
-    title TEXT NOT NULL, page INTEGER NOT NULL, anchor TEXT NOT NULL, sourceUrl TEXT NOT NULL,
-    text TEXT NOT NULL, label TEXT NOT NULL, quote TEXT NOT NULL, meaning TEXT NOT NULL,
-    context TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
-    UNIQUE(kind, identity)
-  ) STRICT`,
-  'CREATE INDEX IF NOT EXISTS entries_doc ON entries(docId,kind)',
-  'CREATE TABLE IF NOT EXISTS citations(library TEXT NOT NULL, identity TEXT NOT NULL, itemKey TEXT NOT NULL, PRIMARY KEY(library,identity)) STRICT',
-  'CREATE TABLE IF NOT EXISTS notebooks(vault TEXT NOT NULL, docId TEXT NOT NULL, filename TEXT NOT NULL, PRIMARY KEY(vault,docId)) STRICT'
-];
+const openStores = new Set<WeakRef<ReaderStore>>();
+let exitHookRegistered = false;
+
+function trackOpenStore(store: ReaderStore): WeakRef<ReaderStore> {
+  if (!exitHookRegistered) {
+    exitHookRegistered = true;
+    process.once('exit', () => {
+      for (const ref of openStores) ref.deref()?.close();
+      openStores.clear();
+    });
+  }
+  for (const ref of openStores) if (!ref.deref()) openStores.delete(ref);
+  const ref = new WeakRef(store);
+  openStores.add(ref);
+  return ref;
+}
+
 const upsertEntry = `
   INSERT INTO entries(
     id, kind, identity, docId, title, page, anchor, sourceUrl, text, label, quote, meaning, context, createdAt, updatedAt
@@ -368,78 +371,69 @@ export class NotebookRecords {
 }
 export class ReaderStore {
   readonly #root: string;
+  #db?: DatabaseSync;
+  #dbStatKey?: string;
+  #cleanupRef?: WeakRef<ReaderStore>;
   constructor(root: string) {
     if (!path.isAbsolute(root)) throw new ServiceError(500, 'Set an absolute data directory for the reader.');
     this.#root = path.resolve(root);
   }
-  #transaction<T>(writer: boolean, run: (database: DatabaseSync) => T): T {
-    let db: DatabaseSync | undefined;
+  close(): void {
+    const db = this.#db;
+    this.#db = this.#dbStatKey = undefined;
+    if (this.#cleanupRef) openStores.delete(this.#cleanupRef);
+    this.#cleanupRef = undefined;
     try {
-      mkdirSync(this.#root, { recursive: true, mode: 0o700 });
-      const file = path.join(this.#root, 'reader.sqlite');
-      try {
-        closeSync(openSync(file, 'wx', 0o600));
-      } catch (error) {
-        if (!isObject(error) || error.code !== 'EEXIST') throw error;
-      }
-      if (!lstatSync(file).isFile()) throw new ServiceError(500, 'The reader database must be a regular file.');
-      db = new DatabaseSync(file, { timeout: 5000 });
-      const version = db.prepare('PRAGMA user_version').get()?.user_version;
-      // The added tables are independent of the v2 schema. Older open readers can keep using their notes and history.
-      const hasExtensions =
-        version === 2 &&
-        hasResearchSchema(db) &&
-        db
-          .prepare(
-            "SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('chat_exchanges','zotero_authorizations','annotations','book_positions','pdf_outlines','article_captures','zotero_sources','doc_meta')"
-          )
-          .get()?.n === 8;
-      if (version === 0 || version === 1 || (version === 2 && !hasExtensions)) {
-        db.exec('BEGIN IMMEDIATE');
-        if (version === 0) for (const sql of setupSql) db.exec(sql);
-        db.exec(
-          'CREATE TABLE IF NOT EXISTS notebook_documents(docId TEXT PRIMARY KEY, title TEXT NOT NULL, sourceUrl TEXT NOT NULL, markdown TEXT NOT NULL) STRICT'
-        );
-        db.exec(
-          'CREATE TABLE IF NOT EXISTS notebook_vaults(vault TEXT NOT NULL, docId TEXT NOT NULL, filename TEXT NOT NULL, baseline TEXT NOT NULL, PRIMARY KEY(vault,docId)) STRICT'
-        );
-        db.exec(
-          'CREATE TABLE IF NOT EXISTS chat_exchanges(requestId TEXT PRIMARY KEY, docId TEXT NOT NULL, thread TEXT NOT NULL, exchange TEXT NOT NULL) STRICT'
-        );
-        db.exec('CREATE INDEX IF NOT EXISTS chat_document ON chat_exchanges(docId,thread)');
-        db.exec(
-          'CREATE TABLE IF NOT EXISTS zotero_authorizations(serverId TEXT PRIMARY KEY, apiKey TEXT NOT NULL) STRICT'
-        );
-        db.exec(
-          'CREATE TABLE IF NOT EXISTS zotero_sources(library TEXT NOT NULL,itemKey TEXT NOT NULL,original TEXT NOT NULL,webUrl TEXT NOT NULL,PRIMARY KEY(library,itemKey)) STRICT'
-        );
-        db.exec(annotationSchema);
-        db.exec(docMetaSchema);
-        ensureResearchSchema(db);
-        db.exec(
-          'CREATE TABLE IF NOT EXISTS book_positions(docId TEXT PRIMARY KEY, updated INTEGER NOT NULL, place TEXT NOT NULL) STRICT'
-        );
-        db.exec('CREATE TABLE IF NOT EXISTS pdf_outlines(docId TEXT PRIMARY KEY, contents TEXT NOT NULL) STRICT');
-        db.exec(`CREATE TABLE IF NOT EXISTS article_captures(
-          docId TEXT NOT NULL, page INTEGER NOT NULL, anchor TEXT NOT NULL,
-          image BLOB NOT NULL, regionText TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(docId,page,anchor)
-        ) STRICT`);
-        db.exec('PRAGMA user_version=2');
-        db.exec('COMMIT');
-      } else if (version !== 2) throw new ServiceError(500, 'This reader database version is unsupported.');
-      db.exec(writer ? 'BEGIN IMMEDIATE' : 'BEGIN');
-      const result = run(db);
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      if (db?.isTransaction) db.exec('ROLLBACK');
-      if (error instanceof ServiceError) throw error;
-      throw new ServiceError(
-        500,
-        'Local data could not be accessed. Check directory permissions and available disk space.'
-      );
-    } finally {
       db?.close();
+    } catch {}
+  }
+  #open(): { db: DatabaseSync; reused: boolean } {
+    const { file, statKey } = ensureSqliteFile(this.#root);
+    if (this.#db && this.#dbStatKey === statKey) return { db: this.#db, reused: true };
+    this.close();
+    const db = new DatabaseSync(file, { timeout: 5000 });
+    this.#db = db;
+    try {
+      configureDatabase(db);
+      migrateDatabase(db);
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+    this.#dbStatKey = statKey;
+    this.#cleanupRef = trackOpenStore(this);
+    return { db, reused: false };
+  }
+  #transaction<T>(writer: boolean, run: (database: DatabaseSync) => T): T {
+    let retried = false;
+    for (;;) {
+      let db: DatabaseSync | undefined;
+      let reused = false;
+      try {
+        ({ db, reused } = this.#open());
+        db.exec(writer ? 'BEGIN IMMEDIATE' : 'BEGIN');
+        const result = run(db);
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        try {
+          if (db?.isTransaction) db.exec('ROLLBACK');
+        } catch {}
+        if (!db || db.isTransaction) this.close();
+        if (error instanceof ServiceError) throw error;
+        // COMPAT: Recover once if an external connection dropped a table/column while this persistent handle stayed open.
+        if (reused && !retried && error instanceof Error && /no such (?:table|column):/i.test(error.message)) {
+          retried = true;
+          this.close();
+          continue;
+        }
+        this.close();
+        console.error('[paper-reader:sqlite]', diagnosticSummary(error));
+        throw new ServiceError(
+          500,
+          'Local data could not be accessed. Check directory permissions and available disk space.'
+        );
+      }
     }
   }
   withDb<T>(writer: boolean, run: (db: DatabaseSync) => T): T {

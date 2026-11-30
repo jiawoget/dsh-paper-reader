@@ -10,11 +10,12 @@ import type {
   DocumentInfo,
   TrashedDocument
 } from '../shared/types.js';
-import { deleteDocMeta, listDocMeta } from './doc-meta.js';
+import { listDocMeta } from './doc-meta.js';
 import type { Library } from './library.js';
 import type { ReaderStore } from './reader-store.js';
 import { deleteResearchDocument, segmentFtsText } from './research-store.js';
 import { isObject, ServiceError, type Input } from './service-types.js';
+import { DOC_PREFIX_TABLES, DOC_RESTORABLE_TABLES, DOC_SIMPLE_TABLES } from './sqlite-migrations.js';
 
 type Row = Record<string, SQLOutputValue>;
 type JsonRow = Record<string, string | number | null>;
@@ -39,26 +40,6 @@ interface TrashDeps {
 }
 
 const VALID_TRASH_ID = /^(?:pdf|web|book|abs)-[a-f0-9]{64}$/;
-const SIMPLE_DOC_TABLES: readonly [string, string][] = [
-  ['entries', 'docId'],
-  ['annotations', 'docId'],
-  ['chat_exchanges', 'docId'],
-  ['book_positions', 'docId'],
-  ['pdf_outlines', 'docId'],
-  ['doc_meta', 'docId'],
-  ['doc_pages', 'docId'],
-  ['paper_cards', 'doc_id'],
-  ['extraction_cells', 'doc_id'],
-  ['watchlist', 'doc_id']
-];
-const PREFIX_TABLES = ['notebook_documents', 'notebook_vaults', 'notebooks'] as const;
-const RESTORABLE_TABLES = new Set([
-  ...SIMPLE_DOC_TABLES.map(([t]) => t),
-  ...PREFIX_TABLES,
-  'citations',
-  'citation_stances',
-  'doc_resources'
-]);
 const docLocks = new Map<string, Promise<unknown>>(),
   rootLocks = new Map<string, Promise<unknown>>();
 
@@ -154,18 +135,10 @@ const countQuery = (db: DatabaseSync, sql: string, ...params: SQLInputValue[]): 
 
 export function cascadeDeleteDocRows(db: DatabaseSync, docId: string): void {
   const prefix = docId + '\u001f';
-  for (const table of [
-    'entries',
-    'annotations',
-    'chat_exchanges',
-    'book_positions',
-    'pdf_outlines',
-    'article_captures'
-  ])
-    db.prepare(`DELETE FROM ${table} WHERE docId=?`).run(docId);
-  for (const table of PREFIX_TABLES)
+  for (const [table, col] of DOC_SIMPLE_TABLES) db.prepare(`DELETE FROM ${table} WHERE ${col}=?`).run(docId);
+  db.prepare('DELETE FROM article_captures WHERE docId=?').run(docId);
+  for (const table of DOC_PREFIX_TABLES)
     db.prepare(`DELETE FROM ${table} WHERE docId=? OR substr(docId,1,?)=?`).run(docId, prefix.length, prefix);
-  deleteDocMeta(db, docId);
   deleteResearchDocument(db, docId);
   db.prepare('DELETE FROM citations WHERE identity=?').run('document/' + docId);
 }
@@ -193,9 +166,9 @@ function computeDeleteCounts(db: DatabaseSync, docId: string): DocDeleteCounts {
 function captureDocSnapshot(db: DatabaseSync, docId: string): DocTrashSnapshot {
   const prefix = docId + '\u001f',
     tables: Record<string, JsonRow[]> = {};
-  for (const [table, col] of SIMPLE_DOC_TABLES)
+  for (const [table, col] of DOC_SIMPLE_TABLES)
     tables[table] = db.prepare(`SELECT * FROM ${table} WHERE ${col}=?`).all(docId).map(toJsonRow);
-  for (const table of PREFIX_TABLES)
+  for (const table of DOC_PREFIX_TABLES)
     tables[table] = db
       .prepare(`SELECT * FROM ${table} WHERE docId=? OR substr(docId,1,?)=?`)
       .all(docId, prefix.length, prefix)
@@ -236,7 +209,7 @@ function captureDocSnapshot(db: DatabaseSync, docId: string): DocTrashSnapshot {
 }
 
 function insertRows(db: DatabaseSync, table: string, rows: readonly JsonRow[]): void {
-  if (!rows.length || !RESTORABLE_TABLES.has(table)) return;
+  if (!rows.length || !DOC_RESTORABLE_TABLES.has(table)) return;
   const allowed = new Set(
     db
       .prepare(`PRAGMA table_info(${table})`)
