@@ -2,6 +2,7 @@ import { closeSync, lstatSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { annotationSchema } from './annotations.js';
+import type { SqliteDiagnosticsInfo } from './diagnostics.js';
 import { docMetaSchema } from './doc-meta.js';
 import { ensureResearchSchema, hasResearchSchema } from './research-store.js';
 import { isObject, ServiceError } from './service-types.js';
@@ -155,24 +156,17 @@ export function ensureSqliteFile(root: string): { file: string; statKey: string 
   return { file, statKey: `${stat.dev}:${stat.ino}` };
 }
 
-function sanitizeDiagnosticText(raw: string): string {
-  return raw
-    .replace(/\s+/g, ' ')
-    .replace(/"[^"]*"(?:\.\.\.)?\s+is not valid JSON/gi, '<json> is not valid JSON')
-    .replace(/\b(?:Bearer\s+\S+|sk-[A-Za-z0-9_-]{8,})\b/gi, '[redacted]')
-    .replace(/(?:[A-Za-z]:\\|\/)[^\s'"]+/g, '<path>')
-    .slice(0, 200);
-}
+export { diagnosticSummary } from './diagnostics.js';
 
-export function diagnosticSummary(error: unknown): string {
-  if (!isObject(error)) return sanitizeDiagnosticText(String(error));
-  const parts: string[] = [];
-  if (typeof error.code === 'string' && error.code) parts.push(`code=${error.code}`);
-  if (typeof error.errcode === 'number') parts.push(`errcode=${error.errcode}`);
-  if (typeof error.message === 'string' && error.message) {
-    parts.push(sanitizeDiagnosticText(error.message));
-  }
-  return parts.join(' ') || 'unknown sqlite error';
+export function readSqliteDiagnostics(db: DatabaseSync): SqliteDiagnosticsInfo {
+  return {
+    schemaUserVersion: Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0),
+    journalMode: String(db.prepare('PRAGMA journal_mode').get()?.journal_mode ?? 'unknown'),
+    migrationVersions: db
+      .prepare('SELECT version FROM schema_migrations ORDER BY version')
+      .all()
+      .map(row => Number(row.version))
+  };
 }
 
 export function configureDatabase(db: DatabaseSync): void {

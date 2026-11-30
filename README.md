@@ -198,6 +198,7 @@ npm run check
 npm run dev
 npm start
 npm test
+npm run test:coverage
 npm run check:ux-smoke
 npm run test:e2e
 npx tsx scripts/verify-research-ground-truth.ts
@@ -209,6 +210,7 @@ npx tsx scripts/verify-research-ground-truth.ts
 - `npm run check:ux-smoke` runs deterministic desktop (`1024–1440px`) and mobile (`390×844`) Light/Dark geometry, touch-target, and overflow checks.
 - `npm start` launches local DSH Web with `paper-reader.patch.yml` on `http://127.0.0.1:29812`.
 - `npm test` runs the `node:test` unit and integration suites under `tests/*.test.ts`.
+- `npm run test:coverage` runs the same suite with Node's built-in V8 coverage report over `src/**`.
 - `npm run test:e2e` runs the Playwright suites in 4-way parallel inside isolated Chrome profiles against ephemeral DSH hosts (`--port 0` and temporary `DSH_HOME`).
 - `npx tsx scripts/verify-research-ground-truth.ts` runs live CS/AI (`PagedAttention`) and Medicine (`10.1056/NEJMoa2032183`) verification against public academic APIs, DSH models, and the isolated DSH host tool smoke (`--only=1|2|3a|3b|4|5|6|7`).
 

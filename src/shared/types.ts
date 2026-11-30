@@ -58,6 +58,7 @@ import type {
   DocResourcesListResult
 } from './doc-resources.js';
 import type { IntakeMetadata } from './academic-intake.js';
+import type { DiagnosticsSummary } from './diagnostics.js';
 import type {
   ArxivFormat,
   BookInfo,
@@ -411,6 +412,7 @@ export interface Operations {
   'book.progress.get': [{ docId: string }, { place: BookPlace | null }];
   'book.progress.save': [{ docId: string; place: BookPlace }, { place: BookPlace }];
   state: [Record<string, never>, ReaderState];
+  'diagnostics.summary': [Record<string, never>, DiagnosticsSummary];
   'library.list': [Record<string, never>, { docs: DocumentInfo[] }];
   'library.get': [{ id: string }, { doc: DocumentInfo }];
   'library.abstract': [

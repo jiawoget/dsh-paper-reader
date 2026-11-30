@@ -19,6 +19,7 @@ import type {
 import type { PaperCard } from '../shared/research-types.js';
 import type { DocPageRecord, GraphSource, TopicRecord } from '../shared/types.js';
 import { isObject, single, stringValue, type Input } from './service-types.js';
+import { recordDiagnostic } from './diagnostics.js';
 import { deleteDocResourcesForDoc, ensureDocResourcesSchema } from './doc-resources-store.js';
 
 type Row = Record<string, SQLOutputValue>;
@@ -276,7 +277,8 @@ export function getGraphCache<T>(
   const fetchedAt = Number(row.fetchedAt ?? 0);
   try {
     return { value: JSON.parse(row.payload) as T, stale: Date.now() - fetchedAt > Number(row.ttlMs ?? 0), fetchedAt };
-  } catch {
+  } catch (error) {
+    recordDiagnostic('research-store', error, 'graph-cache-json');
     return undefined;
   }
 }
@@ -309,7 +311,8 @@ function decodePaperCard(row: Row): PaperCard | undefined {
       sourceHash: String(row.source_hash ?? ''),
       updatedAt: Number(row.updated_at ?? 0)
     };
-  } catch {
+  } catch (error) {
+    recordDiagnostic('research-store', error, 'paper-card-json');
     return undefined;
   }
 }
