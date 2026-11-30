@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import type { FrameLocator, Page } from 'playwright-core';
+import type { FrameLocator, Page, Route } from 'playwright-core';
+import { until } from '../extension-controls.js';
+import { rpc } from './reader.js';
 
 type ClipWin = Window & {
   __origWrite?: typeof navigator.clipboard.writeText;
@@ -269,6 +271,7 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
   const ws = page.locator('#researchWorkspace');
   await ws.waitFor({ state: 'visible' });
   await ws.locator('.rw-nav-btn[data-view="review-table"]').click();
+  await ws.locator('.rt-step-btn[data-step="extraction"]').click();
   await ws.locator('.rt-seg-btn[data-extract-scope="all"]').click();
   await ws.locator('.rt-grid').waitFor({ state: 'visible' });
   await ws.locator('.rt-cell').first().focus();
@@ -370,4 +373,50 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
   await page.setViewportSize(prevSize);
   await page.keyboard.press('Control+Shift+R');
   await ws.waitFor({ state: 'hidden' });
+}
+
+export async function assertReviewEntryStepPersistence(page: Page, origin: string, webId: string): Promise<void> {
+  const dlg = page.getByRole('dialog');
+  await page.locator('.rt-step-btn[data-step="extraction"]').click();
+  await page.locator('.rt-seg-btn[data-extract-scope="included"]').waitFor({ state: 'visible' });
+  await page.reload();
+  await page.locator('#workspaceSwitch .rw-sw-research').click();
+  await page.locator('.rw-nav-btn[data-view="review-table"]').click();
+  await page.locator('.rt-step-btn[data-step="extraction"][aria-pressed="true"]').waitFor({ state: 'visible' });
+  await page.locator('.rw-collapse-btn').click();
+  await page.locator('#library').click();
+  await dlg.locator('.library-device-item .library-check').first().click();
+  await dlg.locator('.library-bulk-review-btn').click();
+  await page.locator('.rt-batch-pill').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('.rt-step-btn[data-step="extraction"]').click();
+  await rpc(page.context().request, origin, 'review.saveTable', { id: 'study-b', name: 'Study B' });
+  await page.reload();
+  await page.locator('#workspaceSwitch .rw-sw-research').click();
+  await page.locator('.rw-nav-btn[data-view="review-table"]').click();
+  await page.locator('.rt-step-btn[data-step="screening"][aria-pressed="true"]').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('reader.review-step.default')), 'extraction');
+  let reextractReq: { mode?: string; docId?: string; docIds?: string[]; tableId?: string } | null = null;
+  const reextractRoute = async (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'POST') try {
+      const b = req.postDataJSON() as { op?: string; payload?: { mode?: string; docId?: string; docIds?: string[]; tableId?: string } };
+      if (b?.op === 'review.extract') {
+        reextractReq = b.payload ?? null;
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tableId: b.payload?.tableId ?? 'study-b', cells: [], processedDocs: 1, skippedDocs: 0, failedDocs: 0, aborted: false }) });
+        return;
+      }
+    } catch {}
+    await route.continue();
+  };
+  await page.route('**/api/paper-reader/action', reextractRoute);
+  try {
+    await page.locator('.rw-collapse-btn').click();
+    await page.evaluate(id => window.dispatchEvent(new CustomEvent('paper-reader:reextract-matrix', { detail: { docId: id } })), webId);
+    await page.locator('.rt-step-btn[data-step="extraction"][aria-pressed="true"]').waitFor({ state: 'visible' });
+    await until(() => reextractReq !== null, 'Expected direct re-extract RPC');
+    assert.deepEqual({ mode: reextractReq!.mode, docId: reextractReq!.docId, docIds: reextractReq!.docIds }, { mode: 'reextract', docId: webId, docIds: undefined });
+  } finally {
+    await page.unroute('**/api/paper-reader/action', reextractRoute);
+  }
 }

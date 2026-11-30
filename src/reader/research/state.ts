@@ -3,9 +3,10 @@ import type { ReadingPosition } from '../jump-history.js';
 import type { questionModelButton } from '../question-model.js';
 import type { ResearchViewId } from './labels.js';
 import type { PaperFloatBar } from './paper-float-bar.js';
+import type { ReviewTriageStep } from './review-triage-bar.js';
 
 export type ReturnAnchor = ReadingPosition;
-export interface ResearchOpenContext { docId?: string; docIds?: readonly string[]; doi?: string; arxivId?: string; stance?: string; direction?: string; topic?: string; filter?: string; query?: string; seedDocId?: string }
+export interface ResearchOpenContext { docId?: string; docIds?: readonly string[]; doi?: string; arxivId?: string; stance?: string; direction?: string; topic?: string; filter?: string; query?: string; seedDocId?: string; tableId?: string; initialStep?: ReviewTriageStep }
 export interface InspectTarget { docId: string; page: number; anchor?: string; quote?: string; openNotes?: boolean; openChat?: boolean }
 export interface WorkspaceSnapshot { activeView: ResearchViewId; viewState?: unknown; scrollTop: number }
 

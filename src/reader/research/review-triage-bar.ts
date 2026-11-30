@@ -39,7 +39,7 @@ export class ReviewTriageBar {
   private readonly selMatchedBtn: HTMLButtonElement; private readonly showMoreBtn: HTMLButtonElement;
   private topicQuery = ''; private tagFilter = ''; private aiTopic = ''; private batchIds: Set<string> | null = null; private batchCount = 0;
   private topicScope: 'matches' | 'all' = 'matches'; private screenFilter: ReviewScreeningFilter = 'all'; private extractScope: ReviewExtractScope = 'included';
-  private pageLimit = LIBRARY_PAGE_SIZE; private step: ReviewTriageStep = 'extraction';
+  private pageLimit = LIBRARY_PAGE_SIZE; private step: ReviewTriageStep = 'screening';
   private busy = false; private reranking = false; private rerankAbort: AbortController | null = null;
   private aiScores = new Map<string, { score: number; rationale?: string }>();
   private scores = new Map<string, { score: number; ai: boolean; rationale?: string }>();
