@@ -1,4 +1,4 @@
-import type { DeepSearchConstraintStatus, DeepSearchHardFilters } from './deep-search-types.js';
+import type { DeepSearchConstraintStatus, DeepSearchHardFilters, WatchlistScope } from './deep-search-types.js';
 import type { GraphPaper } from './types.js';
 
 interface HardFilterEval { excluded: boolean; status: DeepSearchConstraintStatus; evidence: string[] }
@@ -64,9 +64,64 @@ export function parseHardFilters(query: string, answers?: Record<string, string>
   return out;
 }
 
+const stripFilterText = (text: string): string => text.replace(CLAUSE_STRIP_RE, ' ').replace(/[,;，；]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+export function cleanHardFilters(filters?: DeepSearchHardFilters): DeepSearchHardFilters | undefined {
+  if (!filters) return undefined;
+  const out: DeepSearchHardFilters = {};
+  if (filters.excludeSurveys) out.excludeSurveys = true;
+  if (filters.peerReviewedOnly) out.peerReviewedOnly = true;
+  let from = filters.yearFrom, to = filters.yearTo;
+  if (from !== undefined && to !== undefined && from > to) [from, to] = [to, from];
+  if (from !== undefined) out.yearFrom = from;
+  if (to !== undefined) out.yearTo = to;
+  if (filters.excludeTerms?.length) {
+    const terms = [...new Set(filters.excludeTerms.map(v => v.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 10);
+    if (terms.length) out.excludeTerms = terms;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function sanitizeCriteriaList(raw: unknown, field: string, maxLen = 160): { value?: string[]; error?: string } {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw) || raw.length > 10 || raw.some(v => typeof v !== 'string' || /[\u0000-\u001f\u007f]/.test(v))) {
+    return { error: `${field} must be up to 10 single-line strings.` };
+  }
+  const items = [...new Set(raw.map(v => v.replace(/\s+/g, ' ').trim().slice(0, maxLen)).filter(Boolean))];
+  return { value: items.length ? items : undefined };
+}
+
 export function stripConstraintClauses(query: string): string {
-  const cleaned = query.replace(CLAUSE_STRIP_RE, ' ').replace(/[,;，；]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = stripFilterText(query);
   return cleaned.length >= 3 ? cleaned : query.trim();
+}
+
+export function buildWatchlistScope(
+  query: string, answers?: Record<string, string>, explicit?: DeepSearchHardFilters, nowYear = new Date().getFullYear()
+): WatchlistScope {
+  const hardFilters = cleanHardFilters(parseHardFilters(query, answers, explicit, nowYear));
+  const soft: string[] = [];
+  for (const val of Object.values(answers ?? {})) {
+    const rem = stripFilterText(val);
+    if (rem.length >= 3) soft.push(rem.slice(0, 120));
+  }
+  const preferences = [...new Set(soft)].slice(0, 10);
+  return {
+    ...(hardFilters ? { hardFilters } : {}),
+    ...(preferences.length ? { preferences, uninheritedCriteria: [...preferences] } : {})
+  };
+}
+
+export function formatHardFiltersSummary(filters?: DeepSearchHardFilters, zh = false): string[] {
+  if (!filters) return [];
+  const tags: string[] = [];
+  if (filters.excludeSurveys) tags.push(zh ? '排除综述' : 'No surveys');
+  if (filters.peerReviewedOnly) tags.push(zh ? '仅同行评审' : 'Peer-reviewed');
+  if (filters.yearFrom !== undefined && filters.yearTo !== undefined) tags.push(`${filters.yearFrom}–${filters.yearTo}`);
+  else if (filters.yearFrom !== undefined) tags.push(`${filters.yearFrom}+`);
+  else if (filters.yearTo !== undefined) tags.push(`≤${filters.yearTo}`);
+  if (filters.excludeTerms?.length) tags.push((zh ? '排除词: ' : 'Exclude: ') + filters.excludeTerms.join(', '));
+  return tags;
 }
 
 export function evaluateHardFilters(paper: GraphPaper, filters: DeepSearchHardFilters, zh = false): HardFilterEval {

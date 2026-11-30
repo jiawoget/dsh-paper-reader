@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { VALID_CITATION_SECTIONS, VALID_CITATION_STANCES, type CitationDirection, type CitationSection, type CitationSource, type CitationStance, type CitationStatement } from '../shared/citation-stance-types.js';
-import type { WatchlistEntry, WatchlistItem, WatchlistKind } from '../shared/deep-search-types.js';
+import { cleanHardFilters, sanitizeCriteriaList, sanitizeHardFilters } from '../shared/deep-search-filters.js';
+import type { WatchlistCheckStatus, WatchlistEntry, WatchlistItem, WatchlistKind } from '../shared/deep-search-types.js';
 import type { PaperCard } from '../shared/research-types.js';
 import type { DocPageRecord, GraphSource, TopicRecord } from '../shared/types.js';
 import { isObject, single, stringValue, type Input } from './service-types.js';
@@ -11,16 +12,18 @@ type Row = Record<string, SQLOutputValue>;
 interface PageFtsHit { docId: string; page: number; snippet: string; score: number }
 
 const EXTRACTION_CELL_MIGRATION_COLS = ['quote_status', 'human_verified', 'human_verified_at'] as const;
+const WATCHLIST_MIGRATION_COLS = ['scope_json', 'cursors_json', 'last_status', 'failed_sources_json'] as const;
+const VALID_WATCHLIST_STATUS = new Set<WatchlistCheckStatus>(['idle', 'up_to_date', 'partial_failure', 'failed']);
 
-function extractionCellColumns(db: DatabaseSync): Set<string> {
-  return new Set(db.prepare('PRAGMA table_info(extraction_cells)').all().map(r => String(r.name ?? '')));
+function tableColumns(db: DatabaseSync, table: 'extraction_cells' | 'watchlist'): Set<string> {
+  return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(r => String(r.name ?? '')));
 }
 
 export function hasResearchSchema(db: DatabaseSync): boolean {
   const row = db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources','doc_trash')").get();
   if (Number(row?.n ?? 0) !== 11) return false;
-  const cols = extractionCellColumns(db);
-  return EXTRACTION_CELL_MIGRATION_COLS.every(c => cols.has(c));
+  const cellCols = tableColumns(db, 'extraction_cells'), wlCols = tableColumns(db, 'watchlist');
+  return EXTRACTION_CELL_MIGRATION_COLS.every(c => cellCols.has(c)) && WATCHLIST_MIGRATION_COLS.every(c => wlCols.has(c));
 }
 
 export function ensureResearchSchema(db: DatabaseSync): void {
@@ -31,7 +34,7 @@ export function ensureResearchSchema(db: DatabaseSync): void {
   db.exec('CREATE TABLE IF NOT EXISTS paper_cards(doc_id TEXT PRIMARY KEY, card_json TEXT NOT NULL, source_hash TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT');
   db.exec('CREATE TABLE IF NOT EXISTS extraction_tables(id TEXT PRIMARY KEY, name TEXT NOT NULL, preset TEXT NOT NULL, criteria_json TEXT NOT NULL, columns_json TEXT NOT NULL, strict_criterion INTEGER NOT NULL DEFAULT 0, threshold REAL NOT NULL DEFAULT 0.6, updated_at INTEGER NOT NULL) STRICT');
   db.exec("CREATE TABLE IF NOT EXISTS extraction_cells(table_id TEXT NOT NULL, doc_id TEXT NOT NULL, col_id TEXT NOT NULL, value TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', page INTEGER, reasoning TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, quote_status TEXT NOT NULL DEFAULT 'none', human_verified INTEGER NOT NULL DEFAULT 0, human_verified_at INTEGER, manual_override INTEGER NOT NULL DEFAULT 0, source_kind TEXT NOT NULL DEFAULT 'pdf', status TEXT NOT NULL DEFAULT 'done', updated_at INTEGER NOT NULL, PRIMARY KEY(table_id, doc_id, col_id)) STRICT");
-  const cellCols = extractionCellColumns(db);
+  const cellCols = tableColumns(db, 'extraction_cells');
   if (!cellCols.has('quote_status')) {
     db.exec("ALTER TABLE extraction_cells ADD COLUMN quote_status TEXT NOT NULL DEFAULT 'none'");
     if (cellCols.has('verified') && cellCols.has('quote')) {
@@ -40,7 +43,12 @@ export function ensureResearchSchema(db: DatabaseSync): void {
   }
   if (!cellCols.has('human_verified')) db.exec('ALTER TABLE extraction_cells ADD COLUMN human_verified INTEGER NOT NULL DEFAULT 0');
   if (!cellCols.has('human_verified_at')) db.exec('ALTER TABLE extraction_cells ADD COLUMN human_verified_at INTEGER');
-  db.exec(`CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL DEFAULT '["openalex","europepmc","arxiv"]', cursor_date TEXT NOT NULL, seen_keys_json TEXT NOT NULL DEFAULT '[]', unread_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`);
+  db.exec(`CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL DEFAULT '["openalex","europepmc","arxiv"]', scope_json TEXT NOT NULL DEFAULT '{}', cursor_date TEXT NOT NULL, cursors_json TEXT NOT NULL DEFAULT '{}', last_status TEXT NOT NULL DEFAULT 'idle', failed_sources_json TEXT NOT NULL DEFAULT '[]', seen_keys_json TEXT NOT NULL DEFAULT '[]', unread_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`);
+  const wlCols = tableColumns(db, 'watchlist');
+  if (!wlCols.has('scope_json')) db.exec("ALTER TABLE watchlist ADD COLUMN scope_json TEXT NOT NULL DEFAULT '{}'");
+  if (!wlCols.has('cursors_json')) db.exec("ALTER TABLE watchlist ADD COLUMN cursors_json TEXT NOT NULL DEFAULT '{}'");
+  if (!wlCols.has('last_status')) db.exec("ALTER TABLE watchlist ADD COLUMN last_status TEXT NOT NULL DEFAULT 'idle'");
+  if (!wlCols.has('failed_sources_json')) db.exec("ALTER TABLE watchlist ADD COLUMN failed_sources_json TEXT NOT NULL DEFAULT '[]'");
   db.exec('CREATE TABLE IF NOT EXISTS citation_stances(target_key TEXT NOT NULL, direction TEXT NOT NULL, citing_key TEXT NOT NULL, doc_id TEXT, source TEXT NOT NULL, citing_doc_id TEXT, citing_page INTEGER, citing_title TEXT NOT NULL, citing_authors_json TEXT NOT NULL, citing_year INTEGER, citing_doi TEXT, citing_arxiv TEXT, citing_url TEXT, section TEXT NOT NULL, context TEXT NOT NULL, stance TEXT NOT NULL, rationale TEXT NOT NULL, is_influential INTEGER NOT NULL DEFAULT 0, is_self_citation INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(target_key, direction, citing_key)) STRICT');
   ensureDocResourcesSchema(db);
   db.exec('CREATE TABLE IF NOT EXISTS doc_trash(doc_id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, deleted_at TEXT NOT NULL, counts_json TEXT NOT NULL, snapshot_json TEXT NOT NULL) STRICT');
@@ -231,14 +239,29 @@ export function listPaperCards(db: DatabaseSync, docIds?: readonly string[]): Pa
 
 export const VALID_GRAPH_SOURCES = new Set<GraphSource>(['openalex', 's2', 'europepmc', 'arxiv']);
 const parseArr = <T>(raw: SQLOutputValue | undefined): T[] => { try { const v: unknown = typeof raw === 'string' ? JSON.parse(raw) : []; return Array.isArray(v) ? (v as T[]) : []; } catch { return []; } };
+const parseObj = (raw: SQLOutputValue | undefined): Input => { try { const v: unknown = typeof raw === 'string' ? JSON.parse(raw) : {}; return isObject(v) ? v : {}; } catch { return {}; } };
 function decodeWatchlist(r: Row): WatchlistEntry {
   const kind: WatchlistKind = r.kind === 'paper' ? 'paper' : 'topic';
-  const sources = parseArr<string>(r.sources_json).filter((s): s is GraphSource => VALID_GRAPH_SOURCES.has(s as GraphSource));
+  const parsedSrc = parseArr<string>(r.sources_json).filter((s): s is GraphSource => VALID_GRAPH_SOURCES.has(s as GraphSource));
+  const sources: GraphSource[] = parsedSrc.length ? parsedSrc : (kind === 'paper' ? ['openalex', 's2'] : ['openalex', 'europepmc', 'arxiv']);
+  const cursorDate = String(r.cursor_date ?? ''), scope = parseObj(r.scope_json), rawCursors = parseObj(r.cursors_json);
+  const hardFilters = cleanHardFilters(sanitizeHardFilters(scope.hardFilters).value);
+  const preferences = sanitizeCriteriaList(scope.preferences, 'preferences', 120).value;
+  const uninheritedCriteria = sanitizeCriteriaList(scope.uninheritedCriteria, 'uninheritedCriteria', 160).value;
+  const cursorsBySource: Partial<Record<GraphSource, string>> = {};
+  for (const s of sources) {
+    const c = rawCursors[s];
+    cursorsBySource[s] = typeof c === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c) ? c : cursorDate;
+  }
+  const statusRaw = typeof r.last_status === 'string' ? r.last_status : 'idle';
+  const lastCheckStatus: WatchlistCheckStatus = VALID_WATCHLIST_STATUS.has(statusRaw as WatchlistCheckStatus) ? (statusRaw as WatchlistCheckStatus) : 'idle';
+  const lastFailedSources = parseArr<string>(r.failed_sources_json).filter((s): s is GraphSource => VALID_GRAPH_SOURCES.has(s as GraphSource));
   return {
     id: String(r.id ?? ''), kind, label: String(r.label ?? ''), query: String(r.query ?? ''),
     ...(typeof r.doc_id === 'string' && r.doc_id ? { docId: r.doc_id } : {}), ...(typeof r.work_id === 'string' && r.work_id ? { workId: r.work_id } : {}),
-    sources: sources.length ? sources : (kind === 'paper' ? ['openalex', 's2'] : ['openalex', 'europepmc', 'arxiv']),
-    cursorDate: String(r.cursor_date ?? ''), seenKeys: parseArr<string>(r.seen_keys_json).filter(k => typeof k === 'string'),
+    sources, ...(hardFilters ? { hardFilters } : {}), ...(preferences ? { preferences } : {}), ...(uninheritedCriteria ? { uninheritedCriteria } : {}),
+    cursorDate, cursorsBySource, lastCheckStatus, ...(lastFailedSources.length ? { lastFailedSources } : {}),
+    seenKeys: parseArr<string>(r.seen_keys_json).filter(k => typeof k === 'string'),
     unread: parseArr<WatchlistItem>(r.unread_json).filter(i => isObject(i) && typeof i.key === 'string' && isObject(i.paper)),
     ...(typeof r.last_checked_at === 'string' && r.last_checked_at ? { lastCheckedAt: r.last_checked_at } : {}),
     createdAt: String(r.created_at ?? ''), updatedAt: String(r.updated_at ?? '')
@@ -247,9 +270,12 @@ function decodeWatchlist(r: Row): WatchlistEntry {
 export const listWatchlistEntries = (db: DatabaseSync): WatchlistEntry[] => db.prepare('SELECT * FROM watchlist ORDER BY updated_at DESC, label ASC').all().map(decodeWatchlist);
 export const getWatchlistEntry = (db: DatabaseSync, id: string): WatchlistEntry | undefined => { const r = db.prepare('SELECT * FROM watchlist WHERE id=?').get(id); return r ? decodeWatchlist(r) : undefined; };
 export function upsertWatchlistEntry(db: DatabaseSync, e: WatchlistEntry): WatchlistEntry {
-  db.prepare(`INSERT INTO watchlist(id,kind,label,query,doc_id,work_id,sources_json,cursor_date,seen_keys_json,unread_json,last_checked_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,label=excluded.label,query=excluded.query,doc_id=excluded.doc_id,work_id=excluded.work_id,sources_json=excluded.sources_json,cursor_date=excluded.cursor_date,seen_keys_json=excluded.seen_keys_json,unread_json=excluded.unread_json,last_checked_at=excluded.last_checked_at,updated_at=excluded.updated_at`)
-    .run(e.id, e.kind, e.label, e.query, e.docId ?? null, e.workId ?? null, JSON.stringify(e.sources), e.cursorDate, JSON.stringify(e.seenKeys), JSON.stringify(e.unread), e.lastCheckedAt ?? null, e.createdAt, e.updatedAt);
-  return e;
+  const scopeJson = JSON.stringify({ ...(e.hardFilters ? { hardFilters: e.hardFilters } : {}), ...(e.preferences?.length ? { preferences: e.preferences } : {}), ...(e.uninheritedCriteria?.length ? { uninheritedCriteria: e.uninheritedCriteria } : {}) });
+  const cursors: Partial<Record<GraphSource, string>> = {};
+  for (const s of e.sources) cursors[s] = e.cursorsBySource?.[s] ?? e.cursorDate;
+  db.prepare(`INSERT INTO watchlist(id,kind,label,query,doc_id,work_id,sources_json,scope_json,cursor_date,cursors_json,last_status,failed_sources_json,seen_keys_json,unread_json,last_checked_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,label=excluded.label,query=excluded.query,doc_id=excluded.doc_id,work_id=excluded.work_id,sources_json=excluded.sources_json,scope_json=excluded.scope_json,cursor_date=excluded.cursor_date,cursors_json=excluded.cursors_json,last_status=excluded.last_status,failed_sources_json=excluded.failed_sources_json,seen_keys_json=excluded.seen_keys_json,unread_json=excluded.unread_json,last_checked_at=excluded.last_checked_at,updated_at=excluded.updated_at`)
+    .run(e.id, e.kind, e.label, e.query, e.docId ?? null, e.workId ?? null, JSON.stringify(e.sources), scopeJson, e.cursorDate, JSON.stringify(cursors), e.lastCheckStatus ?? 'idle', JSON.stringify(e.lastFailedSources ?? []), JSON.stringify(e.seenKeys), JSON.stringify(e.unread), e.lastCheckedAt ?? null, e.createdAt, e.updatedAt);
+  return { ...e, cursorsBySource: cursors, lastCheckStatus: e.lastCheckStatus ?? 'idle' };
 }
 export function deleteWatchlistEntry(db: DatabaseSync, id: string): { id: string; deleted: boolean } {
   const watchId = single(id, 'watchlist ID', 128, true);

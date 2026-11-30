@@ -420,6 +420,62 @@ try {
           assert.equal(await page.locator('.rt-crit-chip').first().locator('.rt-crit-req').getAttribute('aria-pressed'), 'true');
           assert.match(await page.locator('.rt-scrit-cell[data-doc-id="pagedattention"][data-col-id="screen:peer_reviewed_benchmark"]').innerText(), /Yes/);
           assert.match(await page.locator(`.rt-scrit-cell[data-doc-id="${webId}"][data-col-id="screen:peer_reviewed_benchmark"]`).innerText(), /No/);
+
+          await page.locator('.rw-nav-btn[data-view="deep-search"]').click();
+          const savedPayloads: Record<string, unknown>[] = [];
+          let wlCheckStep = 0;
+          const wlPaper = { id: 'W991', title: 'Adaptive KV Pool Allocation', authors: ['Lin Chen'], firstAuthor: 'Lin Chen', lastAuthor: 'Lin Chen', year: 2025, venue: 'OSDI', doi: '10.1000/epmc-missed', source: 'europepmc', inLibrary: false };
+          const wlEntry: Record<string, unknown> = { id: 'wl-scope-1', kind: 'topic', label: 'KV-cache fragmentation, 2023-2025', query: 'KV-cache fragmentation, 2023-2025', sources: ['openalex', 'europepmc'], cursorDate: '2025-01-01', cursorsBySource: { openalex: '2025-01-01', europepmc: '2025-01-01' }, lastCheckStatus: 'idle', seenKeys: [], unread: [], createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z' };
+          const wlEntries: Record<string, unknown>[] = [];
+          const wlRoute = async (route: import('playwright-core').Route) => {
+            const req = route.request();
+            let body: { op?: string; payload?: Record<string, unknown> } | null = null;
+            if (req.method() === 'POST') try { body = req.postDataJSON() as { op?: string; payload?: Record<string, unknown> }; } catch {}
+            if (body?.op === 'watchlist.list') { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries: wlEntries }) }); return; }
+            if (body?.op === 'watchlist.save') {
+              if (body.payload) savedPayloads.push(body.payload);
+              Object.assign(wlEntry, { hardFilters: body.payload?.hardFilters, preferences: ['Single GPU'], uninheritedCriteria: ['Single GPU'] });
+              wlEntries.splice(0, wlEntries.length, { ...wlEntry });
+              await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entry: wlEntries[0] }) }); return;
+            }
+            if (body?.op === 'watchlist.check') {
+              wlCheckStep++;
+              if (wlCheckStep === 1) {
+                Object.assign(wlEntries[0], { cursorDate: '2025-01-01', cursorsBySource: { openalex: '2025-02-15', europepmc: '2025-01-01' }, lastCheckStatus: 'partial_failure', lastFailedSources: ['europepmc'], lastCheckedAt: '2025-02-16T00:00:00Z' });
+                await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries: wlEntries, checkedCount: 1, newItemsCount: 0, degraded: ['europepmc'], status: 'partial_failure' }) }); return;
+              }
+              const newItemsCount = wlCheckStep === 2 ? 1 : 0;
+              Object.assign(wlEntries[0], { cursorDate: '2025-02-15', cursorsBySource: { openalex: '2025-02-15', europepmc: '2025-02-15' }, lastCheckStatus: 'up_to_date', lastFailedSources: undefined, unread: [{ key: 'doi:10.1000/epmc-missed', paper: wlPaper, foundAt: '2025-02-16T00:00:00Z' }] });
+              await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries: wlEntries, checkedCount: 1, newItemsCount, degraded: [], status: 'up_to_date' }) }); return;
+            }
+            await route.continue();
+          };
+          await page.route('**/api/paper-reader/action', wlRoute);
+          await page.locator('.ds-query-input').fill('KV-cache fragmentation, 2023-2025');
+          await page.locator('.ds-filter-chip[data-filter="excludeSurveys"]').click();
+          await page.locator('.ds-filter-chip[data-filter="peerReviewedOnly"]').click();
+          await page.locator('.ds-wl-btn').click(); await page.locator('.wl-drawer').waitFor({ state: 'visible' });
+          await page.locator('.wl-watch-cur').click();
+          await page.locator('.wl-scope-tag').first().waitFor({ state: 'visible' });
+          assert.deepEqual(savedPayloads.at(-1)?.hardFilters, { excludeSurveys: true, peerReviewedOnly: true, yearFrom: 2023, yearTo: 2025 });
+          assert.deepEqual(await page.locator('.wl-scope-tag').allInnerTexts(), ['No surveys', 'Peer-reviewed', '2023–2025']);
+          assert.ok((await page.locator('.wl-scope-uninherited').innerText()).includes('Single GPU'));
+          await page.locator('.wl-check-one').click();
+          await page.locator('.wl-entry-warn').waitFor({ state: 'visible' });
+          const partialStatus = await page.locator('.wl-status').innerText();
+          assert.equal(await page.locator('.wl-status').getAttribute('data-state'), 'partial_failure');
+          assert.ok(partialStatus.includes('Europe PMC') && !/up to date/i.test(partialStatus));
+          assert.ok((await page.locator('.wl-entry-meta').innerText()).includes('OpenAlex 2025-02-15') && (await page.locator('.wl-entry-meta').innerText()).includes('Europe PMC 2025-01-01'));
+          assert.equal((await page.locator('.wl-check-one').innerText()).trim(), 'Retry');
+          await page.locator('.wl-check-one').click();
+          await page.locator('.wl-unread-badge').waitFor({ state: 'visible' });
+          assert.equal(await page.locator('.wl-entry-warn').count(), 0);
+          assert.equal((await page.locator('.wl-unread-badge').innerText()).trim(), '1');
+          await page.locator('.wl-check-one').click();
+          await page.waitForFunction(() => document.querySelector('.wl-status')?.textContent?.includes('Up to date'));
+          assert.equal((await page.locator('.wl-unread-badge').innerText()).trim(), '1');
+          await page.unroute('**/api/paper-reader/action', wlRoute);
+          await page.keyboard.press('Escape'); await page.locator('.wl-drawer').waitFor({ state: 'hidden' });
           await page.locator('.rw-collapse-btn').click();
           console.log('PASS W3-2: Library triage, cross-surface TagPicker, bulk tag chips, cross-library jump, shortcuts & ? modal.');
         } finally { await ctx.close(); }

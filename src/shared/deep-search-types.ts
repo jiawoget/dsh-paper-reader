@@ -20,12 +20,23 @@ export interface DeepSearchResult {
   excludedByConstraints?: number; completionStatus?: DeepSearchCompletionStatus; appliedFilters?: DeepSearchHardFilters;
 }
 export type WatchlistKind = 'topic' | 'paper';
-export interface WatchlistItem { key: string; paper: GraphPaper; foundAt: string; read?: boolean }
-export interface WatchlistEntry {
-  id: string; kind: WatchlistKind; label: string; query: string; docId?: string; workId?: string; sources: GraphSource[];
-  cursorDate: string; seenKeys: string[]; unread: WatchlistItem[]; lastCheckedAt?: string; createdAt: string; updatedAt: string;
+export type WatchlistCheckStatus = 'idle' | 'up_to_date' | 'partial_failure' | 'failed';
+export interface WatchlistScope {
+  hardFilters?: DeepSearchHardFilters;
+  preferences?: string[];
+  uninheritedCriteria?: string[];
 }
-export interface WatchlistSaveInput {
+export interface WatchlistItem { key: string; paper: GraphPaper; foundAt: string; read?: boolean }
+export interface WatchlistEntry extends WatchlistScope {
+  id: string; kind: WatchlistKind; label: string; query: string; docId?: string; workId?: string; sources: GraphSource[];
+  cursorDate: string; cursorsBySource?: Partial<Record<GraphSource, string>>;
+  lastCheckStatus?: WatchlistCheckStatus; lastFailedSources?: GraphSource[];
+  seenKeys: string[]; unread: WatchlistItem[]; lastCheckedAt?: string; createdAt: string; updatedAt: string;
+}
+export interface WatchlistSaveInput extends WatchlistScope {
   id?: string; kind: WatchlistKind; label?: string; query?: string; docId?: string; workId?: string; sources?: GraphSource[]; cursorDate?: string;
 }
-export interface WatchlistCheckResult { entries: WatchlistEntry[]; checkedCount: number; newItemsCount: number; degraded: string[] }
+export interface WatchlistCheckResult {
+  entries: WatchlistEntry[]; checkedCount: number; newItemsCount: number; degraded: string[];
+  status?: Exclude<WatchlistCheckStatus, 'idle'>;
+}
