@@ -175,7 +175,7 @@ Enforce these 6 rules to keep delivery 3×–4× faster without relaxing any UX 
 
 ### 5. Automated PR Review / CI Checks (When Active)
 
-- If GitHub CI checks or an automated PR review bot (e.g., `chatgpt-codex-connector[bot]`) triggers on the PR, wait for completion before merging.
+- `.github/workflows/ci.yml` runs `fast-gate` (`format:check`, `typecheck`, `build`, `check --diff origin/main --strict-diff`, `npm test`), `ux-smoke` (`check:ux-smoke` on PRs; full `test:e2e` on `main`/schedule), and `security-audit` (`npm audit --omit=dev --audit-level=high`). Wait for all CI checks and any automated PR review bot (e.g., `chatgpt-codex-connector[bot]`) to pass before merging.
 - Fix valid findings on the branch (re-running verification and pushing), or reply concisely on the PR for false positives.
 
 ### 6. Squash-Merge and Sync `main`

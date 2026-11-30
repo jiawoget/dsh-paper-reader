@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-gate:
+    name: Format, Typecheck, Build, Hygiene & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies and build via prepare
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Typecheck and build
+        run: npm run build
+
+      - name: Run hygiene gate
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npm run check -- --diff "origin/${{ github.base_ref }}" --strict-diff
+          else
+            npm run check
+          fi
+
+      - name: Resolve Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright-core install chromium --with-deps
+
+      - name: Install Playwright system deps on cache hit
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright-core install-deps chromium
+
+      - name: Run unit and integration tests
+        run: npm test
+
+  ux-smoke:
+    name: UX Smoke & Main E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies and build via prepare
+        run: npm ci
+
+      - name: Resolve Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright-core install chromium --with-deps
+
+      - name: Install Playwright system deps on cache hit
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright-core install-deps chromium
+
+      - name: Install pinned DSH host into isolated prefix
+        run: |
+          mkdir -p /tmp/dsh-host
+          npm --prefix /tmp/dsh-host install --no-save @deepseek-ai/dsh@0.2.2-rc.5
+          echo "DSH_ENTRY=/tmp/dsh-host/node_modules/@deepseek-ai/dsh/lib/bin.js" >> "$GITHUB_ENV"
+
+      - name: Run deterministic UX smoke
+        run: npm run check:ux-smoke
+
+      - name: Run full E2E suite on main and schedule
+        if: github.event_name != 'pull_request'
+        run: npm run test:e2e
+
+  security-audit:
+    name: Production Dependency Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Audit production dependencies (high+)
+        run: npm audit --omit=dev --audit-level=high
