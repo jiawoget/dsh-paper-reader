@@ -213,11 +213,11 @@ function normalizeForDup(text: string): string[] {
       .trim();
     if (!l) continue;
     if (inImport) {
-      if (/from\s+['"][^'"]+['"];?$/.test(l)) inImport = false;
+      if (/from\s+['"][^'"]+['"](?:\s+(?:with|assert)\s*\{[^}]*\})?;?(?:\s*\/\/.*)?$/.test(l)) inImport = false;
       continue;
     }
-    if (/^import\b(?!\s*\()/.test(l)) {
-      if (!/(?:from\s+)?['"][^'"]+['"];?$/.test(l)) inImport = true;
+    if (/^import(?:\s+(?:type\s+)?(?:[{*A-Za-z_$]|['"])|\s*['"])/.test(l)) {
+      if (!/(?:from\s+)?['"][^'"]+['"](?:\s+(?:with|assert)\s*\{[^}]*\})?;?(?:\s*\/\/.*)?$/.test(l)) inImport = true;
       continue;
     }
     if (!/^[{}[\]();,]+$/.test(l)) out.push(l);
