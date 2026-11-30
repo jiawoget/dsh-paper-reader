@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { LIBRARY_PAGE_SIZE, rankDocsByRelevance, slicePage } from '../src/shared/library-relevance.js';
 import { reviewCellDraftKey, ReviewCellDraftStore } from '../src/reader/research/review-cell-drafts.js';
+import { countAffectedCells, removeAtWithSnapshot, restoreAt } from '../src/reader/research/review-design-undo.js';
 import { resolveReviewScope } from '../src/shared/review-scope.js';
 import {
   computeScreeningStatus, deriveExtractionStatus, exportReviewCsv, exportReviewMarkdown, resolveCellState, resolveQuoteStatus,
@@ -450,4 +451,43 @@ test('legacy verified=1 migrates to quoteStatus=located without humanVerified, h
   await reopenedAct('review.setCell', { docId: pdfDoc.id, colId: 'effect', humanVerified: true });
   const unverifiedRes = await reopenedAct('review.setCell', { docId: pdfDoc.id, colId: 'effect', humanVerified: false });
   assert.equal(unverifiedRes.cell.humanVerified, false); assert.equal(unverifiedRes.cell.humanVerifiedAt, undefined);
+});
+
+test('review-design-undo counts affected cells, snapshots/restores exact order & IDs, and saveTable preserves historical cells across remove -> undo', async t => {
+  const mk = (docId: string, colId: string, value: string, status: ExtractionCell['status'] = 'done', humanVerified = false): ExtractionCell =>
+    ({ tableId: 'default', docId, colId, value, quote: '', page: null, reasoning: '', verified: false, humanVerified, manualOverride: false, sourceKind: 'abstract', status, updatedAt: 1 });
+  const sampleCells: ExtractionCell[] = [
+    mk('d1', 'method', 'PagedAttention'), mk('d2', 'method', '   '), mk('d3', 'method', '', 'not_reported', true),
+    mk('d4', 'method', '', 'not_reported', false), mk('d5', 'method', '', 'error'), mk('d1', 'other', 'X'),
+    mk('d1', 'screen:c1', 'yes'), mk('d2', 'screen:c1', 'no'), mk('d3', 'screen:c1', '', 'error'), mk('d4', 'screen:c1', 'unknown')
+  ];
+  assert.equal(countAffectedCells(sampleCells, 'method'), 2); assert.equal(countAffectedCells(sampleCells, 'screen:c1'), 2); assert.equal(countAffectedCells(sampleCells, 'missing'), 0);
+  const cols = REVIEW_PRESETS.general.columns.map(c => ({ ...c }));
+  assert.equal(removeAtWithSnapshot(cols, -1), null); assert.equal(removeAtWithSnapshot(cols, 99), null);
+  const removedCol = removeAtWithSnapshot(cols, 1)!;
+  assert.deepEqual(removedCol.next.map(c => c.id), ['research_question', 'key_findings', 'limitations']);
+  assert.deepEqual(removedCol.snapshot, { index: 1, item: cols[1] });
+  assert.deepEqual(restoreAt(removedCol.next, removedCol.snapshot), cols); assert.deepEqual(restoreAt(cols, removedCol.snapshot), cols);
+  assert.equal(restoreAt(removedCol.next.slice(0, 1), { index: 5, item: cols[1] }).at(-1)?.id, 'method');
+
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-review-undo-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ReaderStore(root), library = new Library(root, undefined, id => store.deleteDocument(id)), act = createServices({ root, library, store });
+  const [p1, p2] = await Promise.all(['Alpha', 'Beta'].map(title => act('library.createAbstract', { title, abstract: `${title} study.` }).then(r => r.doc)));
+  const crits = [{ id: 'c1', label: 'RCT', required: true }, { id: 'c2', label: 'English' }];
+  await act('review.saveTable', { criteria: crits });
+  await Promise.all([
+    act('review.setCell', { docId: p1.id, colId: 'method', value: 'Method Alpha' }), act('review.setCell', { docId: p2.id, colId: 'method', value: 'Method Beta' }),
+    act('review.setCell', { docId: p1.id, colId: 'screen:c1', value: 'yes' }), act('review.setCell', { docId: p2.id, colId: 'screen:c1', value: 'no' })
+  ]);
+  const before = await act('review.get', {});
+  assert.equal(countAffectedCells(before.cells, 'method'), 2); assert.equal(countAffectedCells(before.cells, 'screen:c1'), 2);
+  const colRm = removeAtWithSnapshot(before.table.columns, 1)!, critRm = removeAtWithSnapshot(before.table.criteria, 0)!;
+  await act('review.saveTable', { columns: colRm.next, criteria: critRm.next });
+  const mid = await act('review.get', {});
+  assert.equal(mid.table.columns.some(c => c.id === 'method'), false); assert.equal(mid.table.criteria.some(c => c.id === 'c1'), false);
+  await act('review.saveTable', { columns: restoreAt(mid.table.columns, colRm.snapshot), criteria: restoreAt(mid.table.criteria, critRm.snapshot) });
+  const after = await act('review.get', {});
+  assert.deepEqual(after.table.columns[1], before.table.columns[1]); assert.deepEqual(after.table.criteria[0], crits[0]);
+  assert.deepEqual(after.cells.filter(c => c.colId === 'method').map(c => [c.docId, c.value]).sort(), [[p1.id, 'Method Alpha'], [p2.id, 'Method Beta']].sort());
+  assert.deepEqual(after.cells.filter(c => c.colId === 'screen:c1').map(c => [c.docId, c.value]).sort(), [[p1.id, 'yes'], [p2.id, 'no']].sort());
 });

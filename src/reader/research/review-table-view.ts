@@ -8,7 +8,8 @@ import { researchText } from './labels.js';
 import { isAbortError, mkBtn } from './paper-intake.js';
 import { reviewCellDraftKey, ReviewCellDraftStore } from './review-cell-drafts.js';
 import { cellDisplayInfo, decisionLabel, miniCellBadge, renderCellContent, reviewColLabel, sourceCoverageBadge as srcBadge } from './review-cell-status.js';
-import { ReviewColumnPicker, slugColumnId } from './review-column-picker.js';
+import { ReviewColumnPicker } from './review-column-picker.js';
+import { ReviewDesignUndoController } from './review-design-undo.js';
 import { ReviewTableInspector, type ReviewPaperAction } from './review-table-inspector.js';
 import { ReviewTriageBar, type ReviewTriageStep, type SavedTriageState } from './review-triage-bar.js';
 import type { ResearchOpenContext, ResearchShellContext, ResearchViewModule } from './state.js';
@@ -26,7 +27,7 @@ export function createReviewTableView(): ResearchViewModule {
   let splitEl: HTMLElement | null = null, topEl: HTMLElement | null = null, subBarEl: HTMLElement | null = null, bodyEl: HTMLElement | null = null, contentEl: HTMLElement | null = null, progressEl: HTMLElement | null = null, exportMenuEl: HTMLElement | null = null;
   let stopBtn: HTMLButtonElement | null = null, toolsToggleEl: HTMLButtonElement | null = null, exportBtn: HTMLButtonElement | null = null, exportToggleBtn: HTMLButtonElement | null = null;
   let pilotBtn: HTMLButtonElement | null = null, allBtn: HTMLButtonElement | null = null, screenRunBtn: HTMLButtonElement | null = null, saveNextBtn: HTMLButtonElement | null = null;
-  let stepBtns = new Map<ReviewTriageStep, HTMLButtonElement>(), inspector: ReviewTableInspector | null = null, colPicker: ReviewColumnPicker | null = null, triage: ReviewTriageBar | null = null;
+  let stepBtns = new Map<ReviewTriageStep, HTMLButtonElement>(), inspector: ReviewTableInspector | null = null, colPicker: ReviewColumnPicker | null = null, triage: ReviewTriageBar | null = null, designUndo: ReviewDesignUndoController | null = null;
 
   const visibleDocs = () => { if (triage?.hasBatch()) return docs; const tag = shell?.activeTopic(), f = tag ? docs.filter(d => d.meta?.tags?.includes(tag)) : docs; return f.length ? f : docs; };
   const activeIds = () => step === 'screening' ? (activeScope?.screeningIds ?? []) : (activeScope?.authorizedIds ?? []);
@@ -38,7 +39,7 @@ export function createReviewTableView(): ResearchViewModule {
   const setExportMenu = (open: boolean) => { if (exportMenuEl) exportMenuEl.hidden = !open; exportToggleBtn?.setAttribute('aria-expanded', String(open)); };
   const hasCol = (colId: string) => colId === '__screen__' || Boolean(table && (colId.startsWith('screen:') ? table.criteria.some(c => `screen:${c.id}` === colId) : table.columns.some(c => c.id === colId)));
   const syncRunning = () => {
-    const busy = running || bulkBusy, curIds = activeIds(), pIds = pilotIds(), tip = curIds.length ? '' : emptyScopeMsg();
+    const busy = running || bulkBusy || Boolean(designUndo?.isSaving()), curIds = activeIds(), pIds = pilotIds(), tip = curIds.length ? '' : emptyScopeMsg();
     if (stopBtn) stopBtn.hidden = !running;
     for (const [b, dis, lbl, ttl] of [[pilotBtn, !pIds.length, researchText.triagePilotN(pIds.length), pIds.length ? '' : emptyScopeMsg()], [allBtn, !curIds.length, researchText.triageRunAllN(curIds.length), tip], [screenRunBtn, !curIds.length, undefined, tip], [saveNextBtn, !curIds.length], [exportBtn, !curIds.length, undefined, tip], [exportToggleBtn, !curIds.length]] as const) {
       if (!b) continue; if (lbl !== undefined) b.textContent = lbl; b.disabled = busy || dis; if (ttl !== undefined) b.title = ttl;
@@ -85,7 +86,8 @@ export function createReviewTableView(): ResearchViewModule {
     if (selectedPaperId) { if (!docs.some(d => d.id === selectedPaperId)) { inspector.close(); selectedPaperId = null; } else openPaperDrawer(selectedPaperId); }
     else if (selected) { if (!docs.some(d => d.id === selected!.docId) || !hasCol(selected.colId)) { inspector.close(); selected = null; } else openInspector(selected.docId, selected.colId); }
   };
-  const switchStep = (next: ReviewTriageStep) => { if (step !== next) { step = next; selected = null; selectedPaperId = null; triage?.clearSelection(); inspector?.close(); renderAll(); } };
+  const openColPicker = () => { if (!table) return; designUndo?.clear(false); colPicker?.open(table.columns.map(c => c.id), table.preset); };
+  const switchStep = (next: ReviewTriageStep) => { if (step !== next) { step = next; selected = null; selectedPaperId = null; designUndo?.clear(false); triage?.clearSelection(); inspector?.close(); renderAll(); } };
   const doExport = (fmt: ReviewExportFormat, customIds?: string[]) => {
     setExportMenu(false); if (!table) return;
     const ids = customIds ?? activeIds(); if (!ids.length) { toast(emptyScopeMsg()); return; }
@@ -106,7 +108,7 @@ export function createReviewTableView(): ResearchViewModule {
     finally { bulkBusy = false; if (mounted && seq === mountSeq) syncRunning(); }
   }
   async function saveTablePatch(patch: Partial<Pick<ReviewTable, 'preset' | 'columns' | 'criteria' | 'strictCriterion' | 'threshold'>>, reload = false): Promise<boolean> {
-    if (!table || running || bulkBusy) return false; const seq = mountSeq;
+    if (!mounted || !table || running || bulkBusy) return false; const seq = mountSeq;
     try {
       table = (await api('review.saveTable', { id: table.id, ...patch })).table; if (!mounted || seq !== mountSeq) return false;
       if (reload) { await reloadCells(); if (!mounted || seq !== mountSeq) return false; }
@@ -124,7 +126,7 @@ export function createReviewTableView(): ResearchViewModule {
     const list = extra.docIds ?? (extra.docId ? [extra.docId] : (kind === 'extract' && mode === 'pilot' ? pilotIds() : activeIds()));
     if (!list.length) { toast(emptyScopeMsg()); return; }
     if (kind === 'screen' && !table.criteria.length) { if (topEl) { topEl.dataset.toolsOpen = 'true'; toolsToggleEl?.setAttribute('aria-expanded', 'true'); } toast(t('Add at least one screening criterion first.', '请先添加至少一条筛选条件。')); return; }
-    const seq = mountSeq, ctrl = new AbortController(); running = true; abortCtrl = ctrl; colPicker?.close(); syncRunning();
+    const seq = mountSeq, ctrl = new AbortController(); running = true; abortCtrl = ctrl; designUndo?.clear(false); colPicker?.close(); syncRunning();
     setStatus(kind === 'screen' ? t(`Screening 0 / ${list.length} papers…`, `正在筛选 0 / ${list.length} 篇…`) : t('Extracting…', '正在提取…'));
     const onDelta = (raw: string) => {
       if (!mounted || seq !== mountSeq || abortCtrl !== ctrl) return;
@@ -168,17 +170,7 @@ export function createReviewTableView(): ResearchViewModule {
     subBarEl.replaceChildren(); pilotBtn = allBtn = screenRunBtn = saveNextBtn = null;
     stopBtn = mkBtn('btn rt-stop-btn', researchText.stop(), () => abortCtrl?.abort()); stopBtn.hidden = !running;
     if (step === 'screening') {
-      const topRow = el('div', 'rt-screen-row'), chips = el('div', 'rt-crit-list'), addForm = el('form', 'rt-crit-form'), critIn = el('input', 'search rt-crit-in'), addBtn = el('button', 'btn rt-crit-add', t('+ Add Criterion', '+ 添加条件'));
-      for (const cr of table.criteria) {
-        const chip = el('span', 'rt-crit-chip'), reqBtn = mkBtn('rt-crit-req', cr.required ? t('Required', '必选') : t('Optional', '可选'), () => { void saveTablePatch({ criteria: table!.criteria.map(c => c.id === cr.id ? { ...c, required: !c.required } : c) }); });
-        reqBtn.setAttribute('aria-pressed', String(Boolean(cr.required)));
-        const delBtn = mkBtn('rt-crit-del', '×', () => { void saveTablePatch({ criteria: table!.criteria.filter(c => c.id !== cr.id) }); }); delBtn.ariaLabel = t(`Remove criterion ${cr.label}`, `移除条件 ${cr.label}`);
-        chip.append(el('span', 'rt-crit-lbl', cr.label), reqBtn, delBtn); chips.append(chip);
-      }
-      critIn.type = 'text'; critIn.maxLength = 160; critIn.placeholder = t('Add screening criterion…', '输入筛选条件…'); critIn.ariaLabel = t('New screening criterion', '新建筛选条件'); addBtn.type = 'submit';
-      addForm.append(critIn, addBtn);
-      addForm.addEventListener('submit', e => { e.preventDefault(); const lbl = critIn.value.trim(); if (!lbl || !table || running) return; critIn.value = ''; void saveTablePatch({ criteria: [...table.criteria, { id: slugColumnId(lbl, new Set(table.criteria.map(c => c.id))), label: lbl }] }); });
-      topRow.append(chips, addForm);
+      const topRow = designUndo!.buildCriteriaRow(table);
       const ctrlRow = el('div', 'rt-screen-ctrls'), strictBtn = mkBtn('btn rt-strict-btn', t('Strict Criterion', '严格条件'), () => { void saveTablePatch({ strictCriterion: !table!.strictCriterion }); });
       strictBtn.setAttribute('aria-pressed', String(table.strictCriterion));
       const thWrap = el('label', 'rt-th-wrap'), thSlider = el('input', 'rt-threshold'), thVal = el('span', 'rt-th-val', `${Math.round(table.threshold * 100)}%`);
@@ -189,7 +181,7 @@ export function createReviewTableView(): ResearchViewModule {
       screenRunBtn = mkBtn('btn primary rt-screen-run', t('Screen all', '开始筛选'), () => { void runBatch('screen'); }); saveNextBtn = mkBtn('btn rt-save-next', t('Save & next', '保存并下一篇'), () => { void saveAndNext().catch(e => toast(message(e))); });
       ctrlRow.append(strictBtn, thWrap, screenRunBtn, stopBtn, saveNextBtn); subBarEl.append(topRow, ctrlRow);
     } else {
-      const row = el('div', 'rt-extract-bar'), addColM = mkBtn('btn rt-add-col-m', t('+ Add Column', '+ 添加列'), () => colPicker?.open(table!.columns.map(c => c.id), table!.preset));
+      const row = el('div', 'rt-extract-bar'), addColM = mkBtn('btn rt-add-col-m', t('+ Add Column', '+ 添加列'), openColPicker);
       pilotBtn = mkBtn('btn primary rt-pilot-btn', researchText.triagePilotN(0), () => { void runBatch('extract', 'pilot'); }); allBtn = mkBtn('btn rt-run-all-btn', researchText.triageRunAllN(0), () => { void runBatch('extract', 'all'); });
       row.append(pilotBtn, allBtn, stopBtn, addColM); subBarEl.append(row);
     }
@@ -242,10 +234,10 @@ export function createReviewTableView(): ResearchViewModule {
     pHead.append(...(triage ? [triage.makeHeaderCheckbox()] : []), el('span', '', t('Paper', '文献'))); paperTh.setAttribute('role', 'columnheader'); paperTh.append(pHead); hr.append(paperTh);
     for (const col of cols) {
       const th = el('th', 'rt-col-dyn'), inner = el('div', 'rt-col-head'), colLbl = reviewColLabel(col); th.setAttribute('role', 'columnheader'); inner.append(el('span', 'rt-col-label', colLbl));
-      if (cols.length > 1) { const del = mkBtn('rt-col-del', '×', () => { void saveTablePatch({ columns: cols.filter(c => c.id !== col.id) }, true); }); del.ariaLabel = t(`Remove column ${colLbl}`, `移除列 ${colLbl}`); inner.append(del); }
+      if (cols.length > 1) { const del = mkBtn('rt-col-del', '×', () => designUndo?.requestRemoveColumn(col, del)); del.dataset.colDelId = col.id; del.ariaLabel = t(`Remove column ${colLbl}`, `移除列 ${colLbl}`); inner.append(del); }
       th.append(inner); hr.append(th);
     }
-    const addTh = el('th', 'rt-col-add'); addTh.setAttribute('role', 'columnheader'); addTh.append(mkBtn('btn rt-add-col-btn', t('+ Add Column', '+ 添加列'), () => colPicker?.open(cols.map(c => c.id), table!.preset))); hr.append(addTh); thead.append(hr);
+    const addTh = el('th', 'rt-col-add'); addTh.setAttribute('role', 'columnheader'); addTh.append(mkBtn('btn rt-add-col-btn', t('+ Add Column', '+ 添加列'), openColPicker)); hr.append(addTh); thead.append(hr);
     for (let r = 0; r < list.length; r++) {
       const doc = list[r], tr = el('tr'), pCell = el('th', 'rt-paper-cell'), card = el('article', 'rt-mcard'), cHead = el('div', 'rt-mcard-head');
       const rel = triage?.makeRelevancePill(doc.id), pRow = el('div', 'rt-paper-row'), pMain = el('div', 'rt-paper-main'), pBadges = el('div', 'rt-paper-badges');
@@ -305,7 +297,12 @@ export function createReviewTableView(): ResearchViewModule {
       exportToggle.addEventListener('click', e => { e.stopPropagation(); setExportMenu(Boolean(exportMenu.hidden)); });
       document.addEventListener('pointerdown', e => { if (!exportMenu.hidden && !(e.target instanceof Node && exportWrap.contains(e.target))) setExportMenu(false); }, { signal: events.signal });
       exportBtn = expBtn; exportMenuEl = exportMenu; exportToggleBtn = exportToggle; exportWrap.append(expBtn, exportToggle, exportMenu); tools.append(exportWrap);
-      head.append(steps, toolsToggle, tools); subBarEl = el('div', 'rt-subbar'); top.append(head, subBarEl);
+      designUndo = new ReviewDesignUndoController({
+        getTable: () => table, getCells: () => cells.values(), isBusy: () => running || bulkBusy,
+        savePatch: (patch, reload) => saveTablePatch(patch, reload), syncBusy: () => syncRunning(),
+        findTrigger: (kind, id) => (kind === 'column' ? contentEl : subBarEl)?.querySelector<HTMLButtonElement>(`[data-${kind === 'column' ? 'col' : 'crit'}-del-id="${CSS.escape(id)}"]`) ?? null
+      });
+      head.append(steps, toolsToggle, tools); subBarEl = el('div', 'rt-subbar'); top.append(head, subBarEl, designUndo.stripEl);
       splitEl = el('div', 'rt-split'); splitEl.dataset.inspectorOpen = 'false';
       const mainPane = el('div', 'rt-main-pane'); bodyEl = el('div', 'rt-body-scroll'); contentEl = el('div', 'rt-content');
       progressEl = el('div', 'rt-progress', statusMsg); progressEl.setAttribute('role', 'status');
@@ -332,16 +329,17 @@ export function createReviewTableView(): ResearchViewModule {
       try { await loadData(); } catch (e) { if (mounted && seq === mountSeq) { setStatus(message(e)); toast(message(e)); } }
       if (mounted && seq === mountSeq && openCtx?.docId && openCtx !== lastOpenCtx) { lastOpenCtx = openCtx; step = 'extraction'; renderAll(); void runBatch('extract', 'reextract', { docId: openCtx.docId, docIds: [openCtx.docId] }); }
     },
-    unmount() { mounted = false; ++mountSeq; events?.abort(); events = null; abortCtrl?.abort(); abortCtrl = null; triage?.abort(); triage = null; running = false; bulkBusy = false; activeScope = null; inspector = null; colPicker = null; splitEl = topEl = subBarEl = bodyEl = contentEl = progressEl = stopBtn = toolsToggleEl = exportMenuEl = exportBtn = exportToggleBtn = pilotBtn = allBtn = screenRunBtn = saveNextBtn = null; },
+    unmount() { mounted = false; ++mountSeq; events?.abort(); events = null; abortCtrl?.abort(); abortCtrl = null; designUndo?.clear(false); designUndo = null; triage?.abort(); triage = null; running = false; bulkBusy = false; activeScope = null; inspector = null; colPicker = null; splitEl = topEl = subBarEl = bodyEl = contentEl = progressEl = stopBtn = toolsToggleEl = exportMenuEl = exportBtn = exportToggleBtn = pilotBtn = allBtn = screenRunBtn = saveNextBtn = null; },
     saveState(): SavedReviewState { return { step, selected: selected ? { ...selected } : null, selectedPaperId, inspectorOpen: Boolean(inspector?.isOpen()), activeScreenDocId, scrollTop: bodyEl?.scrollTop ?? 0, scrollLeft: bodyEl?.querySelector('.rt-table-wrap')?.scrollLeft ?? 0, triage: triage?.saveState() }; },
     restoreState(raw) {
       const s = raw as SavedReviewState | undefined; if (!s || !mounted) return;
-      step = s.step ?? 'extraction'; selected = s.selected ? { ...s.selected } : null; selectedPaperId = s.selectedPaperId ?? null; activeScreenDocId = s.activeScreenDocId ?? ''; triage?.restoreState(s.triage); renderAll();
+      designUndo?.clear(false); step = s.step ?? 'extraction'; selected = s.selected ? { ...s.selected } : null; selectedPaperId = s.selectedPaperId ?? null; activeScreenDocId = s.activeScreenDocId ?? ''; triage?.restoreState(s.triage); renderAll();
       if (s.inspectorOpen && selectedPaperId && docs.some(d => d.id === selectedPaperId)) openPaperDrawer(selectedPaperId);
       else if (s.inspectorOpen && selected && hasCol(selected.colId)) openInspector(selected.docId, selected.colId);
       if (bodyEl) { bodyEl.scrollTop = s.scrollTop ?? 0; const tw = bodyEl.querySelector('.rt-table-wrap'); if (tw) tw.scrollLeft = s.scrollLeft ?? 0; }
     },
     handleEscape() {
+      if (designUndo?.isOpen()) { designUndo.clear(true); return true; }
       if (exportMenuEl && !exportMenuEl.hidden) { setExportMenu(false); exportToggleBtn?.focus({ preventScroll: true }); return true; }
       return colPicker?.isOpen() ? (colPicker.close(), true) : inspector?.isOpen() ? (inspector.close(), true) : false;
     },
