@@ -1,4 +1,4 @@
-import type { TrendCell, TrendMetric, TrendTopicRow } from '../../shared/research-types.js';
+import { trendCellStatus, type TrendCell, type TrendMetric, type TrendTopicRow } from '../../shared/research-types.js';
 import { el, readerLabel as t } from '../ui.js';
 import { researchText } from './labels.js';
 
@@ -23,8 +23,10 @@ function niceStep(raw: number): number {
 interface TrendChartPoint {
   year: number; yearIndex: number; x: number; y: number; value: number; isYtd: boolean; lowBase: boolean; cell: TrendCell;
 }
+interface TrendChartMissingPoint { year: number; yearIndex: number; x: number; y: number; cell: TrendCell }
 interface TrendChartSeries {
-  row: TrendTopicRow; styleIndex: number; hidden: boolean; points: TrendChartPoint[]; solidPath: string; ytdPath: string; areaPath: string;
+  row: TrendTopicRow; styleIndex: number; hidden: boolean; points: TrendChartPoint[]; missingPoints: TrendChartMissingPoint[];
+  solidPath: string; ytdPath: string; areaPath: string;
 }
 interface TrendChartModel {
   width: number; height: number; pad: { top: number; right: number; bottom: number; left: number };
@@ -33,7 +35,7 @@ interface TrendChartModel {
   series: TrendChartSeries[];
 }
 interface TrendChartCallbacks {
-  onSelectPoint: (row: TrendTopicRow, cell: TrendCell) => void; onFocusChange?: (topicId: string) => void;
+  onSelectPoint: (row: TrendTopicRow, cell: TrendCell) => void; onFocusChange?: (topicId: string) => void; onRetryMissing?: (year: number) => void;
 }
 interface TrendChartUpdate {
   rows: ReadonlyArray<TrendTopicRow>; years: ReadonlyArray<number>; ytdYear: number | null; metric: TrendMetric; selectedKey: string;
@@ -47,7 +49,8 @@ export function formatChartValue(value: number | null, metric: TrendMetric, isYt
     const s = pct === 0 ? '0%' : abs >= 1000 ? `${sign}${(abs / 1000).toFixed(1).replace(/\.0$/, '')}k%` : `${sign}${abs}%`;
     return lowBase ? `${s}°` : s;
   }
-  const n = value !== null && Number.isFinite(value) ? value : 0;
+  if (value === null || !Number.isFinite(value)) return '—';
+  const n = value;
   if (metric === 'volume') return n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(Math.round(n));
   if (n <= 0) return '0';
   return n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : n < 10 ? n.toFixed(1).replace(/\.0$/, '') : String(Math.round(n));
@@ -73,10 +76,12 @@ export function computeYScale(minVal: number, maxVal: number, metric: TrendMetri
 }
 
 const pathFrom = (pts: ReadonlyArray<{ x: number; y: number }>): string => pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-const cellMetricVal = (cell: TrendCell, metric: TrendMetric): number | null =>
-  metric === 'volume' ? (Number.isFinite(cell.volume) ? cell.volume : 0)
-  : metric === 'citations' ? (Number.isFinite(cell.citationHeat) ? cell.citationHeat : 0)
-  : (cell.isYtd || cell.yoyGrowth === null || !Number.isFinite(cell.yoyGrowth) ? null : cell.yoyGrowth);
+const cellMetricVal = (cell: TrendCell, metric: TrendMetric): number | null => {
+  if (trendCellStatus(cell) === 'missing' || cell.volume === null) return null;
+  return metric === 'volume' ? (Number.isFinite(cell.volume) ? cell.volume : 0)
+    : metric === 'citations' ? (Number.isFinite(cell.citationHeat) ? cell.citationHeat : 0)
+    : (cell.isYtd || cell.yoyGrowth === null || !Number.isFinite(cell.yoyGrowth) ? null : cell.yoyGrowth);
+};
 
 export function buildTrendChartModel(
   rows: ReadonlyArray<TrendTopicRow>, years: ReadonlyArray<number>, ytdYear: number | null, metric: TrendMetric,
@@ -88,11 +93,14 @@ export function buildTrendChartModel(
   const yearList = [...years], yearXs = yearList.map((_, i) => round1(yearList.length <= 1 ? pad.left + plotW / 2 : pad.left + (i / (yearList.length - 1)) * plotW));
   const rawPerRow = rows.slice(0, opts?.maxSeries ?? DEFAULT_MAX_SERIES).map(row => {
     const byYear = new Map<number, TrendCell>(row.cells.map(c => [c.year, c]));
+    const missing: { year: number; yearIndex: number; cell: TrendCell }[] = [];
     const vals = yearList.map((year, yearIndex) => {
-      const cell = byYear.get(year), val = cell ? cellMetricVal(cell, metric) : null;
+      const cell = byYear.get(year);
+      if (cell && trendCellStatus(cell) === 'missing') { missing.push({ year, yearIndex, cell }); return null; }
+      const val = cell ? cellMetricVal(cell, metric) : null;
       return !cell || val === null ? null : { year, yearIndex, value: val, isYtd: Boolean(cell.isYtd || year === ytdYear), lowBase: Boolean(cell.lowBase), cell };
     });
-    return { row, hidden: Boolean(opts?.hiddenIds?.has(row.topicId)), vals };
+    return { row, hidden: Boolean(opts?.hiddenIds?.has(row.topicId)), vals, missing };
   });
   const collectRange = (onlyVisible: boolean) => {
     let minV = Infinity, maxV = -Infinity;
@@ -108,10 +116,22 @@ export function buildTrendChartModel(
   const zeroY = yOf(Math.max(scale.min, Math.min(scale.max, 0)));
   const series: TrendChartSeries[] = rawPerRow.map((item, styleIndex) => {
     const points: TrendChartPoint[] = item.vals.flatMap(v => v ? [{ ...v, x: yearXs[v.yearIndex], y: yOf(v.value) }] : []);
-    const splitYtd = metric !== 'growth' && points.length >= 2 && points[points.length - 1].isYtd;
-    const solidPts = splitYtd ? points.slice(0, -1) : points, ytdPts = splitYtd ? points.slice(-2) : [];
-    const areaPath = points.length >= 2 ? `M ${points[0].x} ${zeroY} ${points.map(p => `L ${p.x} ${p.y}`).join(' ')} L ${points[points.length - 1].x} ${zeroY} Z` : '';
-    return { row: item.row, styleIndex, hidden: item.hidden, points, solidPath: solidPts.length >= 2 ? pathFrom(solidPts) : '', ytdPath: ytdPts.length === 2 ? pathFrom(ytdPts) : '', areaPath };
+    const runs: TrendChartPoint[][] = [];
+    for (const pt of points) { const last = runs.at(-1); if (last && last.at(-1)!.yearIndex + 1 === pt.yearIndex) last.push(pt); else runs.push([pt]); }
+    const solidSegs: string[] = [], ytdSegs: string[] = [], areaSegs: string[] = [];
+    for (const run of runs) {
+      if (run.length < 2) continue;
+      const splitYtd = metric !== 'growth' && run.at(-1)!.isYtd, solidPts = splitYtd ? run.slice(0, -1) : run;
+      if (solidPts.length >= 2) solidSegs.push(pathFrom(solidPts));
+      if (splitYtd) ytdSegs.push(pathFrom(run.slice(-2)));
+      areaSegs.push(`M ${run[0].x} ${zeroY} ${run.map(p => `L ${p.x} ${p.y}`).join(' ')} L ${run.at(-1)!.x} ${zeroY} Z`);
+    }
+    const missingPoints: TrendChartMissingPoint[] = item.missing.map(m => {
+      let left: TrendChartPoint | undefined, right: TrendChartPoint | undefined;
+      for (const p of points) { if (p.yearIndex < m.yearIndex) left = p; else if (!right && p.yearIndex > m.yearIndex) right = p; }
+      return { year: m.year, yearIndex: m.yearIndex, x: yearXs[m.yearIndex], y: left && right ? round1((left.y + right.y) / 2) : (left?.y ?? right?.y ?? zeroY), cell: m.cell };
+    });
+    return { row: item.row, styleIndex, hidden: item.hidden, points, missingPoints, solidPath: solidSegs.join(' '), ytdPath: ytdSegs.join(' '), areaPath: areaSegs.join(' ') };
   });
   return {
     width, height, pad, years: yearList, ytdYear, yearXs, metric,
@@ -265,6 +285,15 @@ export class FieldTrendsChart {
         pg.addEventListener('focus', () => { const r = pg.getBoundingClientRect(); this.showColumn(pt.yearIndex, r.right, r.top); });
         g.append(pg);
       }
+      for (const mp of s.missingPoints) {
+        const mg = svgEl('g', `ft-point is-missing${focused ? ' is-focused' : ''}`, { role: 'button', tabindex: 0, 'aria-label': `${s.row.topicName}, ${mp.year}: ${researchText.missingCellTip(mp.cell.error)}`, 'data-topic-id': s.row.topicId, 'data-year': String(mp.year), 'data-year-index': String(mp.yearIndex), 'data-series': String(s.styleIndex), 'data-status': 'missing' });
+        mg.append(svgEl('circle', 'ft-point-hit', { cx: mp.x, cy: mp.y, r: hitRadius }), svgEl('circle', 'ft-point-missing', { cx: mp.x, cy: mp.y, r: focused ? 5 : 4 }));
+        const trigger = () => { this.hideTooltip(); this.cb.onRetryMissing?.(mp.year); };
+        mg.addEventListener('click', e => { e.stopPropagation(); trigger(); });
+        mg.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); trigger(); } });
+        mg.addEventListener('focus', () => { const r = mg.getBoundingClientRect(); this.showColumn(mp.yearIndex, r.right, r.top); });
+        g.append(mg);
+      }
       svg.append(g);
     }
     svg.addEventListener('pointermove', e => {
@@ -289,11 +318,17 @@ export class FieldTrendsChart {
     if (model.metric === 'growth' && isYtd) this.tooltipEl.append(el('div', 'ft-tip-note', researchText.ytdGrowthNote()));
     const entries = model.series.filter(s => !s.hidden).map(s => {
       const cell = s.row.cells.find(c => c.year === year);
-      return { s, cell, val: cell ? cellMetricVal(cell, model.metric) : null };
+      const isMissing = Boolean(cell && trendCellStatus(cell) === 'missing');
+      const priorMissing = Boolean(model.metric === 'growth' && !isYtd && cell && cell.yoyGrowth === null && s.row.cells.some(c => c.year === year - 1 && trendCellStatus(c) === 'missing'));
+      return { s, cell, isMissing, priorMissing, val: cell ? cellMetricVal(cell, model.metric) : null };
     }).sort((a, b) => (b.val ?? -Infinity) - (a.val ?? -Infinity));
-    for (const { s, cell, val } of entries) {
+    const missErr = entries.find(e => e.isMissing)?.cell?.error;
+    if (entries.some(e => e.isMissing)) this.tooltipEl.append(el('div', 'ft-tip-note', researchText.missingCellTip(missErr)));
+    else if (entries.some(e => e.priorMissing)) this.tooltipEl.append(el('div', 'ft-tip-note', researchText.missingPriorYoy()));
+    for (const { s, cell, isMissing, priorMissing, val } of entries) {
       const rowEl = el('div', `ft-tip-row${s.row.topicId === this.focusedId ? ' is-focused' : ''}`); rowEl.dataset.series = String(s.styleIndex);
-      rowEl.append(el('span', 'ft-legend-dot'), el('span', 'ft-tip-name', s.row.topicName), el('span', 'ft-tip-val', formatChartValue(val, model.metric, Boolean(cell?.isYtd || isYtd), Boolean(cell?.lowBase))));
+      const label = isMissing ? researchText.missingValue() : priorMissing ? t('N/A', '不可算') : formatChartValue(val, model.metric, Boolean(cell?.isYtd || isYtd), Boolean(cell?.lowBase));
+      rowEl.append(el('span', 'ft-legend-dot'), el('span', 'ft-tip-name', s.row.topicName), el('span', 'ft-tip-val', label));
       this.tooltipEl.append(rowEl);
     }
     this.tooltipEl.hidden = false;

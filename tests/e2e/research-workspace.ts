@@ -205,20 +205,20 @@ async function run(): Promise<void> {
       await assertMobilePanelTargets(page, '#researchWorkspace');
       await page.unroute('**/api/paper-reader/action');
 
-      let trendsQueryCount = 0;
-      const mkCells = (spec: [number, number, number | null, boolean, number][]) =>
-        spec.map(([year, volume, yoyGrowth, lowBase, citationHeat]) => ({ year, volume, isYtd: year === 2026, yoyGrowth, lowBase, citations: citationHeat * 20, citationHeat }));
+      let trendsQueryCount = 0, trendsRetrySeen = false;
+      const mkCells = (spec: [number, number | null, number | null, boolean, number, ('ok' | 'missing' | 'ytd')?][]) =>
+        spec.map(([year, volume, yoyGrowth, lowBase, citationHeat, st]) => ({ year, volume, status: st ?? (volume === null ? 'missing' : year === 2026 ? 'ytd' : 'ok'), ...(st === 'missing' ? { error: 'HTTP 500' } : {}), isYtd: year === 2026, yoyGrowth, lowBase, citations: citationHeat * 20, citationHeat }));
       const ftPaper = { id: 'FT1', openAlexId: 'W901', title: 'Draft-Verify Decoding for Fast LLMs', authors: ['Jane Doe', 'John Roe'], firstAuthor: 'Jane Doe', lastAuthor: 'John Roe', year: 2025, venue: 'ICML', citationCount: 185, source: 'openalex', inLibrary: false, oaPdfUrl: 'https://arxiv.org/pdf/2501.00001.pdf', abstract: 'Speculative decoding accelerates generation.' };
-      const ftTopics = [
+      const ftTopics = (missing23: boolean) => [
         { topicId: 'T1', topicName: 'KV Cache Compression', totalVolume: 480, recent2yr: 300, prior2yr: 120, growth: 1.5, lowBase: false, citationHeat: 64.2, localCount: 1, localDocIds: ['pagedattention'], cells: mkCells([[2022, 40, 0.25, false, 45], [2023, 80, 1, false, 70], [2024, 130, 0.625, false, 90], [2025, 170, 0.308, false, 60], [2026, 60, null, false, 15]]) },
-        { topicId: 'T2', topicName: 'Speculative Decoding', totalVolume: 95, recent2yr: 60, prior2yr: 6, growth: 9, lowBase: true, citationHeat: 42.5, localCount: 0, localDocIds: [], cells: mkCells([[2022, 2, 0, true, 10], [2023, 4, 1, true, 20], [2024, 24, 5, true, 40], [2025, 48, 1, false, 55], [2026, 17, null, false, 12]]) }
+        { topicId: 'T2', topicName: 'Speculative Decoding', totalVolume: missing23 ? 91 : 95, recent2yr: 60, prior2yr: missing23 ? 2 : 6, growth: missing23 ? null : 9, lowBase: !missing23, citationHeat: 42.5, localCount: 0, localDocIds: [], cells: mkCells([[2022, 0, null, true, 0], missing23 ? [2023, null, null, false, 0, 'missing'] : [2023, 4, 4, true, 20], [2024, 24, missing23 ? null : 5, true, 40], [2025, 48, 1, false, 55], [2026, 17, null, false, 12]]) }
       ];
       await page.route('**/api/paper-reader/action', async route => {
         const body = route.request().postDataJSON() as { op?: string; payload?: Record<string, unknown> };
         if (body.op === 'graph.savePaper') { assert.equal(body.payload?.mode, 'auto'); await route.continue({ postData: JSON.stringify({ ...body, payload: { ...body.payload, mode: 'abstract' } }) }); return; }
         if (body.op === 'trends.query') {
-          trendsQueryCount++;
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ query: body.payload?.query ?? 'LLM inference', source: 'openalex', windowYears: 5, years: [2022, 2023, 2024, 2025, 2026], ytdYear: 2026, metric: 'volume', sort: 'fastest_growing', blindSpotsOnly: false, topics: ftTopics, degraded: [], fromCache: true, cachedAt: Date.now() }) }); return;
+          trendsQueryCount++; const isRetry = Boolean(body.payload?.retryMissing); if (isRetry) trendsRetrySeen = true;
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ query: body.payload?.query ?? 'LLM inference', source: 'openalex', windowYears: 5, years: [2022, 2023, 2024, 2025, 2026], ytdYear: 2026, requestedWindow: { startYear: 2022, endYear: 2026 }, actualWindow: { startYear: 2022, endYear: 2026 }, missingRequestedYears: isRetry ? [] : [2023], metric: 'volume', sort: 'fastest_growing', blindSpotsOnly: false, topics: ftTopics(!isRetry), degraded: [], fromCache: !isRetry, cachedAt: Date.now() }) }); return;
         }
         if (body.op === 'trends.papers') {
           const isLib = body.payload?.sort === 'library', papers = isLib ? [{ ...seedP, localDocId: 'pagedattention', primaryTopicId: 'T1', primaryTopicName: 'KV Cache Compression' }] : [{ ...ftPaper, primaryTopicId: body.payload?.topicId ?? 'T2', primaryTopicName: 'Speculative Decoding' }];
@@ -229,28 +229,26 @@ async function run(): Promise<void> {
       await page.setViewportSize({ width: 1440, height: 900 });
       await ws.locator('.rw-nav-btn[data-view="field-trends"]').click(); assert.equal(await ws.getAttribute('data-rail-collapsed'), 'true');
       await ws.locator('.ft-starter-chip', { hasText: 'LLM inference' }).click(); await ws.locator('.ft-chart-svg').waitFor({ state: 'visible' });
-      assert.ok((await ws.locator('.ft-table').count()) === 0 && (await ws.locator('.ft-axis-x.is-ytd').textContent()) === '2026* YTD' && (await ws.locator('.ft-series-ytd[stroke-dasharray="4 4"]').count()) >= 1 && (await ws.locator('.ft-pill.is-cache').count()) === 1 && !(await ws.locator('.ft-drill').isVisible()));
-      await ws.locator('.ft-legend-item[data-topic-id="T2"]').click();
-      assert.ok((await ws.locator('.ft-legend-item[data-topic-id="T2"]').getAttribute('aria-pressed')) === 'true' && (await ws.locator('.ft-rank-row[data-topic-id="T2"].is-focused').count()) === 1);
-      assert.match(await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').innerText(), /My Library ★1/);
-      const svgBox = (await ws.locator('.ft-chart-svg').boundingBox())!;
-      await page.mouse.move(svgBox.x + svgBox.width * 0.5, svgBox.y + svgBox.height * 0.5); await ws.locator('.ft-tooltip').waitFor({ state: 'visible' });
-      await ws.locator('.ft-point[data-topic-id="T2"][data-year="2025"]').click(); await ws.locator('.ft-drill').waitFor({ state: 'visible' });
-      await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-import-btn').click(); await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-open-btn').waitFor({ state: 'visible' });
-      assert.match(await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-lib-btn').innerText(), /My Library ★1/);
-      await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-open-btn').click(); await page.locator('.topbar #returnWorkspace').waitFor({ state: 'visible' });
-      assert.match(await page.locator('.return-workspace-go').innerText(), /Field Trends/);
-      await page.locator('.return-workspace-go').click(); await ws.locator('.ft-drill').waitFor({ state: 'visible' });
-      await page.keyboard.press('Escape'); await ws.locator('.ft-drill').waitFor({ state: 'hidden' }); assert.equal(await ws.isVisible(), true);
-      await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').click(); await ws.locator('.ft-drill-tab[data-sort="library"][aria-pressed="true"]').waitFor({ state: 'visible' });
+      assert.ok((await ws.locator('.ft-table').count()) === 0 && (await ws.locator('.ft-axis-x.is-ytd').textContent()) === '2026* YTD' && (await ws.locator('.ft-series-ytd[stroke-dasharray="4 4"]').count()) >= 1 && (await ws.locator('.ft-pill.is-cache').count()) === 1 && (await ws.locator('.ft-point.is-missing[data-topic-id="T2"][data-year="2023"]').count()) === 1 && !(await ws.locator('.ft-drill').isVisible()));
+      await ws.locator('.ft-retry-missing-btn').click(); await ws.locator('.ft-missing-pill').waitFor({ state: 'hidden' }); assert.ok(trendsRetrySeen && (await ws.locator('.ft-point.is-missing').count()) === 0);
+      await ws.locator('.ft-legend-item[data-topic-id="T2"]').click(); assert.ok((await ws.locator('.ft-legend-item[data-topic-id="T2"]').getAttribute('aria-pressed')) === 'true' && (await ws.locator('.ft-rank-row[data-topic-id="T2"].is-focused').count()) === 1 && /My Library ★1/.test(await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').innerText()));
+      await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-blind-tag').click(); await ws.locator('.ft-drill').waitFor({ state: 'visible' }); assert.match(await ws.locator('.ft-drill-ctx').innerText(), /Local match: tags, title, abstract/);
+      await ws.locator('.ft-link-local-btn').click(); await ws.locator('.ft-link-opt[data-doc-id="pagedattention"]').click(); assert.match(await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-lib-btn').innerText(), /My Library ★1/);
+      await ctx.request.post(host.origin + '/api/paper-reader/action', { data: { op: 'library.triage', payload: { docId: 'pagedattention', removeTags: ['Speculative Decoding'] } } });
       await page.keyboard.press('Escape'); await ws.locator('.ft-drill').waitFor({ state: 'hidden' });
+      const svgBox = (await ws.locator('.ft-chart-svg').boundingBox())!; await page.mouse.move(svgBox.x + svgBox.width * 0.5, svgBox.y + svgBox.height * 0.5); await ws.locator('.ft-tooltip').waitFor({ state: 'visible' });
+      await ws.locator('.ft-point[data-topic-id="T2"][data-year="2025"]').click(); await ws.locator('.ft-drill').waitFor({ state: 'visible' });
+      await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-import-btn').click(); await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-open-btn').waitFor({ state: 'visible' }); assert.match(await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-lib-btn').innerText(), /My Library ★2/);
+      await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-open-btn').click(); await page.locator('.topbar #returnWorkspace').waitFor({ state: 'visible' }); assert.match(await page.locator('.return-workspace-go').innerText(), /Field Trends/);
+      await page.locator('.return-workspace-go').click(); await ws.locator('.ft-drill').waitFor({ state: 'visible' }); await page.keyboard.press('Escape'); await ws.locator('.ft-drill').waitFor({ state: 'hidden' }); assert.equal(await ws.isVisible(), true);
+      await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').click(); await ws.locator('.ft-drill-tab[data-sort="library"][aria-pressed="true"]').waitFor({ state: 'visible' }); await page.keyboard.press('Escape'); await ws.locator('.ft-drill').waitFor({ state: 'hidden' });
       await ws.locator('.ft-seg-btn[data-view-mode="matrix"]').click(); await ws.locator('.ft-table').waitFor({ state: 'visible' });
       await ws.locator('.ft-seg-btn[data-metric="growth"]').click();
       assert.ok((await ws.locator('.ft-cell[data-topic-id="T2"][data-year="2024"]').getAttribute('data-low-base')) === 'true' && (await ws.locator('.ft-cell[data-topic-id="T1"][data-year="2026"]').innerText()).trim() === 'YTD*');
       await ws.locator('.ft-seg-btn[data-metric="citations"]').click(); assert.equal((await ws.locator('.ft-cell[data-topic-id="T1"][data-year="2024"]').innerText()).trim(), '90');
       await ws.locator('.ft-sort').selectOption('blind_spots_first');
       await ws.locator('.ft-blind-btn').click(); assert.equal(await ws.locator('.ft-topic-name').count(), 0);
-      await ws.locator('.ft-blind-btn').click(); assert.equal(await ws.locator('.ft-topic-name').count(), 2); assert.equal(trendsQueryCount, 1);
+      await ws.locator('.ft-blind-btn').click(); assert.ok((await ws.locator('.ft-topic-name').count()) === 2 && trendsQueryCount === 2);
       await ws.locator('.ft-cell[data-topic-id="T2"][data-year="2024"]').focus(); await page.keyboard.press('ArrowRight');
       assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.year), '2025');
       await page.setViewportSize({ width: 1024, height: 768 });

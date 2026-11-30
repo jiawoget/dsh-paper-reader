@@ -54,12 +54,24 @@ export const researchText = {
   chartView: () => t('Chart', '趋势图'),
   matrixView: () => t('Matrix', '热力表'),
   myLibrary: () => t('My Library', '我的文库'),
-  blindSpot: () => t('Blind spot', '盲区'),
+  blindSpot: () => t('Unmatched in library', '库内未匹配'),
   trendsGuide: () => t(
-    'Compare publication volume, YoY growth, citation heat, and library blind spots across years. Dashed tail marks partial YTD data; n < 10 low-base growth is muted.',
-    '跨年份对比发文量、同比增速、引文热度与本地文库盲区；末端虚线表示当年截至目前 (YTD) 数据，低基数 (n < 10) 增速淡显。'
+    'Compare publication volume, YoY growth, citation heat, and unmatched library topics across years. Dashed tail marks partial YTD data; hollow gaps mark unavailable years; n < 10 low-base growth is muted.',
+    '跨年份对比发文量、同比增速、引文热度与本地库未匹配方向；末端虚线表示当年截至目前 (YTD) 数据，空心断点表示缺测年份，低基数 (n < 10) 增速淡显。'
   ),
   ytdGrowthNote: () => t('Partial YTD year (YoY N/A)', '当年为截至目前 (YTD) 数据，暂无同比增速'),
+  missingValue: () => t('N/A', '未取得'),
+  missingPriorYoy: () => t('N/A (missing prior year)', '不可计算（上年缺测）'),
+  growthUnavailable: () => t('Growth N/A', '增速不可算'),
+  missingCellTip: (error?: string) => error
+    ? t(`Unavailable (${error}) — click to retry`, `未取得（${error}）— 点击补取`)
+    : t('Data unavailable — click to retry', '数据未取得 — 点击补取'),
+  missingYearsNotice: (years: readonly number[]) => t(`Missing: ${years.join(', ')}`, `缺测年份：${years.join('、')}`),
+  retryMissing: () => t('Retry missing', '补取缺测年'),
+  retryingMissing: () => t('Retrying…', '补取中…'),
+  linkLocalPaper: () => t('Link local paper', '关联已读文献'),
+  localMatchCriteria: () => t('Local match: tags, title, abstract', '本地匹配：标签、标题、摘要'),
+  linkedLocalToast: (title: string, topic: string) => t(`Linked "${title}" to ${topic}.`, `已将「${title}」关联至「${topic}」。`),
   lowBaseTag: () => t('Low base (n < 10)', '低基数 (n < 10)'),
   resetSeries: () => t('Reset series', '显示全部曲线'),
   screeningStep: () => t('1. Screening', '1. 文献筛选'),

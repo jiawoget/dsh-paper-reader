@@ -1,30 +1,42 @@
 import type { TrendPaper, TrendPaperSort, TrendSource } from '../../shared/research-types.js';
-import type { ArxivFormat } from '../../shared/types.js';
+import { MAX_TAG_LEN } from '../../shared/tags.js';
+import type { ArxivFormat, DocumentInfo } from '../../shared/types.js';
 import { api, el, message, readerLabel as t, safeWeb, toast } from '../ui.js';
 import { researchIcon } from './icons.js';
+import { researchText } from './labels.js';
 import { formatCachedAt, formatDegradedSources, isAbortError, mkBtn, renderPaperActions, saveGraphPaper } from './paper-intake.js';
+import { filterLibraryPapers } from './paper-picker.js';
 import type { ResearchShellContext } from './state.js';
 
-interface DrilldownTarget { query: string; topicId: string; topicName: string; year: number; isYtd: boolean; source: TrendSource }
+interface DrilldownTarget { query: string; topicId: string; topicName: string; year: number; isYtd: boolean; source: TrendSource; localCount?: number; localDocIds?: string[] }
 export interface DrilldownSavedState { target: DrilldownTarget; sort: TrendPaperSort; papers: TrendPaper[]; degraded: string[]; fromCache: boolean; cachedAt?: number; scrollTop: number }
 interface DrilldownCallbacks {
   shell: () => ResearchShellContext | undefined; savingIds: Set<string>; onClose: () => void;
-  onCoverageDelta: (topicId: string, delta: number) => void; onCoverageConfirmed: (topicId: string, docId: string) => void; onPaperSynced: (paperId: string, inLibrary: boolean, docId?: string) => void;
+  onCoverageDelta: (topicId: string, delta: number) => void; onCoverageConfirmed: (topicId: string, docId: string) => void;
+  onLinkedLocalDoc: (topicId: string, docId: string) => void; onPaperSynced: (paperId: string, inLibrary: boolean, docId?: string) => void;
 }
 
 const SORTS: readonly [TrendPaperSort, () => string][] = [['representative', () => t('Representative', '高引代表作')], ['newest', () => t('Newest', '最新')], ['library', () => t('★ In Library', '★ 库内已有')]];
 const clipAbstract = (text?: string) => { const c = (text ?? '').replace(/\s+/g, ' ').trim(); return !c ? t('No abstract available.', '暂无摘要。') : c.length > 220 ? c.slice(0, 219) + '…' : c; };
 const normalizePaper = (p: TrendPaper): TrendPaper => { const docId = p.docId || p.localDocId; p.docId = p.localDocId = docId; p.inLibrary = Boolean(p.inLibrary || docId); return p; };
+function topicLinkTag(topicId: string, topicName: string): string {
+  const clean = topicName.replace(/\s*\(Europe PMC \/ PubMed\)$/i, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return topicId.slice(0, MAX_TAG_LEN);
+  if (clean.length <= MAX_TAG_LEN) return clean;
+  let out = ''; for (const w of clean.split(' ')) { const next = out ? `${out} ${w}` : w; if (next.length > MAX_TAG_LEN) break; out = next; }
+  return out || topicId.slice(0, MAX_TAG_LEN);
+}
 
 export class FieldTrendsDrilldown {
   readonly backdrop = el('div', 'ft-drill-backdrop'); readonly root = el('aside', 'ft-drill');
   private readonly titleEl = el('h2', 'ft-drill-title'); private readonly subEl = el('p', 'ft-drill-sub');
+  private readonly ctxMetaEl = el('div', 'ft-drill-ctx-meta'); private readonly linkBtn: HTMLButtonElement;
+  private readonly linkPanelEl = el('div', 'ft-link-panel'); private readonly linkInput = el('input', 'search ft-link-search'); private readonly linkListEl = el('div', 'ft-link-list');
   private readonly statusEl = el('div', 'ft-drill-status'); private readonly listEl = el('div', 'ft-drill-list');
-  private readonly sortBtns = new Map<TrendPaperSort, HTMLButtonElement>();
-  private readonly slots = new Map<string, HTMLElement>();
+  private readonly sortBtns = new Map<TrendPaperSort, HTMLButtonElement>(); private readonly slots = new Map<string, HTMLElement>();
   private target: DrilldownTarget | null = null; private sort: TrendPaperSort = 'representative';
   private papers: TrendPaper[] = []; private degraded: string[] = []; private fromCache = false; private cachedAt?: number;
-  private reqSeq = 0; private ctrl: AbortController | null = null; private mounted = true;
+  private libDocs: DocumentInfo[] = []; private linkOpen = false; private linkingDocId = ''; private reqSeq = 0; private ctrl: AbortController | null = null; private mounted = true;
 
   constructor(private readonly cb: DrilldownCallbacks) {
     this.backdrop.hidden = true; this.backdrop.addEventListener('click', () => this.close());
@@ -35,31 +47,37 @@ export class FieldTrendsDrilldown {
     headText.append(this.titleEl, this.subEl); head.append(headText, closeBtn);
     const tabsEl = el('div', 'ft-drill-tabs'); tabsEl.setAttribute('role', 'group'); tabsEl.setAttribute('aria-label', t('Paper view', '论文排序视图'));
     for (const [key, fn] of SORTS) { const b = mkBtn('btn ft-drill-tab', fn(), () => { if (this.target && this.sort !== key) { this.sort = key; void this.load(); } }); b.dataset.sort = key; this.sortBtns.set(key, b); tabsEl.append(b); }
+    const ctxEl = el('div', 'ft-drill-ctx'), ctxRow = el('div', 'ft-drill-ctx-row');
+    this.linkBtn = mkBtn('btn ft-link-local-btn', researchText.linkLocalPaper(), () => { void this.toggleLinkPicker(); }); this.linkBtn.setAttribute('aria-expanded', 'false');
+    ctxRow.append(this.ctxMetaEl, this.linkBtn); this.linkPanelEl.hidden = true;
+    this.linkInput.type = 'search'; this.linkInput.placeholder = researchText.pickerFilterPlaceholder(); this.linkInput.ariaLabel = researchText.pickerFilterLabel();
+    this.linkInput.addEventListener('input', () => this.renderLinkList()); this.linkListEl.setAttribute('role', 'listbox');
+    this.linkPanelEl.append(this.linkInput, this.linkListEl); ctxEl.append(ctxRow, this.linkPanelEl);
     this.statusEl.setAttribute('role', 'status');
     const foot = el('div', 'ft-drill-foot');
     foot.append(mkBtn('btn primary ft-deep-btn', t('Deep Search this direction', '对此方向深搜'), () => this.triggerDeepSearch()));
-    this.root.append(head, tabsEl, this.statusEl, this.listEl, foot);
+    this.root.append(head, tabsEl, ctxEl, this.statusEl, this.listEl, foot);
   }
 
   isOpen(): boolean { return this.target !== null && !this.root.hidden; }
   activeTarget(): DrilldownTarget | null { return this.target; }
   open(target: DrilldownTarget, initialSort: TrendPaperSort = 'representative'): void {
-    this.target = target; this.sort = initialSort; this.papers = []; this.degraded = []; this.fromCache = false; this.cachedAt = undefined;
-    this.backdrop.hidden = this.root.hidden = false; this.renderHeader(); this.syncTabs(); void this.load();
+    this.target = { ...target, localDocIds: [...(target.localDocIds ?? [])] }; this.sort = initialSort; this.papers = []; this.degraded = []; this.fromCache = false; this.cachedAt = undefined;
+    this.closeLinkPicker(); this.backdrop.hidden = this.root.hidden = false; this.renderHeader(); this.syncTabs(); void this.load();
   }
   close(): void {
     if (!this.target && this.root.hidden) return;
-    this.abortPending(); this.target = null; this.backdrop.hidden = this.root.hidden = true;
+    this.abortPending(); this.closeLinkPicker(); this.target = null; this.backdrop.hidden = this.root.hidden = true;
     this.listEl.replaceChildren(); this.slots.clear(); this.cb.onClose();
   }
   unmount(): void { this.mounted = false; this.abortPending(); this.slots.clear(); }
   saveState(): DrilldownSavedState | null {
-    return !this.target || this.root.hidden ? null : { target: { ...this.target }, sort: this.sort, papers: [...this.papers], degraded: [...this.degraded], fromCache: this.fromCache, cachedAt: this.cachedAt, scrollTop: this.listEl.scrollTop };
+    return !this.target || this.root.hidden ? null : { target: { ...this.target, localDocIds: [...(this.target.localDocIds ?? [])] }, sort: this.sort, papers: [...this.papers], degraded: [...this.degraded], fromCache: this.fromCache, cachedAt: this.cachedAt, scrollTop: this.listEl.scrollTop };
   }
   restoreState(saved: DrilldownSavedState | null | undefined): void {
-    this.abortPending();
+    this.abortPending(); this.closeLinkPicker();
     if (!saved) { this.target = null; this.backdrop.hidden = this.root.hidden = true; return; }
-    this.target = { ...saved.target }; this.sort = saved.sort; this.papers = saved.papers.map(normalizePaper);
+    this.target = { ...saved.target, localDocIds: [...(saved.target.localDocIds ?? [])] }; this.sort = saved.sort; this.papers = saved.papers.map(normalizePaper);
     this.degraded = [...saved.degraded]; this.fromCache = saved.fromCache; this.cachedAt = saved.cachedAt;
     this.backdrop.hidden = this.root.hidden = false; this.renderHeader(); this.syncTabs(); this.renderPapers(); this.listEl.scrollTop = saved.scrollTop ?? 0;
   }
@@ -80,6 +98,43 @@ export class FieldTrendsDrilldown {
     this.titleEl.textContent = this.target.topicName;
     const yr = this.target.isYtd ? `${this.target.year}* YTD` : String(this.target.year);
     this.subEl.textContent = this.sort === 'library' ? t(`Library papers · ${this.target.query}`, `本地库文献 · ${this.target.query}`) : `${yr} · ${this.target.query}`;
+    this.ctxMetaEl.replaceChildren(el('div', 'ft-drill-ctx-line', t(`Query: "${this.target.query}" · ${yr}`, `查询：「${this.target.query}」· ${yr}`)), el('div', 'ft-drill-ctx-line', researchText.localMatchCriteria()));
+  }
+  private closeLinkPicker(): void {
+    this.linkOpen = false; this.linkingDocId = ''; this.linkPanelEl.hidden = true;
+    this.linkBtn.setAttribute('aria-expanded', 'false'); this.linkInput.value = ''; this.linkListEl.replaceChildren();
+  }
+  private async toggleLinkPicker(): Promise<void> {
+    if (!this.target) return;
+    if (this.linkOpen) { this.closeLinkPicker(); return; }
+    this.linkOpen = true; this.linkPanelEl.hidden = false; this.linkBtn.setAttribute('aria-expanded', 'true');
+    this.linkListEl.replaceChildren(el('div', 'ft-link-empty', t('Loading library…', '正在读取本地文库…')));
+    try {
+      const { docs } = await api('library.list', {});
+      if (!this.mounted || !this.linkOpen) return;
+      this.libDocs = docs; this.renderLinkList(); this.linkInput.focus();
+    } catch (err) { if (this.mounted && this.linkOpen) this.linkListEl.replaceChildren(el('div', 'ft-link-empty', message(err))); }
+  }
+  private renderLinkList(): void {
+    this.linkListEl.replaceChildren();
+    const linked = new Set(this.target?.localDocIds ?? []), candidates = this.libDocs.filter(d => !linked.has(d.id)), { items } = filterLibraryPapers(candidates, this.linkInput.value, 20);
+    if (!items.length) { this.linkListEl.append(el('div', 'ft-link-empty', candidates.length ? researchText.pickerEmpty() : t('No unlinked library papers available.', '暂无可关联的本地文献。'))); return; }
+    for (const doc of items) {
+      const opt = el('button', 'ft-link-opt'); opt.type = 'button'; opt.setAttribute('role', 'option'); opt.dataset.docId = doc.id; opt.disabled = this.linkingDocId === doc.id;
+      opt.append(el('span', 'ft-link-opt-title', doc.paperTitle || doc.title), el('span', 'ft-link-opt-meta', [doc.year, doc.venue].filter(Boolean).join(' · ') || researchText.localDocument()));
+      opt.addEventListener('click', () => { void this.linkLocalDoc(doc); }); this.linkListEl.append(opt);
+    }
+  }
+  private async linkLocalDoc(doc: DocumentInfo): Promise<void> {
+    const tgt = this.target; if (!tgt || this.linkingDocId) return;
+    this.linkingDocId = doc.id; this.renderLinkList();
+    try {
+      await api('library.triage', { docId: doc.id, addTags: [topicLinkTag(tgt.topicId, tgt.topicName)] });
+      if (!this.mounted || this.target !== tgt) return;
+      tgt.localDocIds = [...new Set([...(tgt.localDocIds ?? []), doc.id])]; tgt.localCount = Math.max((tgt.localCount ?? 0) + 1, tgt.localDocIds.length);
+      this.cb.onLinkedLocalDoc(tgt.topicId, doc.id); toast(researchText.linkedLocalToast(doc.paperTitle || doc.title, tgt.topicName)); this.closeLinkPicker();
+      if (this.sort === 'library') void this.load();
+    } catch (err) { if (this.mounted) { this.linkingDocId = ''; this.renderLinkList(); toast(message(err)); } }
   }
   private async load(): Promise<void> {
     const tgt = this.target; if (!tgt) return;
