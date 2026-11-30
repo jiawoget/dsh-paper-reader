@@ -419,7 +419,7 @@ export class ReaderStore {
         try {
           if (db?.isTransaction) db.exec('ROLLBACK');
         } catch {}
-        if (!db) this.close();
+        if (!db || db.isTransaction) this.close();
         if (error instanceof ServiceError) throw error;
         // COMPAT: Recover once if an external connection dropped a table/column while this persistent handle stayed open.
         if (reused && !retried && error instanceof Error && /no such (?:table|column):/i.test(error.message)) {

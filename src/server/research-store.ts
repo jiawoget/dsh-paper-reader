@@ -108,6 +108,7 @@ export function ensureResearchSchema(db: DatabaseSync): void {
   );
 }
 
+// INVARIANT: Simple doc_id research tables (doc_pages, paper_cards, extraction_cells, watchlist) are deleted by cascadeDeleteDocRows via DOC_SIMPLE_TABLES.
 export function deleteResearchDocument(db: DatabaseSync, docId: string): void {
   db.prepare('DELETE FROM doc_pages_fts WHERE docId=?').run(docId);
   db.prepare('DELETE FROM citation_stances WHERE doc_id=? OR citing_doc_id=?').run(docId, docId);

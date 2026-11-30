@@ -8,6 +8,7 @@ import { ReaderStore } from '../src/server/reader-store.js';
 import { ServiceError } from '../src/server/service-types.js';
 import {
   CURRENT_MIGRATION_VERSION,
+  diagnosticSummary,
   DOC_PREFIX_TABLES,
   DOC_SCOPED_TABLE_NAMES,
   DOC_SIMPLE_TABLES,
@@ -153,4 +154,17 @@ test('unsupported future user_version rejects cleanly and unexpected SQLite erro
   assert.equal(logged[0][0], '[paper-reader:sqlite]');
   assert.match(String(logged[0][1]), /no such table: missing_diag_probe_table/);
   assert.deepEqual(diagStore.state().notes, []);
+
+  const redactedFs = diagnosticSummary({
+    code: 'EACCES',
+    message: "permission denied, open '/home/alice/.dsh/reader.sqlite' and C:\\Users\\alice\\reader.sqlite"
+  });
+  assert.doesNotMatch(redactedFs, /alice|reader\.sqlite/);
+  assert.match(redactedFs, /<path>/);
+  const redactedJson = diagnosticSummary(
+    new SyntaxError('Unexpected token s, "sk-proj-secret12345"... is not valid JSON')
+  );
+  assert.doesNotMatch(redactedJson, /sk-proj-secret12345/);
+  assert.match(redactedJson, /<json> is not valid JSON/);
+  assert.doesNotMatch(diagnosticSummary(new Error('auth failed Bearer tok_secret_999')), /tok_secret_999/);
 });
