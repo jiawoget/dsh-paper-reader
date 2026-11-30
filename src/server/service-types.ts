@@ -3,16 +3,13 @@ import type { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_TARGET_LANGUAGE, parseTargetLanguage } from '../shared/languages.js';
 import type {
   ArxivFormat,
-  ChatExchange,
   Collection,
   DocMeta,
   JournalNote,
   LocalTranslationDiagnostic,
-  NotebookSnapshot,
   Operations,
   QuestionModel,
   Settings,
-  ZoteroStatus,
   ZoteroItem as ReaderZoteroItem
 } from '../shared/types.js';
 
@@ -88,6 +85,32 @@ export function readTargetLanguage(value: unknown): string {
   const parsed = parseTargetLanguage(value);
   if (!parsed.ok) throw new ServiceError(400, parsed.error);
   return parsed.value;
+}
+export function optionalBool(value: unknown, error: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') throw new ServiceError(400, error);
+  return value;
+}
+export function readEnum<T extends string>(value: unknown, allowed: readonly T[], error: string): T {
+  if (typeof value !== 'string' || !allowed.includes(value as T)) throw new ServiceError(400, error);
+  return value as T;
+}
+export function optionalNumber(
+  value: unknown,
+  error: string,
+  bounds?: { int?: boolean; min?: number; max?: number }
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    (bounds?.int && !Number.isSafeInteger(value)) ||
+    (bounds?.min !== undefined && value < bounds.min) ||
+    (bounds?.max !== undefined && value > bounds.max)
+  ) {
+    throw new ServiceError(400, error);
+  }
+  return value;
 }
 function readMultilinePref(value: unknown, name: string, error: string): string {
   const raw = stringValue(value, name, 8_000, false, true);
@@ -237,105 +260,22 @@ export interface ZoteroItem extends ReaderZoteroItem {
   creator: string;
   date: string;
 }
-export interface ServiceResults {
-  'ai.models': Operations['ai.models'][1];
-  'ai.selectModel': Operations['ai.selectModel'][1];
-  'article.capture.save': Operations['article.capture.save'][1];
-  'article.capture.get': Operations['article.capture.get'][1];
-  'outline.get': Operations['outline.get'][1];
-  'outline.generate': Operations['outline.generate'][1];
-  'book.progress.get': Operations['book.progress.get'][1];
-  'book.progress.save': Operations['book.progress.save'][1];
-  'annotation.list': Operations['annotation.list'][1];
-  'annotation.save': Operations['annotation.save'][1];
-  'annotation.delete': Operations['annotation.delete'][1];
+interface ServerResultOverrides {
   state: Entries & { settings: PublicSettings };
-  'library.list': Operations['library.list'][1];
-  'library.get': Operations['library.get'][1];
-  'library.abstract': Operations['library.abstract'][1];
-  'library.rename': Operations['library.rename'][1];
-  'library.updateMeta': Operations['library.updateMeta'][1];
-  'library.deletePreview': Operations['library.deletePreview'][1];
-  'library.delete': Operations['library.delete'][1];
-  'library.listTrash': Operations['library.listTrash'][1];
-  'library.restore': Operations['library.restore'][1];
-  'library.purgeTrash': Operations['library.purgeTrash'][1];
-  'library.bulkDelete': Operations['library.bulkDelete'][1];
-  'library.createAbstract': Operations['library.createAbstract'][1];
-  'library.importRefs': Operations['library.importRefs'][1];
-  'library.exportRefs': Operations['library.exportRefs'][1];
-  'library.progress.save': Operations['library.progress.save'][1];
-  'library.triage': Operations['library.triage'][1];
-  'library.bulkTriage': Operations['library.bulkTriage'][1];
-  'library.suggestTags': Operations['library.suggestTags'][1];
-  'library.search': Operations['library.search'][1];
-  'pages.index': Operations['pages.index'][1];
-  'pages.search': Operations['pages.search'][1];
-  'topics.list': Operations['topics.list'][1];
-  'topics.save': Operations['topics.save'][1];
-  'topics.delete': Operations['topics.delete'][1];
-  'graph.resolve': Operations['graph.resolve'][1];
-  'graph.search': Operations['graph.search'][1];
-  'graph.explore': Operations['graph.explore'][1];
-  'graph.savePaper': Operations['graph.savePaper'][1];
-  'trends.query': Operations['trends.query'][1];
-  'trends.papers': Operations['trends.papers'][1];
-  'library.cards': Operations['library.cards'][1];
-  'library.chat': Operations['library.chat'][1];
-  'review.get': Operations['review.get'][1];
-  'review.saveTable': Operations['review.saveTable'][1];
-  'review.screen': Operations['review.screen'][1];
-  'review.extract': Operations['review.extract'][1];
-  'review.setCell': Operations['review.setCell'][1];
-  'review.bulkSetCell': Operations['review.bulkSetCell'][1];
-  'review.rerank': Operations['review.rerank'][1];
-  'review.export': Operations['review.export'][1];
-  'deepSearch.clarify': Operations['deepSearch.clarify'][1];
-  'deepSearch.run': Operations['deepSearch.run'][1];
-  'watchlist.list': Operations['watchlist.list'][1];
-  'watchlist.save': Operations['watchlist.save'][1];
-  'watchlist.delete': Operations['watchlist.delete'][1];
-  'watchlist.check': Operations['watchlist.check'][1];
-  'watchlist.markRead': Operations['watchlist.markRead'][1];
-  'citations.analyze': Operations['citations.analyze'][1];
-  'citations.summary': Operations['citations.summary'][1];
-  'citations.reclassify': Operations['citations.reclassify'][1];
-  'doc.resources.list': Operations['doc.resources.list'][1];
-  'doc.resources.add': Operations['doc.resources.add'][1];
-  'doc.resources.remove': Operations['doc.resources.remove'][1];
-  'doc.resources.update': Operations['doc.resources.update'][1];
-  'doc.resources.discover': Operations['doc.resources.discover'][1];
-  'web.import': Operations['web.import'][1];
-  'web.open': Operations['web.open'][1];
-  'book.section': Operations['book.section'][1];
-  'book.pages': Operations['book.pages'][1];
-  'translation.get': Operations['translation.get'][1];
-  'translation.page': Operations['translation.page'][1];
   'settings.save': { settings: PublicSettings };
   'note.save': { note: Entry };
-  'note.delete': { id: string; deleted: boolean };
-  'notebook.get': NotebookSnapshot;
-  'notebook.write': NotebookSnapshot;
-  'notebook.open': { uri: string };
   'vocab.save': { word: Entry };
   'vocab.delete': { id: string; deleted: boolean };
   'history.add': { entry: Entry };
-  ai: { text: string };
-  'chat.ask': { text: string };
-  'chat.searchTerms': { text: string };
-  'chat.history': { exchanges: ChatExchange[] };
-  'chat.delete': Operations['chat.delete'][1];
   'ai.blocks': { translations: Record<string, string>; provider?: 'local' };
   'obsidian.export': { path: string; notes: number; words: number; annotations: number };
-  'zotero.collections': Operations['zotero.collections'][1];
-  'zotero.browse': Operations['zotero.browse'][1];
-  'zotero.open': Operations['zotero.open'][1];
-  'zotero.status': ZoteroStatus;
   'zotero.link': { item: ZoteroItem };
   'zotero.get': { item: ZoteroItem | null };
   'zotero.search': { items: ZoteroItem[]; total: number; hasMore: boolean };
   'zotero.save': { key: string; collections: string[]; created: boolean };
 }
+export type ServiceResults = Omit<{ [K in keyof Operations]: Operations[K][1] }, keyof ServerResultOverrides> &
+  ServerResultOverrides;
 
 export interface DbStorePort {
   withDb<T>(writer: boolean, run: (db: DatabaseSync) => T): T;
