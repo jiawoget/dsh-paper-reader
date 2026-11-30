@@ -318,9 +318,9 @@ test('queryFieldTrends supports explicit startYear/endYear cropping, provenance,
     seenUrls.length = 0;
     const epmcGap = await queryFieldTrends({ query: 'GLP-1 gap', source: 'europepmc', startYear: 2022, endYear: 2024 }, baseCtx(makeFetch([], '2023')));
     assert.deepEqual(epmcGap.missingRequestedYears, [2023]);
-    assert.deepEqual(epmcGap.years, [2022, 2024]);
-    assert.equal(epmcGap.ytdYear, null);
-    assert.equal(epmcGap.topics[0].citationHeat, 30);
+    assert.deepEqual(epmcGap.years, [2022, 2023, 2024]);
+    assert.ok(epmcGap.ytdYear === null && epmcGap.topics[0].cells[1].status === 'missing' && epmcGap.topics[0].cells[1].volume === null && epmcGap.topics[0].cells[1].error === 'HTTP 500');
+    assert.ok(epmcGap.topics[0].cells[2].yoyGrowth === null && epmcGap.topics[0].growth === null && epmcGap.topics[0].citationHeat === 30);
     assert.ok(seenUrls.every(u => !u.includes('2025') && !u.includes('2026')));
 
     const invalidInputs = [
@@ -335,5 +335,50 @@ test('queryFieldTrends supports explicit startYear/endYear cropping, provenance,
     for (const bad of invalidInputs) {
       await assert.rejects(() => queryFieldTrends(bad, baseCtx(makeFetch(fullYears))), e => e instanceof ServiceError && e.status === 400);
     }
+  } finally { db.close(); }
+});
+
+test('Field Trends distinguishes confirmed 0 from missing-year failures, protects YoY/growth/sort/chart, and retries only missing years', async () => {
+  const db = new DatabaseSync(':memory:');
+  ensureResearchSchema(db);
+  let fail2024 = true;
+  const fetchedYears: string[] = [];
+  const fetchFn: typeof fetch = async input => {
+    const url = new URL(String(input)), q = url.searchParams.get('query') ?? '';
+    if (url.searchParams.get('resultType') === 'core') return jsonRes({ resultList: { result: [] } });
+    const ym = /PUB_YEAR:(\d{4})/.exec(q)?.[1];
+    if (ym) {
+      fetchedYears.push(ym);
+      if (ym === '2024' && fail2024) { const e = new Error('request timeout'); e.name = 'TimeoutError'; throw e; }
+      return jsonRes({ hitCount: ({ 2023: 0, 2024: 20, 2025: 42 } as Record<string, number>)[ym] ?? 0 });
+    }
+    return jsonRes({ resultList: { result: [{ pubYear: '2025', citedByCount: 50 }] } });
+  };
+  const ctx: TrendContext = { withDb: (_, run) => run(db), fetchFn, sleepFn: async () => {}, nowYear: 2026 };
+  try {
+    const first = await queryFieldTrends({ query: 'rare-enzyme', source: 'europepmc', startYear: 2023, endYear: 2025 }, ctx);
+    assert.deepEqual(first.years, [2023, 2024, 2025]); assert.deepEqual(first.missingRequestedYears, [2024]);
+    const row = first.topics[0], [c23, c24, c25] = row.cells;
+    assert.ok(c23.status === 'ok' && c23.volume === 0 && c23.yoyGrowth === null);
+    assert.ok(c24.status === 'missing' && c24.volume === null && c24.error === 'Timeout' && c24.yoyGrowth === null);
+    assert.ok(c25.status === 'ok' && c25.volume === 42 && c25.yoyGrowth === null && row.growth === null && row.totalVolume === 42);
+    const lb: TrendTopicRow = { topicId: 'LB', topicName: 'Low Base', totalVolume: 12, recent2yr: 8, prior2yr: 4, growth: 1, lowBase: true, citationHeat: 5, localCount: 0, localDocIds: [], cells: [] };
+    const ok: TrendTopicRow = { topicId: 'OK', topicName: 'Normal', totalVolume: 80, recent2yr: 50, prior2yr: 30, growth: 0.67, lowBase: false, citationHeat: 10, localCount: 0, localDocIds: [], cells: [] };
+    assert.deepEqual(sortTrendTopics([row, lb, ok], 'fastest_growing').map(r => r.topicId), ['OK', 'LB', row.topicId]);
+
+    const gapChart = buildTrendChartModel([{ ...row, cells: [
+      { year: 2022, volume: 10, status: 'ok', isYtd: false, yoyGrowth: null, lowBase: false, citations: 0, citationHeat: 0 },
+      c23, c24, c25, { year: 2026, volume: 15, status: 'ytd', isYtd: true, yoyGrowth: null, lowBase: false, citations: 0, citationHeat: 0 }
+    ] }], [2022, 2023, 2024, 2025, 2026], 2026, 'volume');
+    assert.ok(gapChart.series[0].points.length === 4 && gapChart.series[0].missingPoints.length === 1 && gapChart.series[0].missingPoints[0].year === 2024);
+    assert.ok(gapChart.series[0].solidPath.split(' L ').length === 2 && gapChart.series[0].ytdPath.split(' L ').length === 2);
+    assert.ok(formatChartValue(null, 'volume') === '—' && formatChartValue(0, 'volume') === '0');
+
+    fail2024 = false; fetchedYears.length = 0;
+    const retried = await queryFieldTrends({ query: 'rare-enzyme', source: 'europepmc', startYear: 2023, endYear: 2025, retryMissing: true, retryYears: [2024] }, ctx);
+    assert.deepEqual(fetchedYears, ['2024']); assert.deepEqual(retried.missingRequestedYears, []);
+    const [r23, r24, r25] = retried.topics[0].cells;
+    assert.ok(r23.status === 'ok' && r23.volume === 0 && r23.yoyGrowth === null && r24.status === 'ok' && r24.volume === 20 && r24.yoyGrowth === 20 && r24.lowBase);
+    assert.ok(r25.status === 'ok' && r25.volume === 42 && r25.yoyGrowth === 1.1 && !r25.lowBase && retried.topics[0].growth === 1.1 && retried.topics[0].totalVolume === 62);
   } finally { db.close(); }
 });

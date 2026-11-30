@@ -55,14 +55,15 @@ function makePaper(p: Omit<GraphPaper, 'id' | 'firstAuthor' | 'lastAuthor'> & { 
   return { ...p, id, arxivId, oaPdfUrl, url, firstAuthor: p.authors[0] ?? '', lastAuthor: p.authors.at(-1) ?? '' };
 }
 export async function cachedFetch<T>(
-  source: GraphSource, key: string, url: string, init: RequestInit, ttlMs: number, parse: (res: Response) => Promise<T>, ctx: GraphContext, degraded: Set<string>, noCache = false
+  source: GraphSource, key: string, url: string, init: RequestInit, ttlMs: number, parse: (res: Response) => Promise<T>,
+  ctx: GraphContext, degraded: Set<string>, noCache: boolean | 'refresh' = false, onError?: (reason: string) => void
 ): Promise<{ data: T; fromCache: boolean; fetchedAt: number } | undefined> {
   if (ctx.signal?.aborted) throw new ServiceError(499, 'Request canceled.');
   const cached = noCache ? undefined : (() => { try { return ctx.withDb(false, db => getGraphCache<T>(db, key)); } catch (e) { if (ctx.readOnly) return undefined; throw e; } })();
   if (cached && !cached.stale) return { data: cached.value, fromCache: true, fetchedAt: cached.fetchedAt };
   const fetcher = ctx.fetchFn ?? globalThis.fetch, sleep = ctx.sleepFn ?? defaultSleep, headers = new Headers(init.headers);
   if (!headers.has('User-Agent')) headers.set('User-Agent', 'DSH-Paper-Reader/0.1 (academic graph)');
-  let failed = false;
+  let failed = false, lastError = '';
   for (let attempt = 0; attempt < 3; attempt++) {
     if (ctx.signal?.aborted) throw new ServiceError(499, 'Request canceled.');
     if (!ctx.fetchFn || ctx.fetchFn === globalThis.fetch) {
@@ -73,24 +74,27 @@ export async function cachedFetch<T>(
     }
     try {
       const timeout = AbortSignal.timeout(12_000), res = await fetcher(url, { ...init, headers, signal: ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout });
-      if (res.ok) { const data = await parse(res), fetchedAt = Date.now(); if (!noCache && !ctx.readOnly) ctx.withDb(true, db => setGraphCache(db, key, source, data, ttlMs)); return { data, fromCache: false, fetchedAt }; }
+      if (res.ok) { const data = await parse(res), fetchedAt = Date.now(); if (noCache !== true && !ctx.readOnly) ctx.withDb(true, db => setGraphCache(db, key, source, data, ttlMs)); return { data, fromCache: false, fetchedAt }; }
       if (res.status === 404) return undefined;
-      failed = true;
+      failed = true; lastError = `HTTP ${res.status}`;
       if (![429, 502, 503, 504].includes(res.status) || attempt >= 2) break;
       const delay = retryDelay(res.headers.get('retry-after'), attempt);
       if (delay < 0) break;
       await sleep(delay, ctx.signal);
-    } catch {
+    } catch (err) {
       if (ctx.signal?.aborted) throw new ServiceError(499, 'Request canceled.');
       failed = true;
+      lastError = err instanceof Error && (err.name === 'TimeoutError' || /timeout/i.test(err.message)) ? 'Timeout' : (err instanceof Error && err.message ? err.message.slice(0, 80) : 'Network error');
       if (attempt < 2) await sleep(250 * (2 ** attempt), ctx.signal);
     }
   }
-  if (failed) degraded.add(source);
+  if (failed) { degraded.add(source); if (!cached) onError?.(lastError || 'Upstream request failed'); }
   return cached ? { data: cached.value, fromCache: true, fetchedAt: cached.fetchedAt } : undefined;
 }
-export const fetchJson = (source: GraphSource, key: string, url: string, ctx: GraphContext, degraded: Set<string>, ttlMs = TTL_WORK, init: RequestInit = { method: 'GET' }, noCache = false) =>
-  cachedFetch<unknown>(source, key, url, init, ttlMs, r => r.json(), ctx, degraded, noCache);
+export const fetchJson = (
+  source: GraphSource, key: string, url: string, ctx: GraphContext, degraded: Set<string>, ttlMs = TTL_WORK,
+  init: RequestInit = { method: 'GET' }, noCache: boolean | 'refresh' = false, onError?: (reason: string) => void
+) => cachedFetch<unknown>(source, key, url, init, ttlMs, r => r.json(), ctx, degraded, noCache, onError);
 export const oaUrl = (pathname: string, params: Record<string, string>, s?: Partial<PrivateSettings>): string => {
   const url = new URL('https://api.openalex.org' + pathname);
   const base = 'group_by' in params || params.select === '' ? {} : { select: OA_SELECT };

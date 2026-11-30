@@ -96,8 +96,8 @@ try {
           verifiedCells++;
         }
       }
-      const targetTopic = trends.topics.find(t => t.cells.some(c => !c.isYtd && c.volume > 0)) ?? trends.topics[0];
-      const targetCell = targetTopic.cells.find(c => !c.isYtd && c.volume > 0) ?? targetTopic.cells.find(c => c.volume > 0)!;
+      const targetTopic = trends.topics.find(t => t.cells.some(c => !c.isYtd && (c.volume ?? 0) > 0)) ?? trends.topics[0];
+      const targetCell = targetTopic.cells.find(c => !c.isYtd && (c.volume ?? 0) > 0) ?? targetTopic.cells.find(c => (c.volume ?? 0) > 0)!;
       const drill = await queryTrendPapers({ query: fieldQuery, topicId: targetTopic.topicId, topicName: targetTopic.topicName, year: targetCell.year, source: 'openalex', sort: 'representative', limit: 5 }, liveCtx);
       assert.ok(drill.papers.length >= 1, `expected drilldown papers for "${fieldQuery}" ${targetTopic.topicId}/${targetCell.year}`);
       for (const p of drill.papers) {

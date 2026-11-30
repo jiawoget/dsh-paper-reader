@@ -1,5 +1,5 @@
 import {
-  filterTrendTopics, sortTrendTopics,
+  filterTrendTopics, sortTrendTopics, trendCellStatus,
   type TrendCell, type TrendMetric, type TrendPaperSort, type TrendQueryResult, type TrendSort, type TrendSource, type TrendTopicRow, type TrendWindow
 } from '../../shared/research-types.js';
 import { api, el, message, readerLabel as t, toast } from '../ui.js';
@@ -23,19 +23,22 @@ const VIEW_MODES: readonly [TrendViewMode, () => string][] = [['chart', () => re
 const WINDOWS: readonly TrendWindow[] = [3, 5, 8];
 const fmtGrowthSub = (r: TrendTopicRow, metric: TrendMetric = 'volume') => {
   if (metric === 'citations') return `${formatChartValue(r.citationHeat, 'citations')} · ${formatChartValue(r.totalVolume, 'volume')}`;
+  if (r.growth === null) return `${researchText.growthUnavailable()} · ${formatChartValue(r.totalVolume, 'volume')}`;
   const p = Math.round(r.growth * 100);
   return r.lowBase ? researchText.lowBaseTag() : `${p > 0 ? '+' : ''}${p === 0 ? 0 : p}% · ${formatChartValue(r.totalVolume, 'volume')}`;
 };
 const formatCellValue = (cell: TrendCell, metric: TrendMetric): string =>
-  formatChartValue(metric === 'volume' ? cell.volume : metric === 'citations' ? cell.citationHeat : cell.yoyGrowth, metric, cell.isYtd, cell.lowBase);
+  trendCellStatus(cell) === 'missing' ? researchText.missingValue()
+    : formatChartValue(metric === 'volume' ? cell.volume : metric === 'citations' ? cell.citationHeat : cell.yoyGrowth, metric, cell.isYtd, cell.lowBase);
 
 function cellHeatLevel(cell: TrendCell, metric: TrendMetric, maxVal: number): string {
+  if (trendCellStatus(cell) === 'missing') return 'missing';
   if (metric === 'growth') {
     if (cell.isYtd || cell.yoyGrowth === null || cell.lowBase) return '0';
     const pct = Math.round(cell.yoyGrowth * 100);
     return pct < 0 ? 'neg' : pct >= 100 ? '4' : pct >= 40 ? '3' : pct >= 15 ? '2' : pct > 0 ? '1' : '0';
   }
-  const val = metric === 'volume' ? cell.volume : cell.citationHeat;
+  const val = metric === 'volume' ? (cell.volume ?? 0) : cell.citationHeat;
   if (val <= 0 || maxVal <= 0) return '0';
   const ratio = val / maxVal;
   return ratio >= 0.75 ? '4' : ratio >= 0.45 ? '3' : ratio >= 0.2 ? '2' : '1';
@@ -44,7 +47,7 @@ function cellHeatLevel(cell: TrendCell, metric: TrendMetric, maxVal: number): st
 export function createFieldTrendsView(): ResearchViewModule {
   let mounted = false, restored = false, reqSeq = 0, saveVer = 0, ctrl: AbortController | null = null, shell: ResearchShellContext | undefined;
   let query = '', source: TrendSource = 'openalex', windowYears: TrendWindow = 5, metric: TrendMetric = 'volume', sort: TrendSort = 'fastest_growing', blindSpotsOnly = false, viewMode: TrendViewMode = 'chart';
-  let rawResult: TrendQueryResult | null = null, loading = false, errorText = '', filtersOpen = false;
+  let rawResult: TrendQueryResult | null = null, loading = false, retryingMissing = false, errorText = '', filtersOpen = false;
   let topEl: HTMLElement | undefined, splitEl: HTMLElement | undefined, metaEl: HTMLElement | undefined, matrixScroll: HTMLElement | undefined;
   let queryInput: HTMLInputElement | undefined, submitBtn: HTMLButtonElement | undefined, filtersBtn: HTMLButtonElement | undefined;
   let sourceSelect: HTMLSelectElement | undefined, sortSelect: HTMLSelectElement | undefined, blindBtn: HTMLButtonElement | undefined;
@@ -52,7 +55,7 @@ export function createFieldTrendsView(): ResearchViewModule {
   const metricBtns = new Map<TrendMetric, HTMLButtonElement>(), viewBtns = new Map<TrendViewMode, HTMLButtonElement>();
   const winBtns = new Map<TrendWindow, HTMLButtonElement>(), libSlots = new Map<string, { el: HTMLElement; withLabel: boolean }>(), savingIds = new Set<string>();
 
-  const abortPending = () => { ++reqSeq; ctrl?.abort(); ctrl = null; loading = false; };
+  const abortPending = () => { ++reqSeq; ctrl?.abort(); ctrl = null; loading = false; retryingMissing = false; };
   const activeKey = () => { const cur = drilldown?.activeTarget(); return cur ? `${cur.topicId}:${cur.year}` : ''; };
   const syncControls = () => {
     if (topEl) topEl.dataset.filtersOpen = String(filtersOpen);
@@ -75,21 +78,25 @@ export function createFieldTrendsView(): ResearchViewModule {
   };
   const openDrilldown = (row: TrendTopicRow, cell: TrendCell, initialSort: TrendPaperSort) => {
     if (!rawResult) return;
-    drilldown?.open({ query: rawResult.query, topicId: row.topicId, topicName: row.topicName, year: cell.year, isYtd: cell.isYtd, source: rawResult.source }, initialSort);
+    drilldown?.open({ query: rawResult.query, topicId: row.topicId, topicName: row.topicName, year: cell.year, isYtd: cell.isYtd, source: rawResult.source, localCount: row.localCount, localDocIds: row.localDocIds }, initialSort);
     syncControls(); syncSelectedCells();
   };
   const renderCoverageSlot = (slot: HTMLElement, row: TrendTopicRow, withLabel: boolean) => {
     slot.replaceChildren();
+    const last = row.cells.at(-1);
     if (row.localCount > 0) {
-      const last = row.cells.at(-1);
       const label = withLabel ? `${researchText.myLibrary()} ★${row.localCount}` : `★ ${row.localCount}`;
       const btn = mkBtn('ft-lib-btn', label, () => { if (last) openDrilldown(row, last, 'library'); });
       btn.ariaLabel = t(`Open ${row.localCount} library papers for ${row.topicName}`, `查看「${row.topicName}」在本地库中的 ${row.localCount} 篇文献`);
       slot.append(btn);
     } else if (withLabel) {
-      slot.append(el('span', 'ft-blind-tag', researchText.blindSpot()));
+      const btn = mkBtn('ft-blind-tag', researchText.blindSpot(), () => { if (last) openDrilldown(row, last, 'library'); });
+      btn.ariaLabel = t(`Unmatched in library — inspect or link papers for ${row.topicName}`, `库内未匹配 — 查看或关联「${row.topicName}」的本地文献`);
+      slot.append(btn);
     } else {
-      const dash = el('span', 'ft-lib-empty', '—'); dash.title = t('Not in your library yet', '本地库暂无该方向文献'); slot.append(dash);
+      const btn = mkBtn('ft-lib-empty', '—', () => { if (last) openDrilldown(row, last, 'library'); });
+      btn.title = btn.ariaLabel = t('Unmatched in library — click to inspect or link a local paper', '库内未匹配 — 点击查看或关联本地文献');
+      slot.append(btn);
     }
   };
   const renderMetaBar = (count: number) => {
@@ -100,6 +107,12 @@ export function createFieldTrendsView(): ResearchViewModule {
     const span = rawResult.years.length ? `${rawResult.years[0]}–${lastYear}${rawResult.ytdYear !== null && lastYear === rawResult.ytdYear ? '*' : ''}` : '';
     pills.append(el('span', 'ft-pill', t(`${count} topics · ${span}`, `${count} 个子方向 · ${span}`)));
     if (rawResult.fromCache) pills.append(el('span', 'ft-pill is-cache', formatCachedAt(rawResult.cachedAt)));
+    const missYears = rawResult.missingRequestedYears ?? [];
+    if (missYears.length) {
+      const retryBtn = mkBtn('btn ft-retry-missing-btn', retryingMissing ? researchText.retryingMissing() : researchText.retryMissing(), () => { void retryMissingYears(missYears); });
+      retryBtn.disabled = retryingMissing;
+      pills.append(el('span', 'ft-pill is-warn ft-missing-pill', researchText.missingYearsNotice(missYears)), retryBtn);
+    }
     if (rawResult.degraded.length) pills.append(el('span', 'ft-pill is-warn', formatDegradedSources(rawResult.degraded)));
     metaEl.append(pills);
   };
@@ -117,7 +130,7 @@ export function createFieldTrendsView(): ResearchViewModule {
   };
   const renderChartStage = (rows: TrendTopicRow[]) => {
     if (!matrixScroll || !rawResult) return;
-    if (!chart) chart = new FieldTrendsChart({ onSelectPoint: (row, cell) => openDrilldown(row, cell, 'representative'), onFocusChange: syncFocusedRank });
+    if (!chart) chart = new FieldTrendsChart({ onSelectPoint: (row, cell) => openDrilldown(row, cell, 'representative'), onFocusChange: syncFocusedRank, onRetryMissing: yr => { void retryMissingYears([yr]); } });
     const stage = el('div', 'ft-chart-stage');
     stage.append(chart.root);
     const strip = el('div', 'ft-rank-strip'); strip.setAttribute('aria-label', t('Subtopic ranking', '子方向排行'));
@@ -141,7 +154,7 @@ export function createFieldTrendsView(): ResearchViewModule {
   };
   const renderTable = (rows: TrendTopicRow[]) => {
     if (!matrixScroll || !rawResult) return;
-    let maxVal = 0; for (const row of rows) for (const c of row.cells) maxVal = Math.max(maxVal, metric === 'volume' ? c.volume : c.citationHeat);
+    let maxVal = 0; for (const row of rows) for (const c of row.cells) if (trendCellStatus(c) !== 'missing') maxVal = Math.max(maxVal, metric === 'volume' ? (c.volume ?? 0) : c.citationHeat);
     const table = el('table', 'ft-table'), thead = el('thead'), headRow = el('tr'), tbody = el('tbody');
     table.setAttribute('role', 'grid'); table.setAttribute('aria-label', t('Field trends heatmap', '研究趋势热力图'));
     const thTopic = el('th', 'ft-col-topic', t('Subtopic', '研究子方向')), thLib = el('th', 'ft-col-lib', researchText.myLibrary());
@@ -157,11 +170,17 @@ export function createFieldTrendsView(): ResearchViewModule {
       th.scope = 'row'; th.append(el('div', 'ft-topic-name', row.topicName), el('div', `ft-topic-sub${row.lowBase ? ' is-low-base' : ''}`, fmtGrowthSub(row)));
       renderCoverageSlot(tdLib, row, false); libSlots.set(row.topicId, { el: tdLib, withLabel: false }); tr.append(th, tdLib);
       row.cells.forEach((cell, cIdx) => {
-        const td = el('td', 'ft-row-cell'), text = formatCellValue(cell, metric), btn = el('button', 'ft-cell', text);
-        btn.type = 'button'; Object.assign(btn.dataset, { topicId: row.topicId, year: String(cell.year), row: String(rIdx), col: String(cIdx), heat: cellHeatLevel(cell, metric, maxVal), lowBase: String(metric === 'growth' && cell.lowBase), ytd: String(cell.isYtd) });
+        const status = trendCellStatus(cell), td = el('td', 'ft-row-cell'), text = formatCellValue(cell, metric), btn = el('button', 'ft-cell', text);
+        btn.type = 'button'; Object.assign(btn.dataset, { topicId: row.topicId, year: String(cell.year), row: String(rIdx), col: String(cIdx), status, heat: cellHeatLevel(cell, metric, maxVal), lowBase: String(metric === 'growth' && cell.lowBase), ytd: String(cell.isYtd) });
         btn.setAttribute('aria-pressed', String(`${row.topicId}:${cell.year}` === selKey));
-        btn.ariaLabel = btn.title = `${row.topicName}, ${cell.isYtd ? `${cell.year}* YTD` : cell.year}: ${text} (${cell.volume}${cell.lowBase ? ', n < 10' : ''})`;
-        btn.addEventListener('click', () => openDrilldown(row, cell, 'representative'));
+        if (status === 'missing') {
+          btn.ariaLabel = btn.title = `${row.topicName}, ${cell.year}: ${researchText.missingCellTip(cell.error)}`;
+          btn.addEventListener('click', () => { void retryMissingYears([cell.year]); });
+        } else {
+          const priorMissing = metric === 'growth' && !cell.isYtd && cell.yoyGrowth === null && row.cells.some(c => c.year === cell.year - 1 && trendCellStatus(c) === 'missing');
+          btn.ariaLabel = btn.title = priorMissing ? `${row.topicName}, ${cell.year}: ${researchText.missingPriorYoy()}` : `${row.topicName}, ${cell.isYtd ? `${cell.year}* YTD` : cell.year}: ${text} (${cell.volume ?? 0}${cell.lowBase ? ', n < 10' : ''})`;
+          btn.addEventListener('click', () => openDrilldown(row, cell, 'representative'));
+        }
         td.append(btn); tr.append(td);
       });
       tbody.append(tr);
@@ -205,12 +224,22 @@ export function createFieldTrendsView(): ResearchViewModule {
       loading = false; errorText = message(err); renderBody(); toast(errorText);
     } finally { if (seq === reqSeq && submitBtn) submitBtn.disabled = false; }
   };
-  const updateRowCoverage = (topicId: string, delta: number, confirmedDocId?: string) => {
-    ++saveVer;
-    const row = rawResult?.topics.find(r => r.topicId === topicId); if (!row) return;
+  const retryMissingYears = async (yearsToRetry?: number[]) => {
+    const cur = rawResult; if (!cur || retryingMissing) return;
+    abortPending(); const seq = reqSeq; ctrl = new AbortController(); retryingMissing = true;
+    renderMetaBar(filterTrendTopics(cur.topics, blindSpotsOnly).length);
+    try {
+      const res = await api('trends.query', { query: cur.query, source: cur.source, windowYears, metric, sort, blindSpotsOnly: false, retryMissing: true, ...(yearsToRetry?.length ? { retryYears: yearsToRetry } : {}) }, false, ctrl.signal);
+      if (mounted && seq === reqSeq) { rawResult = res; retryingMissing = false; renderBody(); }
+    } catch (err) {
+      if (mounted && seq === reqSeq && !isAbortError(err)) { retryingMissing = false; renderMetaBar(filterTrendTopics(cur.topics, blindSpotsOnly).length); toast(message(err)); }
+    }
+  };
+  const updateRowCoverage = (topicId: string, delta: number, confirmedDocId?: string, linkedOnly = false) => {
+    ++saveVer; const row = rawResult?.topics.find(r => r.topicId === topicId); if (!row) return;
     if (confirmedDocId) {
-      if (row.localDocIds.includes(confirmedDocId)) row.localCount = Math.max(row.localDocIds.length, row.localCount - 1);
-      else { row.localDocIds.push(confirmedDocId); row.localCount = Math.max(row.localCount, row.localDocIds.length); }
+      if (row.localDocIds.includes(confirmedDocId)) { if (!linkedOnly) row.localCount = Math.max(row.localDocIds.length, row.localCount - 1); }
+      else { row.localDocIds.push(confirmedDocId); row.localCount = Math.max(linkedOnly ? row.localCount + 1 : row.localCount, row.localDocIds.length); }
     } else row.localCount = Math.max(0, row.localCount + delta);
     const slot = libSlots.get(topicId); if (mounted && slot) renderCoverageSlot(slot.el, row, slot.withLabel);
   };
@@ -254,17 +283,17 @@ export function createFieldTrendsView(): ResearchViewModule {
       const metricGroup = el('div', 'ft-seg'); metricGroup.setAttribute('role', 'group'); metricGroup.setAttribute('aria-label', t('Trend metric', '趋势指标')); metricBtns.clear();
       for (const [m, fn] of METRICS) { const b = mkBtn('btn ft-seg-btn', fn(), () => { if (metric !== m) { metric = m; renderBody(); } }); b.dataset.metric = m; metricBtns.set(m, b); metricGroup.append(b); }
       sortSelect = el('select', 'ft-select ft-sort'); sortSelect.ariaLabel = t('Sort topics', '子方向排序');
-      sortSelect.append(new Option(t('Fastest Growing', '最快增长'), 'fastest_growing'), new Option(t('Hottest', '最热'), 'hottest'), new Option(t('Blind Spots First', '盲区优先'), 'blind_spots_first'));
+      sortSelect.append(new Option(t('Fastest Growing', '最快增长'), 'fastest_growing'), new Option(t('Hottest', '最热'), 'hottest'), new Option(t('Unmatched First', '未匹配优先'), 'blind_spots_first'));
       sortSelect.addEventListener('change', () => { sort = sortSelect!.value as TrendSort; renderBody(); });
       const winGroup = el('div', 'ft-seg'); winGroup.setAttribute('role', 'group'); winGroup.setAttribute('aria-label', t('Time window', '时间窗口')); winBtns.clear();
       for (const w of WINDOWS) { const b = mkBtn('btn ft-seg-btn', `${w}Y`, () => { if (windowYears !== w) { windowYears = w; if (query.trim()) void runQuery(query); else syncControls(); } }); b.dataset.window = String(w); winBtns.set(w, b); winGroup.append(b); }
-      blindBtn = mkBtn('btn ft-blind-btn', t('Blind spots only', '仅看盲区'), () => { blindSpotsOnly = !blindSpotsOnly; renderBody(); });
+      blindBtn = mkBtn('btn ft-blind-btn', researchText.blindSpot(), () => { blindSpotsOnly = !blindSpotsOnly; renderBody(); });
       const viewGroup = el('div', 'ft-seg ft-view-seg'); viewGroup.setAttribute('role', 'group'); viewGroup.setAttribute('aria-label', t('Display mode', '显示视图')); viewBtns.clear();
       for (const [v, fn] of VIEW_MODES) { const b = mkBtn('btn ft-seg-btn', fn(), () => { if (viewMode !== v) { viewMode = v; renderBody(); } }); b.dataset.viewMode = v; viewBtns.set(v, b); viewGroup.append(b); }
       filters.append(sourceSelect, metricGroup, sortSelect, winGroup, blindBtn, viewGroup);
       metaEl = el('div', 'ft-meta-bar'); metaEl.hidden = true; topEl.append(form, filters, metaEl);
       splitEl = el('div', 'ft-split'); const pane = el('div', 'ft-matrix-pane'); matrixScroll = el('div', 'ft-matrix-scroll'); pane.append(matrixScroll);
-      drilldown = new FieldTrendsDrilldown({ shell: () => shell, savingIds, onClose: () => { syncControls(); syncSelectedCells(); }, onCoverageDelta: (id, d) => updateRowCoverage(id, d), onCoverageConfirmed: (id, docId) => updateRowCoverage(id, 0, docId), onPaperSynced: (id, inLib, docId) => drilldown?.syncPaper(id, inLib, docId) });
+      drilldown = new FieldTrendsDrilldown({ shell: () => shell, savingIds, onClose: () => { syncControls(); syncSelectedCells(); }, onCoverageDelta: (id, d) => updateRowCoverage(id, d), onCoverageConfirmed: (id, docId) => updateRowCoverage(id, 0, docId), onLinkedLocalDoc: (id, docId) => updateRowCoverage(id, 0, docId, true), onPaperSynced: (id, inLib, docId) => drilldown?.syncPaper(id, inLib, docId) });
       splitEl.append(pane, drilldown.backdrop, drilldown.root); view.append(topEl, splitEl); host.append(view); renderBody();
       void Promise.resolve().then(() => Promise.resolve()).then(() => { if (!mounted) return; if (startQ && !restored) void runQuery(startQ); else if (rawResult) reconcileLibrary(); });
     },
