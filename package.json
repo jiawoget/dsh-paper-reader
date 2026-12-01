@@ -111,7 +111,8 @@
     "opencc-js": "1.4.2",
     "parse5": "8.1.1",
     "pdfjs-dist": "6.5.438",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.3",

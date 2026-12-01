@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   normTitle,
   sanitizeEpmcMesh,
@@ -35,7 +36,16 @@ import {
   shortTopicId,
   type GraphContext
 } from './academic-graph.js';
-import { isObject, ServiceError, single, type Input } from './service-types.js';
+import {
+  isObject,
+  parseRpcInput,
+  ServiceError,
+  zBoolFlag,
+  zIntRange,
+  zSingleLine,
+  type Input
+} from './rpc-schema.js';
+import { single } from './service-types.js';
 
 export interface TrendContext extends GraphContext {
   nowYear?: number;
@@ -199,17 +209,21 @@ export function resolveTrendYearWindow(
     if (!hasStart || !hasEnd) {
       throw new ServiceError(400, 'Provide both startYear and endYear.');
     }
-    const startYear = readInt(
-      input.startYear,
-      MIN_TREND_YEAR,
-      currentYear,
-      `startYear must be an integer between ${MIN_TREND_YEAR} and ${currentYear}.`
+    const startYear = parseRpcInput(
+      zIntRange(
+        MIN_TREND_YEAR,
+        currentYear,
+        `startYear must be an integer between ${MIN_TREND_YEAR} and ${currentYear}.`
+      ),
+      input.startYear
     );
-    const endYear = readInt(
-      input.endYear,
-      MIN_TREND_YEAR,
-      currentYear,
-      `endYear must be an integer between ${MIN_TREND_YEAR} and ${currentYear}.`
+    const endYear = parseRpcInput(
+      zIntRange(
+        MIN_TREND_YEAR,
+        currentYear,
+        `endYear must be an integer between ${MIN_TREND_YEAR} and ${currentYear}.`
+      ),
+      input.endYear
     );
     if (startYear > endYear) {
       throw new ServiceError(400, 'startYear must be less than or equal to endYear.');
@@ -226,12 +240,7 @@ export function resolveTrendYearWindow(
       explicit: true
     };
   }
-  const windowYears: TrendWindow = readEnum<TrendWindow>(
-    input.windowYears,
-    5,
-    [3, 5, 8],
-    'Choose a 3, 5, or 8 year window.'
-  );
+  const windowYears = parseRpcInput(zTrendWindow, input.windowYears);
   const startYear = currentYear - windowYears + 1;
   return {
     currentYear,
@@ -733,24 +742,32 @@ const withLibraryMatch = (
     primaryTopicName
   };
 };
-const readEnum = <T extends string | number>(
-  v: unknown,
-  def: T,
-  allowed: readonly T[],
-  msg: string
-): T => {
-  const hit = allowed.find(a => a === (v === undefined ? def : v));
-  if (hit === undefined) {
-    throw new ServiceError(400, msg);
-  }
-  return hit;
-};
-const readInt = (v: unknown, min: number, max: number, msg: string): number => {
-  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < min || v > max) {
-    throw new ServiceError(400, msg);
-  }
-  return v;
-};
+const zTrendWindow: z.ZodType<TrendWindow> = z
+  .literal([3, 5, 8] as const satisfies readonly TrendWindow[], {
+    error: 'Choose a 3, 5, or 8 year window.'
+  })
+  .default(5);
+const zTrendSource: z.ZodType<TrendSource> = z
+  .enum(['openalex', 'europepmc', 'all'] as const satisfies readonly TrendSource[], {
+    error: 'Choose openalex, europepmc, or all.'
+  })
+  .default('openalex');
+const zTrendMetric: z.ZodType<TrendMetric> = z
+  .enum(['volume', 'growth', 'citations'] as const satisfies readonly TrendMetric[], {
+    error: 'Choose volume, growth, or citations.'
+  })
+  .default('volume');
+const zTrendSort: z.ZodType<TrendSort> = z
+  .enum(
+    ['fastest_growing', 'hottest', 'blind_spots_first'] as const satisfies readonly TrendSort[],
+    { error: 'Choose fastest_growing, hottest, or blind_spots_first.' }
+  )
+  .default('fastest_growing');
+const zTrendPaperSort: z.ZodType<TrendPaperSort> = z
+  .enum(['representative', 'newest', 'library'] as const satisfies readonly TrendPaperSort[], {
+    error: 'Choose representative, newest, or library.'
+  })
+  .default('representative');
 
 export async function queryTrendPapers(
   rawInput: TrendPapersInput,
@@ -867,94 +884,72 @@ export async function queryTrendPapers(
   return finish(oaTopicId, papers, res);
 }
 
-const readOptBool = (v: unknown, name: string): boolean => {
-  if (v !== undefined && typeof v !== 'boolean') {
-    throw new ServiceError(400, `Invalid ${name} option.`);
-  }
-  return v === true;
-};
+const trendQueryBaseSchema = z.object({
+  query: zSingleLine('search query', 250),
+  source: zTrendSource,
+  windowYears: zTrendWindow,
+  metric: zTrendMetric,
+  sort: zTrendSort,
+  blindSpotsOnly: zBoolFlag('Invalid blindSpotsOnly option.'),
+  retryMissing: zBoolFlag('Invalid retryMissing option.'),
+  forceRefresh: zBoolFlag('Invalid forceRefresh option.'),
+  topicLimit: zIntRange(1, 10, 'Invalid topic limit.').optional(),
+  startYear: z.unknown().optional(),
+  endYear: z.unknown().optional(),
+  retryYears: z.unknown().optional()
+});
+
+const trendPapersSchema = z.object({
+  query: zSingleLine('search query', 250),
+  topicId: zSingleLine('topic ID', 128),
+  topicName: zSingleLine('topic name', 200, false).optional(),
+  year: zIntRange(1900, 2100, 'Enter a valid publication year.'),
+  source: zTrendSource,
+  sort: zTrendPaperSort,
+  limit: zIntRange(1, 25, 'Invalid paper limit.').optional()
+});
 
 export function readTrendQueryInput(input: Input): TrendQueryInput {
-  const blindSpotsOnly = readOptBool(input.blindSpotsOnly, 'blindSpotsOnly');
-  const retryMissing = readOptBool(input.retryMissing, 'retryMissing');
-  const forceRefresh = readOptBool(input.forceRefresh, 'forceRefresh');
-  const windowYears = readEnum<TrendWindow>(
-    input.windowYears,
-    5,
-    [3, 5, 8],
-    'Choose a 3, 5, or 8 year window.'
-  );
-  const range =
-    input.startYear !== undefined || input.endYear !== undefined
-      ? resolveTrendYearWindow({ windowYears, startYear: input.startYear, endYear: input.endYear })
-          .requestedWindow
-      : undefined;
-  if (
-    input.retryYears !== undefined &&
-    (!Array.isArray(input.retryYears) || input.retryYears.length > MAX_TREND_SPAN)
-  ) {
-    throw new ServiceError(400, 'Invalid retryYears.');
-  }
   const cur = new Date().getUTCFullYear();
-  const retryYears = Array.isArray(input.retryYears)
-    ? [
-        ...new Set(
-          input.retryYears.map(y => readInt(y, MIN_TREND_YEAR, cur, 'Invalid retry year.'))
-        )
-      ]
-    : undefined;
+  const base = parseRpcInput(trendQueryBaseSchema, input);
+  const range =
+    base.startYear !== undefined || base.endYear !== undefined
+      ? resolveTrendYearWindow({
+          windowYears: base.windowYears,
+          startYear: base.startYear,
+          endYear: base.endYear
+        }).requestedWindow
+      : undefined;
+  const retryYears =
+    base.retryYears === undefined
+      ? undefined
+      : [
+          ...new Set(
+            parseRpcInput(
+              z
+                .array(zIntRange(MIN_TREND_YEAR, cur, 'Invalid retry year.'), {
+                  error: 'Invalid retryYears.'
+                })
+                .max(MAX_TREND_SPAN, 'Invalid retryYears.'),
+              base.retryYears
+            )
+          )
+        ];
   return {
-    query: single(input.query, 'search query', 250, true),
-    source: readEnum<TrendSource>(
-      input.source,
-      'openalex',
-      ['openalex', 'europepmc', 'all'],
-      'Choose openalex, europepmc, or all.'
-    ),
-    windowYears,
+    query: base.query,
+    source: base.source,
+    windowYears: base.windowYears,
     ...(range ? { startYear: range.startYear, endYear: range.endYear } : {}),
-    metric: readEnum<TrendMetric>(
-      input.metric,
-      'volume',
-      ['volume', 'growth', 'citations'],
-      'Choose volume, growth, or citations.'
-    ),
-    sort: readEnum<TrendSort>(
-      input.sort,
-      'fastest_growing',
-      ['fastest_growing', 'hottest', 'blind_spots_first'],
-      'Choose fastest_growing, hottest, or blind_spots_first.'
-    ),
-    blindSpotsOnly,
-    topicLimit:
-      input.topicLimit === undefined
-        ? undefined
-        : readInt(input.topicLimit, 1, 10, 'Invalid topic limit.'),
-    ...(retryMissing ? { retryMissing: true } : {}),
-    ...(forceRefresh ? { forceRefresh: true } : {}),
+    metric: base.metric,
+    sort: base.sort,
+    blindSpotsOnly: base.blindSpotsOnly,
+    topicLimit: base.topicLimit,
+    ...(base.retryMissing ? { retryMissing: true } : {}),
+    ...(base.forceRefresh ? { forceRefresh: true } : {}),
     ...(retryYears?.length ? { retryYears } : {})
   };
 }
+
 export function readTrendPapersInput(input: Input): TrendPapersInput {
-  return {
-    query: single(input.query, 'search query', 250, true),
-    topicId: single(input.topicId, 'topic ID', 128, true),
-    topicName:
-      input.topicName === undefined ? undefined : single(input.topicName, 'topic name', 200),
-    year: readInt(input.year, 1900, 2100, 'Enter a valid publication year.'),
-    source: readEnum<TrendSource>(
-      input.source,
-      'openalex',
-      ['openalex', 'europepmc', 'all'],
-      'Choose openalex, europepmc, or all.'
-    ),
-    sort: readEnum<TrendPaperSort>(
-      input.sort,
-      'representative',
-      ['representative', 'newest', 'library'],
-      'Choose representative, newest, or library.'
-    ),
-    limit:
-      input.limit === undefined ? undefined : readInt(input.limit, 1, 25, 'Invalid paper limit.')
-  };
+  return parseRpcInput(trendPapersSchema, input);
 }

@@ -14,7 +14,8 @@ import { recordDiagnostic } from './diagnostics.js';
 import { listDocMeta } from './doc-meta.js';
 import type { Library } from './library.js';
 import { deleteResearchDocument, segmentFtsText } from './research-store.js';
-import { isObject, ServiceError, type DbStorePort, type Input } from './service-types.js';
+import { isObject, ServiceError, zMutableDocId, type Input } from './rpc-schema.js';
+import type { DbStorePort } from './service-types.js';
 import {
   DOC_PREFIX_TABLES,
   DOC_RESTORABLE_TABLES,
@@ -43,7 +44,6 @@ interface TrashDeps {
   store: DbStorePort;
 }
 
-const VALID_TRASH_ID = /^(?:pdf|web|book|abs)-[a-f0-9]{64}$/;
 const docLocks = new Map<string, Promise<unknown>>();
 const rootLocks = new Map<string, Promise<unknown>>();
 
@@ -90,10 +90,11 @@ function readDocId(input: Input, allowSample = false): string {
     }
     throw new ServiceError(400, 'The bundled sample paper cannot be deleted.');
   }
-  if (typeof raw !== 'string' || !VALID_TRASH_ID.test(raw)) {
+  const parsed = zMutableDocId.safeParse(raw);
+  if (!parsed.success) {
     throw new ServiceError(404, 'Invalid document ID.');
   }
-  return raw;
+  return parsed.data;
 }
 
 const docArtifactPaths = (id: string): string[] => [

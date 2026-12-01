@@ -1,14 +1,8 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
+import { z } from 'zod';
 import type { PaperAnnotation } from '../shared/annotations.js';
-import {
-  address,
-  isObject,
-  pageNumber,
-  ServiceError,
-  single,
-  stringValue,
-  type Input
-} from './service-types.js';
+import { parseRpcInput, ServiceError, zPageNumber, zSingleLine, type Input } from './rpc-schema.js';
+import { address, single, stringValue } from './service-types.js';
 
 type Content = Omit<PaperAnnotation, 'id' | 'docId' | 'createdAt' | 'updatedAt'>;
 type Row = Record<string, SQLOutputValue>;
@@ -20,43 +14,36 @@ export const annotationSchema = `
   CREATE INDEX IF NOT EXISTS annotations_document ON annotations(docId) WHERE content IS NOT NULL;
 `;
 
-function annotationId(input: Input): string {
-  const id = single(input.id, 'annotation ID', 36, true).toLowerCase();
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(id)) {
-    throw new ServiceError(400, 'Use a UUID for the annotation ID.');
-  }
-  return id;
-}
+const POINT_ERR = 'Choose a position on the original page.';
+const zFraction = z.number({ error: POINT_ERR }).min(0, POINT_ERR).max(1, POINT_ERR);
+const zAnnotationId = zSingleLine('annotation ID', 36)
+  .transform(v => v.toLowerCase())
+  .refine(
+    v => /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(v),
+    'Use a UUID for the annotation ID.'
+  );
+const annotationMetaSchema = z
+  .object({
+    kind: z.enum(['pin', 'highlight'], { error: 'Choose a highlight or a margin pin.' }),
+    color: z.enum(['yellow', 'green', 'purple'], { error: 'Choose a supported annotation color.' }),
+    page: zPageNumber,
+    point: z.object({ x: zFraction, y: zFraction }, { error: POINT_ERR }).optional()
+  })
+  .refine(v => v.kind !== 'pin' || v.point !== undefined, POINT_ERR);
 
-function fraction(value: unknown): value is number {
-  return typeof value === 'number' && value >= 0 && value <= 1;
-}
 function readContent(input: Input): Content {
-  const { kind, color, point } = input;
-  if (kind !== 'pin' && kind !== 'highlight') {
-    throw new ServiceError(400, 'Choose a highlight or a margin pin.');
-  }
-  if (color !== 'yellow' && color !== 'green' && color !== 'purple') {
-    throw new ServiceError(400, 'Choose a supported annotation color.');
-  }
-  let position: Content['point'];
-  if (kind === 'pin' || point !== undefined) {
-    if (!isObject(point) || !fraction(point.x) || !fraction(point.y)) {
-      throw new ServiceError(400, 'Choose a position on the original page.');
-    }
-    position = { x: point.x, y: point.y };
-  }
+  const { kind, color, page, point } = parseRpcInput(annotationMetaSchema, input);
   return {
     kind,
     color,
-    page: pageNumber(input.page),
+    page,
     anchor: single(input.anchor, 'passage anchor', 4096),
     label: single(input.label, 'label', 512),
     title: stringValue(input.title, 'document title', 2048),
     sourceUrl: address(input.sourceUrl),
     quote: stringValue(input.quote, 'quotation', 100_000, kind === 'highlight', true),
     text: stringValue(input.text, 'annotation text', 100_000, false, true),
-    ...(position && { point: position })
+    ...(point && { point })
   };
 }
 
@@ -86,7 +73,7 @@ export function listAnnotations(db: DatabaseSync, input: Input): PaperAnnotation
 }
 
 export function saveAnnotation(db: DatabaseSync, input: Input): PaperAnnotation {
-  const id = annotationId(input);
+  const id = parseRpcInput(zAnnotationId, input.id);
   const docId = single(input.docId, 'document ID', 512, true);
   const content = readContent(input);
   const serialized = JSON.stringify(content);
@@ -112,7 +99,7 @@ export function saveAnnotation(db: DatabaseSync, input: Input): PaperAnnotation 
 }
 
 export function deleteAnnotation(db: DatabaseSync, input: Input): boolean {
-  const id = annotationId(input);
+  const id = parseRpcInput(zAnnotationId, input.id);
   const docId = single(input.docId, 'document ID', 512, true);
   const expected = single(input.expectedUpdatedAt, 'annotation revision', 64, true);
   const row = db

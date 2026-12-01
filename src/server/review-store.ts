@@ -83,6 +83,13 @@ function decodeReviewCell(r: Row): ExtractionCell {
   };
 }
 
+export function listReviewTables(db: DatabaseSync): ReviewTable[] {
+  return db
+    .prepare('SELECT * FROM extraction_tables ORDER BY updated_at DESC, id ASC')
+    .all()
+    .map(decodeReviewTable);
+}
+
 export function upsertReviewTable(db: DatabaseSync, t: ReviewTable): ReviewTable {
   db.prepare(
     'INSERT INTO extraction_tables(id,name,preset,criteria_json,columns_json,strict_criterion,threshold,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,preset=excluded.preset,criteria_json=excluded.criteria_json,columns_json=excluded.columns_json,strict_criterion=excluded.strict_criterion,threshold=excluded.threshold,updated_at=excluded.updated_at'

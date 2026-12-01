@@ -1,38 +1,43 @@
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { DEFAULT_TARGET_LANGUAGE, parseTargetLanguage } from '../shared/languages.js';
+import { z } from 'zod';
+import { DEFAULT_TARGET_LANGUAGE } from '../shared/languages.js';
 import type {
   ArxivFormat,
   Collection,
   DocMeta,
   JournalNote,
-  LocalTranslationDiagnostic,
   Operations,
   QuestionModel,
   Settings,
   ZoteroItem as ReaderZoteroItem
 } from '../shared/types.js';
+import {
+  isObject,
+  onLoopback,
+  parseRpcInput,
+  ServiceError,
+  zArxivFormat,
+  zHttpUrl,
+  zModelBaseUrl,
+  zMultilineText,
+  zPageNumber,
+  zQuestionModel,
+  zSecretKey,
+  zSingleLine,
+  zTargetLanguage,
+  type Input
+} from './rpc-schema.js';
 
-export class ServiceError extends Error {
-  readonly status: number;
-  readonly diagnostic?: LocalTranslationDiagnostic;
-  constructor(status: number, message: string, diagnostic?: LocalTranslationDiagnostic) {
-    super(message);
-    this.status = status;
-    this.diagnostic = diagnostic;
-  }
-}
+export { isObject, onLoopback, ServiceError, type Input };
 
-export type Input = Record<string, unknown>;
-export function isObject(value: unknown): value is Input {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 export function inputObject(value: unknown): Input {
   if (!isObject(value)) {
     throw new ServiceError(400, 'Request parameters must be an object.');
   }
   return value;
 }
+
 export function stringValue(
   value: unknown,
   name: string,
@@ -40,10 +45,8 @@ export function stringValue(
   required = false,
   preserveWhitespace = false
 ): string {
-  if (value === undefined || value === null) {
-    if (!required) {
-      return '';
-    }
+  if ((value === undefined || value === null) && !required) {
+    return '';
   }
   if (
     typeof value !== 'string' ||
@@ -55,108 +58,28 @@ export function stringValue(
   }
   return preserveWhitespace ? value : value.trim();
 }
+
 export function single(value: unknown, name: string, limit: number, required = false): string {
-  const result = stringValue(value, name, limit, required);
-  if (/[\u0000-\u001f\u007f]/.test(result)) {
-    throw new ServiceError(400, name + ' contains invalid characters.');
-  }
-  return result;
-}
-export function address(value: unknown, required = false): string {
-  const raw = single(value, 'URL', 8192, required);
-  if (!raw) {
+  if ((value === undefined || value === null) && !required) {
     return '';
   }
-  try {
-    const url = new URL(raw);
-    if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
-      return url.href;
-    }
-  } catch {
-    /* Return the field's validation error. */
-  }
-  throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
+  return parseRpcInput(zSingleLine(name, limit, required), value);
 }
-export function onLoopback(url: URL): boolean {
-  return (
-    url.hostname === '[::1]' ||
-    url.hostname === 'localhost' ||
-    /^127\.\d+\.\d+\.\d+$/.test(url.hostname)
-  );
+
+export function address(value: unknown, required = false): string {
+  const raw = single(value, 'URL', 8192, required);
+  return raw ? parseRpcInput(zHttpUrl, raw) : '';
 }
-function modelBase(value: unknown): string {
-  const url = new URL(address(value, true));
-  if ((url.protocol === 'http:' && !onLoopback(url)) || url.search || url.hash) {
-    throw new ServiceError(
-      400,
-      'Use HTTPS or loopback HTTP for the model endpoint and remove its query and fragment.'
-    );
-  }
-  return url.href.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
-}
-export function pageNumber(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-    throw new ServiceError(400, 'The page number must be a positive integer.');
-  }
-  return value;
-}
-export function readArxivFormat(value: unknown): ArxivFormat {
-  if (value === 'html' || value === 'pdf') {
-    return value;
-  }
-  throw new ServiceError(400, 'Choose html or pdf for arXiv import format.');
-}
-export function readTargetLanguage(value: unknown): string {
-  const parsed = parseTargetLanguage(value);
-  if (!parsed.ok) {
-    throw new ServiceError(400, parsed.error);
-  }
-  return parsed.value;
-}
-export function optionalBool(value: unknown, error: string): boolean {
-  if (value === undefined) {
-    return false;
-  }
-  if (typeof value !== 'boolean') {
-    throw new ServiceError(400, error);
-  }
-  return value;
-}
-export function readEnum<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-  error: string
-): T {
-  if (typeof value !== 'string' || !allowed.includes(value as T)) {
-    throw new ServiceError(400, error);
-  }
-  return value as T;
-}
-export function optionalNumber(
-  value: unknown,
-  error: string,
-  bounds?: { int?: boolean; min?: number; max?: number }
-): number | undefined {
-  if (value === undefined) {
+
+export const pageNumber = (value: unknown): number => parseRpcInput(zPageNumber, value);
+export const readArxivFormat = (value: unknown): ArxivFormat => parseRpcInput(zArxivFormat, value);
+export const readTargetLanguage = (value: unknown): string => parseRpcInput(zTargetLanguage, value);
+
+export function readQuestionModel(value: unknown): QuestionModel | undefined {
+  if (value === undefined || value === null) {
     return undefined;
   }
-  if (
-    typeof value !== 'number' ||
-    !Number.isFinite(value) ||
-    (bounds?.int && !Number.isSafeInteger(value)) ||
-    (bounds?.min !== undefined && value < bounds.min) ||
-    (bounds?.max !== undefined && value > bounds.max)
-  ) {
-    throw new ServiceError(400, error);
-  }
-  return value;
-}
-function readMultilinePref(value: unknown, name: string, error: string): string {
-  const raw = stringValue(value, name, 8_000, false, true);
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(raw)) {
-    throw new ServiceError(400, error);
-  }
-  return raw.replace(/\r\n?/g, '\n');
+  return parseRpcInput(zQuestionModel, value);
 }
 
 export interface PrivateSettings {
@@ -202,6 +125,60 @@ export interface PublicSettings extends Settings {
   hostProvider: string;
   hostModel: string;
 }
+
+const zVaultPath = zSingleLine('Obsidian vault directory', 4096, false)
+  .refine(
+    v => !v || (path.isAbsolute(v) && path.resolve(v) !== path.parse(path.resolve(v)).root),
+    'Enter the absolute directory of your Obsidian vault.'
+  )
+  .transform(v => (v ? path.resolve(v) : ''));
+
+const zZoteroLibraryId = zSingleLine('Zotero library ID', 24, false).refine(
+  v => !v || /^[1-9]\d*$/.test(v),
+  'The Zotero library ID must be a positive integer.'
+);
+
+const zOpenAlexEmail = zSingleLine('OpenAlex email', 254, false).refine(
+  v => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+  'Enter a valid email address for OpenAlex polite pool.'
+);
+
+const zMultilineSetting = (name: string, controlError: string) =>
+  zMultilineText(name, 8_000, { controlError })
+    .nullish()
+    .transform(v => (v === null ? '' : v));
+
+const settingsPatchSchema = z.object({
+  baseUrl: z.preprocess(v => (v === '' ? initialSettings.baseUrl : v), zModelBaseUrl).optional(),
+  model: zSingleLine('model name', 250).nullish(),
+  vaultPath: zVaultPath.nullish(),
+  zoteroLibraryType: z
+    .enum(['user', 'group'], { error: 'Choose a user or group Zotero library.' })
+    .nullish(),
+  zoteroLibraryId: zZoteroLibraryId.nullish(),
+  zoteroMode: z.enum(['web', 'desktop'], { error: 'Choose a Zotero connection.' }).nullish(),
+  targetLanguage: zTargetLanguage.optional(),
+  glossary: zMultilineSetting('glossary', 'Glossary contains invalid control characters.'),
+  customPrompts: zMultilineSetting(
+    'custom prompts',
+    'Custom prompts contain invalid control characters.'
+  ),
+  openAlexEmail: zOpenAlexEmail.nullish(),
+  arxivFormat: zArxivFormat.optional(),
+  questionModel: zQuestionModel.nullable().optional(),
+  apiKey: z.unknown().optional(),
+  clearApiKey: z.unknown().optional(),
+  zoteroApiKey: z.unknown().optional(),
+  zoteroKey: z.unknown().optional(),
+  clearZoteroKey: z.unknown().optional(),
+  openAlexApiKey: z.unknown().optional(),
+  clearOpenAlexApiKey: z.unknown().optional(),
+  semanticScholarApiKey: z.unknown().optional(),
+  clearSemanticScholarApiKey: z.unknown().optional(),
+  ncbiApiKey: z.unknown().optional(),
+  clearNcbiApiKey: z.unknown().optional()
+});
+
 function updatedSecret(current: string, submitted: unknown, clear: unknown): string {
   if (clear === true) {
     return '';
@@ -209,122 +186,46 @@ function updatedSecret(current: string, submitted: unknown, clear: unknown): str
   if (submitted === undefined || submitted === '') {
     return current;
   }
-  if (
-    typeof submitted !== 'string' ||
-    submitted.length > 4096 ||
-    !/^[\x21-\x7e]+$/.test(submitted)
-  ) {
-    throw new ServiceError(400, 'API keys must be a single line of printable characters.');
-  }
-  return submitted;
+  return parseRpcInput(zSecretKey, submitted);
 }
+
 export function mergeSettings(current: PrivateSettings, input: Input): PrivateSettings {
-  const baseUrl =
-    input.baseUrl === undefined
-      ? current.baseUrl
-      : modelBase(input.baseUrl === '' ? initialSettings.baseUrl : input.baseUrl);
-  const model = single(input.model ?? current.model, 'model name', 250, true);
-  const vault = single(input.vaultPath ?? current.vaultPath, 'Obsidian vault directory', 4096);
-  if (
-    vault &&
-    (!path.isAbsolute(vault) || path.resolve(vault) === path.parse(path.resolve(vault)).root)
-  ) {
-    throw new ServiceError(400, 'Enter the absolute directory of your Obsidian vault.');
-  }
-  const type = input.zoteroLibraryType ?? current.zoteroLibraryType;
-  if (type !== 'user' && type !== 'group') {
-    throw new ServiceError(400, 'Choose a user or group Zotero library.');
-  }
-  const id = single(input.zoteroLibraryId ?? current.zoteroLibraryId, 'Zotero library ID', 24);
-  const zoteroMode = input.zoteroMode ?? current.zoteroMode ?? 'web';
-  if (zoteroMode !== 'web' && zoteroMode !== 'desktop') {
-    throw new ServiceError(400, 'Choose a Zotero connection.');
-  }
-  if (id && !/^[1-9]\d*$/.test(id)) {
-    throw new ServiceError(400, 'The Zotero library ID must be a positive integer.');
-  }
+  const patch = parseRpcInput(settingsPatchSchema, input);
+  const baseUrl = patch.baseUrl ?? current.baseUrl;
   const sameOrigin = new URL(current.baseUrl).origin === new URL(baseUrl).origin;
-  const targetLanguage =
-    input.targetLanguage === undefined
-      ? current.targetLanguage
-      : readTargetLanguage(input.targetLanguage);
-  const glossary =
-    input.glossary === undefined
-      ? current.glossary
-      : readMultilinePref(
-          input.glossary,
-          'glossary',
-          'Glossary contains invalid control characters.'
-        );
-  const customPrompts =
-    input.customPrompts === undefined
-      ? current.customPrompts
-      : readMultilinePref(
-          input.customPrompts,
-          'custom prompts',
-          'Custom prompts contain invalid control characters.'
-        );
-  const openAlexEmail = single(
-    input.openAlexEmail ?? current.openAlexEmail ?? '',
-    'OpenAlex email',
-    254
-  );
-  if (openAlexEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(openAlexEmail)) {
-    throw new ServiceError(400, 'Enter a valid email address for OpenAlex polite pool.');
-  }
-  const arxivFormat =
-    input.arxivFormat === undefined
-      ? (current.arxivFormat ?? 'html')
-      : readArxivFormat(input.arxivFormat);
   return {
     questionModel:
-      input.questionModel === undefined
+      patch.questionModel === undefined
         ? current.questionModel
-        : readQuestionModel(input.questionModel),
-    model,
+        : (patch.questionModel ?? undefined),
+    model: patch.model ?? current.model,
     baseUrl,
-    apiKey: updatedSecret(sameOrigin ? current.apiKey : '', input.apiKey, input.clearApiKey),
-    targetLanguage,
-    glossary,
-    customPrompts,
-    vaultPath: vault ? path.resolve(vault) : '',
-    zoteroLibraryType: type,
-    zoteroLibraryId: id,
-    zoteroMode,
+    apiKey: updatedSecret(sameOrigin ? current.apiKey : '', patch.apiKey, patch.clearApiKey),
+    targetLanguage: patch.targetLanguage ?? current.targetLanguage,
+    glossary: patch.glossary ?? current.glossary,
+    customPrompts: patch.customPrompts ?? current.customPrompts,
+    vaultPath: patch.vaultPath ?? current.vaultPath,
+    zoteroLibraryType: patch.zoteroLibraryType ?? current.zoteroLibraryType,
+    zoteroLibraryId: patch.zoteroLibraryId ?? current.zoteroLibraryId,
+    zoteroMode: patch.zoteroMode ?? current.zoteroMode ?? 'web',
     zoteroApiKey: updatedSecret(
       current.zoteroApiKey,
-      input.zoteroApiKey ?? input.zoteroKey,
-      input.clearZoteroKey
+      patch.zoteroApiKey ?? patch.zoteroKey,
+      patch.clearZoteroKey
     ),
-    openAlexEmail,
+    openAlexEmail: patch.openAlexEmail ?? current.openAlexEmail ?? '',
     openAlexApiKey: updatedSecret(
       current.openAlexApiKey ?? '',
-      input.openAlexApiKey,
-      input.clearOpenAlexApiKey
+      patch.openAlexApiKey,
+      patch.clearOpenAlexApiKey
     ),
     semanticScholarApiKey: updatedSecret(
       current.semanticScholarApiKey ?? '',
-      input.semanticScholarApiKey,
-      input.clearSemanticScholarApiKey
+      patch.semanticScholarApiKey,
+      patch.clearSemanticScholarApiKey
     ),
-    ncbiApiKey: updatedSecret(current.ncbiApiKey ?? '', input.ncbiApiKey, input.clearNcbiApiKey),
-    arxivFormat
-  };
-}
-
-export function readQuestionModel(value: unknown): QuestionModel | undefined {
-  if (value === undefined || value === null) {
-    return;
-  }
-  const data = inputObject(value);
-  const provider = single(data.provider, 'DSH provider', 1024, true);
-  const model = single(data.model, 'DSH model', 1024, true);
-  return {
-    provider,
-    model,
-    ...(data.reasoningEffort !== undefined && {
-      reasoningEffort: single(data.reasoningEffort, 'reasoning effort', 1024, true)
-    })
+    ncbiApiKey: updatedSecret(current.ncbiApiKey ?? '', patch.ncbiApiKey, patch.clearNcbiApiKey),
+    arxivFormat: patch.arxivFormat ?? current.arxivFormat ?? 'html'
   };
 }
 

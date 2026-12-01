@@ -31,6 +31,7 @@ import { fail, hash, isFsError, isRecord, PDF_LIMIT, writeOnce } from './library
 import { applyMetaPatch, missingDocMeta, sanitizeDocMeta } from './library-meta.js';
 import { parseOpenStaxPage, publishedEntry, type ReadBookResource } from './openstax.js';
 import { publicResource } from './public-resource.js';
+import { zDocId } from './rpc-schema.js';
 
 export { fail, isRecord, PDF_LIMIT };
 const sampleDigest = '55b3b324d779a67c59dac2519445e3b07c14e6ff5c656fadb47a3d7b5997469e';
@@ -73,8 +74,7 @@ export function translationCacheSlug(targetLanguage: unknown = DEFAULT_TARGET_LA
     .slice(0, 24);
   return 'custom-' + (ascii ? ascii + '-' : '') + hash(normalized).slice(0, 16);
 }
-const validDocId = (id: unknown): id is string =>
-  typeof id === 'string' && (id === sample.id || /^(pdf|web|book|abs)-[a-f0-9]{64}$/.test(id));
+const validDocId = (id: unknown): id is string => zDocId.safeParse(id).success;
 
 type Translate = (
   blocks: ReaderBlock[],
