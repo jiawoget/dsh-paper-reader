@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { link, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { AppError, type AppErrorData, type ErrorCode } from '../shared/errors.js';
 import type { OpenStaxLocation } from '../shared/openstax.js';
 import type { DocMetadata, DocumentInfo, OpenDocument } from '../shared/types.js';
 import type { ArticleLayout } from '../shared/web-article.js';
@@ -44,8 +45,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function fail(message: string, status = 400): never {
-  throw Object.assign(new Error(message), { status });
+export function fail(message: string, status = 400, code?: ErrorCode, data?: AppErrorData): never {
+  throw new AppError(status, message, {
+    ...(code ? { code } : {}),
+    ...(data ? { data } : {})
+  });
 }
 
 export function isFsError(error: unknown, code: string): boolean {

@@ -90,7 +90,7 @@ export function createServices({
     async withDoc<T>(id: unknown, write: () => T): Promise<T> {
       await documents.get(id);
       if (!documents.hasSync(id)) {
-        throw new ServiceError(404, 'Document not found.');
+        throw new ServiceError(404, 'Document not found.', 'DOC_NOT_FOUND');
       }
       return write();
     },
@@ -225,7 +225,8 @@ export function createServices({
           mode: 'web',
           connected: false,
           access: 'none',
-          detail: 'Enter a Zotero library ID for this Web connection.'
+          detail: 'Enter a Zotero library ID for this Web connection.',
+          code: 'ZOTERO_NOT_CONFIGURED'
         };
       }
       return new ZoteroLibrary(settings, fetchImpl, database).status();

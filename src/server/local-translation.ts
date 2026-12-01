@@ -147,7 +147,7 @@ class WarmTranslationWorker implements LocalTranslationWorker {
     options: LocalTranslateOptions = {}
   ): Promise<Record<string, string>> {
     if (options.signal?.aborted) {
-      return Promise.reject(new ServiceError(499, CANCELED_DETAIL));
+      return Promise.reject(new ServiceError(499, CANCELED_DETAIL, 'REQUEST_ABORTED'));
     }
     return new Promise((resolve, reject) => {
       const queued: QueuedJob = {
@@ -165,7 +165,7 @@ class WarmTranslationWorker implements LocalTranslationWorker {
           if (index >= 0) {
             this.#queue.splice(index, 1);
             queued.detachQueueAbort = undefined;
-            reject(new ServiceError(499, CANCELED_DETAIL));
+            reject(new ServiceError(499, CANCELED_DETAIL, 'REQUEST_ABORTED'));
           }
         };
         options.signal.addEventListener('abort', onAbort, { once: true });
@@ -179,11 +179,11 @@ class WarmTranslationWorker implements LocalTranslationWorker {
   async dispose(): Promise<void> {
     for (const job of this.#queue.splice(0)) {
       job.detachQueueAbort?.();
-      job.reject(new ServiceError(499, CANCELED_DETAIL));
+      job.reject(new ServiceError(499, CANCELED_DETAIL, 'REQUEST_ABORTED'));
     }
     const active = this.#finishActive();
     if (active) {
-      active.job.reject(new ServiceError(499, CANCELED_DETAIL));
+      active.job.reject(new ServiceError(499, CANCELED_DETAIL, 'REQUEST_ABORTED'));
     }
     this.#terminateWorker();
     if (this.#terminating.size) {
@@ -199,7 +199,7 @@ class WarmTranslationWorker implements LocalTranslationWorker {
       }
       job.detachQueueAbort?.();
       if (job.signal?.aborted) {
-        job.reject(new ServiceError(499, CANCELED_DETAIL));
+        job.reject(new ServiceError(499, CANCELED_DETAIL, 'REQUEST_ABORTED'));
         continue;
       }
       this.#runJob(job);
@@ -251,7 +251,8 @@ class WarmTranslationWorker implements LocalTranslationWorker {
       fail();
       this.#drain();
     };
-    const onAbort = () => interrupt(() => job.reject(new ServiceError(499, CANCELED_DETAIL)));
+    const onAbort = () =>
+      interrupt(() => job.reject(new ServiceError(499, CANCELED_DETAIL, 'REQUEST_ABORTED')));
     const timer = setTimeout(
       () => interrupt(() => this.#rejectLoadFailure(job, WORKER_STOPPED_DETAIL)),
       job.timeoutMs
@@ -303,7 +304,7 @@ class WarmTranslationWorker implements LocalTranslationWorker {
     for (const { id } of job.blocks) {
       const text = Object.hasOwn(raw.translations, id) ? raw.translations[id] : undefined;
       if (typeof text !== 'string' || !text.trim()) {
-        job.reject(new ServiceError(502, MISSING_PASSAGE_DETAIL));
+        job.reject(new ServiceError(502, MISSING_PASSAGE_DETAIL, 'TRANSLATION_INCOMPLETE'));
         return;
       }
       translations[id] = text;
@@ -336,7 +337,7 @@ class WarmTranslationWorker implements LocalTranslationWorker {
 
   #rejectLoadFailure(job: QueuedJob, detail: string): void {
     this.#loadFailure = buildDiagnostic('load_failed', job.directory, detail);
-    job.reject(new ServiceError(503, detail, this.#loadFailure));
+    job.reject(new ServiceError(503, detail, 'LOCAL_TRANSLATION_LOAD_FAILED', this.#loadFailure));
   }
 
   #enterIdle(): void {
@@ -435,6 +436,7 @@ export async function translateLocally(
     throw new ServiceError(
       503,
       MISSING_DETAIL,
+      'LOCAL_TRANSLATION_MISSING_WEIGHTS',
       buildDiagnostic('missing_weights', directory, MISSING_DETAIL)
     );
   }

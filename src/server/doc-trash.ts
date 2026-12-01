@@ -32,10 +32,10 @@ export async function removeDocBlobs(root: string, id: string): Promise<void> {
 function readDocId(store: DbStorePort, input: Input, allowSample = false): string {
   const parsed = zDocId.safeParse(input.docId ?? input.id);
   if (!parsed.success) {
-    throw new ServiceError(404, 'Invalid document ID.');
+    throw new ServiceError(404, 'Invalid document ID.', 'DOC_NOT_FOUND');
   }
   if (!allowSample && store.withDb(false, db => isSampleDoc(db, parsed.data))) {
-    throw new ServiceError(400, 'The bundled sample paper cannot be deleted.');
+    throw new ServiceError(400, 'The bundled sample paper cannot be deleted.', 'DOC_PROTECTED');
   }
   return parsed.data;
 }
@@ -191,10 +191,14 @@ function restoreTrashedDocument(deps: TrashDeps, input: Input): { ok: true; doc:
   const doc = deps.store.withDb(true, db => {
     const row = db.prepare('SELECT deleted_at FROM documents WHERE id=?').get(docId);
     if (!row) {
-      throw new ServiceError(404, 'Trashed document not found.');
+      throw new ServiceError(404, 'Trashed document not found.', 'DOC_NOT_FOUND');
     }
     if (row.deleted_at === null) {
-      throw new ServiceError(409, 'This document is already in your library.');
+      throw new ServiceError(
+        409,
+        'This document is already in your library.',
+        'DOC_ALREADY_IN_LIBRARY'
+      );
     }
     db.prepare(
       'UPDATE documents SET deleted_at=NULL, deleted_counts_json=NULL WHERE id=? AND deleted_at IS NOT NULL'

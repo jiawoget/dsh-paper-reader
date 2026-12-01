@@ -9,6 +9,7 @@ import type {
   SourceRecord
 } from '../shared/types.js';
 import type { AnnotationColor, PaperAnnotation } from '../shared/annotations.js';
+import { errorFromEnvelope } from '../shared/errors.js';
 import type { SavedSelectionRange, TranslatedLocator } from '../shared/source-link.js';
 import type { DiscussionRef } from './discussion-drafts.js';
 import type { ResearchOpenContext, ResearchViewId } from './research/view-types.js';
@@ -364,7 +365,8 @@ export async function responseJson<T>(response: Response): Promise<T> {
       typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
         ? body.error
         : undefined;
-    const err = new Error(
+    throw errorFromEnvelope(
+      response.status,
       error ||
         (response.status === 401
           ? readerLabel(
@@ -374,12 +376,9 @@ export async function responseJson<T>(response: Response): Promise<T> {
           : readerLabel(
               'Request failed (HTTP ' + response.status + ').',
               '请求失败（HTTP ' + response.status + '）。'
-            ))
+            )),
+      body
     );
-    if (typeof body === 'object' && body !== null && 'diagnostic' in body) {
-      Object.assign(err, { diagnostic: body.diagnostic });
-    }
-    throw err;
   }
   return body as T;
 }
@@ -451,9 +450,11 @@ export async function apiStream<
             answer?: string;
             tableId?: string;
             error?: string;
+            status?: number;
           };
           if (typeof frame.error === 'string') {
-            throw new Error(frame.error);
+            const status = typeof frame.status === 'number' ? frame.status : response.status;
+            throw errorFromEnvelope(status, frame.error, frame);
           }
           if (typeof frame.delta === 'string') {
             onDelta(frame.delta);

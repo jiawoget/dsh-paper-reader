@@ -50,7 +50,7 @@ const mdHandler: FormatHandler = {
   limit: HTML_LIMIT,
   async run({ library }, input, filename) {
     if (hasBinaryPrefix(input.bytes)) {
-      fail('This file does not contain readable Markdown text.', 415);
+      fail('This file does not contain readable Markdown text.', 415, 'RESOURCE_UNREADABLE');
     }
     const article = parseMarkdownArticle(new TextDecoder('utf-8').decode(input.bytes), filename);
     return { opened: await importLocalArticle(library, article) };
@@ -61,7 +61,7 @@ const htmlHandler: FormatHandler = {
   limit: HTML_LIMIT,
   async run({ library }, input, filename) {
     if (hasBinaryPrefix(input.bytes)) {
-      fail('This file does not contain readable HTML.', 415);
+      fail('This file does not contain readable HTML.', 415, 'RESOURCE_UNREADABLE');
     }
     const article = parseWebArticle(
       decodeHtml(input.bytes, 'text/html'),
@@ -188,10 +188,14 @@ export async function importLocalFile(
   const filename = path.basename(input.filename.trim());
   const { ext, handler } = getHandler(filename, input.contentType);
   if (input.bytes.length > handler.limit) {
-    fail(ext === '.pdf' ? 'Choose a PDF of up to 80 MB.' : 'Choose a file of up to 32 MB.', 413);
+    fail(
+      ext === '.pdf' ? 'Choose a PDF of up to 80 MB.' : 'Choose a file of up to 32 MB.',
+      413,
+      'RESOURCE_TOO_LARGE'
+    );
   }
   if (!input.bytes.length) {
-    fail('The file is empty.', 400);
+    fail('The file is empty.', 400, 'INVALID_INPUT');
   }
   const { opened, pdfBytes } = await handler.run(deps, input, filename || `Document${ext}`);
   await indexImported(deps, opened.doc, pdfBytes);

@@ -107,7 +107,7 @@ export class Library {
   }
   async get(id: unknown): Promise<DocumentInfo> {
     if (!validDocId(id)) {
-      fail('Invalid document ID.', 404);
+      fail('Invalid document ID.', 404, 'DOC_NOT_FOUND');
     }
     return this.db().withDb(false, db => getDocument(db, id));
   }
@@ -116,36 +116,36 @@ export class Library {
   }
   async rename(id: unknown, title: unknown): Promise<DocumentInfo> {
     if (this.isSampleSync(id)) {
-      fail('The bundled sample paper cannot be renamed.');
+      fail('The bundled sample paper cannot be renamed.', 400, 'DOC_PROTECTED');
     }
     const nextTitle = typeof title === 'string' ? title.trim().slice(0, 250) : '';
     if (!nextTitle) {
-      fail('A document title is required.');
+      fail('A document title is required.', 400, 'INVALID_INPUT');
     }
     if (!validDocId(id)) {
-      fail('Invalid document ID.', 404);
+      fail('Invalid document ID.', 404, 'DOC_NOT_FOUND');
     }
     return this.db().withDb(true, db => renameDocument(db, id, nextTitle));
   }
   async updateMeta(input: unknown): Promise<DocumentInfo> {
     if (!isRecord(input)) {
-      fail('Invalid metadata payload.');
+      fail('Invalid metadata payload.', 400, 'INVALID_INPUT');
     }
     if (this.isSampleSync(input.id)) {
-      fail('The bundled sample paper metadata cannot be edited.');
+      fail('The bundled sample paper metadata cannot be edited.', 400, 'DOC_PROTECTED');
     }
     if (!validDocId(input.id)) {
-      fail('Invalid document ID.', 404);
+      fail('Invalid document ID.', 404, 'DOC_NOT_FOUND');
     }
     const docId = input.id;
     return this.db().withDb(true, db => updateDocumentMeta(db, docId, input));
   }
   async delete(id: unknown): Promise<{ id: string; deleted: boolean }> {
     if (this.isSampleSync(id)) {
-      fail('The bundled sample paper cannot be deleted.');
+      fail('The bundled sample paper cannot be deleted.', 400, 'DOC_PROTECTED');
     }
     if (!validDocId(id)) {
-      fail('Invalid document ID.', 404);
+      fail('Invalid document ID.', 404, 'DOC_NOT_FOUND');
     }
     const existed = this.db().withDb(true, db => {
       const present = Boolean(db.prepare('SELECT 1 FROM documents WHERE id=?').get(id));
@@ -330,7 +330,7 @@ export class Library {
   }
   async importWebDocument(input: unknown): Promise<OpenDocument> {
     if (!isRecord(input) || typeof input.url !== 'string' || !URL.canParse(input.url)) {
-      fail('A valid article URL is required.');
+      fail('A valid article URL is required.', 400, 'RESOURCE_INVALID_URL');
     }
     const book = openStaxLocation(input.url);
     if (book) {
@@ -338,7 +338,7 @@ export class Library {
     }
     const url = new URL(input.url);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-      fail('Only HTTP and HTTPS articles are supported.');
+      fail('Only HTTP and HTTPS articles are supported.', 400, 'RESOURCE_INVALID_URL');
     }
     const raw = input.paragraphs;
     if (
@@ -346,15 +346,15 @@ export class Library {
       raw.length > 25_000 ||
       !raw.every((p: unknown): p is string => typeof p === 'string')
     ) {
-      fail('Invalid article paragraphs.');
+      fail('Invalid article paragraphs.', 400, 'INVALID_INPUT');
     }
     const structured = input.articleLayout !== undefined;
     const paragraphs = structured ? raw : raw.map(p => p.trim()).filter(Boolean);
     if (structured && paragraphs.some(p => !p.trim())) {
-      fail('Invalid article paragraphs.');
+      fail('Invalid article paragraphs.', 400, 'INVALID_INPUT');
     }
     if (!paragraphs.length) {
-      fail('The article is empty or too long.');
+      fail('The article is empty or too long.', 400, 'RESOURCE_UNREADABLE');
     }
     if (shouldShardArticle({ paragraphs })) {
       return importShardedWebArticle(this, input, url, paragraphs);
@@ -390,7 +390,7 @@ export class Library {
     meta?: DocMetadata
   ): Promise<DocumentInfo> {
     if (bytes.length > PDF_LIMIT || !bytes.subarray(0, 1024).includes('%PDF-')) {
-      fail('Choose a valid PDF of up to 80 MB.');
+      fail('Choose a valid PDF of up to 80 MB.', 400, 'PDF_INVALID');
     }
     const digest = hash(bytes);
     if (digest === sampleDigest) {
@@ -450,7 +450,7 @@ export class Library {
       fail('A book illustration needs its section number.', 404);
     }
     if (!this.hasSync(id)) {
-      fail('This document has not been imported.', 404);
+      fail('This document has not been imported.', 404, 'DOC_NOT_FOUND');
     }
     const directory = book
       ? path.join(this.imageDir, id, String(page))
@@ -566,7 +566,7 @@ export class Library {
     cacheScope = ''
   ): Promise<Record<string, string>> {
     if (signal?.aborted) {
-      fail('Request canceled.', 499);
+      fail('Request canceled.', 499, 'REQUEST_ABORTED');
     }
     const doc = await this.get(id);
     const file = this.pageFile(id, page, targetLanguage, cacheScope);
@@ -574,8 +574,11 @@ export class Library {
       doc.kind === 'pdf' &&
       typeof targetLanguage === 'string' &&
       targetsSimplifiedChinese(targetLanguage);
-    if (!Array.isArray(input) || !input.length || input.length > 4000) {
-      fail('No translatable paragraphs or page too long.');
+    if (!Array.isArray(input) || !input.length) {
+      fail('No translatable paragraphs or page too long.', 400, 'INVALID_INPUT');
+    }
+    if (input.length > 4000) {
+      fail('No translatable paragraphs or page too long.', 400, 'RESOURCE_TOO_LARGE');
     }
     const seen = new Set<string>();
     const blocks = input.map((b: unknown): ReaderBlock => {
@@ -600,7 +603,7 @@ export class Library {
         await previous.catch(() => undefined);
       }
       if (signal?.aborted) {
-        fail('Request canceled.', 499);
+        fail('Request canceled.', 499, 'REQUEST_ABORTED');
       }
       const result = await this.translations(id, page, targetLanguage, cacheScope);
       const pending = force
@@ -614,17 +617,21 @@ export class Library {
       await mkdir(path.dirname(file), { recursive: true });
       for (let i = 0; i < pending.length; i += 12) {
         if (signal?.aborted) {
-          fail('Request canceled.', 499);
+          fail('Request canceled.', 499, 'REQUEST_ABORTED');
         }
         const batch = pending.slice(i, i + 12);
         const translated = await translate(batch, doc.kind);
         for (const { id: key, text } of batch) {
           if (!Object.hasOwn(translated, key) || !translated[key]?.trim()) {
-            fail('The model omitted a paragraph. Retry to resume the translation.', 502);
+            fail(
+              'The model omitted a paragraph. Retry to resume the translation.',
+              502,
+              'TRANSLATION_INCOMPLETE'
+            );
           }
           const problem = checkChineseQuality && translationQualityError(text, translated[key]);
           if (problem) {
-            fail(problem, 502);
+            fail(problem, 502, 'TRANSLATION_QUALITY_FAILED');
           }
           result[key] = translated[key];
         }

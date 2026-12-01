@@ -8,6 +8,7 @@ import {
   type Dispatcher,
   type Response as UndiciResponse
 } from 'undici';
+import { AppError, getErrorCode } from '../shared/errors.js';
 import { articleUrl } from '../shared/web-article.js';
 import { fail, PDF_LIMIT } from './library-base.js';
 import { readBoundedBytes } from './provider-http.js';
@@ -53,7 +54,7 @@ export function publicAddress(address: string): boolean {
 function checkedUrl(raw: unknown): URL {
   const url = typeof raw === 'string' ? articleUrl(raw) : undefined;
   if (!url) {
-    fail('Enter a public HTTP or HTTPS webpage address.');
+    fail('Enter a public HTTP or HTTPS webpage address.', 400, 'RESOURCE_INVALID_URL');
   }
   const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (
@@ -62,7 +63,9 @@ function checkedUrl(raw: unknown): URL {
     (isIP(host) && !publicAddress(host))
   ) {
     fail(
-      'Use a public webpage address. For a private page, open it in your browser and use the reader extension.'
+      'Use a public webpage address. For a private page, open it in your browser and use the reader extension.',
+      400,
+      'RESOURCE_FORBIDDEN_ORIGIN'
     );
   }
   url.hash = '';
@@ -73,7 +76,9 @@ const publicLookup: RequestOptions['lookup'] = (hostname, options, callback) => 
   void lookup(hostname, { all: true, verbatim: true })
     .then(addresses => {
       if (!addresses.length || addresses.some(({ address }) => !publicAddress(address))) {
-        throw new Error('This address does not resolve to a public website.');
+        throw new AppError(400, 'This address does not resolve to a public website.', {
+          code: 'RESOURCE_FORBIDDEN_ORIGIN'
+        });
       }
       // SECURITY: Pin the socket to this exact validated DNS answer to prevent DNS rebinding.
       const preferred =
@@ -179,18 +184,18 @@ function createDispatcherPool(options?: PublicResourceOptions): DispatcherPool {
 function validateTypeAndLimit(kind: ResourceKind, type: string): number {
   if (kind === 'json') {
     if (type !== 'application/json') {
-      fail('OpenStax did not return book metadata.', 415);
+      fail('OpenStax did not return book metadata.', 415, 'RESOURCE_UNREADABLE');
     }
     return 1024 * 1024;
   }
   if (kind === 'image') {
     if (!IMAGE_TYPE.test(type)) {
-      fail('The website did not return an illustration.', 415);
+      fail('The website did not return an illustration.', 415, 'RESOURCE_UNREADABLE');
     }
     return 12 * 1024 * 1024;
   }
   if (!DOCUMENT_TYPES.has(type)) {
-    fail('This link does not return an HTML article or PDF.', 415);
+    fail('This link does not return an HTML article or PDF.', 415, 'RESOURCE_UNREADABLE');
   }
   return type === 'text/html' || type === 'application/xhtml+xml' ? HTML_LIMIT : PDF_LIMIT;
 }
@@ -203,8 +208,12 @@ async function fetchHop(
 ): Promise<UndiciResponse> {
   try {
     return await undiciFetch(url, { headers, redirect: 'manual', signal, dispatcher });
-  } catch {
-    throw new Error(REACH_ERROR);
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (cause instanceof AppError && getErrorCode(cause) === 'RESOURCE_FORBIDDEN_ORIGIN') {
+      throw cause;
+    }
+    fail(REACH_ERROR, 502, 'RESOURCE_UNREACHABLE');
   }
 }
 
@@ -242,7 +251,9 @@ export async function publicResource(
       if (response.status < 200 || response.status >= 300) {
         fail(
           `The website returned HTTP ${response.status}. Open the original webpage to sign in or use the reader extension.`,
-          502
+          502,
+          'RESOURCE_HTTP_ERROR',
+          { httpStatus: response.status }
         );
       }
       const mime = response.headers.get('content-type') || '';
@@ -251,7 +262,8 @@ export async function publicResource(
       const bytes = response.body
         ? await readBoundedBytes(response, limit, {
             checkContentLength: true,
-            overflowError: () => new ServiceError(413, 'This resource is too large to open.')
+            overflowError: () =>
+              new ServiceError(413, 'This resource is too large to open.', 'RESOURCE_TOO_LARGE')
           })
         : Buffer.alloc(0);
       completed = true;
@@ -262,7 +274,7 @@ export async function publicResource(
         bytes
       };
     }
-    return fail('This website redirects too many times.', 502);
+    return fail('This website redirects too many times.', 502, 'RESOURCE_UNREACHABLE');
   } finally {
     await dispatchers.close(!completed || signal.aborted);
   }

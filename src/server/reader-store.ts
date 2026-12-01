@@ -756,7 +756,11 @@ export class ReaderStore {
     return this.#transaction(true, db => {
       const settings = settingsFor(db);
       if (!settings.vaultPath) {
-        throw new ServiceError(503, 'Set your Obsidian vault directory in Settings.');
+        throw new ServiceError(
+          503,
+          'Set your Obsidian vault directory in Settings.',
+          'OBSIDIAN_NOT_CONFIGURED'
+        );
       }
       const row = db
         .prepare(

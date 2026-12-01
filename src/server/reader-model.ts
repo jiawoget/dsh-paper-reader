@@ -112,7 +112,8 @@ function nativeFailure(failure: unknown, hasImages: boolean): Error {
     ) {
       return new MissingDefaultModel(
         503,
-        'The DSH model needs authorization. Sign in to DSH or configure a reader API key.'
+        'The DSH model needs authorization. Sign in to DSH or configure a reader API key.',
+        'LLM_AUTH_FAILED'
       );
     }
     if (
@@ -122,7 +123,8 @@ function nativeFailure(failure: unknown, hasImages: boolean): Error {
     ) {
       return new ServiceError(
         503,
-        'The DSH model needs authorization. Sign in to DSH or configure a reader API key.'
+        'The DSH model needs authorization. Sign in to DSH or configure a reader API key.',
+        'LLM_AUTH_FAILED'
       );
     }
     if (
@@ -151,7 +153,8 @@ export class ReaderModel {
     if (!isObject(controller) || typeof controller.modelCatalog !== 'function') {
       throw new ServiceError(
         503,
-        'The DSH model catalog is unavailable. Reconnect to DSH and try again.'
+        'The DSH model catalog is unavailable. Reconnect to DSH and try again.',
+        'LLM_NOT_CONFIGURED'
       );
     }
     const { groups, failures } = (await controller.modelCatalog()) as QuestionCatalog;
@@ -163,7 +166,8 @@ export class ReaderModel {
     if (!nativeLlm(host)) {
       throw new ServiceError(
         503,
-        'The selected DSH model is offline. Reconnect or choose another model.'
+        'The selected DSH model is offline. Reconnect or choose another model.',
+        'LLM_NOT_CONFIGURED'
       );
     }
     const models = await Promise.resolve()
@@ -177,7 +181,8 @@ export class ReaderModel {
     ) {
       throw new ServiceError(
         409,
-        'The selected DSH model is unavailable. Choose another model for questions.'
+        'The selected DSH model is unavailable. Choose another model for questions.',
+        'LLM_NOT_CONFIGURED'
       );
     }
     if (selection.reasoningEffort !== undefined) {
@@ -196,7 +201,8 @@ export class ReaderModel {
       ) {
         throw new ServiceError(
           409,
-          'The selected reasoning effort is unavailable. Choose an effort for this model.'
+          'The selected reasoning effort is unavailable. Choose an effort for this model.',
+          'LLM_NOT_CONFIGURED'
         );
       }
     }
@@ -331,7 +337,7 @@ export class ReaderModel {
     let finish: Input | undefined;
     try {
       if (streamOptions?.signal?.aborted) {
-        throw new ServiceError(499, 'Request canceled.');
+        throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
       }
       if (images.length) {
         const store = hostAttachments(this.#ctx);
@@ -369,7 +375,7 @@ export class ReaderModel {
       });
       for await (const chunk of stream) {
         if (streamOptions?.signal?.aborted) {
-          throw new ServiceError(499, 'Request canceled.');
+          throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
         }
         if (!isObject(chunk)) {
           continue;
@@ -387,7 +393,7 @@ export class ReaderModel {
       }
     } catch (error) {
       if (streamOptions?.signal?.aborted) {
-        throw new ServiceError(499, 'Request canceled.');
+        throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
       }
       if (error instanceof ServiceError || error instanceof UnsupportedImageInput) {
         throw error;
@@ -414,7 +420,8 @@ export class ReaderModel {
         settings.baseUrl === initialSettings.baseUrl ? MissingDefaultModel : ServiceError;
       throw new Failure(
         503,
-        'Connect a DSH model or enter a model endpoint, model name and API key in Settings.'
+        'Connect a DSH model or enter a model endpoint, model name and API key in Settings.',
+        'LLM_NOT_CONFIGURED'
       );
     }
     if (route.kind === 'dsh') {
@@ -739,12 +746,12 @@ export class ReaderModel {
     streamOptions?: StreamOptions
   ): Promise<ServiceResults['ai.blocks']> {
     if (!Array.isArray(input.blocks) || !input.blocks.length || input.blocks.length > 128) {
-      throw new ServiceError(400, 'Invalid number of passages to translate.');
+      throw new ServiceError(400, 'Invalid number of passages to translate.', 'INVALID_INPUT');
     }
     const ids = new Set<string>();
     const blocks = input.blocks.map((block: unknown) => {
       if (!isObject(block)) {
-        throw new ServiceError(400, 'A passage has an invalid format.');
+        throw new ServiceError(400, 'A passage has an invalid format.', 'INVALID_INPUT');
       }
       const id = single(block.id, 'passage ID', 120, true);
       if (
@@ -752,7 +759,7 @@ export class ReaderModel {
         ['__proto__', 'prototype', 'constructor'].includes(id) ||
         ids.has(id)
       ) {
-        throw new ServiceError(400, 'A passage ID is invalid or duplicated.');
+        throw new ServiceError(400, 'A passage ID is invalid or duplicated.', 'INVALID_INPUT');
       }
       ids.add(id);
       return { id, text: stringValue(block.text, 'selected passage', 24_000, true) };
@@ -791,7 +798,7 @@ export class ReaderModel {
       for (const { id, text } of blocks) {
         const problem = translationQualityError(text, translations[id]);
         if (problem) {
-          throw new ServiceError(502, problem);
+          throw new ServiceError(502, problem, 'TRANSLATION_QUALITY_FAILED');
         }
       }
       return { translations, provider: 'local' };
@@ -801,7 +808,8 @@ export class ReaderModel {
     if (!isObject(values) || Object.keys(values).length !== ids.size) {
       throw new ServiceError(
         502,
-        'The translation did not cover every passage on this page. Retry to continue.'
+        'The translation did not cover every passage on this page. Retry to continue.',
+        'TRANSLATION_INCOMPLETE'
       );
     }
     const translations: Record<string, string> = {};
@@ -810,12 +818,13 @@ export class ReaderModel {
       if (!Object.hasOwn(values, id) || typeof value !== 'string' || !value.trim()) {
         throw new ServiceError(
           502,
-          'Some passages on this page were missing from the translation. Try again.'
+          'Some passages on this page were missing from the translation. Try again.',
+          'TRANSLATION_INCOMPLETE'
         );
       }
       const problem = chinesePdf && translationQualityError(text, value);
       if (problem) {
-        throw new ServiceError(502, problem);
+        throw new ServiceError(502, problem, 'TRANSLATION_QUALITY_FAILED');
       }
       translations[id] = value.trim();
     }

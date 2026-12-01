@@ -46,7 +46,11 @@ export function filenameStem(title: string, max = 75): string {
 export function vaultFolder(vaultPath: string, bookSlug?: string, create = false): string {
   let folder = realpathSync(vaultPath);
   if (!statSync(folder).isDirectory()) {
-    throw new ServiceError(400, 'Choose an existing Obsidian vault directory.');
+    throw new ServiceError(
+      400,
+      'Choose an existing Obsidian vault directory.',
+      'OBSIDIAN_PATH_INVALID'
+    );
   }
   const segments = ['Paper Reader'];
   if (bookSlug) {
@@ -60,7 +64,11 @@ export function vaultFolder(vaultPath: string, bookSlug?: string, create = false
     }
     const info = lstatSync(folder, { throwIfNoEntry: false });
     if (info && (!info.isDirectory() || path.relative(folder, realpathSync(folder)) !== '')) {
-      throw new ServiceError(409, 'The notebook folder must be inside the selected vault.');
+      throw new ServiceError(
+        409,
+        'The notebook folder must be inside the selected vault.',
+        'OBSIDIAN_PATH_INVALID'
+      );
     }
   }
   return folder;
@@ -72,7 +80,8 @@ export function fileContent(file: string): string | undefined {
     if (!info.isFile() || info.size > 16 * 1024 * 1024) {
       throw new ServiceError(
         409,
-        'The vault destination must be a regular Markdown file smaller than 16 MB.'
+        'The vault destination must be a regular Markdown file smaller than 16 MB.',
+        'OBSIDIAN_PATH_INVALID'
       );
     }
     return readFileSync(file, 'utf8');

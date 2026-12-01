@@ -1,3 +1,4 @@
+import { errorFromEnvelope, getErrorCode, type ErrorCode } from '../shared/errors.js';
 import {
   captureArtifactKind,
   type CaptureArtifactKind,
@@ -115,7 +116,7 @@ export type WorkerRequest =
   | { type: 'tab'; tabId: number; command: TabCommand; tabUrl?: string }
   | { type: 'reader'; doc: string; anchor: string; page?: number | null }
   | { type: 'receipt'; receipt: CaptureReceipt };
-export type Envelope<T> = { ok: true; data: T } | { ok: false; error: string };
+export type Envelope<T> = { ok: true; data: T } | { ok: false; error: string; code?: ErrorCode };
 
 export async function askWorker<T>(message: WorkerRequest): Promise<T> {
   const reply: Envelope<T> | undefined = await chrome.runtime.sendMessage(message);
@@ -128,7 +129,7 @@ export async function askWorker<T>(message: WorkerRequest): Promise<T> {
     );
   }
   if (!reply.ok) {
-    throw new Error(reply.error);
+    throw errorFromEnvelope(0, reply.error, reply);
   }
   return reply.data;
 }
@@ -142,6 +143,11 @@ export function action<K extends ExtensionAction>(
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+export function errorReply(error: unknown): Envelope<never> {
+  const code = getErrorCode(error);
+  return { ok: false, error: errorText(error), ...(code ? { code } : {}) };
 }
 
 const KIND_TEXT: Record<CaptureArtifactKind, [string, string]> = {

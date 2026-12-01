@@ -1,4 +1,5 @@
 import { normalizeDoi } from './academic-utils.js';
+import { AppError } from './errors.js';
 
 type ArticleKind =
   | 'p'
@@ -763,10 +764,12 @@ export function extractArticle<N>(
   visit(articleRoot, 'p', undefined, 0, false);
   flush();
   if (!paragraphs.length) {
-    throw new Error(
+    throw new AppError(
+      400,
       address
         ? 'No visible article text was found on this page. Open the original webpage and use the browser extension.'
-        : 'No readable text was found in this document.'
+        : 'No readable text was found in this document.',
+      { code: 'RESOURCE_UNREADABLE' }
     );
   }
   return {

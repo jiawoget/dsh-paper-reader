@@ -167,8 +167,11 @@ export async function importShardedWebArticle(
   for (const p of paragraphs) {
     chars += p.length;
   }
-  if (!paragraphs.length || chars > MAX_SHARDED_CHARS) {
-    fail('The article is empty or too long.');
+  if (!paragraphs.length) {
+    fail('The article is empty or too long.', 400, 'RESOURCE_UNREADABLE');
+  }
+  if (chars > MAX_SHARDED_CHARS) {
+    fail('The article is empty or too long.', 400, 'RESOURCE_TOO_LARGE');
   }
   const articleLayout =
     input.articleLayout === undefined
@@ -216,8 +219,11 @@ export async function importLocalArticle(
   for (const p of article.paragraphs) {
     chars += p.length;
   }
-  if (!article.paragraphs.length || chars > MAX_SHARDED_CHARS) {
-    fail('The document is empty or too long.');
+  if (!article.paragraphs.length) {
+    fail('The document is empty or too long.', 400, 'RESOURCE_UNREADABLE');
+  }
+  if (chars > MAX_SHARDED_CHARS) {
+    fail('The document is empty or too long.', 400, 'RESOURCE_TOO_LARGE');
   }
   const cleanTitle = cleanDocTitle(article.title);
   const meta = sanitizeDocMeta({ ...article });

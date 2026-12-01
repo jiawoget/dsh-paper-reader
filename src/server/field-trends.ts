@@ -137,7 +137,7 @@ async function mapConcurrent<T, R>(
   const worker = async () => {
     while (cursor < items.length) {
       if (signal?.aborted) {
-        throw new ServiceError(499, 'Request canceled.');
+        throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
       }
       const idx = cursor++;
       out[idx] = await fn(items[idx]);

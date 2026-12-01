@@ -4,6 +4,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { normTitle } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
+import type { ErrorCode } from '../shared/errors.js';
 import type { CreateAbstractInput, DocPageRecord, DocumentInfo } from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
 import { getDocument, upsertDocument } from './doc-catalog.js';
@@ -11,8 +12,8 @@ import { sanitizeDocMeta } from './library-meta.js';
 import { extractPdfPages } from './pdf-text.js';
 import { isObject, ServiceError, type DbStorePort } from './service-types.js';
 
-function bad(message: string, status = 400): never {
-  throw new ServiceError(status, message);
+function bad(message: string, status = 400, code: ErrorCode = 'INVALID_INPUT'): never {
+  throw new ServiceError(status, message, code);
 }
 
 export async function writeAtomic(file: string, content: Buffer | string): Promise<void> {
@@ -85,16 +86,16 @@ export async function attachPdfToRecord(
     bad('Only abstract-only records can attach a PDF.');
   }
   if (!bytes.length || bytes.length > limit || !bytes.subarray(0, 1024).includes('%PDF-')) {
-    bad('Choose a valid PDF of up to 80 MB.');
+    bad('Choose a valid PDF of up to 80 MB.', 400, 'PDF_INVALID');
   }
   let pages: DocPageRecord[];
   try {
     pages = await extractPdfPages(bytes);
   } catch {
-    bad('The uploaded PDF is damaged or unreadable.');
+    bad('The uploaded PDF is damaged or unreadable.', 400, 'PDF_INVALID');
   }
   if (!pages.length) {
-    bad('The uploaded PDF has no readable pages.');
+    bad('The uploaded PDF has no readable pages.', 400, 'PDF_INVALID');
   }
   await mkdir(dir, { recursive: true });
   const pdfFile = path.join(dir, doc.id + '.pdf');
@@ -104,7 +105,7 @@ export async function attachPdfToRecord(
     const updated = store.withDb(true, db => {
       const row = db.prepare('SELECT kind, deleted_at FROM documents WHERE id=?').get(doc.id);
       if (!row || row.deleted_at !== null) {
-        bad('This document has not been imported.', 404);
+        bad('This document has not been imported.', 404, 'DOC_NOT_FOUND');
       }
       if (row.kind !== 'abstract') {
         bad('Only abstract-only records can attach a PDF.');

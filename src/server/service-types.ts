@@ -33,7 +33,7 @@ export { isObject, onLoopback, ServiceError, type Input };
 
 export function inputObject(value: unknown): Input {
   if (!isObject(value)) {
-    throw new ServiceError(400, 'Request parameters must be an object.');
+    throw new ServiceError(400, 'Request parameters must be an object.', 'INVALID_INPUT');
   }
   return value;
 }
@@ -54,7 +54,7 @@ export function stringValue(
     value.length > limit ||
     (required && !value.trim())
   ) {
-    throw new ServiceError(400, 'Check the ' + name + ' length and format.');
+    throw new ServiceError(400, 'Check the ' + name + ' length and format.', 'INVALID_INPUT');
   }
   return preserveWhitespace ? value : value.trim();
 }

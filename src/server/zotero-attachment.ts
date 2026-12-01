@@ -6,7 +6,11 @@ import { isObject, ServiceError } from './service-types.js';
 import type { ZoteroConnection } from './zotero-connection.js';
 
 function oversized(): never {
-  throw new ServiceError(413, 'The Zotero PDF exceeds the 80 MB reader limit.');
+  throw new ServiceError(
+    413,
+    'The Zotero PDF exceeds the 80 MB reader limit.',
+    'RESOURCE_TOO_LARGE'
+  );
 }
 
 async function localFile(url: URL): Promise<Buffer | null> {
@@ -53,7 +57,11 @@ async function localFile(url: URL): Promise<Buffer | null> {
     while (position < bytes.length) {
       const { bytesRead } = await file.read(bytes, position, bytes.length - position, position);
       if (!bytesRead) {
-        throw new ServiceError(409, 'The Zotero PDF changed while opening. Open it again.');
+        throw new ServiceError(
+          409,
+          'The Zotero PDF changed while opening. Open it again.',
+          'ZOTERO_CONFLICT'
+        );
       }
       position += bytesRead;
     }

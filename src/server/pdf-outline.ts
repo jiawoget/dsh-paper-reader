@@ -31,7 +31,11 @@ const outlinePickSchema = z.object({
 function readPages(input: Input): SourcePage[] {
   const count = pageNumber(input.pageCount);
   if (!Array.isArray(input.pages) || input.pages.length !== count || count > 100_000) {
-    throw new ServiceError(400, 'The contents request needs text positions from every PDF page.');
+    throw new ServiceError(
+      400,
+      'The contents request needs text positions from every PDF page.',
+      'INVALID_INPUT'
+    );
   }
   return input.pages.map((page: unknown, index: number) => {
     const number = index + 1;
@@ -41,7 +45,11 @@ function readPages(input: Input): SourcePage[] {
       !Array.isArray(page.lines) ||
       page.lines.length > maxOutlineLinesPerPage
     ) {
-      throw new ServiceError(400, 'Check the order and size of the PDF page excerpts.');
+      throw new ServiceError(
+        400,
+        'Check the order and size of the PDF page excerpts.',
+        'INVALID_INPUT'
+      );
     }
     const lines = page.lines.map((line: unknown, offset: number) => {
       if (
@@ -52,7 +60,11 @@ function readPages(input: Input): SourcePage[] {
         line.top > 1 ||
         (line.prominent !== undefined && typeof line.prominent !== 'boolean')
       ) {
-        throw new ServiceError(400, 'A PDF excerpt has an invalid position or format.');
+        throw new ServiceError(
+          400,
+          'A PDF excerpt has an invalid position or format.',
+          'INVALID_INPUT'
+        );
       }
       const text = stringValue(line.text, 'PDF excerpt', maxOutlineLineLength, true).replace(
         /\s+/gu,
@@ -94,7 +106,8 @@ function selectedEntries(raw: string, batch: SourcePage[]): PdfOutlineEntry[] {
   const invalid = () =>
     new ServiceError(
       502,
-      'The model returned invalid PDF contents. Try generating the contents again.'
+      'The model returned invalid PDF contents. Try generating the contents again.',
+      'OUTLINE_INVALID'
     );
   const parsed = parseLlmJsonAs(
     raw,
@@ -189,7 +202,8 @@ export class PdfOutlines {
     if (!entries.length) {
       throw new ServiceError(
         502,
-        'The model could not identify any sections in this PDF. Try generating the contents again.'
+        'The model could not identify any sections in this PDF. Try generating the contents again.',
+        'OUTLINE_INVALID'
       );
     }
     return { entries: this.store.pdfOutline(doc.id, entries) };
