@@ -1,5 +1,5 @@
 import type { Operations } from '../shared/types.js';
-import { sample, type Library } from './library.js';
+import type { Library } from './library.js';
 import { extractPdfPages } from './pdf-text.js';
 import type { ReaderStore } from './reader-store.js';
 import { getDocPages } from './research-store.js';
@@ -109,7 +109,7 @@ export async function resolveDocAbstract(
   if (!found) {
     return { docId: doc.id, abstract: null, source: 'none' };
   }
-  if (doc.id !== sample.id && deps.library.hasSync(doc.id)) {
+  if (!doc.isSample && deps.library.hasSync(doc.id)) {
     await deps.library.updateMeta({ id: doc.id, abstract: found }).catch(() => undefined);
   }
   return { docId: doc.id, abstract: found, source: 'page_text' };

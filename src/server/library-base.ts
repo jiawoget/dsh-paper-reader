@@ -27,7 +27,8 @@ export const sample: DocumentInfo = {
   paperTitle: 'Efficient Memory Management for Large Language Model Serving with PagedAttention',
   url: 'https://arxiv.org/abs/2309.06180',
   doi: '10.1145/3600006.3613165',
-  defaultPage: 6
+  defaultPage: 6,
+  isSample: true
 };
 export const hash = (bytes: string | Buffer): string =>
   createHash('sha256').update(bytes).digest('hex');

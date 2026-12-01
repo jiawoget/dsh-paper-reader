@@ -179,6 +179,10 @@ test('capture receipt detects canonical URL, DOI, and arXiv duplicates and repor
     [false, 'pdf', true, pdfFirst.doc.id, 'pdf']
   );
   assert.equal(findExistingCaptureDoc([sample], { url: sample.url, doi: sample.doi }), undefined);
+  assert.equal(
+    findExistingCaptureDoc([{ ...pdfFirst.doc, isSample: true }], { url: pdfFirst.doc.url }),
+    undefined
+  );
   const en = (e: string) => e;
   const zh = (_: string, z: string) => z;
   const saved = buildCaptureReceipt(pdfFirst, 'http://127.0.0.1:29812', 'Fallback');

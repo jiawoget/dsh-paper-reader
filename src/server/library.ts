@@ -25,6 +25,7 @@ import { importShardedWebArticle } from './book-import.js';
 import {
   getDocument,
   hasActiveDocument,
+  isSampleDoc,
   listActiveDocuments,
   renameDocument,
   updateDocumentMeta,
@@ -99,10 +100,10 @@ export class Library {
     );
   }
   hasSync(id: unknown): boolean {
-    return (
-      id === sample.id ||
-      (validDocId(id) && this.db().withDb(false, db => hasActiveDocument(db, id)))
-    );
+    return validDocId(id) && this.db().withDb(false, db => hasActiveDocument(db, id));
+  }
+  isSampleSync(id: unknown): boolean {
+    return typeof id === 'string' && this.db().withDb(false, db => isSampleDoc(db, id));
   }
   async get(id: unknown): Promise<DocumentInfo> {
     if (!validDocId(id)) {
@@ -114,7 +115,7 @@ export class Library {
     return this.db().withDb(false, listActiveDocuments);
   }
   async rename(id: unknown, title: unknown): Promise<DocumentInfo> {
-    if (id === sample.id) {
+    if (this.isSampleSync(id)) {
       fail('The bundled sample paper cannot be renamed.');
     }
     const nextTitle = typeof title === 'string' ? title.trim().slice(0, 250) : '';
@@ -130,7 +131,7 @@ export class Library {
     if (!isRecord(input)) {
       fail('Invalid metadata payload.');
     }
-    if (input.id === sample.id) {
+    if (this.isSampleSync(input.id)) {
       fail('The bundled sample paper metadata cannot be edited.');
     }
     if (!validDocId(input.id)) {
@@ -140,7 +141,7 @@ export class Library {
     return this.db().withDb(true, db => updateDocumentMeta(db, docId, input));
   }
   async delete(id: unknown): Promise<{ id: string; deleted: boolean }> {
-    if (id === sample.id) {
+    if (this.isSampleSync(id)) {
       fail('The bundled sample paper cannot be deleted.');
     }
     if (!validDocId(id)) {

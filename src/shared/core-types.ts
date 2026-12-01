@@ -57,6 +57,7 @@ export interface DocumentInfo extends DocMetadata {
   sectionPage?: number;
   defaultPage?: number;
   createdAt?: string;
+  isSample?: boolean;
   meta?: DocMeta;
 }
 

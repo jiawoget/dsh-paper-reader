@@ -10,7 +10,7 @@ import {
 } from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
 import type { ResourceReader } from './academic-intake.js';
-import { sample, type Library } from './library.js';
+import type { Library } from './library.js';
 import type { Input } from './service-types.js';
 import { openWebArticle } from './web-article.js';
 
@@ -23,7 +23,8 @@ interface CaptureDeps {
   readArxivFormat: (v: unknown) => ArxivFormat;
 }
 const TRACKING_RE = /^(?:utm_|fbclid$|gclid$)/i;
-const rank = (d: DocumentInfo) => (d.kind === 'pdf' ? 3 : d.kind === 'web' ? 2 : 1);
+const KIND_RANK: Record<DocumentInfo['kind'], number> = { pdf: 3, web: 2, abstract: 1 };
+const rank = (d: DocumentInfo): number => KIND_RANK[d.kind];
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
 export function canonicalCaptureUrl(raw?: string): string | undefined {
@@ -50,7 +51,7 @@ export function findExistingCaptureDoc(
   return docs
     .filter(
       d =>
-        d.id !== sample.id &&
+        !d.isSample &&
         ((doi && normalizeDoi(d.doi)?.toLowerCase() === doi) ||
           (ax && extractArxivId(d.url, d.doi)?.toLowerCase() === ax) ||
           (book && d.book?.slug === book) ||

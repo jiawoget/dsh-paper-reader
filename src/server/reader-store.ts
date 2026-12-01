@@ -834,7 +834,7 @@ export class ReaderStore {
     );
   }
   deleteDocument(docId: string): void {
-    if (!docId || docId === 'pagedattention') {
+    if (!docId) {
       return;
     }
     this.#transaction(true, db => cascadeDeleteDocRows(db, docId));

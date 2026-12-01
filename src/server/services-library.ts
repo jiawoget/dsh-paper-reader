@@ -160,6 +160,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       bulkDeleteDocuments(
         {
           hasSync: id => documents.hasSync(id),
+          isSampleSync: id => documents.isSampleSync(id),
           delete: id => deleteDocumentWithTrash(resourceDeps, { docId: id })
         },
         input.docIds
@@ -209,11 +210,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
     'library.exportRefs': validated(exportRefsSchema, async ({ format, docIds }) => {
       const filter = docIds === undefined ? undefined : new Set(readBulkDocIds(docIds, false));
       const listed = (await documents.list()).filter(d => !filter || filter.has(d.id));
-      const fullDocs = await Promise.all(
-        listed.map(async d =>
-          d.id === 'pagedattention' ? d : await documents.get(d.id).catch(() => d)
-        )
-      );
+      const fullDocs = await Promise.all(listed.map(d => documents.get(d.id).catch(() => d)));
       const incompleteAuthorIds = fullDocs
         .filter(d => buildCitationMetadata(d).incompleteAuthors)
         .map(d => d.id);

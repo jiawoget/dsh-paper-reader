@@ -12,9 +12,8 @@ export interface ClaimEvidenceMeta {
 const scopes = new Set<string>(['crop_only', 'selection_only', 'current_page', 'retrieved_pages']);
 const STOP_WORDS = extendStopwords(STOPWORDS_EN, ['what', 'does', 'how', 'paper']);
 const figureQueryRe =
-  /\b(?:fig(?:ure)?s?|tables?|charts?|plots?|graphs?|throughput|latency|tokens?\s*\/\s*s|req(?:uests?)?\s*\/\s*s|speedup|benchmark)\b|图(?:表|像|示)?|表(?:格)?|吞吐|延迟|指标|速度/iu;
+  /\b(?:fig(?:ure)?s?|tables?|charts?|plots?|graphs?|benchmarks?|metrics?)\b|图(?:表|像|示)?|表(?:格)?|指标/iu;
 const figureCaptionRe = /(?:^|[\n.])\s*(?:fig(?:ure)?\.?|table|图|表)\s*\d+/imu;
-const page1MetricRe = /throughput|tokens?\s*\/\s*s|speedup|fig(?:ure)?\.?\s*1(?!\d)|图\s*1(?!\d)/iu;
 const figureLabelRe = /^(?:Fig(?:ure)?\.?|Table|图|表)\s*\d+(?:\([a-z0-9]+\)|[a-z])?$/iu;
 
 export const isEvidenceScope = (value: unknown): value is EvidenceScope =>
@@ -101,21 +100,37 @@ export function formatInspectedPages(pages: readonly number[], zh = false): stri
   return zh ? `第 ${compact.join('、')} 页` : compact.join(', ');
 }
 
+function scopeDescription(
+  meta: ClaimEvidenceMeta,
+  detail: string,
+  pages: string,
+  pDetail: string
+): string {
+  if (meta.scope === 'crop_only') {
+    return `Evidence scope: current crop only${detail}; prior conversation history and other pages were excluded.`;
+  }
+  if (meta.scope === 'selection_only') {
+    return `Evidence scope: current selection only${detail}; prior conversation history and other pages were excluded.`;
+  }
+  if (meta.scope === 'current_page') {
+    return `Evidence scope: current crop/selection${detail}; other pages were not inspected.`;
+  }
+  if (meta.uninspectedPages) {
+    const total = meta.pageCount
+      ? `; ${meta.inspectedPages.length} of ${meta.pageCount} pages`
+      : '';
+    const range = pages ? ` (${pages}${total})` : '';
+    return `Evidence scope: partial page excerpts${range}; uninspected pages exist.`;
+  }
+  return `Evidence scope: extracted text from inspected pages${pDetail}; figure visuals not captured in text may be unseen.`;
+}
+
 export function groundingPrompt(meta: ClaimEvidenceMeta): string {
   const pages = formatInspectedPages(meta.inspectedPages);
   const anchor = [meta.figureLabel, pages].filter(Boolean).join(', ');
   const detail = anchor ? ` (${anchor})` : '';
   const pDetail = pages ? ` (${pages})` : '';
-  const scopeLine =
-    meta.scope === 'crop_only'
-      ? `Evidence scope: current crop only${detail}; prior conversation history and other pages were excluded.`
-      : meta.scope === 'selection_only'
-        ? `Evidence scope: current selection only${detail}; prior conversation history and other pages were excluded.`
-        : meta.scope === 'current_page'
-          ? `Evidence scope: current crop/selection${detail}; other pages were not inspected.`
-          : meta.uninspectedPages
-            ? `Evidence scope: partial page excerpts${pages ? ` (${pages}${meta.pageCount ? `; ${meta.inspectedPages.length} of ${meta.pageCount} pages` : ''})` : ''}; uninspected pages exist.`
-            : `Evidence scope: extracted text from inspected pages${pDetail}; figure visuals not captured in text may be unseen.`;
+  const scopeLine = scopeDescription(meta, detail, pages, pDetail);
   const citeRule =
     'Ground every factual, numeric, and figure/table claim by citing its exact inspected source—(p. N), figure/table label, or "current crop".';
   const negRule = meta.uninspectedPages
@@ -157,17 +172,27 @@ export function createPageScorer(query: string): (page: number, text: string) =>
         score += 5;
       }
     }
-    if (asksFigure) {
-      const hasCaption = figureCaptionRe.test(text);
-      if (hasCaption) {
-        score += 2;
-      }
-      if (page === 1 && (hasCaption || page1MetricRe.test(text))) {
-        score += 3;
-      }
+    if (asksFigure && figureCaptionRe.test(text)) {
+      score += 2;
     }
     return score;
   };
+}
+
+function partialPaperNotice(
+  pageCount: number,
+  pagesUsed: number,
+  pages: string,
+  zh: boolean
+): string {
+  if (pages) {
+    return zh
+      ? `已检阅：${pages}（全篇 ${pageCount} 页中的 ${pagesUsed} 页）`
+      : `Inspected: ${pages} (${pagesUsed} of ${pageCount} pages)`;
+  }
+  return zh
+    ? `依据全篇 ${pageCount} 页中的 ${pagesUsed} 页摘录作答。`
+    : `Based on excerpts from ${pagesUsed} of ${pageCount} pages.`;
 }
 
 export function paperEvidenceNotice(
@@ -179,25 +204,43 @@ export function paperEvidenceNotice(
     return;
   }
   if (isBook) {
-    return coverage.partial
-      ? zh
-        ? '依据书中小节作答。'
-        : 'Based on a section of this book.'
-      : undefined;
+    if (!coverage.partial) {
+      return undefined;
+    }
+    return zh ? '依据书中小节作答。' : 'Based on a section of this book.';
   }
   const pages = coverage.inspectedPages?.length
     ? formatInspectedPages(coverage.inspectedPages, zh)
     : '';
   if (coverage.partial) {
-    return pages
-      ? zh
-        ? `已检阅：${pages}（全篇 ${coverage.pageCount} 页中的 ${coverage.pagesUsed} 页）`
-        : `Inspected: ${pages} (${coverage.pagesUsed} of ${coverage.pageCount} pages)`
-      : zh
-        ? `依据全篇 ${coverage.pageCount} 页中的 ${coverage.pagesUsed} 页摘录作答。`
-        : `Based on excerpts from ${coverage.pagesUsed} of ${coverage.pageCount} pages.`;
+    return partialPaperNotice(coverage.pageCount, coverage.pagesUsed, pages, zh);
   }
-  return pages ? (zh ? `已检阅：${pages}` : `Inspected: ${pages}`) : undefined;
+  if (!pages) {
+    return undefined;
+  }
+  return zh ? `已检阅：${pages}` : `Inspected: ${pages}`;
+}
+
+function formatSelectionPlace(source: ChatSource | undefined, isWeb: boolean, zh: boolean): string {
+  if (!source) {
+    return '';
+  }
+  if (isWeb) {
+    return source.label || (zh ? '文章' : 'Article');
+  }
+  return zh ? `第 ${source.page} 页` : `p. ${source.page}`;
+}
+
+function isolatedSelectionNotice(kind: 'crop' | 'selection', loc: string, zh: boolean): string {
+  const detail = loc ? `${loc}${zh ? '，' : ', '}` : '';
+  if (kind === 'crop') {
+    return zh
+      ? `依据：仅此截图（${detail}未带历史）`
+      : `Source: This crop only (${detail}no history)`;
+  }
+  return zh
+    ? `依据：仅此选段（${detail}未带历史）`
+    : `Source: Selection only (${detail}no history)`;
 }
 
 export function selectionEvidenceNotice(opts: {
@@ -208,47 +251,37 @@ export function selectionEvidenceNotice(opts: {
   zh: boolean;
 }): string | undefined {
   const fig = opts.source && opts.isCrop ? figureLabelFromText(opts.source.label) : undefined;
-  const place = opts.source
-    ? opts.isWeb
-      ? opts.source.label || (opts.zh ? '文章' : 'Article')
-      : opts.zh
-        ? `第 ${opts.source.page} 页`
-        : `p. ${opts.source.page}`
-    : '';
+  const place = formatSelectionPlace(opts.source, Boolean(opts.isWeb), opts.zh);
   const loc = [place, fig].filter(Boolean).join(' · ');
   if (opts.scope === 'crop_only') {
-    return opts.zh
-      ? `依据：仅此截图（${loc ? `${loc}，` : ''}未带历史）`
-      : `Source: This crop only (${loc ? `${loc}, ` : ''}no history)`;
+    return isolatedSelectionNotice('crop', loc, opts.zh);
   }
   if (opts.scope === 'selection_only' && !opts.isCrop) {
-    return opts.zh
-      ? `依据：仅此选段（${loc ? `${loc}，` : ''}未带历史）`
-      : `Source: Selection only (${loc ? `${loc}, ` : ''}no history)`;
+    return isolatedSelectionNotice('selection', loc, opts.zh);
   }
   if (opts.isCrop) {
-    return opts.zh
-      ? loc
-        ? `依据：截图（${loc}）`
-        : '依据：当前截图'
-      : loc
-        ? `Source: Crop on ${loc}`
-        : 'Source: Current crop';
+    if (loc) {
+      return opts.zh ? `依据：截图（${loc}）` : `Source: Crop on ${loc}`;
+    }
+    return opts.zh ? '依据：当前截图' : 'Source: Current crop';
   }
-  return loc ? (opts.zh ? `依据：选段（${loc}）` : `Source: Selection on ${loc}`) : undefined;
+  if (!loc) {
+    return undefined;
+  }
+  return opts.zh ? `依据：选段（${loc}）` : `Source: Selection on ${loc}`;
 }
 
 export function noteSourceAnchor(
   source: ChatSource,
   opts: { isScreenshot: boolean; bookSection?: string; isWeb?: boolean; zh: boolean }
 ): { place: number | string; caption: string } {
+  const fallbackCaption = opts.zh ? '截图选区' : 'Screenshot';
   const caption = opts.isScreenshot
-    ? (figureLabelFromText(source.label) ?? (opts.zh ? '截图选区' : 'Screenshot'))
+    ? (figureLabelFromText(source.label) ?? fallbackCaption)
     : source.selected;
+  const webPlace = source.label || (opts.zh ? '文章' : 'Article');
   return {
-    place:
-      opts.bookSection ??
-      (opts.isWeb ? source.label || (opts.zh ? '文章' : 'Article') : source.page),
+    place: opts.bookSection ?? (opts.isWeb ? webPlace : source.page),
     caption
   };
 }
