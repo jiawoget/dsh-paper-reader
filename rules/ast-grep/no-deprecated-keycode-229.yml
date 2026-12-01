@@ -6,3 +6,12 @@ rule:
   any:
     - pattern: $EV.keyCode === 229
     - pattern: $EV.keyCode == 229
+---
+id: no-deprecated-keycode-229-tsx
+language: Tsx
+severity: warning
+message: "Avoid deprecated KeyboardEvent.keyCode === 229; rely on event.isComposing."
+rule:
+  any:
+    - pattern: $EV.keyCode === 229
+    - pattern: $EV.keyCode == 229

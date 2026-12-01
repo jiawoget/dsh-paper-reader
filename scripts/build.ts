@@ -1,3 +1,5 @@
+import { compile, optimize } from '@tailwindcss/node';
+import { Scanner } from '@tailwindcss/oxide';
 import { build, context, transform, type BuildOptions } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -16,7 +18,13 @@ const defaults: BuildOptions = {
   target: 'es2022',
   legalComments: 'eof'
 };
-const browser: BuildOptions = { ...defaults, platform: 'browser', minify: true };
+const browser: BuildOptions = {
+  ...defaults,
+  platform: 'browser',
+  minify: true,
+  jsx: 'automatic',
+  jsxImportSource: 'preact'
+};
 const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8')) as {
   version: string;
 };
@@ -39,6 +47,22 @@ function rewriteRelativeCssUrls(css: string, rel: string): string {
   });
 }
 
+async function buildTailwindCss(): Promise<string> {
+  const input = await readFile(path.join(project, 'public/tailwind.css'), 'utf8');
+  const compiler = await compile(input, {
+    base: path.join(project, 'public'),
+    onDependency: () => {}
+  });
+  const scanner = new Scanner({
+    sources: [
+      { base: path.join(project, 'src/reader'), pattern: '**/*.{ts,tsx}', negated: false },
+      { base: path.join(project, 'public'), pattern: 'index.html', negated: false }
+    ]
+  });
+  const raw = compiler.build(scanner.scan());
+  return optimize(raw, { minify: false }).code;
+}
+
 async function buildWebCssAndHtml(): Promise<void> {
   const html = await readFile(path.join(project, 'public/index.html'), 'utf8');
   const linkRe = /^[ \t]*<link rel="stylesheet" href="\.\/([^"]+)"\s*\/?>[ \t]*\r?\n/gm;
@@ -48,15 +72,33 @@ async function buildWebCssAndHtml(): Promise<void> {
   }
   const parts = await Promise.all(
     sheets.map(async rel => {
+      if (rel === 'tailwind.css') {
+        return { isTailwind: true, css: await buildTailwindCss() };
+      }
       if (rel === 'katex/katex.min.css') {
         const katexCss = await readFile(path.join(mathAssets, 'katex.min.css'), 'utf8');
-        return katexCss.replace(/url\(fonts\//g, 'url(./katex/fonts/');
+        return {
+          isTailwind: false,
+          css: katexCss.replace(/url\(fonts\//g, 'url(./katex/fonts/')
+        };
       }
       const css = await readFile(path.join(project, 'public', rel), 'utf8');
-      return rel.includes('/') ? rewriteRelativeCssUrls(css, rel) : css;
+      return {
+        isTailwind: false,
+        css: rel.includes('/') ? rewriteRelativeCssUrls(css, rel) : css
+      };
     })
   );
-  const minified = await transform(parts.join('\n'), { loader: 'css', minify: true });
+  const tailwindCss = parts.filter(part => part.isTailwind).map(part => part.css);
+  const legacyCss = parts.filter(part => !part.isTailwind).map(part => part.css);
+  const combined = [
+    '@layer theme, legacy, components, utilities;',
+    ...tailwindCss,
+    legacyCss.length ? `@layer legacy {\n${legacyCss.join('\n')}\n}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const minified = await transform(combined, { loader: 'css', minify: true });
   await writeFile(path.join(webOut, 'reader.bundle.css'), minified.code, 'utf8');
   const cssHash = shortHash(minified.code);
   const appBytes = await readFile(path.join(webOut, 'app.js')).catch(() => undefined);

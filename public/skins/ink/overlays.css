@@ -176,11 +176,6 @@
   #pageJump input {
     font: 500 18px/1 var(--ink-serif);
   }
-  #toast {
-    padding: 10px 18px;
-    font-size: 13px;
-    box-shadow: var(--shadow-popover);
-  }
   .figure-pin-card {
     border: 0;
   }

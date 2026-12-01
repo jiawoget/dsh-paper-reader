@@ -4,3 +4,10 @@ severity: error
 message: "Avoid chained Promise.resolve().then(() => Promise.resolve()) double-microtask timing hacks."
 rule:
   pattern: Promise.resolve().then(() => Promise.resolve())
+---
+id: no-double-microtask-hack-tsx
+language: Tsx
+severity: error
+message: "Avoid chained Promise.resolve().then(() => Promise.resolve()) double-microtask timing hacks."
+rule:
+  pattern: Promise.resolve().then(() => Promise.resolve())

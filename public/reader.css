@@ -67,6 +67,7 @@
   --pin-hover: #dcebfa;
   --toast-bg: #1d1d1f;
   --toast-ink: #ffffff;
+  --toast-shadow: none;
   --scrollbar-thumb: #c5cad4;
   --backdrop: rgb(18 22 30 / 28%);
   --shadow-subtle: 0 1px 2px rgb(0 0 0 / 6%);
@@ -729,19 +730,6 @@ dialog a.external {
 dialog summary {
   min-height: 24px;
   padding-block: 4px;
-}
-#toast {
-  position: fixed;
-  z-index: 12;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: var(--radius-md);
-  background: var(--toast-bg);
-  color: var(--toast-ink);
-  padding: 8px 16px;
-  max-width: 90%;
-  font-size: 12px;
 }
 :is(.pdf-translation-state, .article-translation-bar)[data-diagnostic='local-translation'] {
   display: block;

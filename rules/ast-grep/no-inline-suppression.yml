@@ -13,3 +13,11 @@ message: "Inline formatter/linter suppression comments (prettier-ignore, styleli
 rule:
   kind: comment
   regex: "\\b(prettier-ignore|stylelint-disable|ast-grep-ignore)\\b"
+---
+id: no-inline-suppression-tsx
+language: Tsx
+severity: error
+message: "Inline formatter/linter suppression comments (prettier-ignore, eslint-disable, stylelint-disable, ast-grep-ignore) are forbidden."
+rule:
+  kind: comment
+  regex: "\\b(prettier-ignore|eslint-disable|stylelint-disable|ast-grep-ignore)\\b"
