@@ -7,7 +7,7 @@ import {
 import type { PageView, ReaderBlock, ReadingSide } from '../shared/types.js';
 import { pairSelection } from './pdf/alignment.js';
 import { restoreSelection } from './saved-selection.js';
-import { ANNOTATION_COLORS, highlightName } from './annotation-colors.js';
+import { ANNOTATION_COLORS, highlightName } from './annotation-meta.js';
 import { el, icon, readerLabel as t } from './ui.js';
 
 type Point = { x: number; y: number };

@@ -18,7 +18,7 @@ import {
   ReaderContents,
   type ContentsDestination
 } from './contents.js';
-import { AnnotationWorkspace, readPagePoint } from './annotations.js';
+import { AnnotationWorkspace, readPagePoint } from './annotations-panel.js';
 import { AnnotationLayer } from './annotation-layer.js';
 import {
   discardNotebook,
@@ -48,7 +48,7 @@ import { formatIntakeToast } from './first-run.js';
 import { installCitationRegistry } from './citation-registry.js';
 import type { PdfDocument, PdfPageView } from './pdf-view.js';
 import { loadPdfView } from './pdf-loader.js';
-import { notesPanel, readingPackBar } from './notes-panel.js';
+import { notesPanel } from './notes-panel.js';
 import { referencePanel } from './reference-panel.js';
 import { broadcastDocTags, closeTagPopover } from './tag-picker.js';
 import { settingsDialog } from './settings-dialog.js';
@@ -676,7 +676,7 @@ class Reader implements ReaderPort {
       return;
     }
     if (this.tab === 'marks') {
-      this.marks.attach(body, readingPackBar(this, 'marks'));
+      this.marks.attach(body, this);
     } else if (this.tab === 'notes') {
       notesPanel(this, body, this.desk.notebookOpen);
     } else {
