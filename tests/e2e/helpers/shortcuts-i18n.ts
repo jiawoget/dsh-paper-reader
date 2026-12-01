@@ -3,8 +3,15 @@ import { mkdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { cardElement, openToolbar, until } from '../extension-controls.js';
+import {
+  chromium,
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page
+} from '@playwright/test';
+import { cardElement, openToolbar, savePopupOrigin, until } from '../extension-controls.js';
 import type { HostFixture } from '../host.js';
 import {
   computeElementMetrics,
@@ -411,25 +418,26 @@ export async function verifyExtensionLocale(
   const articleUrl = `http://locale-probe.test:${(address as { port: number }).port}/article`;
   const profileDir = path.join(host.scratch, `ext-profile-${locale}-${randomUUID().slice(0, 6)}`);
   await mkdir(profileDir, { recursive: true });
-  const context = await chromium.launchPersistentContext(profileDir, {
-    executablePath: host.executable,
-    headless: true,
-    locale,
-    env: {
-      ...process.env,
-      LANG: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8',
-      LC_ALL: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8'
-    },
-    viewport: { width: 1280, height: 800 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      '--lang=' + locale,
-      '--enable-unsafe-extension-debugging',
-      '--no-proxy-server',
-      '--host-resolver-rules=MAP locale-probe.test 127.0.0.1'
-    ]
-  });
+  let context: BrowserContext | undefined;
   try {
+    context = await chromium.launchPersistentContext(profileDir, {
+      executablePath: host.executable,
+      headless: true,
+      locale,
+      env: {
+        ...process.env,
+        LANG: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8',
+        LC_ALL: locale === 'zh-CN' ? 'zh_CN.UTF-8' : 'en_US.UTF-8'
+      },
+      viewport: { width: 1280, height: 800 },
+      ignoreDefaultArgs: ['--disable-extensions'],
+      args: [
+        '--lang=' + locale,
+        '--enable-unsafe-extension-debugging',
+        '--no-proxy-server',
+        '--host-resolver-rules=MAP locale-probe.test 127.0.0.1'
+      ]
+    });
     const cdp = await context.browser()!.newBrowserCDPSession();
     const { id } = await cdp.send('Extensions.loadUnpacked', { path: EXTENSION_PATH });
     await cdp.detach();
@@ -440,22 +448,10 @@ export async function verifyExtensionLocale(
     expect(await popup.evaluate(() => document.documentElement.lang, null)).toBe(
       locale === 'zh-CN' ? 'zh-CN' : 'en'
     );
-    await popup.click('summary');
-    await popup.evaluate(origin => {
-      document.querySelector<HTMLInputElement>('#origin')!.value = origin;
-      document.querySelector('form')!.requestSubmit();
-    }, host.origin);
-    await until(
-      () =>
-        popup.evaluate(
-          () =>
-            /address was saved|地址已保存/.test(
-              document.querySelector('#message')?.textContent ?? ''
-            ),
-          null
-        ),
-      'Extension popup did not save origin.'
-    );
+    await savePopupOrigin(popup, host.origin, {
+      expandSummary: true,
+      message: 'Extension popup did not save origin.'
+    });
     await popup.click('#toggle');
     await popup.detach();
 
@@ -482,7 +478,7 @@ export async function verifyExtensionLocale(
       expect(cardInfo!.note).toBe('Add to Notes');
     }
   } finally {
-    await context.close();
+    await context?.close();
     articleServer.close();
     articleServer.closeAllConnections();
     await rm(profileDir, { recursive: true, force: true });
