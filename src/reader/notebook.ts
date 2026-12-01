@@ -19,9 +19,9 @@ import {
 } from './passage-links.js';
 import {
   clearStoredNotebookDrafts,
-  notebookChapter,
+  notebookChapter as currentChapter,
   notebookDraftId,
-  notebookDraftKey,
+  notebookDraftKey as draftKey,
   readStoredNotebookDraft,
   type NotebookDraftHost
 } from './notebook-drafts.js';
@@ -62,8 +62,13 @@ const quotedAnswer = (text: string) =>
     .join('\n') + '\n>\n> AI · ';
 const editors = new WeakMap<NotebookDraftHost, NotebookEditor>();
 const pendingDrafts = new Map<string, Draft>();
-const draftKey = notebookDraftKey;
-const currentChapter = notebookChapter;
+// COMPAT: CM6 drawSelection writes inline animationName/animationDuration on .cm-cursorLayer;
+// a media-scoped !important theme rule disables blinking under reduced motion without JS DOM hacks.
+const reducedMotionCursor = EditorView.theme({
+  '@media (prefers-reduced-motion: reduce)': {
+    '.cm-scroller > .cm-cursorLayer': { animation: 'none !important' }
+  }
+});
 
 function paragraphGap(left: string, right: string): string {
   if (!left || !right) {
@@ -109,15 +114,6 @@ class NotebookEditor {
   private readonly page: number;
   private readonly title: string;
   private readonly mode = new Compartment();
-  private readonly selection = new Compartment();
-  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  private readonly onMotionChange = () => {
-    if (this.disposed) {
-      return;
-    }
-    this.view.dispatch({ effects: this.selection.reconfigure(this.selectionExtension()) });
-    this.syncCursorAnimation();
-  };
   private readonly view: EditorView;
   private readonly status = el('span', 'notebook-status');
   private readonly locationButton: HTMLButtonElement;
@@ -138,8 +134,7 @@ class NotebookEditor {
   private reviewed = '';
   private failure = '';
   private timer?: ReturnType<typeof setTimeout>;
-  private readonly poll: ReturnType<typeof setInterval>;
-  private readonly rememberOnExit = () => this.remember();
+  private readonly listeners = new AbortController();
 
   constructor(
     private readonly app: ReaderPort,
@@ -151,9 +146,7 @@ class NotebookEditor {
     this.docId = book.docId;
     this.chapterId = book.chapterId;
     this.page = app.page;
-    this.draftId = this.chapterId
-      ? this.docId + '/' + encodeURIComponent(this.chapterId)
-      : this.docId;
+    this.draftId = notebookDraftId(app, this.chapterId);
     this.title = app.doc.title;
     this.draft = remembered(this.draftId) ?? {
       revision: book.revision,
@@ -231,14 +224,7 @@ class NotebookEditor {
     this.footer = footer;
     this.root.append(tools, this.issue, mount, footer);
     this.view = new EditorView({ state: this.state(this.draft.text), parent: mount });
-    this.syncCursorAnimation();
-    this.reducedMotion.addEventListener('change', this.onMotionChange);
-    this.poll = setInterval(() => {
-      if (this.book.path && this.root.isConnected && !document.hidden && !this.saving) {
-        void this.app.refresh().catch(() => undefined);
-      }
-    }, 5000);
-    window.addEventListener('pagehide', this.rememberOnExit);
+    window.addEventListener('pagehide', () => this.remember(), { signal: this.listeners.signal });
     this.updateControls();
     if (this.dirty) {
       this.schedule();
@@ -275,17 +261,6 @@ class NotebookEditor {
         });
   }
 
-  private selectionExtension() {
-    return drawSelection({ cursorBlinkRate: this.reducedMotion.matches ? 0 : 1200 });
-  }
-
-  private syncCursorAnimation(): void {
-    const layer = this.view.scrollDOM.querySelector<HTMLElement>('.cm-cursorLayer');
-    if (layer) {
-      layer.style.animationName = this.reducedMotion.matches ? 'none' : '';
-    }
-  }
-
   private visibleCursor(text: string, cursor: number): number {
     if (this.sourceMode || !this.book.chapterTitle) {
       return cursor;
@@ -305,7 +280,8 @@ class NotebookEditor {
         markdownColors,
         this.mode.of(this.displayMode()),
         EditorView.lineWrapping,
-        this.selection.of(this.selectionExtension()),
+        drawSelection(),
+        reducedMotionCursor,
         highlightActiveLine(),
         EditorView.contentAttributes.of({
           'aria-label': label('Notes Markdown', '笔记 Markdown'),
@@ -331,9 +307,6 @@ class NotebookEditor {
           ...defaultKeymap
         ]),
         EditorView.updateListener.of(update => {
-          if (this.reducedMotion.matches && update.selectionSet) {
-            this.syncCursorAnimation();
-          }
           if (!update.docChanged) {
             return;
           }
@@ -702,7 +675,6 @@ class NotebookEditor {
           : Math.min(previousCursor, newEnd);
     const scrollTop = this.view.scrollDOM.scrollTop;
     this.view.setState(this.state(text, cursor));
-    this.syncCursorAnimation();
     this.view.scrollDOM.scrollTop = scrollTop;
   }
 
@@ -897,9 +869,7 @@ class NotebookEditor {
   destroy(remember = true): void {
     this.disposed = true;
     clearTimeout(this.timer);
-    clearInterval(this.poll);
-    window.removeEventListener('pagehide', this.rememberOnExit);
-    this.reducedMotion.removeEventListener('change', this.onMotionChange);
+    this.listeners.abort();
     if (remember) {
       this.remember();
     }

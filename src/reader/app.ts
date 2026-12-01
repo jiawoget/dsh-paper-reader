@@ -436,7 +436,13 @@ class Reader implements ReaderPort {
   attachDiscussionPosition(header: HTMLElement, signal: AbortSignal): void {
     this.desk.attachDiscussion(header, signal);
   }
-  showNotebook(): void {
+  private refreshVaultNotebook(opening: boolean): void {
+    if (opening && this.notebook?.path) {
+      void this.refresh().catch(() => undefined);
+    }
+  }
+  showNotebook(refresh = true): void {
+    this.refreshVaultNotebook(refresh && (!this.desk.notebookOpen || this.tab !== 'notes'));
     this.tab = 'notes';
     this.desk.showNotebook();
     this.repaintNotes();
@@ -1302,7 +1308,7 @@ class Reader implements ReaderPort {
     );
     if (this.doc.id === target.docId && target.openNotes) {
       await this.refresh();
-      this.showNotebook();
+      this.showNotebook(false);
     }
     if (this.doc.id === target.docId && target.openChat) {
       this.chat.open();
@@ -1334,7 +1340,8 @@ class Reader implements ReaderPort {
       behavior: 'instant'
     });
   }
-  private selectTab(tab: SidebarTab): void {
+  private selectTab(tab: SidebarTab, opening = false): void {
+    this.refreshVaultNotebook(tab === 'notes' && (opening || this.tab !== 'notes'));
     this.tab = tab;
     localStorage.setItem('reader.tab.' + this.doc.id, tab);
     this.repaintNotes(true);
@@ -1346,7 +1353,7 @@ class Reader implements ReaderPort {
     }
     const switching = this.desk.notebookOpen;
     this.desk.showNotebook(true, tab === 'contents');
-    this.selectTab(tab);
+    this.selectTab(tab, !switching);
     if (switching) {
       byId(Object.entries(SIDEBAR_TABS).find(([, t]) => t === tab)![0]).focus({
         preventScroll: true

@@ -4,23 +4,6 @@
 ::highlight(paper-find-current) {
   background-color: var(--find-current, rgb(245 148 34 / 62%));
 }
-.pages:has(> .doc-search-fallback) {
-  position: relative;
-}
-.doc-search-fallback {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
-}
-.doc-search-fallback-mark {
-  position: absolute;
-  border-radius: 2px;
-  background: var(--find-match, rgb(246 196 42 / 38%));
-}
-.doc-search-fallback-mark.is-current {
-  background: var(--find-current, rgb(245 148 34 / 62%));
-}
 .doc-search {
   position: absolute;
   z-index: 8;
