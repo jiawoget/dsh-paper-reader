@@ -33,14 +33,14 @@ export function pdfFilename(url: URL): string {
 }
 export function decodeHtml(bytes: Buffer, type: string, charset?: string): string {
   if (type === 'application/pdf' || bytes.length > HTML_LIMIT) {
-    fail('This link did not return a readable HTML article or PDF.', 415);
+    fail('This link did not return a readable HTML article or PDF.', 415, 'RESOURCE_UNREADABLE');
   }
   const sniff = bytes.subarray(0, 4096).toString('latin1');
   if (
     !type.includes('html') &&
     !/<(?:!doctype\s+html|html|head|body|article|main)\b/i.test(sniff)
   ) {
-    fail('This link did not return a readable HTML article or PDF.', 415);
+    fail('This link did not return a readable HTML article or PDF.', 415, 'RESOURCE_UNREADABLE');
   }
   const encoding = charset || /<meta[^>]*charset\s*=\s*["']?([\w-]+)/i.exec(sniff)?.[1] || 'utf-8';
   try {
@@ -212,7 +212,7 @@ function throwFirstRejection(
   if (secondary.status === 'rejected') {
     throw secondary.reason;
   }
-  fail('This link did not return a readable HTML article or PDF.', 415);
+  fail('This link did not return a readable HTML article or PDF.', 415, 'RESOURCE_UNREADABLE');
 }
 
 export async function resolveAcademicIntake(
@@ -417,7 +417,7 @@ export async function resolveAcademicIntake(
         'doi-pdf-unavailable'
       );
     }
-    fail('This link did not return a readable HTML article or PDF.', 415);
+    fail('This link did not return a readable HTML article or PDF.', 415, 'RESOURCE_UNREADABLE');
   }
 
   return target.kind === 'arxiv' ? resolveArxiv(target) : resolveDoi(target);

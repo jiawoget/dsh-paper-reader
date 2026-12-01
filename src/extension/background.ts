@@ -1,6 +1,7 @@
 import {
   buildCaptureReceipt,
   buildErrorReceipt,
+  errorReply,
   errorText,
   extensionActions,
   getOrigin,
@@ -13,6 +14,7 @@ import {
   type TabReply,
   type WorkerRequest
 } from './protocol.js';
+import { errorFromEnvelope, type ErrorCode } from '../shared/errors.js';
 import type { CaptureReceipt, OpenDocument } from '../shared/types.js';
 
 const badgeTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -111,14 +113,18 @@ async function postToReader(
     const json = response.headers.get('content-type')?.includes('json');
     const data: unknown = json ? await response.json() : null;
     const reason = data && typeof data === 'object' && 'error' in data ? data.error : null;
+    const code =
+      data && typeof data === 'object' && 'code' in data && typeof data.code === 'string'
+        ? (data.code as ErrorCode)
+        : undefined;
     if (response.status === 401 || response.status === 403) {
       // An authenticated reader can relay a provider credential failure as 403.
       if (
         op === 'ai' &&
         typeof reason === 'string' &&
-        /\b(?:API key|model service)\b/i.test(reason)
+        (code === 'LLM_AUTH_FAILED' || /\b(?:API key|model service)\b/i.test(reason))
       ) {
-        return { ok: false, error: reason };
+        return { ok: false, error: reason, ...(code ? { code } : {}) };
       }
       return {
         ok: false,
@@ -146,7 +152,8 @@ async function postToReader(
             : t(
                 'DSH request failed (HTTP ' + response.status + ').',
                 'DSH 请求失败（HTTP ' + response.status + '）。'
-              )
+              ),
+        ...(code ? { code } : {})
       };
     }
     return { ok: true, data };
@@ -197,7 +204,7 @@ async function serviceAction(op: ExtensionAction, payload: unknown): Promise<unk
     );
   }
   if (!reply.ok) {
-    throw new Error(reply.error);
+    throw errorFromEnvelope(0, reply.error, reply);
   }
   return reply.data;
 }
@@ -286,12 +293,14 @@ async function commandTab(
   }
   const reply: Envelope<TabReply> = await chrome.tabs.sendMessage(tabId, message, { frameId });
   if (!reply?.ok) {
-    throw new Error(
+    throw errorFromEnvelope(
+      0,
       reply?.error ||
         bgLabel(
           'The webpage did not respond. Refresh it and try again.',
           '当前网页没有响应，请刷新后重试。'
-        )
+        ),
+      reply
     );
   }
   if (command === 'save' && reply.data.receipt) {
@@ -363,7 +372,7 @@ chrome.runtime.onMessage.addListener(
   (request: WorkerRequest, sender, respond: (value: Envelope<unknown>) => void) => {
     void handle(request, sender).then(
       data => respond({ ok: true, data }),
-      err => respond({ ok: false, error: errorText(err) })
+      err => respond(errorReply(err))
     );
     return true;
   }

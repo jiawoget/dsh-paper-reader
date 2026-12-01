@@ -59,6 +59,7 @@ import type {
 } from './doc-resources.js';
 import type { IntakeMetadata } from './academic-intake.js';
 import type { DiagnosticsSummary } from './diagnostics.js';
+import type { ErrorCode } from './errors.js';
 import type {
   ArxivFormat,
   ChatExchange,
@@ -349,6 +350,7 @@ export interface ZoteroStatus {
   mode: 'web' | 'desktop';
   access: 'none' | 'read' | 'confirm' | 'write' | 'unknown';
   detail: string;
+  code?: ErrorCode;
   linkedDocIds?: string[];
 }
 export const LOCAL_MODEL_INSTALL_COMMAND =

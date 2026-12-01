@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseLlmJson } from '../shared/academic-utils.js';
+import { AppError, type ErrorCode } from '../shared/errors.js';
 import { parseTargetLanguage } from '../shared/languages.js';
 import type { ArxivFormat, LocalTranslationDiagnostic, QuestionModel } from '../shared/types.js';
 import { sample } from './library-base.js';
@@ -7,13 +8,19 @@ import { sample } from './library-base.js';
 export type Input = Record<string, unknown>;
 type JsonRecord = Record<string, unknown>;
 
-export class ServiceError extends Error {
-  readonly status: number;
-  readonly diagnostic?: LocalTranslationDiagnostic;
-  constructor(status: number, message: string, diagnostic?: LocalTranslationDiagnostic) {
-    super(message);
-    this.status = status;
-    this.diagnostic = diagnostic;
+export class ServiceError extends AppError {
+  declare readonly diagnostic?: LocalTranslationDiagnostic;
+  constructor(
+    status: number,
+    message: string,
+    code?: ErrorCode,
+    diagnostic?: LocalTranslationDiagnostic
+  ) {
+    super(status, message, {
+      ...(code ? { code } : {}),
+      ...(diagnostic ? { diagnostic } : {})
+    });
+    this.name = 'ServiceError';
   }
 }
 
@@ -193,7 +200,11 @@ export const zQuestionModel: z.ZodType<QuestionModel> = z
 export function parseRpcInput<T>(schema: z.ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(ownObject(raw));
   if (!parsed.success) {
-    throw new ServiceError(400, formatZodIssues(parsed.error)[0] ?? 'Invalid request parameters.');
+    throw new ServiceError(
+      400,
+      formatZodIssues(parsed.error)[0] ?? 'Invalid request parameters.',
+      'INVALID_INPUT'
+    );
   }
   return parsed.data;
 }

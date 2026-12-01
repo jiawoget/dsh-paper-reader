@@ -7,7 +7,7 @@ import {
   askWorker,
   buildCaptureReceipt,
   buildErrorReceipt,
-  errorText,
+  errorReply,
   extLabel as t,
   getOrigin,
   isDirectPaperUrl,
@@ -252,7 +252,7 @@ if (!world.dshPaperReaderReady) {
       }
       void handle(message.command, message.receipt).then(
         data => respond({ ok: true, data }),
-        error => respond({ ok: false, error: errorText(error) })
+        error => respond(errorReply(error))
       );
       return true;
     }

@@ -14,7 +14,7 @@ const META_KEYS = [
   'abstract'
 ] as const;
 function bad(msg: string): never {
-  throw new ServiceError(400, msg);
+  throw new ServiceError(400, msg, 'INVALID_INPUT');
 }
 function optionalText(value: unknown, max: number, multiline = false): string | undefined {
   if (typeof value !== 'string') {

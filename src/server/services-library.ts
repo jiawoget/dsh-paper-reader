@@ -174,7 +174,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
     'library.importRefs': validated(importRefsSchema, async ({ text, format, tag }) => {
       const parsed = parseBulkRefs(text, format);
       if (parsed.length > 500) {
-        throw new ServiceError(400, 'Import at most 500 references at once.');
+        throw new ServiceError(400, 'Import at most 500 references at once.', 'INVALID_INPUT');
       }
       const before = new Set((await documents.list()).map(d => d.id));
       const seen = new Set<string>();
@@ -295,13 +295,21 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         const rawUrl = url === undefined ? '' : stringValue(url, 'resource URL', 4096);
         const cleanUrl = rawUrl ? (sanitizeResourceUrl(rawUrl) ?? undefined) : undefined;
         if (rawUrl && !cleanUrl) {
-          throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
+          throw new ServiceError(
+            400,
+            'Enter a valid HTTP(S) URL without embedded credentials.',
+            'RESOURCE_INVALID_URL'
+          );
         }
         if (!cleanUrl && !targetDocId) {
-          throw new ServiceError(400, 'Provide a resource URL or a local library document.');
+          throw new ServiceError(
+            400,
+            'Provide a resource URL or a local library document.',
+            'RESOURCE_TARGET_REQUIRED'
+          );
         }
         if (targetDocId === docId) {
-          throw new ServiceError(400, 'Cannot link a document to itself.');
+          throw new ServiceError(400, 'Cannot link a document to itself.', 'INVALID_INPUT');
         }
         const targetDoc = targetDocId ? await documents.get(targetDocId) : undefined;
         const kind = inferResourceKind(requestedKind, cleanUrl, rawTitle, targetDoc);
@@ -311,7 +319,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
             ? (targetDoc.paperTitle || targetDoc.title).slice(0, 200)
             : defaultResourceTitle(cleanUrl!, kind));
         if (!documents.hasSync(docId)) {
-          throw new ServiceError(404, 'Document not found.');
+          throw new ServiceError(404, 'Document not found.', 'DOC_NOT_FOUND');
         }
         return {
           resource: database.withDb(

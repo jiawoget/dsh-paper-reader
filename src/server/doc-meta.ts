@@ -158,7 +158,7 @@ function readActiveMetaOrThrow(db: DatabaseSync, docId: string): DocMeta {
     .prepare(`SELECT ${META_COLS} FROM documents WHERE id=? AND deleted_at IS NULL`)
     .get(docId);
   if (!row) {
-    throw new ServiceError(404, 'This document has not been imported.');
+    throw new ServiceError(404, 'This document has not been imported.', 'DOC_NOT_FOUND');
   }
   return decodeDocMetaFromRow(row) ?? { status: 'unread', starred: false, tags: [] };
 }

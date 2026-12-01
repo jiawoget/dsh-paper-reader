@@ -13,12 +13,12 @@ export function isAbortError(err: unknown, signal?: AbortSignal): boolean {
 
 export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
-    return Promise.reject(new ServiceError(499, 'Request canceled.'));
+    return Promise.reject(new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED'));
   }
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timer);
-      reject(new ServiceError(499, 'Request canceled.'));
+      reject(new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED'));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -59,27 +59,52 @@ export async function send(
     );
   } catch (error) {
     if (signal?.aborted) {
-      throw new ServiceError(499, 'Request canceled.');
+      throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
     }
     if (isObject(error) && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new ServiceError(504, name + ' timed out. Try again shortly.');
+      throw new ServiceError(
+        504,
+        name + ' timed out. Try again shortly.',
+        name === 'Model service' ? 'LLM_TIMEOUT' : 'PROVIDER_TIMEOUT'
+      );
     }
     throw new ServiceError(
       502,
-      'Could not connect to ' + name + '. Check your connection and service address.'
+      'Could not connect to ' + name + '. Check your connection and service address.',
+      'PROVIDER_UNREACHABLE'
     );
   }
 }
 
 export function providerFailure(name: string, status: number): ServiceError {
+  const isModel = name === 'Model service';
+  const isZotero = name.startsWith('Zotero');
   if (status === 401 || status === 403) {
-    return new ServiceError(403, name + ' denied access. Check the API key and its permissions.');
+    let authCode: 'LLM_AUTH_FAILED' | 'ZOTERO_AUTH_FAILED' | undefined;
+    if (isModel) {
+      authCode = 'LLM_AUTH_FAILED';
+    } else if (isZotero) {
+      authCode = 'ZOTERO_AUTH_FAILED';
+    }
+    return new ServiceError(
+      403,
+      name + ' denied access. Check the API key and its permissions.',
+      authCode
+    );
   }
   if (status === 429) {
-    return new ServiceError(429, name + ' rate-limited the request. Try again shortly.');
+    return new ServiceError(
+      429,
+      name + ' rate-limited the request. Try again shortly.',
+      isModel ? 'LLM_RATE_LIMITED' : undefined
+    );
   }
   if (status === 409 || status === 412) {
-    return new ServiceError(409, name + ' changed while saving. Refresh and try again.');
+    return new ServiceError(
+      409,
+      name + ' changed while saving. Refresh and try again.',
+      isZotero ? 'ZOTERO_CONFLICT' : undefined
+    );
   }
   return new ServiceError(502, name + ' request failed (HTTP ' + status + ').');
 }

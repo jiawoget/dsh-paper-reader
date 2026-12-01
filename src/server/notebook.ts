@@ -327,7 +327,7 @@ export class PaperNotebooks {
 
   private assertActiveStoredDoc(id: unknown, sources: VaultSources): void {
     if (zMutableDocId.safeParse(id).success && !sources.doc) {
-      throw new ServiceError(404, 'This document has not been imported.');
+      throw new ServiceError(404, 'This document has not been imported.', 'DOC_NOT_FOUND');
     }
   }
 
@@ -427,7 +427,11 @@ export class PaperNotebooks {
     return this.database.withNotebook(records => {
       const book = requestDocument(records, input, sources);
       if (!book.file) {
-        throw new ServiceError(503, 'Set your Obsidian vault directory in Settings.');
+        throw new ServiceError(
+          503,
+          'Set your Obsidian vault directory in Settings.',
+          'OBSIDIAN_NOT_CONFIGURED'
+        );
       }
       const { chapter, docId, sourceUrl } = book.local;
       const words = records.entries('word', docId, chapter);

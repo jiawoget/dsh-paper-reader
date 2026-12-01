@@ -20,7 +20,7 @@ import {
 const validKey = /^[23456789A-NP-Z]{8}$/;
 function keyOf(raw: unknown): string {
   if (typeof raw !== 'string' || !validKey.test(raw)) {
-    throw new ServiceError(400, 'Invalid Zotero item or collection key.');
+    throw new ServiceError(400, 'Invalid Zotero item or collection key.', 'INVALID_INPUT');
   }
   return raw;
 }
@@ -37,7 +37,7 @@ function doiFor(raw: unknown): string {
   }
   const doi = normalizeDoi(cleaned, { strict: true });
   if (!doi) {
-    throw new ServiceError(400, 'Enter a DOI such as 10.1000/example.');
+    throw new ServiceError(400, 'Enter a DOI such as 10.1000/example.', 'INVALID_INPUT');
   }
   return doi;
 }
@@ -183,7 +183,8 @@ export class ZoteroLibrary {
     if (expected !== undefined && single(expected, 'Zotero library', 512, true) !== library) {
       throw new ServiceError(
         409,
-        'The Zotero library changed. Refresh the library and choose the item again.'
+        'The Zotero library changed. Refresh the library and choose the item again.',
+        'ZOTERO_CONFLICT'
       );
     }
     return library;

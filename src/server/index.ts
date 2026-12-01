@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { AppError, getErrorCode } from '../shared/errors.js';
 import { registerPaperReaderTools, type HostToolsRegistry } from './host-tools.js';
 import { recordDiagnostic } from './diagnostics.js';
 import { scheduleResourceDiscovery } from './doc-resources-discover.js';
@@ -116,9 +117,30 @@ function localDesktopRequest(req: Request, listener: WebListener | undefined): b
 const boundedBody = (request: Request, limit: number): Promise<Buffer> =>
   readBoundedBytes(request, limit, {
     checkContentLength: true,
-    emptyError: () => new ServiceError(400, 'The request body is empty.'),
-    overflowError: () => new ServiceError(413, 'The file exceeds the size limit.')
+    emptyError: () => new ServiceError(400, 'The request body is empty.', 'INVALID_INPUT'),
+    overflowError: () =>
+      new ServiceError(413, 'The file exceeds the size limit.', 'RESOURCE_TOO_LARGE')
   });
+
+function errorEnvelope(error: unknown, includeStatus = false): Record<string, unknown> {
+  let message = 'The request failed.';
+  if (error instanceof SyntaxError) {
+    message = 'Invalid request format.';
+  } else if (error instanceof Error) {
+    message = error.message;
+  }
+  const code = error instanceof SyntaxError ? 'INVALID_INPUT' : getErrorCode(error);
+  const diagnostic = error instanceof AppError ? error.diagnostic : undefined;
+  const data = error instanceof AppError ? error.data : undefined;
+  const status = includeStatus && error instanceof AppError ? error.status : undefined;
+  return {
+    error: message,
+    ...(status !== undefined ? { status } : {}),
+    ...(code ? { code } : {}),
+    ...(diagnostic !== undefined ? { diagnostic } : {}),
+    ...(data !== undefined ? { data } : {})
+  };
+}
 
 export function apply(ctx: ReaderHost): void {
   const root =
@@ -211,14 +233,7 @@ export function apply(ctx: ReaderHost): void {
           if (status >= 500 || (explicitStatus === undefined && !(error instanceof SyntaxError))) {
             recordDiagnostic('http', error, suffix);
           }
-          const message =
-            error instanceof SyntaxError
-              ? 'Invalid request format.'
-              : error instanceof Error
-                ? error.message
-                : 'The request failed.';
-          const diagnostic = error instanceof ServiceError ? error.diagnostic : undefined;
-          return json(diagnostic ? { error: message, diagnostic } : { error: message }, status);
+          return json(errorEnvelope(error), status);
         }
       }
     });
@@ -275,7 +290,7 @@ export function apply(ctx: ReaderHost): void {
     ['POST'],
     async req => {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
-        fail('Choose a PDF file.', 415);
+        fail('Choose a PDF file.', 415, 'PDF_INVALID');
       }
       const params = new URL(req.url).searchParams;
       const bytes = await boundedBody(req, PDF_LIMIT);
@@ -327,7 +342,7 @@ export function apply(ctx: ReaderHost): void {
     ['POST'],
     async req => {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
-        fail('Choose a PDF file.', 415);
+        fail('Choose a PDF file.', 415, 'PDF_INVALID');
       }
       const id = new URL(req.url).searchParams.get('id');
       const { doc, pages } = await library.attachPdf(id, await boundedBody(req, PDF_LIMIT));
@@ -343,15 +358,15 @@ export function apply(ctx: ReaderHost): void {
     ['POST'],
     async req => {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/json') {
-        fail('A JSON request is required.', 415);
+        fail('A JSON request is required.', 415, 'INVALID_INPUT');
       }
       const body: unknown = JSON.parse((await boundedBody(req, 5 * 1024 * 1024)).toString('utf8'));
       if (!isRecord(body) || typeof body.op !== 'string') {
-        fail('The operation name is missing.');
+        fail('The operation name is missing.', 400, 'INVALID_INPUT');
       }
       const input = body.payload ?? {};
       if (!isRecord(input)) {
-        fail('Invalid operation parameters.');
+        fail('Invalid operation parameters.', 400, 'INVALID_INPUT');
       }
       switch (body.op) {
         case 'notebook.get':
@@ -424,9 +439,7 @@ export function apply(ctx: ReaderHost): void {
                     },
                     error => {
                       if (!closed && !controller.signal.aborted) {
-                        sendLine({
-                          error: error instanceof Error ? error.message : 'The request failed.'
-                        });
+                        sendLine(errorEnvelope(error, true));
                       }
                       closeSink();
                     }
