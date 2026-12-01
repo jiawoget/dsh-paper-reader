@@ -190,7 +190,7 @@ export const clearAbstractOnly = (docId: string): void => {
 const isArxivPaper = (paper: GraphPaper): boolean =>
   Boolean(paper.arxivId || extractArxivId(paper.url, paper.doi) || extractArxivId(paper.oaPdfUrl));
 
-export function createArxivFormatToggle(
+function createArxivFormatToggle(
   initial: ArxivFormat = 'html',
   onChange?: (fmt: ArxivFormat) => void
 ): { root: HTMLElement; value: () => ArxivFormat; set: (fmt: ArxivFormat) => void } {

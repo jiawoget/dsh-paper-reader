@@ -9,7 +9,6 @@ const HARNESS = `
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { broadcastDocTags, TagPicker } from './src/reader/tag-picker.tsx';
-import { modal } from './src/reader/ui.ts';
 import { DialogFooter, openDialog } from './src/reader/ui-kit/dialog.tsx';
 import { SecretField, SelectField, TextField } from './src/reader/ui-kit/fields.tsx';
 import { TabPanel, Tabs } from './src/reader/ui-kit/tabs.tsx';
@@ -35,7 +34,7 @@ function DialogDemo() {
       <TabPanel id="demo-panel-b" labelledBy="demo-tab-b" hidden={tab !== 'b'}>Panel B</TabPanel>
       <DialogFooter>
         <button type="button" class="btn primary">Save</button>
-        <button id="backLegacy" type="button" class="btn" onClick={() => { modal('Legacy').textContent = 'Legacy body'; }}>Back</button>
+        <button id="backLegacy" type="button" class="btn" onClick={() => openDialog('Next', () => <div>Next body</div>)}>Back</button>
       </DialogFooter>
     </div>
   );
@@ -143,7 +142,7 @@ test(
     );
 
     await dlg.locator('#backLegacy').click();
-    assert.equal(await page.locator('#dialogTitle').textContent(), 'Legacy');
+    assert.equal(await page.locator('#dialogTitle').textContent(), 'Next');
     await page.waitForFunction(
       () => document.getElementById('unmountCount')?.textContent === '1',
       undefined,

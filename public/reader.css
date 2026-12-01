@@ -393,26 +393,6 @@ svg {
   font-weight: 600;
   box-shadow: var(--shadow-subtle);
 }
-.library-arxiv-fmt {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-.library-arxiv-lbl {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.library-intake-preview {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
 .intake-kind-chip {
   display: inline-flex;
   align-items: center;
@@ -423,10 +403,6 @@ svg {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
-}
-.intake-carrier-hint {
-  font-size: 12px;
-  color: var(--muted);
 }
 .sample-banner {
   display: flex;
