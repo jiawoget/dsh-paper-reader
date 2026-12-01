@@ -2,8 +2,6 @@ import { stdin, stdout } from 'node:process';
 import { Converter } from 'opencc-js/t2cn';
 import type { TranslationPipeline } from '@huggingface/transformers';
 import type { GlossaryEntry } from '../shared/glossary.js';
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 import { hasDecoderRepetition, translationQualityError } from '../shared/translation-quality.js';
 import {
   normalizeModelTerms,
@@ -11,6 +9,10 @@ import {
   resolveHeading,
   type ProtectedTerm
 } from './local-translation-terms.js';
+
+// WHY: Inlined to keep zod/rpc-schema out of the standalone local-translation-worker bundle.
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const simplify = Converter({ from: 't', to: 'cn' });
 const englishSentences = new Intl.Segmenter('en', { granularity: 'sentence' });

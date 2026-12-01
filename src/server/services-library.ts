@@ -82,9 +82,10 @@ const pagesSearchSchema = z.object({
 const docResourcesAddSchema = z.object({
   docId: zSingleLine('document ID', 512),
   url: z.unknown().optional(),
-  targetDocId: z
-    .union([z.literal('').transform(() => undefined), zSingleLine('target document ID', 512)])
-    .optional(),
+  targetDocId: z.preprocess(
+    v => (v === '' ? undefined : v),
+    zSingleLine('target document ID', 512).optional()
+  ),
   kind: z.enum(DOC_RESOURCE_KINDS, { error: 'Choose a valid resource kind.' }).optional(),
   title: zOptionalSingleLine('resource title', 200)
 });

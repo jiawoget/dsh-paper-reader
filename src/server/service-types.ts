@@ -149,9 +149,7 @@ const zMultilineSetting = (name: string, controlError: string) =>
     .transform(v => (v === null ? '' : v));
 
 const settingsPatchSchema = z.object({
-  baseUrl: z
-    .union([z.literal('').transform(() => initialSettings.baseUrl), zModelBaseUrl])
-    .optional(),
+  baseUrl: z.preprocess(v => (v === '' ? initialSettings.baseUrl : v), zModelBaseUrl).optional(),
   model: zSingleLine('model name', 250).nullish(),
   vaultPath: zVaultPath.nullish(),
   zoteroLibraryType: z
@@ -167,7 +165,18 @@ const settingsPatchSchema = z.object({
   ),
   openAlexEmail: zOpenAlexEmail.nullish(),
   arxivFormat: zArxivFormat.optional(),
-  questionModel: zQuestionModel.nullable().optional()
+  questionModel: zQuestionModel.nullable().optional(),
+  apiKey: z.unknown().optional(),
+  clearApiKey: z.unknown().optional(),
+  zoteroApiKey: z.unknown().optional(),
+  zoteroKey: z.unknown().optional(),
+  clearZoteroKey: z.unknown().optional(),
+  openAlexApiKey: z.unknown().optional(),
+  clearOpenAlexApiKey: z.unknown().optional(),
+  semanticScholarApiKey: z.unknown().optional(),
+  clearSemanticScholarApiKey: z.unknown().optional(),
+  ncbiApiKey: z.unknown().optional(),
+  clearNcbiApiKey: z.unknown().optional()
 });
 
 function updatedSecret(current: string, submitted: unknown, clear: unknown): string {
@@ -191,7 +200,7 @@ export function mergeSettings(current: PrivateSettings, input: Input): PrivateSe
         : (patch.questionModel ?? undefined),
     model: patch.model ?? current.model,
     baseUrl,
-    apiKey: updatedSecret(sameOrigin ? current.apiKey : '', input.apiKey, input.clearApiKey),
+    apiKey: updatedSecret(sameOrigin ? current.apiKey : '', patch.apiKey, patch.clearApiKey),
     targetLanguage: patch.targetLanguage ?? current.targetLanguage,
     glossary: patch.glossary ?? current.glossary,
     customPrompts: patch.customPrompts ?? current.customPrompts,
@@ -201,21 +210,21 @@ export function mergeSettings(current: PrivateSettings, input: Input): PrivateSe
     zoteroMode: patch.zoteroMode ?? current.zoteroMode ?? 'web',
     zoteroApiKey: updatedSecret(
       current.zoteroApiKey,
-      input.zoteroApiKey ?? input.zoteroKey,
-      input.clearZoteroKey
+      patch.zoteroApiKey ?? patch.zoteroKey,
+      patch.clearZoteroKey
     ),
     openAlexEmail: patch.openAlexEmail ?? current.openAlexEmail ?? '',
     openAlexApiKey: updatedSecret(
       current.openAlexApiKey ?? '',
-      input.openAlexApiKey,
-      input.clearOpenAlexApiKey
+      patch.openAlexApiKey,
+      patch.clearOpenAlexApiKey
     ),
     semanticScholarApiKey: updatedSecret(
       current.semanticScholarApiKey ?? '',
-      input.semanticScholarApiKey,
-      input.clearSemanticScholarApiKey
+      patch.semanticScholarApiKey,
+      patch.clearSemanticScholarApiKey
     ),
-    ncbiApiKey: updatedSecret(current.ncbiApiKey ?? '', input.ncbiApiKey, input.clearNcbiApiKey),
+    ncbiApiKey: updatedSecret(current.ncbiApiKey ?? '', patch.ncbiApiKey, patch.clearNcbiApiKey),
     arxivFormat: patch.arxivFormat ?? current.arxivFormat ?? 'html'
   };
 }

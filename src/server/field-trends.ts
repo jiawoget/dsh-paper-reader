@@ -893,7 +893,10 @@ const trendQueryBaseSchema = z.object({
   blindSpotsOnly: zBoolFlag('Invalid blindSpotsOnly option.'),
   retryMissing: zBoolFlag('Invalid retryMissing option.'),
   forceRefresh: zBoolFlag('Invalid forceRefresh option.'),
-  topicLimit: zIntRange(1, 10, 'Invalid topic limit.').optional()
+  topicLimit: zIntRange(1, 10, 'Invalid topic limit.').optional(),
+  startYear: z.unknown().optional(),
+  endYear: z.unknown().optional(),
+  retryYears: z.unknown().optional()
 });
 
 const trendPapersSchema = z.object({
@@ -910,15 +913,15 @@ export function readTrendQueryInput(input: Input): TrendQueryInput {
   const cur = new Date().getUTCFullYear();
   const base = parseRpcInput(trendQueryBaseSchema, input);
   const range =
-    input.startYear !== undefined || input.endYear !== undefined
+    base.startYear !== undefined || base.endYear !== undefined
       ? resolveTrendYearWindow({
           windowYears: base.windowYears,
-          startYear: input.startYear,
-          endYear: input.endYear
+          startYear: base.startYear,
+          endYear: base.endYear
         }).requestedWindow
       : undefined;
   const retryYears =
-    input.retryYears === undefined
+    base.retryYears === undefined
       ? undefined
       : [
           ...new Set(
@@ -928,7 +931,7 @@ export function readTrendQueryInput(input: Input): TrendQueryInput {
                   error: 'Invalid retryYears.'
                 })
                 .max(MAX_TREND_SPAN, 'Invalid retryYears.'),
-              input.retryYears
+              base.retryYears
             )
           )
         ];

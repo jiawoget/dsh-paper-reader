@@ -19,6 +19,7 @@ import {
   zSingleLine,
   zTargetLanguage
 } from '../src/server/rpc-schema.js';
+import { initialSettings, mergeSettings } from '../src/server/service-types.js';
 
 describe('rpc-schema domain primitives and seams', () => {
   test('zSingleLine and zMultilineText enforce control-char and newline invariants', () => {
@@ -102,5 +103,34 @@ describe('rpc-schema domain primitives and seams', () => {
     assert.deepEqual(await tool.execute({ query: '  kv  ' }), { query: 'kv', limit: 5 });
     await assert.rejects(() => tool.execute({ query: 'kv', extra: 1 }), ToolArgsError);
     await assert.rejects(() => tool.execute(Object.create({ query: 'kv' })), ToolArgsError);
+  });
+
+  test('mergeSettings preserves domain baseUrl errors and blocks nested/inherited prototype keys', () => {
+    assert.throws(
+      () => mergeSettings({ ...initialSettings }, { baseUrl: 'http://remote.example.com/v1' }),
+      /Use HTTPS or loopback HTTP/
+    );
+    assert.throws(
+      () => mergeSettings({ ...initialSettings }, { baseUrl: 'https://u:p@example.com/v1' }),
+      /without embedded credentials/
+    );
+    assert.equal(
+      mergeSettings({ ...initialSettings, baseUrl: 'https://a.example/v1' }, { baseUrl: '' })
+        .baseUrl,
+      initialSettings.baseUrl
+    );
+    assert.throws(
+      () =>
+        mergeSettings(
+          { ...initialSettings },
+          { questionModel: Object.create({ provider: 'evil', model: 'm' }) }
+        ),
+      ServiceError
+    );
+    const inheritedClear = Object.create({ clearApiKey: true }) as Record<string, unknown>;
+    assert.equal(
+      mergeSettings({ ...initialSettings, apiKey: 'sk-keep' }, inheritedClear).apiKey,
+      'sk-keep'
+    );
   });
 });

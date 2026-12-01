@@ -55,9 +55,20 @@ export const onLoopback = (url: URL): boolean =>
   url.hostname === 'localhost' ||
   /^127\.\d+\.\d+\.\d+$/.test(url.hostname);
 
-// SECURITY: Copy only own enumerable properties onto a null-prototype object so inherited prototype keys and own '__proto__' keys cannot bypass validation.
-const ownObject = (raw: unknown): unknown =>
-  isObject(raw) ? Object.assign(Object.create(null), raw) : raw;
+// SECURITY: Recursively copy only own enumerable properties onto null-prototype objects so inherited prototype keys and own '__proto__' keys cannot bypass validation.
+function ownObject(raw: unknown): unknown {
+  if (Array.isArray(raw)) {
+    return raw.map(ownObject);
+  }
+  if (!isObject(raw)) {
+    return raw;
+  }
+  const out = Object.create(null) as Record<string, unknown>;
+  for (const [key, val] of Object.entries(raw)) {
+    out[key] = ownObject(val);
+  }
+  return out;
+}
 
 function formatZodIssues(error: z.ZodError): string[] {
   return error.issues.map(issue => {
