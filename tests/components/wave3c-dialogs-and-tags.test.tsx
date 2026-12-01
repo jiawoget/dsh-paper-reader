@@ -144,6 +144,11 @@ test(
 
     await dlg.locator('#backLegacy').click();
     assert.equal(await page.locator('#dialogTitle').textContent(), 'Legacy');
+    await page.waitForFunction(
+      () => document.getElementById('unmountCount')?.textContent === '1',
+      undefined,
+      { timeout: 3000 }
+    );
     assert.equal(await page.locator('#unmountCount').textContent(), '1');
   }
 );
