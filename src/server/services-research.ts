@@ -17,7 +17,7 @@ import {
   readTrendQueryInput
 } from './field-trends.js';
 import type { Library } from './library.js';
-import { ensurePaperCards, runLibraryChat } from './library-chat.js';
+import { ensurePaperCards, runLibraryChat, type LibraryChatScopeState } from './library-chat.js';
 import { saveGraphPaper } from './paper-save.js';
 import type { ReaderModel, StreamOptions } from './reader-model.js';
 import type { ReaderStore } from './reader-store.js';
@@ -102,6 +102,8 @@ export function createResearchHandlers(rt: ResearchServiceRuntime) {
     graphCtx
   } = rt;
   const reviewDeps = { store: database, library: documents, model, indexDoc };
+  const chatScopeState: LibraryChatScopeState = {};
+  const chatDeps = { ...reviewDeps, scopeState: chatScopeState };
   const watchDeps = { store: database, library: documents, fetchFn: fetchImpl };
   const deepDeps = { ...watchDeps, model };
 
@@ -164,9 +166,9 @@ export function createResearchHandlers(rt: ResearchServiceRuntime) {
         graphCtx(await documents.list(), options?.signal)
       ),
     'library.cards': (input: Input, options?: StreamOptions) =>
-      ensurePaperCards(input, reviewDeps, options),
+      ensurePaperCards(input, chatDeps, options),
     'library.chat': (input: Input, options?: StreamOptions) =>
-      runLibraryChat(input, reviewDeps, options),
+      runLibraryChat(input, chatDeps, options),
     'review.get': (input: Input) => getReviewTable(input, reviewDeps),
     'review.saveTable': (input: Input) => saveReviewTable(input, reviewDeps),
     'review.screen': (input: Input, options?: StreamOptions) =>

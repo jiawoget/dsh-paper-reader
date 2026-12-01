@@ -16,8 +16,9 @@ import type {
   PaperCardsResult
 } from '../shared/research-types.js';
 import type { DocPageRecord, DocumentInfo } from '../shared/types.js';
+import { mapConcurrent } from './async-pool.js';
 import { Library } from './library.js';
-import { sleepAbortable } from './provider-http.js';
+import { canceledError, sleepAbortable } from './provider-http.js';
 import { ReaderModel, type StreamOptions } from './reader-model.js';
 import { ReaderStore } from './reader-store.js';
 import {
@@ -69,13 +70,16 @@ const CHAT_SYSTEM =
   'Ground every claim strictly in the provided papers list; never cite or carry over facts from papers outside the current scope. ' +
   'Cite every paper-specific claim inline using the exact citeFormat provided for each paper: (AuthorLabel, Year, p. N) for full-text papers using ONLY valid page numbers from its excerpts (1..pageCount), and (AuthorLabel, Year, Abstract) for Abstract only papers. ' +
   'Never fabricate or invent page numbers for Abstract only papers and explicitly note "(Abstract only)" when drawing from abstract-only papers. Respond in the language of the question unless requested otherwise.';
-const lastScopeByStore = new WeakMap<ReaderStore, Set<string>>();
+export interface LibraryChatScopeState {
+  lastScope?: ReadonlySet<string>;
+}
 
 interface LibraryChatDeps {
   store: ReaderStore;
   library: Library;
   model: ReaderModel;
   indexDoc: (doc: DocumentInfo, force?: boolean) => Promise<number>;
+  scopeState?: LibraryChatScopeState;
 }
 interface ScopedDoc {
   doc: DocumentInfo;
@@ -360,21 +364,11 @@ async function ensureCardsForScope(
       pending.push(s);
     }
   }
-  const runAc = new AbortController();
-  const onAbort = () => runAc.abort();
-  if (opts.signal?.aborted) {
-    runAc.abort();
-  } else {
-    opts.signal?.addEventListener('abort', onAbort, { once: true });
-  }
-  let cursor = 0;
   let generatedCount = 0;
-  const worker = async () => {
-    while (cursor < pending.length) {
-      if (runAc.signal.aborted) {
-        throw new ServiceError(499, 'Request canceled.');
-      }
-      const scope = pending[cursor++];
+  await mapConcurrent(
+    pending,
+    { concurrency: CARD_CONCURRENCY, signal: opts.signal, failFast: true },
+    async (scope, _index, signal) => {
       const base = {
         title: scope.doc.paperTitle || scope.doc.title,
         authors: scope.doc.authors ?? '',
@@ -393,31 +387,21 @@ async function ensureCardsForScope(
               pageCount: scope.pages.length,
               excerpts: selectCardExcerpts(scope.pages)
             };
-      try {
-        const { text } = await completeWithBackoff(deps, CARD_SYSTEM, material, {
-          signal: runAc.signal,
-          questionModel: opts.questionModel
-        });
-        if (runAc.signal.aborted) {
-          throw new ServiceError(499, 'Request canceled.');
-        }
-        const card = parseCardJson(text, scope);
-        if (deps.library.hasSync(scope.doc.id)) {
-          deps.store.withDb(true, db => setPaperCard(db, card));
-        }
-        cached.set(scope.doc.id, card);
-        generatedCount++;
-      } catch (err) {
-        runAc.abort();
-        throw err;
+      const { text } = await completeWithBackoff(deps, CARD_SYSTEM, material, {
+        signal,
+        questionModel: opts.questionModel
+      });
+      if (signal.aborted) {
+        throw canceledError();
       }
+      const card = parseCardJson(text, scope);
+      if (deps.library.hasSync(scope.doc.id)) {
+        deps.store.withDb(true, db => setPaperCard(db, card));
+      }
+      cached.set(scope.doc.id, card);
+      generatedCount++;
     }
-  };
-  try {
-    await Promise.all(Array.from({ length: Math.min(CARD_CONCURRENCY, pending.length) }, worker));
-  } finally {
-    opts.signal?.removeEventListener('abort', onAbort);
-  }
+  );
   return { cards: scopes.map(s => cached.get(s.doc.id)!), generatedCount };
 }
 export async function ensurePaperCards(
@@ -596,7 +580,7 @@ export async function runLibraryChat(
   const { scopes, truncatedCount } = await resolveScope(input.docIds, deps);
   const effectiveIds = scopes.map(s => s.doc.id);
   const effectiveSet = new Set(effectiveIds);
-  const prevScope = lastScopeByStore.get(deps.store);
+  const prevScope = deps.scopeState?.lastScope;
   const allowUntagged = !prevScope || [...prevScope].every(id => effectiveSet.has(id));
   const history = filterHistoryByScope(rawHistory, effectiveIds, allowUntagged);
   const { cards } = await ensureCardsForScope(scopes, deps, {
@@ -689,7 +673,9 @@ export async function runLibraryChat(
         : (hitPages.get(s.doc.id) ?? [])
     };
   });
-  lastScopeByStore.set(deps.store, effectiveSet);
+  if (deps.scopeState) {
+    deps.scopeState.lastScope = effectiveSet;
+  }
   const { text: answer } = await completeWithBackoff(
     deps,
     CHAT_SYSTEM,

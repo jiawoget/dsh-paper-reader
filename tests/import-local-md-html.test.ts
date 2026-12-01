@@ -8,6 +8,7 @@ import { unchangedArticleBlock } from '../src/reader/article-content.js';
 import { importLocalFile } from '../src/server/file-import.js';
 import { Library } from '../src/server/library.js';
 import { parseMarkdownArticle } from '../src/server/markdown-article.js';
+import { parseYamlFrontmatter } from '../src/shared/yaml-frontmatter.js';
 import { HTML_LIMIT } from '../src/server/public-resource.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { createServices } from '../src/server/services.js';
@@ -393,4 +394,60 @@ test('local Markdown and HTML preserve external http(s) links/images, local #anc
     ),
     /No readable text was found in this document\./
   );
+});
+
+test('YAML frontmatter handles array authors, numeric year, empty/malformed headers, prototype guards, and alias cap', () => {
+  const arrayAuthors = parseMarkdownArticle(
+    '---\nTITLE: "Structured Notes"\nAuthors:\n  - "Alice Smith"\n  - "Bob Lee"\nyear: 2024\ndoi: https://doi.org/10.1000/yaml-test\n---\n\nBody paragraph.',
+    'fallback.md'
+  );
+  assert.equal(arrayAuthors.title, 'Structured Notes');
+  assert.equal(arrayAuthors.authors, 'Alice Smith; Bob Lee');
+  assert.equal(arrayAuthors.year, '2024');
+  assert.equal(arrayAuthors.doi, '10.1000/yaml-test');
+
+  const emptyFm = parseMarkdownArticle('---\n---\n# Empty Header Title\n\nBody text.', 'x.md');
+  assert.equal(emptyFm.title, 'Empty Header Title');
+  assert.equal(
+    emptyFm.paragraphs.some(p => p.includes('---')),
+    false
+  );
+
+  const dotClose = parseYamlFrontmatter('\uFEFF---\r\ntitle: CRLF Test\r\n...  \r\nBody line');
+  assert.equal(dotClose.data.title, 'CRLF Test');
+  assert.equal(dotClose.body, 'Body line');
+
+  const malformed = parseMarkdownArticle(
+    '---\ntitle: [unterminated\n  bad: :\n---\n# Recovered Heading\n\nSafe body text.',
+    'malformed.md'
+  );
+  assert.equal(malformed.title, 'Recovered Heading');
+  assert.equal(
+    malformed.paragraphs.some(p => p.includes('unterminated')),
+    false
+  );
+
+  const protoAttack = parseYamlFrontmatter(
+    '---\n__proto__:\n  polluted: true\nconstructor: bad\nprototype: bad\ntitle: Clean\n---\nBody'
+  );
+  assert.equal(Object.getPrototypeOf(protoAttack.data), null);
+  assert.equal(protoAttack.data.title, 'Clean');
+  assert.equal('__proto__' in protoAttack.data, false);
+  assert.equal('constructor' in protoAttack.data, false);
+  assert.equal('prototype' in protoAttack.data, false);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+
+  const aliasBomb = parseYamlFrontmatter(
+    [
+      '---',
+      'a: &a ["x", "x", "x", "x"]',
+      'b: &b [*a, *a, *a, *a]',
+      'c: &c [*b, *b, *b, *b]',
+      'd: [*c, *c, *c, *c]',
+      '---',
+      'Safe body after alias bomb'
+    ].join('\n')
+  );
+  assert.deepEqual(Object.keys(aliasBomb.data), []);
+  assert.equal(aliasBomb.body, 'Safe body after alias bomb');
 });

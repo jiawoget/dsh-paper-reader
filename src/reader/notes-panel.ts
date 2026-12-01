@@ -1,6 +1,5 @@
 import type { SourceRecord } from '../shared/types.js';
 import { chapterPassageLabel } from '../shared/notebook-structure.js';
-import { formatReadingPackMarkdown, readingPackFilename } from '../shared/reading-pack.js';
 import { readSelectionRange, readTranslatedLocator } from '../shared/source-link.js';
 import {
   currentNotebookMarkdown,
@@ -126,7 +125,10 @@ async function buildReadingPack(
     markdown !== undefined ? markdown : app.state.notes.filter(note => note.docId === doc.id);
   const marks = app.documentMarks();
   const vocabulary = app.state.vocabulary.filter(word => word.docId === doc.id);
-  const zotero = await fetchLinkedZotero(app, doc.id);
+  const [zotero, { formatReadingPackMarkdown, readingPackFilename }] = await Promise.all([
+    fetchLinkedZotero(app, doc.id),
+    import('../shared/reading-pack.js')
+  ]);
   if (app.doc.id !== doc.id) {
     return undefined;
   }

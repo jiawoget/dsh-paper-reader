@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import PQueue from 'p-queue';
 import { parseAcademicInput } from '../shared/academic-intake.js';
 import { normalizeDoi, normTitle } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
@@ -17,15 +18,9 @@ import type {
   GraphSource
 } from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
-import { sleepAbortable, withAbortTimeout } from './provider-http.js';
+import { canceledError, isAbortError, sleepAbortable, withAbortTimeout } from './provider-http.js';
 import { getGraphCache, setGraphCache } from './research-store.js';
-import {
-  isObject,
-  ServiceError,
-  single,
-  type Input,
-  type PrivateSettings
-} from './service-types.js';
+import { isObject, single, type Input, type PrivateSettings } from './service-types.js';
 import { collect, decodeXmlText, first, parseXml, xmlText } from './xml-tree.js';
 
 export interface GraphContext {
@@ -53,7 +48,30 @@ export const S2_FIELDS =
   'paperId,externalIds,title,abstract,year,venue,citationCount,authors,openAccessPdf,url';
 const TTL_WORK = 86_400_000;
 const TTL_EXPLORE = 21_600_000;
-const sourceNextAt = new Map<GraphSource, number>();
+const SOURCE_RATE_LIMITS: Record<string, { interval: number; concurrency: number }> = {
+  openalex: { interval: 100, concurrency: 6 },
+  europepmc: { interval: 200, concurrency: 4 },
+  arxiv: { interval: 350, concurrency: 2 },
+  s2: { interval: 1050, concurrency: 2 },
+  's2:keyed': { interval: 120, concurrency: 4 }
+};
+const sourceQueues = new Map<string, PQueue>();
+
+function getSourceQueue(source: GraphSource, keyedS2: boolean): PQueue {
+  const key = source === 's2' && keyedS2 ? 's2:keyed' : source;
+  let queue = sourceQueues.get(key);
+  if (!queue) {
+    const limit = SOURCE_RATE_LIMITS[key] ?? SOURCE_RATE_LIMITS.openalex;
+    queue = new PQueue({
+      concurrency: limit.concurrency,
+      interval: limit.interval,
+      intervalCap: 1,
+      strict: true
+    });
+    sourceQueues.set(key, queue);
+  }
+  return queue;
+}
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const safeUrl = (v: unknown) => (str(v) ? articleUrl(str(v)!)?.href : undefined);
@@ -158,7 +176,7 @@ export async function cachedFetch<T>(
   onError?: (reason: string) => void
 ): Promise<{ data: T; fromCache: boolean; fetchedAt: number } | undefined> {
   if (ctx.signal?.aborted) {
-    throw new ServiceError(499, 'Request canceled.');
+    throw canceledError();
   }
   const cached = noCache
     ? undefined
@@ -181,36 +199,26 @@ export async function cachedFetch<T>(
   if (!headers.has('User-Agent')) {
     headers.set('User-Agent', 'DSH-Paper-Reader/0.1 (academic graph)');
   }
+  const sourceQueue =
+    !ctx.fetchFn || ctx.fetchFn === globalThis.fetch
+      ? getSourceQueue(source, Boolean(ctx.settings?.semanticScholarApiKey))
+      : undefined;
   let failed = false;
   let lastError = '';
   for (let attempt = 0; attempt < 3; attempt++) {
     if (ctx.signal?.aborted) {
-      throw new ServiceError(499, 'Request canceled.');
-    }
-    if (!ctx.fetchFn || ctx.fetchFn === globalThis.fetch) {
-      const gap =
-        source === 's2'
-          ? ctx.settings?.semanticScholarApiKey
-            ? 120
-            : 1050
-          : source === 'arxiv'
-            ? 350
-            : source === 'europepmc'
-              ? 200
-              : 100;
-      const now = Date.now();
-      const prev = sourceNextAt.get(source) ?? 0;
-      sourceNextAt.set(source, Math.max(now, prev) + gap);
-      if (prev > now) {
-        await sleep(prev - now, ctx.signal);
-      }
+      throw canceledError();
     }
     try {
-      const res = await withAbortTimeout(
-        12_000,
-        sig => fetcher(url, { ...init, headers, signal: sig }),
-        ctx.signal
-      );
+      const runAttempt = () =>
+        withAbortTimeout(
+          12_000,
+          sig => fetcher(url, { ...init, headers, signal: sig }),
+          ctx.signal
+        );
+      const res = sourceQueue
+        ? await sourceQueue.add(runAttempt, { signal: ctx.signal })
+        : await runAttempt();
       if (res.ok) {
         const data = await parse(res);
         const fetchedAt = Date.now();
@@ -233,8 +241,8 @@ export async function cachedFetch<T>(
       }
       await sleep(delay, ctx.signal);
     } catch (err) {
-      if (ctx.signal?.aborted) {
-        throw new ServiceError(499, 'Request canceled.');
+      if (isAbortError(err, ctx.signal)) {
+        throw canceledError();
       }
       failed = true;
       lastError =

@@ -6,6 +6,7 @@ import {
   markdownHeading as heading
 } from './notebook-structure.js';
 import type { DocumentInfo, JournalNote, WordRecord, ZoteroItem } from './types.js';
+import { stringifyYamlFrontmatter } from './yaml-frontmatter.js';
 
 interface ReadingPackZotero {
   key?: string;
@@ -100,10 +101,6 @@ function toZoteroItem(zotero?: ReadingPackZotero | null): ZoteroItem | null {
   };
 }
 
-const yamlInline = (text: string) =>
-  text.replace(/[\r\n\u0000-\u001f\u007f-\u009f\u2028\u2029\ufffe\uffff]+/g, ' ').trim();
-const yamlQuoted = (text: string) =>
-  '"' + yamlInline(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 const blockquote = (text: string) =>
   escapedComments(text.replace(/\r\n?/g, '\n').trim())
     .split('\n')
@@ -297,30 +294,17 @@ export function formatYamlFrontmatter(
   zotero?: ReadingPackZotero | null
 ): string {
   const meta = buildCitationMetadata(doc, toZoteroItem(zotero));
-  const lines: string[] = ['---', 'title: ' + yamlQuoted(meta.title)];
-  const push = (key: string, value?: string) => {
-    const text = value ? yamlInline(value) : '';
-    if (text) {
-      lines.push(key + ': ' + yamlQuoted(text));
-    }
-  };
-  const authors = (meta.authors ?? []).map(yamlInline).filter(Boolean);
-  if (authors.length) {
-    lines.push('authors:', ...authors.map(author => '  - ' + yamlQuoted(author)));
-  }
-  if (meta.incompleteAuthors) {
-    lines.push('authors_incomplete: true');
-  }
-  if (meta.year && /^\d{4}$/.test(meta.year)) {
-    lines.push('year: ' + meta.year);
-  }
-  push('venue', meta.venue ?? meta.publisher);
-  push('doi', meta.doi);
-  push('citekey', buildCiteKey(meta));
-  push('url', safeUrl(meta.url) ?? safeUrl(doc.url) ?? safeUrl(zotero?.original));
-  push('zotero', safeUrl(zotero?.link, true) ?? safeUrl(zotero?.webUrl, true));
-  lines.push('---');
-  return lines.join('\n');
+  return stringifyYamlFrontmatter({
+    title: meta.title,
+    authors: meta.authors,
+    authors_incomplete: meta.incompleteAuthors ? true : undefined,
+    year: meta.year && /^\d{4}$/.test(meta.year) ? Number(meta.year) : undefined,
+    venue: meta.venue ?? meta.publisher,
+    doi: meta.doi,
+    citekey: buildCiteKey(meta),
+    url: safeUrl(meta.url) ?? safeUrl(doc.url) ?? safeUrl(zotero?.original),
+    zotero: safeUrl(zotero?.link, true) ?? safeUrl(zotero?.webUrl, true)
+  });
 }
 
 export function formatHighlightsSection(
