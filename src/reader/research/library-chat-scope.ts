@@ -125,6 +125,7 @@ export class LibraryChatScope {
 
   constructor(private readonly onChange: () => void) {}
 
+  notify = () => this.onChange();
   selectedDocs = () => this.docs.filter(d => this.selected.has(d.id));
   filteredDocs = () => (this.filter.trim() ? filterDocsByQuery(this.filter, this.docs) : this.docs);
 

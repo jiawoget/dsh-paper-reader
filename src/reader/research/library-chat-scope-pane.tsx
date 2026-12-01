@@ -109,7 +109,7 @@ function ScopeGroupRow(
   };
   const more = () => {
     scope.groupLimits.set(group.id, limit + PAGE_SIZE);
-    scope.toggleIds([], false);
+    scope.notify();
   };
   return (
     <div class="lc-group border-0 rounded-none bg-transparent overflow-hidden">
@@ -190,7 +190,7 @@ export function LibraryChatScopePane(
   const onSearch = (e: Event) => {
     scope.filter = (e.currentTarget as HTMLInputElement).value;
     scope.groupLimits.clear();
-    scope.toggleIds([], false);
+    scope.notify();
   };
   const smartBtns: ['top' | 'starred' | 'included', string, string, boolean][] = [
     ['top', 'top-matching', researchText.lcTopMatching(SMART_CAP), !searching],

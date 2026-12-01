@@ -12,8 +12,7 @@ import type { LibraryChatStore } from './library-chat-store.js';
 
 export interface PopoverState {
   ref: LibraryCitationRef;
-  left: number;
-  top: number;
+  anchor: { left: number; top: number; bottom: number };
 }
 const PRESETS: readonly [LibraryChatPreset, () => string][] = [
   ['compare_methods', () => t('Compare methods', '对比研究方法')],
@@ -28,7 +27,7 @@ export const LC = {
     'lc-turn is-assistant grid gap-2 max-w-[780px] w-full mx-auto px-5 py-4 rounded-none border-0 border-b border-line bg-paper',
   speaker: 'lc-speaker text-xs font-[650] text-muted',
   userText: 'lc-user-text text-sm leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]',
-  pill: 'flex-none rounded-pill font-semibold text-purple border-[var(--quote-border)] bg-lavender motion-safe:transition-colors motion-safe:duration-150',
+  pill: 'flex-none rounded-pill font-semibold text-purple border-[var(--quote-border)] bg-lavender hover:bg-lavender-strong motion-safe:transition-colors motion-safe:duration-150',
   turnScope:
     'lc-turn-scope inline-flex items-center px-2 min-h-5 rounded-pill text-[11px] font-semibold bg-surface-sunken text-muted border border-line',
   turnCap:
@@ -186,9 +185,6 @@ export function LibraryChatTurn({ store, turn }: { store: LibraryChatStore; turn
   const selected = candidates.some(d => d.id === turn.targetDocId)
     ? turn.targetDocId!
     : (candidates[0]?.id ?? '');
-  if (!turn.savedNote && candidates.length > 1 && turn.targetDocId !== selected) {
-    turn.targetDocId = selected;
-  }
   const sourceTip = turn.sources
     .map(s => (s.kind === 'abstract' ? `${s.title} (${abstractOnlyLabel()})` : s.title))
     .join('\n');
@@ -309,10 +305,14 @@ export function LibraryChatPopover({ pop }: { pop: PopoverState | null }) {
   const ref = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const node = ref.current;
-    if (pop && node) {
-      node.style.left = `${Math.max(8, Math.min(pop.left, innerWidth - node.offsetWidth - 8))}px`;
-      node.style.top = `${Math.max(8, Math.min(pop.top, innerHeight - node.offsetHeight - 8))}px`;
+    if (!pop || !node) {
+      return;
     }
+    const pw = node.offsetWidth || Math.min(360, innerWidth - 16);
+    const ph = node.offsetHeight || 160;
+    const { anchor } = pop;
+    node.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - pw - 8))}px`;
+    node.style.top = `${anchor.top >= ph + 12 ? anchor.top - ph - 8 : Math.max(8, Math.min(anchor.bottom + 8, innerHeight - ph - 8))}px`;
   }, [pop]);
   if (!pop) {
     return <div class={LC.popover} role="tooltip" hidden />;
@@ -326,12 +326,7 @@ export function LibraryChatPopover({ pop }: { pop: PopoverState | null }) {
       </span>
     );
   return (
-    <div
-      ref={ref}
-      class={LC.popover}
-      role="tooltip"
-      style={{ left: `${pop.left}px`, top: `${pop.top}px` }}
-    >
+    <div ref={ref} class={LC.popover} role="tooltip">
       <div class="lc-pop-head flex items-start justify-between gap-2">
         <strong class="lc-pop-title text-[13px] font-[650] leading-[1.35] [overflow-wrap:anywhere]">
           {pop.ref.title}

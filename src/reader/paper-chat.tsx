@@ -1,13 +1,13 @@
+import { Fragment } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import type { ChatRequest } from '../shared/types.js';
 import { paperEvidenceNotice } from '../shared/chat-grounding.js';
 import { AnswerNotebookButton } from './chat/answer-notebook-action.js';
 import {
   ChatAnswerRow,
   ChatComposer,
   ChatNotice,
-  ChatQuestionRow,
   ClearChatButton,
+  PaperQuestionRow,
   StoppedReplyNote
 } from './chat/chat-primitives.js';
 import {
@@ -15,7 +15,6 @@ import {
   ChatStreamingRow,
   noteOriginFor,
   PaperChatLookups,
-  QuestionSourceChip,
   resumeCaption,
   threadMaterialCounts
 } from './chat/markdown-body.js';
@@ -34,12 +33,6 @@ const IC = {
   next: 'm10 6 6 6-6 6',
   close: 'm6 6 12 12M18 6 6 18'
 };
-const Q_CLS = {
-  rowClass: 'paper-chat-question',
-  speakerClass: 'paper-chat-speaker',
-  headerClass: 'paper-chat-origin flex items-center gap-[7px]',
-  quoteClass: 'paper-chat-quote'
-} as const;
 const A_CLS = {
   row: 'paper-chat-reply max-w-[88ch] mb-[11px]',
   speaker: 'paper-chat-speaker',
@@ -54,13 +47,6 @@ const C = {
   rm: 'icon-btn min-w-6 h-6 mobile:min-w-11 mobile:h-11',
   use: 'text-btn mobile:min-h-11 mobile:min-w-11 mobile:justify-center'
 };
-
-function TurnQ(p: { app: ReaderPort; turn: ChatRequest; passage: boolean }) {
-  const src = p.turn.source ? <QuestionSourceChip {...p} /> : null;
-  return (
-    <ChatQuestionRow {...Q_CLS} text={p.turn.question} quote={p.turn.answerQuote} source={src} />
-  );
-}
 
 function PaperChatAttachment({ chat, scope }: { chat: PaperChatStore; scope: string }) {
   void chat.rev.value;
@@ -135,15 +121,6 @@ function PaperChatLog({ chat, connected }: { chat: PaperChatStore; connected: bo
         const evNode = ev && (
           <small class="paper-chat-evidence block mt-[3px] text-muted text-xs">{ev}</small>
         );
-        const resumeBtn = ex.thread !== 'paper' && ex.source && (
-          <button
-            type="button"
-            class="text-btn resume-discussion"
-            onClick={() => void chat.resume({ source: ex.source!, thread: ex.thread })}
-          >
-            {resumeCaption(ex.source, counts.get(ex.thread) ?? 1)}
-          </button>
-        );
         const acts = (
           <>
             <AnswerNotebookButton
@@ -154,12 +131,24 @@ function PaperChatLog({ chat, connected }: { chat: PaperChatStore; connected: bo
               excerpt={rowEx}
               notebookRevision={app.notebook?.revision}
             />
-            {resumeBtn}
+            {ex.thread !== 'paper' && ex.source && (
+              <button
+                type="button"
+                class="text-btn resume-discussion"
+                onClick={() =>
+                  void chat
+                    .resume({ source: ex.source!, thread: ex.thread })
+                    .catch(e => toast(message(e)))
+                }
+              >
+                {resumeCaption(ex.source, counts.get(ex.thread) ?? 1)}
+              </button>
+            )}
           </>
         );
         return (
-          <div key={ex.requestId} class="contents">
-            <TurnQ app={app} turn={ex} passage={ex.thread !== 'paper'} />
+          <Fragment key={ex.requestId}>
+            <PaperQuestionRow app={app} turn={ex} passage={ex.thread !== 'paper'} />
             <ChatAnswerRow
               cls={A_CLS}
               content={ex.answer}
@@ -170,12 +159,12 @@ function PaperChatLog({ chat, connected }: { chat: PaperChatStore; connected: bo
               actions={acts}
               onDelete={() => chat.deleteExchange(ex.requestId)}
             />
-          </div>
+          </Fragment>
         );
       })}
       {st.stopped && !st.pending && (
         <>
-          <TurnQ app={app} turn={st.stopped.request} passage={false} />
+          <PaperQuestionRow app={app} turn={st.stopped.request} passage={false} />
           <StoppedReplyNote
             rowClass={A_CLS.row}
             speakerClass="paper-chat-speaker"
@@ -189,7 +178,7 @@ function PaperChatLog({ chat, connected }: { chat: PaperChatStore; connected: bo
       )}
       {st.pending && (
         <>
-          <TurnQ app={app} turn={st.pending} passage={false} />
+          <PaperQuestionRow app={app} turn={st.pending} passage={false} />
           <ChatStreamingRow
             rowClass={A_CLS.row}
             speakerClass="paper-chat-speaker"
@@ -219,45 +208,51 @@ function PaperChatView({ chat }: { chat: PaperChatStore }) {
     st?.stopped?.request.requestId,
     st?.stream.renderedText.value
   ]);
-
   useEffect(() => {
-    if (gripRef.current) {
-      bindSplitter({
-        grip: gripRef.current,
-        reversed: () => true,
-        step: 36,
-        onAdjust: (d, reset) =>
-          chat.applyRatio(reset ? 0.36 : chat.ratio - d / Math.max(1, window.innerHeight), false),
-        onCommit: () => chat.applyRatio(chat.ratio, true)
-      });
+    const grip = gripRef.current;
+    if (!grip) {
+      return;
     }
+    const ac = new AbortController();
+    bindSplitter({
+      grip,
+      reversed: () => true,
+      step: 36,
+      signal: ac.signal,
+      onAdjust: (d, reset) =>
+        chat.applyRatio(reset ? 0.36 : chat.ratio - d / Math.max(1, window.innerHeight), false),
+      onCommit: () => chat.applyRatio(chat.ratio, true)
+    });
+    return () => ac.abort();
   }, [chat]);
   useLayoutEffect(() => chat.setDomRefs(logRef.current, inputRef.current));
 
   const bk = Boolean(doc?.book);
   const title = bk ? label('Section chat', '本节问答') : label('Paper chat', '全文问答');
   const scope = bk ? label('Current section', '当前小节') : label('Whole paper', '全文');
-  const connected = questionConnected(chat.app.state.settings);
-  const drafts = expanded && doc ? paperQuestions(doc.id) : [];
   const aria = bk
     ? label('Message about this section', '对这一节提问')
     : label('Message about this paper', '对这篇文章提问');
   const ph = bk
     ? label('Ask about this section…', '对这一节提问…')
     : label('Ask about this paper…', '对这篇文章提问…');
+  const connected = questionConnected(chat.app.state.settings);
+  const drafts = expanded && doc ? paperQuestions(doc.id) : [];
   const retry = () => (st?.retry ? chat.send(st.retry) : doc && chat.reload(doc.id));
-  const grip = {
-    tabIndex: 0,
-    role: 'separator',
-    'aria-orientation': 'horizontal',
-    'aria-valuemin': 20,
-    'aria-valuemax': 72,
-    'aria-valuenow': Math.round(ratio * 100),
-    'aria-label': label('Resize paper chat', '调整全文问答高度')
-  } as const;
   return (
     <>
-      <div ref={gripRef} {...grip} class="paper-chat-grip" hidden={!expanded} />
+      <div
+        ref={gripRef}
+        tabIndex={0}
+        role="separator"
+        aria-orientation="horizontal"
+        aria-valuemin={20}
+        aria-valuemax={72}
+        aria-valuenow={Math.round(ratio * 100)}
+        aria-label={label('Resize paper chat', '调整全文问答高度')}
+        class="paper-chat-grip"
+        hidden={!expanded}
+      />
       <button
         type="button"
         class="paper-chat-toggle"
@@ -284,7 +279,7 @@ function PaperChatView({ chat }: { chat: PaperChatStore }) {
                 key={entry.thread}
                 type="button"
                 class="text-btn block max-w-full truncate mobile:min-h-11"
-                onClick={() => void chat.resume(entry)}
+                onClick={() => void chat.resume(entry).catch(e => toast(message(e)))}
               >
                 {`${chat.location(entry.source)} · ${first[1].text}`}
               </button>

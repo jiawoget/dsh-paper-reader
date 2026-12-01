@@ -138,9 +138,7 @@ function LibraryChatApp({ store }: { store: LibraryChatStore }) {
     }
     clearTimeout(hideTimer.current);
     const r = btn.getBoundingClientRect();
-    const left = Math.max(8, Math.min(r.left, innerWidth - Math.min(360, innerWidth - 16) - 8));
-    const top = r.top >= 192 ? r.top - 188 : Math.max(8, Math.min(r.bottom + 8, innerHeight - 188));
-    setPop({ ref, left, top });
+    setPop({ ref, anchor: { left: r.left, top: r.top, bottom: r.bottom } });
   };
   useEffect(() => () => clearTimeout(hideTimer.current), []);
   useLayoutEffect(() => store.setDomRefs(logRef.current, toggleRef.current, hidePop));

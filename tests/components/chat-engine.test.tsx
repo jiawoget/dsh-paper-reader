@@ -119,12 +119,26 @@ test(
     await area.press('Enter');
     assert.equal(await page.locator('#submits').textContent(), 'Hello');
 
-    // ClearChatButton: 2-step confirm + cancel focus restore
-    await page.locator('.chat-clear-btn').click();
+    // ClearChatButton: 2-step confirm + Escape focus restore + blur reset
+    const clearBtn = page.locator('.chat-clear-btn');
+    const confirmBtn = page.locator('.chat-clear-group .chat-delete-btn');
+    await clearBtn.click();
+    await confirmBtn.waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await confirmBtn.waitFor({ state: 'hidden' });
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.className ?? ''),
+      'text-btn mobile:min-h-11 mobile:min-w-11 mobile:justify-center chat-clear-btn'
+    );
+    await clearBtn.click();
+    await confirmBtn.waitFor({ state: 'visible' });
+    await area.focus();
+    await confirmBtn.waitFor({ state: 'hidden' });
+    await clearBtn.click();
     await page.locator('.chat-clear-group button', { hasText: 'Cancel' }).click();
     assert.equal(await page.locator('#cleared').textContent(), '0');
-    await page.locator('.chat-clear-btn').click();
-    await page.locator('.chat-clear-group .chat-delete-btn').click();
+    await clearBtn.click();
+    await confirmBtn.click();
     assert.equal(await page.locator('#cleared').textContent(), '1');
   }
 );

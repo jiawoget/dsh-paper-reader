@@ -1,12 +1,14 @@
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { copyText, readerLabel as label, toast } from '../ui.js';
+import type { ChatRequest } from '../../shared/types.js';
+import { copyText, message, readerLabel as label, toast, type ReaderPort } from '../ui.js';
 import { SvgIcon } from '../ui-kit/icon.js';
-import { MarkdownBody } from './markdown-body.js';
+import { MarkdownBody, QuestionSourceChip } from './markdown-body.js';
 
 const CLOSE_PATH = 'm6 6 12 12M18 6 6 18';
-const NOTICE_BTN =
-  'text-btn min-h-6 px-0.5 py-0 mobile:min-h-11 mobile:min-w-11 mobile:justify-center';
+const MOB_BTN = 'mobile:min-h-11 mobile:min-w-11 mobile:justify-center';
+const NOTICE_BTN = `text-btn min-h-6 px-0.5 py-0 ${MOB_BTN}`;
+const CLEAR_BTN = `text-btn ${MOB_BTN}`;
 
 function keepSelection(event: MouseEvent): void {
   if (event.target instanceof Element && event.target.closest('button')) {
@@ -69,27 +71,56 @@ export function ClearChatButton(p: {
   const [clearing, setClearing] = useState(false);
   const clearRef = useRef<HTMLButtonElement | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
+  const restoreFocusRef = useRef(false);
   useEffect(() => setConfirming(false), [p.visible, p.resetKey]);
+  useLayoutEffect(() => {
+    if (confirming) {
+      confirmRef.current?.focus({ preventScroll: true });
+    } else if (restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      clearRef.current?.focus({ preventScroll: true });
+    }
+  }, [confirming]);
   const off = p.busy || clearing;
   const toggle = (next: boolean) => {
+    restoreFocusRef.current = !next;
     setConfirming(next);
-    queueMicrotask(() => (next ? confirmRef : clearRef).current?.focus({ preventScroll: true }));
   };
   const confirm = async () => {
     setClearing(true);
     try {
       await p.onClear();
       setConfirming(false);
+    } catch (err) {
+      toast(message(err));
     } finally {
       setClearing(false);
     }
   };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && confirming && !off) {
+      e.stopPropagation();
+      toggle(false);
+    }
+  };
+  const onFocusOut = (e: FocusEvent) => {
+    const host = e.currentTarget as HTMLElement;
+    const next = e.relatedTarget as Node | null;
+    if (!confirming || clearing || (next && host.contains(next))) {
+      return;
+    }
+    queueMicrotask(() => {
+      if (!host.contains(document.activeElement)) {
+        setConfirming(false);
+      }
+    });
+  };
   return (
-    <div class="chat-clear-group" hidden={!p.visible}>
+    <div class="chat-clear-group" hidden={!p.visible} onKeyDown={onKeyDown} onFocusOut={onFocusOut}>
       <button
         ref={clearRef}
         type="button"
-        class="text-btn chat-clear-btn"
+        class={`${CLEAR_BTN} chat-clear-btn`}
         hidden={confirming}
         disabled={off}
         onClick={() => toggle(true)}
@@ -99,7 +130,7 @@ export function ClearChatButton(p: {
       <button
         ref={confirmRef}
         type="button"
-        class="text-btn chat-delete-btn"
+        class={`${CLEAR_BTN} chat-delete-btn`}
         hidden={!confirming}
         disabled={off}
         onClick={() => void confirm()}
@@ -108,7 +139,7 @@ export function ClearChatButton(p: {
       </button>
       <button
         type="button"
-        class="text-btn"
+        class={CLEAR_BTN}
         hidden={!confirming}
         disabled={off}
         onClick={() => toggle(false)}
@@ -226,12 +257,30 @@ export function ChatQuestionRow(p: {
   );
 }
 
+const PAPER_Q = {
+  rowClass: 'paper-chat-question',
+  speakerClass: 'paper-chat-speaker',
+  headerClass: 'paper-chat-origin flex items-center gap-[7px]',
+  quoteClass: 'paper-chat-quote'
+} as const;
+
+export function PaperQuestionRow(p: { app: ReaderPort; turn: ChatRequest; passage: boolean }) {
+  const src = p.turn.source ? <QuestionSourceChip {...p} /> : null;
+  return (
+    <ChatQuestionRow {...PAPER_Q} text={p.turn.question} quote={p.turn.answerQuote} source={src} />
+  );
+}
+
 function AnswerTools({ text, onDelete }: { text: string; onDelete?: () => unknown }) {
   return (
     <div class="chat-answer-tools" onMouseDown={keepSelection}>
       <CopyAnswerButton text={text} />
       {onDelete && (
-        <button type="button" class="text-btn chat-delete-btn" onClick={() => void onDelete()}>
+        <button
+          type="button"
+          class="text-btn chat-delete-btn"
+          onClick={() => void Promise.resolve(onDelete()).catch(err => toast(message(err)))}
+        >
           {label('Delete', '删除')}
         </button>
       )}

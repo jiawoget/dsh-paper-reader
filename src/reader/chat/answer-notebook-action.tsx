@@ -1,4 +1,5 @@
 import { signal, type Signal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import type { ChatSource } from '../../shared/types.js';
 import { noteSourceAnchor } from '../../shared/chat-grounding.js';
 import {
@@ -20,6 +21,7 @@ interface SaveRecord {
   rev: Signal<number>;
   last?: string;
   busy: boolean;
+  loadingNotebook: boolean;
   error: string;
   retry?: { text: string; entry?: NotebookInsertion };
   undoFailed: boolean;
@@ -39,6 +41,7 @@ function getRecord(app: ReaderPort, requestId: string): SaveRecord {
     listeners: new Set(),
     rev: signal(0),
     busy: false,
+    loadingNotebook: false,
     error: '',
     undoFailed: false
   };
@@ -75,15 +78,14 @@ export function getAnswerNotebookController(
     st.entries.get(excerpt || answer) ?? st.entries.get(st.last ?? '');
 
   const restoreSaved = (excerpt?: string, onLoaded?: () => void): void => {
+    let changed = false;
     for (const [text, entry] of st.entries) {
       if (!entry.mounted()) {
         st.entries.delete(text);
+        changed = true;
       }
     }
     const text = excerpt || answer;
-    if (st.entries.has(text) || !app.notebook?.markdown.includes(requestId)) {
-      return;
-    }
     const sync = () => {
       const saved = paperNotebook(app)?.savedAnswer(requestId, text);
       if (saved) {
@@ -92,19 +94,30 @@ export function getAnswerNotebookController(
       }
       return false;
     };
-    if (!loadedNotebook()) {
-      void loadNotebook().then(
-        () => {
-          if (sync()) {
-            notify(st);
-          }
-          onLoaded?.();
-        },
-        () => undefined
-      );
-      return;
+    if (!st.entries.has(text) && app.notebook?.markdown.includes(requestId)) {
+      if (!loadedNotebook()) {
+        if (!st.loadingNotebook) {
+          st.loadingNotebook = true;
+          void loadNotebook().then(
+            () => {
+              st.loadingNotebook = false;
+              if (sync()) {
+                notify(st);
+              }
+              onLoaded?.();
+            },
+            () => {
+              st.loadingNotebook = false;
+            }
+          );
+        }
+      } else if (sync()) {
+        changed = true;
+      }
     }
-    sync();
+    if (changed) {
+      notify(st);
+    }
   };
 
   const save = async (excerpt?: string): Promise<void> => {
@@ -221,8 +234,9 @@ export function AnswerNotebookButton(p: {
 }) {
   const ctrl = getAnswerNotebookController(p.app, p.source, p.answer, p.requestId);
   void ctrl.rev.value;
-  void p.notebookRevision;
-  ctrl.restoreSaved(p.excerpt);
+  useEffect(() => {
+    ctrl.restoreSaved(p.excerpt);
+  }, [p.app, p.requestId, p.excerpt, p.notebookRevision]);
   const snap = ctrl.snapshot(p.excerpt);
   const onDown = (e: MouseEvent) => {
     if (e.target instanceof Element && e.target.closest('button')) {
