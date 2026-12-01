@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { chromium, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type * as ToastApi from '../../src/reader/ui-kit/toast.js';
-import { findBrowserExecutable } from '../e2e/host.js';
+import { COMPONENT_BROWSER, openComponentPage } from './browser-harness.js';
 
 declare global {
   interface Window {
@@ -14,8 +12,6 @@ declare global {
     actionRuns: number;
   }
 }
-
-const executablePath = findBrowserExecutable();
 
 async function toastHitTest(page: Page) {
   return page.evaluate(() => {
@@ -42,43 +38,18 @@ async function toastHitTest(page: Page) {
 test(
   'Top-Layer popover toast renders above modal dialogs, handles async actions, and respects skins/mobile',
   {
-    skip: executablePath
+    skip: COMPONENT_BROWSER
       ? false
       : 'Set PAPER_READER_TEST_BROWSER to run the Chromium integration tests.'
   },
   async t => {
-    const toastEntry = fileURLToPath(new URL('../../src/reader/ui-kit/toast.tsx', import.meta.url));
-    const cssPath = fileURLToPath(new URL('../../dist/web/reader.bundle.css', import.meta.url));
-    const [bundle, css] = await Promise.all([
-      build({
-        entryPoints: [toastEntry],
-        bundle: true,
-        format: 'esm',
-        platform: 'browser',
-        jsx: 'automatic',
-        jsxImportSource: 'preact',
-        write: false
-      }),
-      readFile(cssPath, 'utf8')
-    ]);
-    const browser = await chromium.launch({ executablePath, headless: true });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    const html = `<!doctype html><html lang="en" data-skin="ink" data-theme="light">
-      <head><meta charset="utf-8"><style>${css}</style></head>
-      <body>
-        <dialog id="modalDialog" style="width:90vw;height:90vh;max-width:none;max-height:none">
-          <p>Modal covering viewport</p>
-        </dialog>
-        <div id="toastRoot"></div>
-      </body></html>`;
-    await page.route('http://toast.test/', route =>
-      route.fulfill({ contentType: 'text/html', body: html })
-    );
-    await page.route('http://toast.test/toast.js', route =>
-      route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
-    );
-    await page.goto('http://toast.test/');
+    const page = await openComponentPage(t, {
+      origin: 'http://toast.test',
+      scriptPath: '/toast.js',
+      entryPoint: fileURLToPath(new URL('../../src/reader/ui-kit/toast.tsx', import.meta.url)),
+      bodyHtml:
+        '<dialog id="modalDialog" style="width:90vw;height:90vh;max-width:none;max-height:none"><p>Modal covering viewport</p></dialog><div id="toastRoot"></div>'
+    });
     await page.evaluate(async () => {
       const modUrl = '/toast.js';
       window.toastApi = (await import(modUrl)) as typeof ToastApi;

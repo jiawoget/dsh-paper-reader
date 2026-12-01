@@ -19,7 +19,7 @@ export type ResearchIconName =
   | 'link'
   | ResearchViewId;
 
-const RESEARCH_ICON_PATHS: Record<ResearchIconName, string> = {
+export const RESEARCH_ICON_PATHS: Record<ResearchIconName, string> = {
   railToggle: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1M9 5v14',
   close: 'M6 6l12 12M18 6L6 18',
   search: 'M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13m8.5 15-3.9-3.9',
