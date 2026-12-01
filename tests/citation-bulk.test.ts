@@ -9,7 +9,8 @@ import {
   summarizeImportReceipt,
   type BulkImportReceiptItem
 } from '../src/reader/bulk-import-receipt.js';
-import { exportBulkRefs, parseBulkRefs, type BulkRefEntry } from '../src/shared/citation-bulk.js';
+import type { BulkRefEntry } from '../src/shared/citation-bulk.js';
+import { exportBulkRefs, parseBulkRefs } from '../src/server/citation-bulk.js';
 import { parseAuthors } from '../src/shared/citation-export.js';
 import { Library, sample } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
@@ -44,6 +45,20 @@ test('parseBulkRefs parses BibTeX with nested braces, quotes, LaTeX escapes, and
   );
   assert.equal(edge[0].title, 'Set {a, b} and "quoted"');
   assert.equal(edge[0].doi, '10.1000/foo--bar_baz');
+  const macros = parseBulkRefs(
+    `@string{conf = "NeurIPS"}
+    @misc{m1, title = {Macro } # {Paper}, journaltitle = conf # " 2024", eprint = {2401.12345}, archivePrefix = {arXiv}, keywords = {llm; systems}}`
+  );
+  assert.equal(macros.length, 1);
+  assert.equal(macros[0].title, 'Macro Paper');
+  assert.equal(macros[0].venue, 'NeurIPS 2024');
+  assert.equal(macros[0].url, 'https://arxiv.org/abs/2401.12345');
+  assert.deepEqual(macros[0].tags, ['llm', 'systems']);
+  const deepBraces = `@article{dos, title = ${'{'.repeat(4000)}x${'}'.repeat(4000)}}`;
+  assert.deepEqual(parseBulkRefs(deepBraces, 'bibtex'), []);
+  const recovered = parseBulkRefs('@article{ok, title = {Still Works}, year = {2025}}', 'bibtex');
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0].title, 'Still Works');
 });
 
 test('parseBulkRefs parses multi-record RIS and RFC 4180 CSV with quotes, commas, and newlines', () => {

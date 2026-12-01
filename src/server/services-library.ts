@@ -8,7 +8,8 @@ import {
   type DocResourceKind
 } from '../shared/doc-resources.js';
 import { buildCitationMetadata } from '../shared/citation-export.js';
-import { exportBulkRefs, parseBulkRefs, type BulkRefEntry } from '../shared/citation-bulk.js';
+import type { BulkRefEntry } from '../shared/citation-bulk.js';
+import { exportBulkRefs, parseBulkRefs } from './citation-bulk.js';
 import type { ResourceReader } from './academic-intake.js';
 import { captureWebImport, captureWebOpen } from './capture-receipt.js';
 import { resolveDocAbstract } from './doc-abstract.js';
