@@ -161,7 +161,11 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
   };
 
   document.addEventListener('keydown', e => {
-    if (document.querySelector(':popover-open') || e.isComposing || e.keyCode === 229) {
+    if (
+      document.querySelector(':popover-open:not([popover="manual"])') ||
+      e.isComposing ||
+      e.keyCode === 229
+    ) {
       return;
     }
     const openDialog = document.querySelector('dialog[open]');

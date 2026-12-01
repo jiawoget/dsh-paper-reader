@@ -117,49 +117,6 @@
   min-height: 0;
   background: var(--paper);
 }
-.notebook-writing-area .cm-editor {
-  height: 100%;
-  color: var(--desk-ink);
-  background: var(--paper);
-}
-.notebook-writing-area .cm-editor.cm-focused {
-  outline: none;
-}
-.notebook-writing-area .cm-scroller {
-  overflow: auto;
-  scrollbar-width: thin;
-  font-family: inherit;
-  font-size: 13.5px;
-  line-height: 1.65;
-}
-.notebook-writing-area .cm-content {
-  padding: 19px 12px 55px;
-  caret-color: var(--purple);
-  min-height: 100%;
-}
-.notebook-writing-area .cm-editor .cm-activeLine {
-  background: transparent;
-}
-.notebook-writing-area .cm-focused .cm-activeLine {
-  background: var(--active-line);
-}
-.notebook-writing-area .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-  background: var(--selection-bg-muted);
-}
-.notebook-writing-area
-  .cm-editor.cm-focused
-  > .cm-scroller
-  > .cm-selectionLayer
-  .cm-selectionBackground {
-  background: var(--selection-bg);
-}
-.notebook-writing-area .cm-cursor,
-.notebook-writing-area .cm-dropCursor {
-  border-left-color: var(--purple);
-}
-.notebook-writing-area .cm-line {
-  padding: 0 3px;
-}
 .notebook-writing-area .md-title {
   display: inline;
   font-size: 20px;
