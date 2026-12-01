@@ -897,13 +897,6 @@ dialog[open]:has(.reader-library) #dialogBody,
   padding: 3px 7px;
   font-size: 12px;
 }
-.zotero-settings-test {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 9px;
-  font-size: 12px;
-}
 .zotero-offline {
   display: flex;
   flex-direction: column;

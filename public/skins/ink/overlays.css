@@ -69,13 +69,6 @@
     background: var(--ink-fill);
     border-color: var(--ink-fill);
   }
-  :is(.settings-advanced, .settings-prompts) {
-    border-color: var(--ink-hair);
-    background: transparent;
-  }
-  :is(.settings-advanced, .settings-prompts) > summary {
-    color: var(--desk-ink);
-  }
   .arxiv-fmt-seg {
     border-color: var(--ink-rule);
     background: transparent;
