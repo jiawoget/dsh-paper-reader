@@ -246,7 +246,11 @@
     color: rgb(var(--ink-rgb) / 22%);
   }
   .ink-folio[data-room='false'],
-  .workspace:has(#selectionDock:not([hidden]), .paper-chat[data-open='true']) .ink-folio {
+  .workspace:has(
+      #selectionDock:not([hidden], [data-floating='true']),
+      .paper-chat[data-open='true']
+    )
+    .ink-folio {
     display: none;
   }
   .ink-folio[data-covered='true'] {

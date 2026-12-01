@@ -19,7 +19,7 @@ export interface ChatStreamController {
   isAborted(): boolean;
 }
 
-export function createRafThrottle(paint: () => void, intervalMs = 80) {
+function createRafThrottle(paint: () => void, intervalMs = 80) {
   let last = -intervalMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let raf = 0;
@@ -154,4 +154,25 @@ export function useStickToBottom(
       stick.current = n.scrollHeight - n.clientHeight - n.scrollTop < 32;
     }
   };
+}
+
+export function settleStreamFailure(opts: {
+  aborted: boolean;
+  streamText?: string;
+  restoreDraft: () => void;
+  onStopped: (answer: string) => void;
+  onError: () => void;
+}): void {
+  if (opts.aborted) {
+    if (opts.streamText?.trim()) {
+      opts.onStopped(opts.streamText);
+    } else {
+      opts.restoreDraft();
+    }
+  } else {
+    if (!opts.streamText?.trim()) {
+      opts.restoreDraft();
+    }
+    opts.onError();
+  }
 }

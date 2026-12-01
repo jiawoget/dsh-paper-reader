@@ -1,4 +1,5 @@
-import type { ChatSource } from '../shared/types.js';
+import type { ChatSource, JournalNote, SourceRecord } from '../shared/types.js';
+import type { SelectionContext } from './selection-context.js';
 
 export interface AnswerQuote {
   turn: number;
@@ -130,4 +131,80 @@ export function paperQuestions(docId: string): SavedQuestions[] {
     /* No stored drafts in this tab. */
   }
   return found.sort((a, b) => b.updated - a.updated);
+}
+
+export interface NoteDraft {
+  base?: JournalNote;
+  origin: Pick<SelectionContext, 'source' | 'original' | 'selection'>;
+  text: string;
+  start: number;
+  end: number;
+  createId: string;
+  additional: boolean;
+  saving?: Promise<void>;
+  error?: string;
+  conflict?: { latest?: JournalNote };
+}
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const matchesSource = (s: SourceRecord | undefined, t: SourceRecord): boolean =>
+  Boolean(
+    s &&
+    s.docId === t.docId &&
+    s.page === t.page &&
+    s.anchor === t.anchor &&
+    [s.title, s.label, s.sourceUrl].every(isStr)
+  );
+
+export function restoreNoteDraft(key: string, source: SourceRecord): NoteDraft | undefined {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) {
+      return undefined;
+    }
+    const d = JSON.parse(raw) as Partial<NoteDraft>;
+    const okBase =
+      d.base === undefined ||
+      (matchesSource(d.base, source) &&
+        [d.base.id, d.base.text, d.base.quote, d.base.createdAt, d.base.updatedAt].every(isStr));
+    const okRange =
+      Number.isInteger(d.start) &&
+      Number.isInteger(d.end) &&
+      d.start! >= 0 &&
+      d.end! >= d.start! &&
+      d.end! <= (d.text?.length ?? -1);
+    const okOrigin = Boolean(
+      d.origin &&
+      matchesSource(d.origin.source, source) &&
+      [d.origin.original, d.origin.selection, d.text, d.createId].every(isStr)
+    );
+    if (!okOrigin || typeof d.additional !== 'boolean' || !okRange || !okBase) {
+      return undefined;
+    }
+    return {
+      origin: d.origin!,
+      base: d.base,
+      text: d.text!,
+      start: d.start!,
+      end: d.end!,
+      createId: d.createId!,
+      additional: d.additional
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function persistNoteDraft(key: string, draft?: NoteDraft): void {
+  try {
+    if (!draft) {
+      sessionStorage.removeItem(key);
+      return;
+    }
+    const { origin, base, text, start, end, createId, additional } = draft;
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ origin, base, text, start, end, createId, additional })
+    );
+  } catch {}
 }

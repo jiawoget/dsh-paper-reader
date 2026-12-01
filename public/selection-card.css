@@ -10,7 +10,9 @@
   max-height: var(--card-available-height);
   padding: 0;
   overflow: hidden;
-  border-color: var(--line);
+  color: var(--desk-ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
   overscroll-behavior: contain;
@@ -42,12 +44,14 @@
   color: var(--desk-ink);
   background: var(--paper);
 }
-#card .selection-heading {
-  flex: 1;
-  min-width: 0;
-}
 #card .word-head h2 {
   margin: 0;
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  max-height: 84px;
+  overflow: auto;
   color: var(--card-ink);
 }
 #card[data-selection='passage'] .word-head h2 {
@@ -97,33 +101,11 @@
   overflow-wrap: anywhere;
   scrollbar-width: thin;
 }
-#card .selection-disclosure {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  color: var(--purple);
-}
-#card .selection-disclosure:hover {
-  background: var(--lavender);
-}
 #card .selection-disclosure svg {
   transform: rotate(90deg);
 }
 #card .selection-disclosure[aria-expanded='true'] svg {
   transform: rotate(-90deg);
-}
-#card .selection-counterpart {
-  margin: 5px 0;
-  color: var(--purple);
-  font-size: 12px;
-}
-#card .selection-counterpart summary {
-  width: fit-content;
-  min-height: 24px;
-  padding-block: 2px;
-  cursor: pointer;
 }
 #card .selection-context,
 #card .selection-counterpart .meaning {
@@ -140,6 +122,9 @@
   overflow-wrap: anywhere;
 }
 #card .card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 9px;
 }
@@ -148,24 +133,11 @@
   padding: 5px 8px;
   font-size: 12px;
 }
-#card .selection-note-action {
-  color: var(--purple);
-  border-color: var(--quote-border);
-  background: var(--lavender);
-}
+#card .selection-note-action,
 #card .card-actions [aria-expanded='true'] {
   color: var(--purple);
   border-color: var(--quote-border);
   background: var(--lavender);
-}
-#card .selection-highlight-group,
-#card .selection-chat-group {
-  display: inline-flex;
-  align-items: stretch;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--paper);
-  overflow: hidden;
 }
 #card .selection-highlight-group .selection-highlight,
 #card .selection-chat-group .btn {
@@ -175,19 +147,6 @@
 #card .selection-highlight-group .selection-highlight,
 #card .selection-chat-group .btn:first-child {
   border-inline-end: 1px solid var(--line);
-}
-#card .highlight-dot {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  min-height: 31px;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-}
-#card .highlight-dot:hover,
-#card .highlight-dot:focus-visible {
-  background: var(--lavender);
 }
 #card .highlight-dot::before {
   content: '';
@@ -206,9 +165,6 @@
 #card .highlight-dot[data-color='purple'] {
   --mark-tint: var(--swatch-purple);
 }
-#card .selection-more {
-  gap: 4px;
-}
 #card .selection-more-chevron {
   transform: rotate(90deg);
 }
@@ -216,19 +172,7 @@
   transform: rotate(-90deg);
 }
 .selection-more-menu {
-  direction: ltr;
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 5px;
-  min-width: 184px;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100dvh - 16px);
-  overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-popover);
-  color: var(--desk-ink);
   box-shadow: var(--shadow-popover);
 }
 .selection-more-menu:popover-open {
@@ -237,17 +181,8 @@
   gap: 2px;
 }
 .selection-more-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--desk-ink);
-  font-size: 13px;
-  text-align: start;
 }
 .selection-more-item:hover,
 .selection-more-item:focus-visible {
@@ -255,10 +190,6 @@
   color: var(--purple);
 }
 @media (max-width: 700px), (pointer: coarse) {
-  #card .highlight-dot {
-    min-width: 44px;
-    min-height: 44px;
-  }
   #card .highlight-dot::before {
     width: 16px;
     height: 16px;
@@ -266,15 +197,6 @@
   #card .selection-excerpt {
     grid-template-columns: minmax(0, 1fr) 44px;
     align-items: center;
-  }
-  #card .selection-disclosure {
-    width: 44px;
-    height: 44px;
-  }
-  .selection-more-item {
-    min-height: 44px;
-    padding: 8px 12px;
-    font-size: 14px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -181,7 +181,7 @@
     #card:not([hidden], [data-docked='true']) {
       animation: ink-unroll 0.22s var(--ink-ease-out) backwards;
     }
-    #selectionDock:not([hidden]) {
+    #selectionDock:not([hidden], [data-floating='true']) {
       animation: ink-unroll-up 0.3s var(--ink-ease-out) backwards;
     }
     #reader[data-notebook-open='true'][data-notebook-pose='sheet'] #rail {

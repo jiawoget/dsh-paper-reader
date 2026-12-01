@@ -123,27 +123,73 @@
   border-left: 2px solid var(--quote-border);
   color: var(--muted);
 }
-:is(.paper-answer, .chat-stream-body, .chat-stopped-body) {
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) {
+  min-width: 0;
   overflow-wrap: anywhere;
   line-height: 1.5;
+  user-select: text;
 }
-:is(.paper-answer, .chat-stream-body, .chat-stopped-body)
-  :is(p, ul, ol, pre, blockquote, h1, h2, h3, h4, h5, h6) {
-  margin: 3px 0;
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) > :first-child {
+  margin-top: 0;
 }
-:is(.paper-answer, .chat-stream-body, .chat-stopped-body) :is(h1, h2, h3, h4, h5, h6) {
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) > :last-child {
+  margin-bottom: 0;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) p {
+  margin: 0 0 6px;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) :is(ul, ol) {
+  margin: 5px 0 6px;
+  padding-inline-start: 1.5em;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) li {
+  margin: 2px 0;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) a {
+  color: var(--purple);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body)
+  :is(h1, h2, h3, h4, h5, h6) {
   font-size: 1.05em;
+  margin: 9px 0 4px;
 }
-:is(.paper-answer, .chat-stream-body, .chat-stopped-body) :is(pre, .katex-display) {
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) pre,
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) :not(pre) > code {
+  background: var(--code-bg);
+  border-radius: var(--radius-sm);
+  font-family: 'Courier Prime', Consolas, monospace;
+  font-size: 0.92em;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) pre {
+  margin: 5px 0;
+  padding: 7px 8px;
   overflow-x: auto;
 }
-:is(.paper-answer, .chat-stream-body, .chat-stopped-body) table {
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) :not(pre) > code {
+  padding: 1px 4px;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) blockquote {
+  margin: 4px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--quote-border);
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) .katex-block {
+  overflow-x: auto;
+  padding-block: 2px;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) .katex-display {
+  margin: 0.4em 0;
+  overflow-x: auto;
+}
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) table {
   display: block;
   overflow: auto;
   border-collapse: collapse;
 }
-:is(.paper-answer, .chat-stream-body, .chat-stopped-body) :is(th, td) {
-  padding: 2px 5px;
+:is(.paper-answer, .selection-prose, .chat-stream-body, .chat-stopped-body) :is(th, td) {
+  padding: 3px 6px;
   border: 1px solid var(--line);
 }
 .paper-reply-actions .answer-notebook,

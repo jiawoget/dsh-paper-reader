@@ -1,8 +1,11 @@
 import { signal } from '@preact/signals';
 import type { ChatExchange, ChatRequest, ChatSource, DocumentInfo } from '../shared/types.js';
 import { selectedAnswer } from './answer-markdown.js';
-import { settleStreamFailure } from './chat-stream.js';
-import { createChatStream, type ChatStreamController } from './chat/use-chat-stream.js';
+import {
+  createChatStream,
+  settleStreamFailure,
+  type ChatStreamController
+} from './chat/use-chat-stream.js';
 import type { DiscussionRef } from './discussion-drafts.js';
 import { gatherPaperEvidence } from './paper-evidence.js';
 import type { PdfDocument } from './pdf-view.js';
