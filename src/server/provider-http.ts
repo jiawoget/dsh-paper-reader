@@ -84,8 +84,19 @@ export function providerFailure(name: string, status: number): ServiceError {
   return new ServiceError(502, name + ' request failed (HTTP ' + status + ').');
 }
 
+interface BoundedBodySource {
+  headers: { get(name: string): string | null };
+  body: {
+    getReader(): {
+      read(): Promise<{ done: boolean; value?: Uint8Array }>;
+      cancel(): Promise<unknown>;
+      releaseLock(): void;
+    };
+  } | null;
+}
+
 export async function readBoundedBytes(
-  source: Pick<Request | Response, 'body' | 'headers'>,
+  source: BoundedBodySource,
   limit: number,
   opts?: {
     emptyError?: () => Error;
@@ -107,7 +118,7 @@ export async function readBoundedBytes(
   try {
     for (;;) {
       const part = await reader.read();
-      if (part.done) {
+      if (part.done || !part.value) {
         break;
       }
       size += part.value.byteLength;
