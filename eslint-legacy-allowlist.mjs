@@ -84,10 +84,7 @@ export const LEGACY_COMPLEXITY_FILES = [
   'tests/e2e/helpers/reader.ts',
   'tests/e2e/host.ts',
   'tests/e2e/integration-fixtures.ts',
-  'tests/e2e/passage-links.ts',
-  'tests/e2e/pdf-translation.ts',
   'tests/e2e/question-model-fixture.mjs',
-  'tests/e2e/reading-a-question.ts',
   'tests/e2e/research-citations.ts',
   'tests/e2e/research-workspace.ts',
   'tests/e2e/tier4-real-world.ts',
@@ -163,7 +160,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'tests/e2e/host.ts',
   'tests/e2e/paper-chat.ts',
   'tests/e2e/reader-selection.ts',
-  'tests/e2e/reading-a-question.ts',
   'tests/e2e/research-citations.ts',
   'tests/e2e/research-workspace.ts',
   'tests/e2e/selection-note-discussion.ts'
