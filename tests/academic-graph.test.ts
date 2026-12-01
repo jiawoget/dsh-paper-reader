@@ -576,6 +576,40 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
         )
       };
     }
+    if (url.pathname === '/10.1000/arxiv-redirect') {
+      return {
+        url: new URL('https://arxiv.org/abs/2606.06523v3'),
+        type: 'text/html',
+        bytes: Buffer.from('<article><p>Redirected landing.</p></article>')
+      };
+    }
+    if (url.hostname === 'api.crossref.org' && url.pathname === '/works/10.1000%2Fdedup-doi') {
+      return {
+        url,
+        type: 'application/json',
+        bytes: Buffer.from(
+          JSON.stringify({
+            message: {
+              link: [{ 'content-type': 'application/pdf', URL: 'https://repo.example/open.pdf' }]
+            }
+          })
+        )
+      };
+    }
+    if (url.pathname === '/10.1000/oa-html') {
+      const body = Array.from(
+        { length: 14 },
+        (_, i) =>
+          `<p>Section ${i + 1}: ${'Detailed open-access experimental analysis. '.repeat(9)}</p>`
+      ).join('');
+      return {
+        url,
+        type: 'text/html',
+        bytes: Buffer.from(
+          `<!doctype html><html><body><article><h1>Open HTML</h1>${body}</article></body></html>`
+        )
+      };
+    }
     throw Object.assign(new Error('HTTP 404'), { status: 502 });
   };
   const act = createServices({
@@ -721,6 +755,37 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
   assert.equal(nonArxivVerRes.doc.kind, 'web');
   assert.equal(nonArxivVerRes.doc.url, 'https://arxiv.org/html/2501.00001');
   assert.deepEqual(fetched, ['https://arxiv.org/html/2501.00001']);
+
+  const redirectRes = await act('graph.savePaper', {
+    paper: {
+      ...doiOa,
+      id: 'W-DOI-AX',
+      title: 'DOI Redirect To ArXiv',
+      doi: '10.1000/arxiv-redirect'
+    }
+  });
+  assert.equal(redirectRes.mode, 'oa-html');
+  assert.equal(redirectRes.doc.url, 'https://arxiv.org/html/2606.06523v3');
+
+  fetched.length = 0;
+  const dedupRes = await act('graph.savePaper', {
+    paper: {
+      ...doiOa,
+      id: 'W-DEDUP',
+      title: 'Deduped PDF Candidates',
+      arxivId: '2401.99999',
+      oaPdfUrl: 'https://arxiv.org/pdf/2401.99999.pdf',
+      doi: '10.1000/dedup-doi'
+    }
+  });
+  assert.equal(dedupRes.mode, 'oa-pdf');
+  assert.equal(fetched.filter(u => u === 'https://arxiv.org/pdf/2401.99999.pdf').length, 1);
+
+  const oaHtmlRes = await act('graph.savePaper', {
+    paper: { ...paywalled, id: 'W-OA-HTML', title: 'Open HTML Article', doi: '10.1000/oa-html' }
+  });
+  assert.equal(oaHtmlRes.mode, 'oa-html');
+  assert.equal(oaHtmlRes.doc.kind, 'web');
 });
 
 test('citation clustering, labels, shortest path to seed, backbone edges, hulls, and 500-paper picker cap', () => {
