@@ -1,13 +1,12 @@
 import { channel } from 'node:diagnostics_channel';
 import { appendFileSync } from 'node:fs';
-import http, { type ClientRequest, type RequestOptions } from 'node:http';
-import https from 'node:https';
-import { syncBuiltinESMExports } from 'node:module';
+import { Agent, EnvHttpProxyAgent, type Dispatcher } from 'undici';
 
 const output = process.env.PAPER_READER_E2E_PUBLISHER_LOG;
 if (!output) {
   throw new Error('The end-to-end publisher log path is missing.');
 }
+const logFile: string = output;
 
 const tracedHosts = new Set([
   'openstax.org',
@@ -19,31 +18,65 @@ const tracedHosts = new Set([
   'dx.doi.org',
   'api.crossref.org'
 ]);
+
 function log(raw: string, method: string, accept: string) {
   const url = URL.parse(raw);
   if (!url || !tracedHosts.has(url.hostname)) {
     return;
   }
-  appendFileSync(output!, JSON.stringify({ url: url.href, method, accept }) + '\n');
+  appendFileSync(logFile, JSON.stringify({ url: url.href, method, accept }) + '\n');
 }
 
-// In the live run these diagnostic events observe requests without replacing transport.
-channel('http.client.request.start').subscribe(event => {
-  const { request } = event as { request: ClientRequest };
-  const original = request.getHeader('x-reader-e2e-original-url');
-  const url = original ?? `${request.protocol}//${request.host}${request.path}`;
-  log(String(url), request.method, String(request.getHeader('accept') ?? ''));
-});
+function headerValue(headers: string[] | string, name: string): string {
+  const lower = name.toLowerCase();
+  if (Array.isArray(headers)) {
+    for (let i = 0; i + 1 < headers.length; i += 2) {
+      if (String(headers[i]).toLowerCase() === lower) {
+        return String(headers[i + 1]);
+      }
+    }
+    return '';
+  }
+  for (const line of headers.split(/\r?\n/)) {
+    const colon = line.indexOf(':');
+    if (colon > 0 && line.slice(0, colon).trim().toLowerCase() === lower) {
+      return line.slice(colon + 1).trim();
+    }
+  }
+  return '';
+}
+
+function withOriginalUrl(
+  headers: Dispatcher.DispatchOptions['headers'],
+  href: string
+): Dispatcher.DispatchOptions['headers'] {
+  if (Array.isArray(headers)) {
+    return [...headers, 'x-reader-e2e-original-url', href];
+  }
+  if (headers && Symbol.iterator in headers) {
+    const entries: [string, string | string[] | undefined][] = [
+      ...headers,
+      ['x-reader-e2e-original-url', href]
+    ];
+    return {
+      *[Symbol.iterator]() {
+        yield* entries;
+      }
+    };
+  }
+  return { ...headers, 'x-reader-e2e-original-url': href };
+}
+
+// WHY: Live runs observe requests via diagnostics_channel without replacing transport.
 channel('undici:request:create').subscribe(event => {
   const { request } = event as {
     request: { origin: string; path: string; method: string; headers: string[] | string };
   };
-  const headers = typeof request.headers === 'string' ? request.headers : request.headers.join(':');
-  const original = /^x-reader-e2e-original-url:\s*(https?:\/\/[^\r\n]+)$/im.exec(headers)?.[1];
+  const original = headerValue(request.headers, 'x-reader-e2e-original-url');
   log(
-    original ?? request.origin + request.path,
+    original || request.origin + request.path,
     request.method,
-    /^accept:\s*([^\r\n]+)$/im.exec(headers)?.[1] ?? ''
+    headerValue(request.headers, 'accept')
   );
 });
 
@@ -57,33 +90,34 @@ if (fixtureOrigin) {
     .filter(Boolean)
     .join(',');
   process.env.NO_PROXY = process.env.no_proxy = bypass;
-  const get = http.get;
-  const request = http.request;
-  const fixtureTarget = (input: unknown) => {
-    const url = input instanceof URL || typeof input === 'string' ? URL.parse(String(input)) : null;
-    return url && tracedHosts.has(url.hostname) ? url : null;
-  };
-  for (const transport of [http, https]) {
-    for (const method of ['get', 'request'] as const) {
-      const original = transport[method];
-      transport[method] = ((input: unknown, ...args: unknown[]) => {
-        const target = fixtureTarget(input);
-        if (!target) {
-          return Reflect.apply(original, transport, [input, ...args]);
+  const fixtureAgent = new Agent();
+  const baseDispatch = Agent.prototype.dispatch;
+  const patchDispatcher = (proto: Pick<Dispatcher, 'dispatch'>) => {
+    const original = proto.dispatch;
+    proto.dispatch = function (options, handler) {
+      if (this !== fixtureAgent && options.origin) {
+        const target = URL.parse(options.path, String(options.origin));
+        if (
+          target &&
+          (target.protocol === 'http:' || target.protocol === 'https:') &&
+          tracedHosts.has(target.hostname)
+        ) {
+          // WHY: public-resource still sees the publisher URL and follows its redirects;
+          // only the disposable fixture socket bypasses production public-address DNS lookup.
+          return baseDispatch.call(
+            fixtureAgent,
+            {
+              ...options,
+              origin: fixture.origin,
+              headers: withOriginalUrl(options.headers, target.href)
+            },
+            handler
+          );
         }
-        const options =
-          typeof args[0] === 'function' ? {} : { ...(args.shift() as RequestOptions) };
-        // The public-resource parser still sees the publisher URL and follows its redirects.
-        // Only the disposable fixture socket skips the production public-address DNS lookup.
-        delete options.lookup;
-        options.headers = { ...options.headers, 'x-reader-e2e-original-url': target.href };
-        return Reflect.apply(method === 'get' ? get : request, http, [
-          new URL(target.pathname + target.search, fixture),
-          options,
-          ...args
-        ]);
-      }) as (typeof transport)[typeof method];
-    }
-  }
-  syncBuiltinESMExports();
+      }
+      return original.call(this, options, handler);
+    };
+  };
+  patchDispatcher(Agent.prototype);
+  patchDispatcher(EnvHttpProxyAgent.prototype);
 }
