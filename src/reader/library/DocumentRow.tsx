@@ -63,6 +63,7 @@ function RenameRow({ doc, store }: { doc: DocumentInfo; store: LibraryStore }) {
   const errRef = useRef<HTMLParagraphElement | null>(null);
   const [draft, setDraft] = useState(doc.title);
   const [err, setErr] = useState('');
+  const [errSeq, setErrSeq] = useState(0);
   const { busyKey, run } = fmt.useBusyAction();
   const errId = `library-rename-err-${doc.id}`;
   const lbl = t('Document title', '文档标题');
@@ -72,12 +73,17 @@ function RenameRow({ doc, store }: { doc: DocumentInfo; store: LibraryStore }) {
     inRef.current?.focus();
     inRef.current?.select();
   }, []);
+  useLayoutEffect(() => {
+    if (err) {
+      errRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [err, errSeq]);
   const onSubmit = (e: Event) => {
     e.preventDefault();
     if (!draft.trim()) {
       setErr(t('Title cannot be empty.', '文档标题不能为空。'));
+      setErrSeq(n => n + 1);
       inRef.current?.focus();
-      errRef.current?.scrollIntoView({ block: 'nearest' });
       return;
     }
     setErr('');
@@ -245,7 +251,12 @@ export function DocumentRow({
   const aiOn = store.app.state?.settings.aiMode !== 'unconfigured';
 
   return (
-    <div ref={wrapRef} class={C.item} data-doc-id={doc.id}>
+    <div
+      ref={wrapRef}
+      class={C.item}
+      data-doc-id={doc.id}
+      data-paper-float={confirming ? undefined : '1'}
+    >
       <label class={C.chkWrap}>
         <input
           type="checkbox"

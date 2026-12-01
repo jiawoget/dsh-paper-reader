@@ -40,7 +40,7 @@ export function TrashView({ store }: { store: LibraryStore }) {
     refocus.current = true;
     setConfirming(false);
   };
-  const emptyOff = busyKey === 'empty';
+  const busy = Boolean(busyKey);
   const onBack = () => store.toggleTrash(false);
   const onEmpty = () => run('empty', () => store.purgeTrash());
   return (
@@ -59,15 +59,15 @@ export function TrashView({ store }: { store: LibraryStore }) {
           >
             {confirming ? (
               <>
-                <Btn cls={fmt.DANGER_BTN} off={emptyOff} on={onEmpty}>
+                <Btn cls={fmt.DANGER_BTN} off={busy} on={onEmpty}>
                   {t('Confirm empty', '确认清空')}
                 </Btn>
-                <Btn elRef={cancelRef} cls={`btn ${fmt.MOB_BTN}`} off={emptyOff} on={cancel}>
+                <Btn elRef={cancelRef} cls={`btn ${fmt.MOB_BTN}`} off={busy} on={cancel}>
                   {researchText.resourceCancel()}
                 </Btn>
               </>
             ) : (
-              <Btn elRef={emptyRef} cls={fmt.DANGER_BTN} on={() => setConfirming(true)}>
+              <Btn elRef={emptyRef} cls={fmt.DANGER_BTN} off={busy} on={() => setConfirming(true)}>
                 {t('Empty Trash', '清空回收站')}
               </Btn>
             )}
@@ -79,7 +79,6 @@ export function TrashView({ store }: { store: LibraryStore }) {
       ) : (
         <div class={C.list}>
           {items.map(it => {
-            const busy = busyKey === it.docId;
             const detail = [fmt.formatDeletedAt(it.deletedAt), fmt.formatDeleteSummary(it.counts)]
               .filter(Boolean)
               .join(' · ');

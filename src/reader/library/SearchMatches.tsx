@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { LIBRARY_PAGE_SIZE } from '../../shared/library-relevance.js';
 import { formatGroupHeading, formatHitKind } from '../library-search.js';
@@ -72,7 +73,7 @@ export function SearchMatches({ store, hasResults }: { store: LibraryStore; hasR
         <p class={LOAD}>{t('Searching library…', '正在检索资料库…')}</p>
       )}
       {slices.map(g => (
-        <div key={g.kind} class="contents">
+        <Fragment key={g.kind}>
           <h3 class={TITLE}>{formatGroupHeading(g.kind, g.total, loc)}</h3>
           {g.items.map((h, i) => {
             const anc = g.kind !== 'page' && 'anchor' in h ? h.anchor || '' : '';
@@ -102,7 +103,7 @@ export function SearchMatches({ store, hasResults }: { store: LibraryStore; hasR
               </a>
             );
           })}
-        </div>
+        </Fragment>
       ))}
       {truncated && (
         <div class={PAGER}>

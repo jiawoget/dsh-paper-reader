@@ -77,6 +77,11 @@ function DeviceLibraryPanel({ store, floatBar }: { store: LibraryStore; floatBar
     }
     wasTrash.current = u.trashOpen;
   }, [u.trashOpen, trash.length]);
+  useLayoutEffect(() => {
+    if (store.ui.peek().focusRestore) {
+      store.patch({ focusRestore: null });
+    }
+  }, [u.focusRestore, store]);
 
   const ph = t('Search library, notes, and marks…', '搜索文档、笔记与标记…');
   const tagOpts: Opt[] = [
@@ -217,8 +222,13 @@ export function mountDeviceLibrary(
   panel.append(floatBar.root);
   const stopHide = effect(() => {
     const u = store.ui.value;
-    void (u.trashOpen || u.editingDocId || u.confirmingDocId || store.selectedIds.value.size);
-    void store.page.value.items.length;
+    void [
+      u.trashOpen,
+      u.editingDocId,
+      u.confirmingDocId,
+      store.selectedIds.value.size,
+      store.page.value
+    ];
     floatBar.hide();
   });
   return () => {

@@ -27,6 +27,18 @@ export type DeletePreviewState =
   | { status: 'loading' }
   | { status: 'ready'; preview: T.DocDeletePreview }
   | { status: 'error'; error: string };
+export type LibraryUiState = {
+  loading: boolean;
+  loadError: string;
+  trashOpen: boolean;
+  pageLimit: number;
+  hitLimit: number;
+  editingDocId: string;
+  confirmingDocId: string;
+  focusRestore: { id: string; kind: 'rename' | 'delete' } | null;
+  busy: boolean;
+  bulkMode: 'idle' | 'tag' | 'confirm-delete';
+};
 export interface StoreCtx {
   readonly app: LibraryHost;
   readonly rpc: LibraryRpc;
@@ -36,9 +48,9 @@ export interface StoreCtx {
   readonly trashItems: Signal<T.TrashedDocument[]>;
   readonly searchState: Signal<ls.LibrarySearchState>;
   readonly deletePreviews: Signal<Readonly<Record<string, DeletePreviewState>>>;
-  readonly ui: Signal<{ trashOpen: boolean }>;
+  readonly ui: Signal<LibraryUiState>;
   disposed: boolean;
-  patch: (p: Record<string, unknown>) => void;
+  patch: (p: Partial<LibraryUiState>) => void;
   reconcileTag: () => void;
   refreshSearch: (keepHits: boolean) => void;
   pruneAfterDelete: (deleted: ReadonlySet<string>, kind: 'single' | 'bulk', id0: string) => void;

@@ -20,8 +20,7 @@ export interface LibraryStoreOptions {
   searchDebounceMs?: number;
   persistFilters?: boolean;
 }
-type FocusTarget = { id: string; kind: 'rename' | 'delete' } | null;
-const initUi = () => ({
+const initUi = (): act.LibraryUiState => ({
   loading: true,
   loadError: '',
   trashOpen: false,
@@ -29,11 +28,10 @@ const initUi = () => ({
   hitLimit: LIBRARY_PAGE_SIZE,
   editingDocId: '',
   confirmingDocId: '',
-  focusRestore: null as FocusTarget,
+  focusRestore: null,
   busy: false,
-  bulkMode: 'idle' as 'idle' | 'tag' | 'confirm-delete'
+  bulkMode: 'idle'
 });
-type UiState = ReturnType<typeof initUi>;
 const DEF_F = { query: '', status: 'all', type: 'all', tag: '', sortBy: 'recent' };
 const rangeIds = (ids: string[], a: string, b: string) => {
   const [i, j] = [ids.indexOf(a), ids.indexOf(b)];
@@ -53,7 +51,7 @@ export class LibraryStore implements act.StoreCtx {
   readonly selectedIds = signal<ReadonlySet<string>>(new Set());
   readonly searchState = signal<ls.LibrarySearchState>(ls.createLibrarySearchState());
   readonly deletePreviews = signal<Readonly<Record<string, act.DeletePreviewState>>>({});
-  readonly ui = signal<UiState>(initUi());
+  readonly ui = signal<act.LibraryUiState>(initUi());
   disposed = false;
 
   readonly tagStats = computed(() => collectLibraryTags(this.docs.value, this.topics.value));
@@ -110,7 +108,7 @@ export class LibraryStore implements act.StoreCtx {
       this.writeFilters(url.loadLibraryFilterState());
     }
   }
-  patch = (p: Partial<UiState>) => {
+  patch = (p: Partial<act.LibraryUiState>) => {
     this.ui.value = { ...this.ui.peek(), ...p };
   };
   getTaxonomy = () => this.tagStats.peek();
@@ -234,10 +232,20 @@ export class LibraryStore implements act.StoreCtx {
     if (pending) {
       this.refreshSearch(true);
     }
+    const u = this.ui.peek();
+    const clear: Partial<act.LibraryUiState> = {};
+    if (u.editingDocId && delSet.has(u.editingDocId)) {
+      clear.editingDocId = '';
+    }
+    if (kind === 'single' || (u.confirmingDocId && delSet.has(u.confirmingDocId))) {
+      clear.confirmingDocId = '';
+    }
+    if (Object.keys(clear).length) {
+      this.patch(clear);
+    }
     if (kind === 'bulk') {
       return this.clearSelection();
     }
-    this.patch({ confirmingDocId: '' });
     if (this.selectedIds.peek().has(id0)) {
       const next = new Set(this.selectedIds.peek());
       next.delete(id0);
