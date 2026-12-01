@@ -71,7 +71,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'src/shared/tags.ts',
   'tests/e2e/book-reading-fixture.ts',
   'tests/e2e/dark-theme-a11y.ts',
-  'tests/e2e/discussion-continuity.ts',
   'tests/e2e/helpers/dom-probes.ts',
   'tests/e2e/helpers/fixtures.ts',
   'tests/e2e/helpers/i18n.ts',

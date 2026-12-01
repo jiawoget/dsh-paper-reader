@@ -184,3 +184,86 @@ test('watchDevicePixelRatio re-arms matchMedia on DPR change and cleans up witho
     Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true });
   }
 });
+
+test('watchDevicePixelRatio handles iframe ancestor matchMedia, screen.change, dedup, and cross-origin parents', () => {
+  const prevWindow = globalThis.window;
+  let dpr = 1;
+  const makeBus = () => {
+    const active = new Map<string, Set<() => void>>();
+    return {
+      active,
+      matchMedia(query: string) {
+        let listeners = active.get(query);
+        if (!listeners) {
+          listeners = new Set();
+          active.set(query, listeners);
+        }
+        return {
+          addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+          removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn)
+        };
+      }
+    };
+  };
+  const childBus = makeBus();
+  const parentBus = makeBus();
+  const screenListeners = new Set<() => void>();
+  const mockWindow = {
+    get devicePixelRatio() {
+      return dpr;
+    },
+    matchMedia: childBus.matchMedia,
+    parent: { matchMedia: parentBus.matchMedia },
+    top: {
+      get matchMedia() {
+        throw new Error('Blocked cross-origin frame');
+      }
+    },
+    screen: {
+      addEventListener: (_type: string, fn: () => void) => screenListeners.add(fn),
+      removeEventListener: (_type: string, fn: () => void) => screenListeners.delete(fn)
+    }
+  };
+  Object.defineProperty(globalThis, 'window', { value: mockWindow, configurable: true });
+  try {
+    let changes = 0;
+    const dispose = watchDevicePixelRatio(() => changes++);
+    assert.equal(childBus.active.get('(resolution: 1dppx)')?.size, 1);
+    assert.equal(parentBus.active.get('(resolution: 1dppx)')?.size, 1);
+    assert.equal(screenListeners.size, 1);
+
+    // Unchanged DPR screen event is ignored.
+    for (const fn of [...screenListeners]) {
+      fn();
+    }
+    assert.equal(changes, 0);
+
+    // Parent matchMedia + simultaneous child matchMedia in same epoch fire once.
+    dpr = 1.5;
+    const staleChild = [...(childBus.active.get('(resolution: 1dppx)') ?? [])];
+    for (const fn of [...(parentBus.active.get('(resolution: 1dppx)') ?? [])]) {
+      fn();
+    }
+    for (const fn of staleChild) {
+      fn();
+    }
+    assert.equal(changes, 1);
+    assert.equal(childBus.active.get('(resolution: 1.5dppx)')?.size, 1);
+    assert.equal(parentBus.active.get('(resolution: 1.5dppx)')?.size, 1);
+
+    // Screen change event fires when DPR updates even if matchMedia stays silent.
+    dpr = 1;
+    for (const fn of [...screenListeners]) {
+      fn();
+    }
+    assert.equal(changes, 2);
+    assert.equal(childBus.active.get('(resolution: 1dppx)')?.size, 1);
+
+    dispose();
+    assert.equal(childBus.active.get('(resolution: 1dppx)')?.size, 0);
+    assert.equal(parentBus.active.get('(resolution: 1dppx)')?.size, 0);
+    assert.equal(screenListeners.size, 0);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true });
+  }
+});
