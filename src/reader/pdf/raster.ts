@@ -56,27 +56,61 @@ export function serializePageRender<T>(
   })();
 }
 
+type EventfulScreen = Screen &
+  Partial<Pick<EventTarget, 'addEventListener' | 'removeEventListener'>>;
+
+function dprMediaTargets(): Window[] {
+  const targets: Window[] = [window];
+  for (const ancestor of [window.parent, window.top]) {
+    try {
+      if (ancestor && !targets.includes(ancestor) && typeof ancestor.matchMedia === 'function') {
+        targets.push(ancestor);
+      }
+    } catch {
+      // Cross-origin ancestor windows cannot expose matchMedia.
+    }
+  }
+  return targets;
+}
+
 export function watchDevicePixelRatio(onChange: () => void, signal?: AbortSignal): () => void {
   if (signal?.aborted || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return () => undefined;
   }
-  let media: MediaQueryList | undefined;
+  let armed: Array<{ media: MediaQueryList; listener: () => void }> = [];
+  let armedDpr = 0;
   let disposed = false;
+  let epoch = 0;
+  const screenTarget = window.screen as EventfulScreen | undefined;
   const detach = () => {
-    media?.removeEventListener('change', handleChange);
-    media = undefined;
+    for (const { media, listener } of armed) {
+      media.removeEventListener('change', listener);
+    }
+    armed = [];
   };
   const arm = () => {
     detach();
     if (disposed || signal?.aborted) {
       return;
     }
-    const dpr = window.devicePixelRatio || 1;
-    media = window.matchMedia(`(resolution: ${dpr}dppx)`);
-    media.addEventListener('change', handleChange, { once: true });
+    const currentEpoch = ++epoch;
+    armedDpr = window.devicePixelRatio || 1;
+    const query = `(resolution: ${armedDpr}dppx)`;
+    for (const target of dprMediaTargets()) {
+      const media = target.matchMedia(query);
+      const listener = () => {
+        if (disposed || signal?.aborted || currentEpoch !== epoch) {
+          return;
+        }
+        arm();
+        onChange();
+      };
+      media.addEventListener('change', listener, { once: true });
+      armed.push({ media, listener });
+    }
   };
-  const handleChange = () => {
-    if (disposed || signal?.aborted) {
+  const handleScreenChange = () => {
+    if (disposed || signal?.aborted || (window.devicePixelRatio || 1) === armedDpr) {
       return;
     }
     arm();
@@ -88,8 +122,11 @@ export function watchDevicePixelRatio(onChange: () => void, signal?: AbortSignal
     }
     disposed = true;
     detach();
+    screenTarget?.removeEventListener?.('change', handleScreenChange);
     signal?.removeEventListener('abort', dispose);
   };
+  // COMPAT: Chromium fires screen 'change' on display-scale updates even when matchMedia stays silent in settled iframes.
+  screenTarget?.addEventListener?.('change', handleScreenChange);
   signal?.addEventListener('abort', dispose, { once: true });
   arm();
   return dispose;
