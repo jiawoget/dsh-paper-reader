@@ -345,6 +345,6 @@ export function TagPicker(p: TagPickerOptions) {
   );
 }
 
-export function mountTagPicker(container: HTMLElement, opts: TagPickerOptions): void {
-  mountIsland(container, <TagPicker key={opts.doc.id} {...opts} />);
+export function mountTagPicker(container: HTMLElement, opts: TagPickerOptions): () => void {
+  return mountIsland(container, <TagPicker key={opts.doc.id} {...opts} />);
 }

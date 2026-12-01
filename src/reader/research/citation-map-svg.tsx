@@ -110,9 +110,11 @@ export function CitationMapSvg({
   useEffect(() => zoomRef.current?.fitView(), [s.graphVersion, s.mode, zoomRef]);
 
   const liveById = new Map((step?.result.nodes ?? []).map(n => [n.id, n]));
+  const selEdge = s.edgesOpen ? s.selectedEdgeKey : null;
   const vis = useMemo(
-    () => computeVisual(scene.placed, scene.rawEdges, scene.edges, s),
-    [scene, s.hoveredId, s.selectedId, s.hoveredEdgeKey, s.selectedEdgeKey]
+    () =>
+      computeVisual(scene.placed, scene.rawEdges, scene.edges, { ...s, selectedEdgeKey: selEdge }),
+    [scene, s.hoveredId, s.selectedId, s.hoveredEdgeKey, selEdge]
   );
   const activate = (id: string) =>
     s.edgesOpen
@@ -236,7 +238,7 @@ export function CitationMapSvg({
           </g>
           <g class="cm-edges">
             {scene.edges.map(e => {
-              const { cls, markerEnd } = edgeVisual(e, vis, s.clusterFilter, s.selectedEdgeKey);
+              const { cls, markerEnd } = edgeVisual(e, vis, s.clusterFilter, selEdge);
               return (
                 <g key={e.key}>
                   <line

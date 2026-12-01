@@ -214,7 +214,7 @@ export function PaperInspectorBody(p: {
       return;
     }
     closeTagPopover();
-    mountTagPicker(h, {
+    const unmount = mountTagPicker(h, {
       doc,
       compact: true,
       getTaxonomy: () => {
@@ -226,7 +226,7 @@ export function PaperInspectorBody(p: {
     });
     return () => {
       closeTagPopover();
-      h.replaceChildren();
+      unmount();
     };
   }, [doc.id, store]);
   const qa = rt.paperQuickActions();

@@ -288,7 +288,7 @@ export function CitationMapEdges({ store }: { store: CitationMapStore }) {
                 data-relation={meta.relationType}
                 tabIndex={meta.key === activeKey ? 0 : -1}
                 aria-selected={yn(sel)}
-                class={`cm-edge-item flex-none grid gap-1 w-full text-start px-4 py-3 border-0 border-b border-line text-desk-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-150 ${bg}`}
+                class={`cm-edge-item flex-none grid gap-1 w-full text-start px-4 py-3 border-0 border-b border-line text-desk-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 ${bg}`}
                 onMouseEnter={hover}
                 onMouseLeave={unhover}
                 onFocus={hover}
