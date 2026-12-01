@@ -3,9 +3,9 @@ import type { Page } from 'playwright-core';
 import { assertMobilePanelTargets } from './dom-probes.js';
 
 export async function assertLibraryA11y(page: Page): Promise<void> {
-  const prevSize = page.viewportSize() ?? { width: 1440, height: 900 },
-    railOpen = await page.locator('#rail').isVisible(),
-    dialog = page.locator('#dialog');
+  const prevSize = page.viewportSize() ?? { width: 1440, height: 900 };
+  const railOpen = await page.locator('#rail').isVisible();
+  const dialog = page.locator('#dialog');
   assert.deepEqual(
     await dialog.locator('#library-url').evaluate(el => {
       const i = el as HTMLInputElement;
@@ -20,10 +20,10 @@ export async function assertLibraryA11y(page: Page): Promise<void> {
   );
   await dialog.getByRole('button', { name: 'Open web page', exact: true }).click();
   const desk = await dialog.evaluate(root => {
-    const disc = root.querySelector<HTMLDetailsElement>('.library-bulk-disclosure')!,
-      sum = disc.querySelector('summary')!.getBoundingClientRect();
-    const docLink = root.querySelector<HTMLAnchorElement>('.library-document'),
-      scroll = root.querySelector<HTMLElement>('.library-scroll')!;
+    const disc = root.querySelector<HTMLDetailsElement>('.library-bulk-disclosure')!;
+    const sum = disc.querySelector('summary')!.getBoundingClientRect();
+    const docLink = root.querySelector<HTMLAnchorElement>('.library-document');
+    const scroll = root.querySelector<HTMLElement>('.library-scroll')!;
     return {
       open: disc.open,
       sumW: sum.width,
@@ -47,11 +47,14 @@ export async function assertLibraryA11y(page: Page): Promise<void> {
     tabsOrder: getComputedStyle(root.querySelector('.library-tabs')!).order
   }));
   assert.equal(mob.tabsOrder, '0');
-  assert.ok(mob.tabsTop < mob.importsTop && mob.importsTop < mob.sourceTop && mob.sourceTop < mob.discTop);
+  assert.ok(
+    mob.tabsTop < mob.importsTop && mob.importsTop < mob.sourceTop && mob.sourceTop < mob.discTop
+  );
   await assertMobilePanelTargets(page, '#dialog');
   await page.setViewportSize(prevSize);
   const search = dialog.locator('input.search[name="libraryQuery"]');
-  const urlParam = (k: string) => page.evaluate(name => new URL(location.href).searchParams.get(name), k);
+  const urlParam = (k: string) =>
+    page.evaluate(name => new URL(location.href).searchParams.get(name), k);
   await search.fill('Paged');
   assert.equal(await urlParam('libq'), 'Paged');
   assert.equal(await urlParam('doc'), 'pagedattention');
@@ -70,7 +73,9 @@ export async function assertLibraryA11y(page: Page): Promise<void> {
   await dialog.waitFor({ state: 'visible' });
   await dialog.getByRole('tab', { name: 'Zotero', exact: true }).click();
   assert.equal(
-    await dialog.locator('.library-source > .library-results').evaluate(el => getComputedStyle(el).overscrollBehaviorY),
+    await dialog
+      .locator('.library-source > .library-results')
+      .evaluate(el => getComputedStyle(el).overscrollBehaviorY),
     'contain'
   );
   await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();

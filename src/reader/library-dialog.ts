@@ -5,7 +5,12 @@ import { openStaxLocation } from '../shared/openstax.js';
 import { renderImportReceipt, type BulkImportReceiptItem } from './bulk-import-receipt.js';
 import { formatIntakeToast, intakeKindLabel, intakePreviewText } from './first-run.js';
 import { renderDeviceLibrary } from './library-triage.js';
-import { bindPdfDropTarget, IMPORT_FILE_ACCEPT, importPdfFiles, importSingleFile } from './pdf-import.js';
+import {
+  bindPdfDropTarget,
+  IMPORT_FILE_ACCEPT,
+  importPdfFiles,
+  importSingleFile
+} from './pdf-import.js';
 import { researchIcon } from './research/icons.js';
 import { researchText } from './research/labels.js';
 import { createArxivFormatToggle } from './research/paper-intake.js';
@@ -40,68 +45,94 @@ function webLink(url: string, name: string): HTMLAnchorElement {
   return link;
 }
 
-export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 'device'): Promise<void> {
+export async function libraryDialog(
+  app: ReaderPort,
+  initialSource?: 'zotero' | 'device'
+): Promise<void> {
   const settings = app.state.settings;
-  const current = [settings.zoteroMode, settings.zoteroLibraryType, settings.zoteroLibraryId].join('/');
+  const current = [settings.zoteroMode, settings.zoteroLibraryType, settings.zoteroLibraryId].join(
+    '/'
+  );
   if (current !== connection) {
     position = { query: '', collection: '' };
     lastSource = undefined;
     connection = current;
   }
-  const zoteroReady = Boolean(settings.zoteroLibraryId) || localStorage.getItem('reader.zotero-connected') === '1';
-  const startSource: 'zotero' | 'device' = initialSource ?? lastSource ?? (zoteroReady ? 'zotero' : 'device');
+  const zoteroReady =
+    Boolean(settings.zoteroLibraryId) || localStorage.getItem('reader.zotero-connected') === '1';
+  const startSource: 'zotero' | 'device' =
+    initialSource ?? lastSource ?? (zoteroReady ? 'zotero' : 'device');
   const dialog = byId<HTMLDialogElement>('dialog');
   const body = modal(t('Library', '资料库'));
   const root = el('section', 'reader-library');
   body.append(root);
   const active = () => Boolean(root.closest('dialog[open]'));
   async function read(opened: OpenDocument) {
-    if (!active()) return;
+    if (!active()) {
+      return;
+    }
     await app.openDocument(opened);
-    if (active()) dialog.close();
+    if (active()) {
+      dialog.close();
+    }
   }
   const file = el('input');
   file.type = 'file';
   file.accept = IMPORT_FILE_ACCEPT;
   file.multiple = true;
   file.hidden = true;
-  const pdf = button(researchText.openFile(), () => file.click(), 'btn', 'note'),
-    importStatus = el('p', 'library-status');
+  const pdf = button(researchText.openFile(), () => file.click(), 'btn', 'note');
+  const importStatus = el('p', 'library-status');
   pdf.title = researchText.openFileHint();
   importStatus.setAttribute('role', 'status');
   const importReceipt = el('section', 'library-import-receipt');
   importReceipt.hidden = true;
   const refreshDevice = () => {
-    if (!active()) return;
+    if (!active()) {
+      return;
+    }
     shownSource = undefined;
     selectSource('device');
   };
   const showReceipt = (items: BulkImportReceiptItem[]) =>
     renderImportReceipt(importReceipt, items, { onRetrySuccess: refreshDevice, isActive: active });
   async function handlePdfFiles(files: readonly File[]) {
-    if (!files.length) return;
+    if (!files.length) {
+      return;
+    }
     pdf.disabled = true;
     try {
       if (files.length === 1) {
         if (
           (await app.importFiles(files, text => {
-            if (active()) importStatus.textContent = text;
+            if (active()) {
+              importStatus.textContent = text;
+            }
           })) &&
           active()
-        )
+        ) {
           dialog.close();
+        }
         return;
       }
-      const existing = new Set((await api('library.list', {}).catch(() => ({ docs: [] }))).docs.map(d => d.id));
+      const existing = new Set(
+        (await api('library.list', {}).catch(() => ({ docs: [] }))).docs.map(d => d.id)
+      );
       const res = await importPdfFiles(
         files,
         text => {
-          if (active()) importStatus.textContent = text;
+          if (active()) {
+            importStatus.textContent = text;
+          }
         },
         existing
       );
-      if (!active()) return;
-      if (res.summary) toast(res.summary);
+      if (!active()) {
+        return;
+      }
+      if (res.summary) {
+        toast(res.summary);
+      }
       const seen = new Set([...existing, ...res.imported.map(d => d.id)]);
       showReceipt(
         res.items.map((item, idx) => ({
@@ -112,8 +143,8 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
           ...(item.status === 'failed'
             ? {
                 retry: async () => {
-                  const doc = await importSingleFile(item.file),
-                    dup = seen.has(doc.id);
+                  const doc = await importSingleFile(item.file);
+                  const dup = seen.has(doc.id);
                   seen.add(doc.id);
                   return { status: dup ? 'duplicate' : 'imported', doc };
                 }
@@ -121,12 +152,16 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
             : {})
         }))
       );
-      if (res.imported.length) refreshDevice();
+      if (res.imported.length) {
+        refreshDevice();
+      }
     } catch (error) {
-      if (!active()) return;
+      if (!active()) {
+        return;
+      }
       const reason = message(error);
       toast(reason);
-      if (files.length === 1)
+      if (files.length === 1) {
         showReceipt([
           {
             id: 'file-0',
@@ -136,6 +171,7 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
             retry: async () => ({ status: 'imported', doc: await importSingleFile(files[0]) })
           }
         ]);
+      }
     } finally {
       pdf.disabled = false;
       importStatus.textContent = '';
@@ -168,8 +204,8 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   form.id = 'library-url-form';
   form.hidden = true;
   form.noValidate = true;
-  const address = el('input', 'search'),
-    field = el('label');
+  const address = el('input', 'search');
+  const field = el('label');
   address.id = 'library-url';
   address.type = 'text';
   address.inputMode = 'url';
@@ -189,8 +225,8 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   let arxivManual = false;
   const intakeRow = el('div', 'library-intake-preview');
   intakeRow.hidden = true;
-  const intakeKindChip = el('span', 'intake-kind-chip'),
-    intakeCarrierHint = el('span', 'intake-carrier-hint');
+  const intakeKindChip = el('span', 'intake-kind-chip');
+  const intakeCarrierHint = el('span', 'intake-carrier-hint');
   intakeRow.append(intakeKindChip, intakeCarrierHint);
   const arxivFmtRow = el('div', 'library-arxiv-fmt');
   arxivFmtRow.hidden = true;
@@ -198,7 +234,10 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     arxivManual = true;
     syncArxivRow();
   });
-  arxivFmtRow.append(el('span', 'library-arxiv-lbl', researchText.arxivFormat()), arxivFmtToggle.root);
+  arxivFmtRow.append(
+    el('span', 'library-arxiv-lbl', researchText.arxivFormat()),
+    arxivFmtToggle.root
+  );
   const urlStatus = el('div', 'library-status');
   urlStatus.id = 'library-url-status';
   urlStatus.setAttribute('role', 'status');
@@ -219,7 +258,9 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     () => {
       form.hidden = !form.hidden;
       openWeb.setAttribute('aria-expanded', String(!form.hidden));
-      if (!form.hidden) address.focus();
+      if (!form.hidden) {
+        address.focus();
+      }
     },
     'btn',
     'globe'
@@ -229,13 +270,16 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   let openRequest = 0;
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    const raw = address.value.trim(),
-      parsed = parseAcademicInput(raw);
+    const raw = address.value.trim();
+    const parsed = parseAcademicInput(raw);
     if (!parsed) {
       setUrlError([
         /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
           ? t('Enter an http or https web address.', '请输入以 http 或 https 开头的网页地址。')
-          : t('Enter an http/https URL, arXiv ID, or DOI.', '请输入 http/https 网址、arXiv 编号或 DOI。')
+          : t(
+              'Enter an http/https URL, arXiv ID, or DOI.',
+              '请输入 http/https 网址、arXiv 编号或 DOI。'
+            )
       ]);
       return;
     }
@@ -259,11 +303,15 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
       });
       if (version === openRequest && !form.hidden) {
         const notice = formatIntakeToast(opened.intake);
-        if (notice) urlStatus.textContent = notice;
+        if (notice) {
+          urlStatus.textContent = notice;
+        }
         await read(opened);
       }
     } catch (error) {
-      if (version !== openRequest || !active()) return;
+      if (version !== openRequest || !active()) {
+        return;
+      }
       submit.disabled = false;
       const fallback = safeWeb(parsed.kind === 'arxiv' ? parsed.absUrl : parsed.url);
       setUrlError([
@@ -271,13 +319,15 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
         ...(fallback ? [webLink(fallback, t('Open original page', '打开原网页'))] : [])
       ]);
     } finally {
-      if (version === openRequest) submit.disabled = false;
+      if (version === openRequest) {
+        submit.disabled = false;
+      }
     }
   });
   function syncArxivRow() {
-    const raw = address.value.trim(),
-      parsed = parseAcademicInput(raw),
-      kind = openStaxLocation(raw) ? null : classifyAcademicInput(raw);
+    const raw = address.value.trim();
+    const parsed = parseAcademicInput(raw);
+    const kind = openStaxLocation(raw) ? null : classifyAcademicInput(raw);
     submit.textContent = openStaxLocation(raw)
       ? t('Open book', '打开书籍')
       : parsed && parsed.kind !== 'url'
@@ -285,15 +335,23 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
         : t('Read article', '阅读文章');
     const isArxiv = parsed?.kind === 'arxiv';
     arxivFmtRow.hidden = !isArxiv;
-    if (!isArxiv) arxivManual = false;
-    else if (!arxivManual) arxivFmtToggle.set(parsed.explicitFormat ?? app.state.settings.arxivFormat ?? 'html');
+    if (!isArxiv) {
+      arxivManual = false;
+    } else if (!arxivManual) {
+      arxivFmtToggle.set(parsed.explicitFormat ?? app.state.settings.arxivFormat ?? 'html');
+    }
     const showIntake = Boolean(kind && kind !== 'web-url');
     intakeRow.hidden = !showIntake;
     if (showIntake && kind) {
       intakeRow.dataset.intakeKind = kind;
       intakeKindChip.textContent = intakeKindLabel(kind);
-      intakeCarrierHint.textContent = intakePreviewText(kind, isArxiv ? arxivFmtToggle.value() : undefined);
-    } else delete intakeRow.dataset.intakeKind;
+      intakeCarrierHint.textContent = intakePreviewText(
+        kind,
+        isArxiv ? arxivFmtToggle.value() : undefined
+      );
+    } else {
+      delete intakeRow.dataset.intakeKind;
+    }
   }
   function clearRequest() {
     ++openRequest;
@@ -314,7 +372,9 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   openWorkspace.type = 'button';
   openWorkspace.append(researchIcon('research', 18), researchText.workspace());
   openWorkspace.addEventListener('click', () => {
-    if (active()) dialog.close();
+    if (active()) {
+      dialog.close();
+    }
     app.openResearchWorkspace?.();
   });
   imports.append(openWorkspace, openWeb, pdf, file);
@@ -324,7 +384,8 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   toolbar.append(tabs, imports);
   const refsFile = el('input');
   refsFile.type = 'file';
-  refsFile.accept = '.bib,.ris,.csv,text/csv,application/x-bibtex,application/x-research-info-systems';
+  refsFile.accept =
+    '.bib,.ris,.csv,text/csv,application/x-bibtex,application/x-research-info-systems';
   refsFile.hidden = true;
   const importRefsBtn = button(
     t('Import .bib / .ris / .csv', '导入 .bib / .ris / .csv'),
@@ -345,19 +406,28 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   const exportBtns: { labelText: string; btn: HTMLButtonElement }[] = [];
   const bulkDisclosure = el('details', 'library-bulk-disclosure');
   const bulkSummary = el('summary', 'library-bulk-summary');
-  const bulkSummaryText = el('span', 'library-bulk-summary-label', t('Import & Export', '导入与导出'));
+  const bulkSummaryText = el(
+    'span',
+    'library-bulk-summary-label',
+    t('Import & Export', '导入与导出')
+  );
   bulkSummary.append(icon('down', 14), bulkSummaryText);
   function syncExportScope(ids: readonly string[] = selectedDocIds): void {
     selectedDocIds = shownSource === 'device' ? [...ids] : [];
     const n = selectedDocIds.length;
     exportWrap.dataset.scope = n ? 'selected' : 'all';
-    exportLabel.textContent = n ? t(`Export selected (${n})`, `导出所选 (${n})`) : t('Export all', '导出全库');
+    exportLabel.textContent = n
+      ? t(`Export selected (${n})`, `导出所选 (${n})`)
+      : t('Export all', '导出全库');
     bulkSummaryText.textContent = n
       ? t(`Import & Export · Selected (${n})`, `导入与导出 · 已选 (${n})`)
       : t('Import & Export', '导入与导出');
     for (const { labelText, btn } of exportBtns) {
       btn.ariaLabel = btn.title = n
-        ? t(`Export ${n} selected ${n === 1 ? 'item' : 'items'} as ${labelText}`, `导出所选 ${n} 篇文献为 ${labelText}`)
+        ? t(
+            `Export ${n} selected ${n === 1 ? 'item' : 'items'} as ${labelText}`,
+            `导出所选 ${n} 篇文献为 ${labelText}`
+          )
         : t(`Export all as ${labelText}`, `导出全库为 ${labelText}`);
     }
   }
@@ -369,8 +439,12 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     const expBtn = button(
       labelText,
       async () => {
-        const scoped = shownSource === 'device' && selectedDocIds.length > 0 ? [...selectedDocIds] : undefined;
-        const res = await api('library.exportRefs', scoped ? { format: fmt, docIds: scoped } : { format: fmt });
+        const scoped =
+          shownSource === 'device' && selectedDocIds.length > 0 ? [...selectedDocIds] : undefined;
+        const res = await api(
+          'library.exportRefs',
+          scoped ? { format: fmt, docIds: scoped } : { format: fmt }
+        );
         if (!res.count) {
           toast(
             scoped
@@ -380,8 +454,10 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
           return;
         }
         downloadFile(res.filename, res.content, exportMime[fmt]);
-        const warn = res.incompleteAuthorIds?.length,
-          suffix = warn ? t(` (${warn} with incomplete authors)`, `（其中 ${warn} 篇作者不完整）`) : '';
+        const warn = res.incompleteAuthorIds?.length;
+        const suffix = warn
+          ? t(` (${warn} with incomplete authors)`, `（其中 ${warn} 篇作者不完整）`)
+          : '';
         const unit = res.count === 1 ? 'item' : 'items';
         toast(
           scoped
@@ -424,7 +500,9 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
     startSource,
     source => {
       lastSource = source;
-      if (shownSource === source) return;
+      if (shownSource === source) {
+        return;
+      }
       shownSource = source;
       syncExportScope([]);
       const panel = el('section', 'library-source');
@@ -434,17 +512,19 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
       cleanupPanel?.();
       cleanupPanel = undefined;
       holder.replaceChildren(panel);
-      if (source === 'device')
+      if (source === 'device') {
         cleanupPanel = renderDeviceLibrary(
           app,
           panel,
           doc => read({ doc }),
           () => {
-            if (active()) dialog.close();
+            if (active()) {
+              dialog.close();
+            }
           },
           ids => syncExportScope(ids)
         );
-      else
+      } else {
         cleanupPanel = browseZotero(
           panel,
           position,
@@ -456,16 +536,29 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
           () => localStorage.setItem('reader.zotero-connected', '1'),
           () => selectSource('device')
         );
+      }
     }
   );
   async function importRefsBatch(text: string, format: BulkRefFormat | 'auto') {
     const res = await api('library.importRefs', { text, format });
-    if (!active()) return;
+    if (!active()) {
+      return;
+    }
     const parts: string[] = [];
-    if (res.created || (!res.existing && res.skipped))
-      parts.push(t(`Imported ${res.created} paper${res.created === 1 ? '' : 's'}`, `已导入 ${res.created} 篇文献`));
-    if (res.existing) parts.push(t(`${res.existing} already in library`, `${res.existing} 篇已在资料库中`));
-    if (res.skipped) parts.push(t(`${res.skipped} failed`, `${res.skipped} 篇失败`));
+    if (res.created || (!res.existing && res.skipped)) {
+      parts.push(
+        t(
+          `Imported ${res.created} paper${res.created === 1 ? '' : 's'}`,
+          `已导入 ${res.created} 篇文献`
+        )
+      );
+    }
+    if (res.existing) {
+      parts.push(t(`${res.existing} already in library`, `${res.existing} 篇已在资料库中`));
+    }
+    if (res.skipped) {
+      parts.push(t(`${res.skipped} failed`, `${res.skipped} 篇失败`));
+    }
     toast(
       parts.length
         ? parts.join(t(', ', '，')) + t('.', '。')
@@ -482,8 +575,11 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
           ? {
               retry: async () => {
                 const { doc } = await api('library.createAbstract', item.entry!);
-                if (item.entry!.tags?.length)
-                  await api('library.triage', { docId: doc.id, addTags: item.entry!.tags }).catch(() => undefined);
+                if (item.entry!.tags?.length) {
+                  await api('library.triage', { docId: doc.id, addTags: item.entry!.tags }).catch(
+                    () => undefined
+                  );
+                }
                 const dup = seen.has(doc.id);
                 seen.add(doc.id);
                 return { status: dup ? 'duplicate' : 'imported', doc };
@@ -496,17 +592,27 @@ export async function libraryDialog(app: ReaderPort, initialSource?: 'zotero' | 
   }
   refsFile.addEventListener('change', async () => {
     const picked = refsFile.files?.[0];
-    if (!picked) return;
+    if (!picked) {
+      return;
+    }
     importRefsBtn.disabled = true;
-    let text = '',
-      format: BulkRefFormat | 'auto' = 'auto';
+    let text = '';
+    let format: BulkRefFormat | 'auto' = 'auto';
     try {
       const ext = picked.name.toLowerCase();
-      format = ext.endsWith('.bib') ? 'bibtex' : ext.endsWith('.ris') ? 'ris' : ext.endsWith('.csv') ? 'csv' : 'auto';
+      format = ext.endsWith('.bib')
+        ? 'bibtex'
+        : ext.endsWith('.ris')
+          ? 'ris'
+          : ext.endsWith('.csv')
+            ? 'csv'
+            : 'auto';
       text = await picked.text();
       await importRefsBatch(text, format);
     } catch (error) {
-      if (!active()) return;
+      if (!active()) {
+        return;
+      }
       const reason = message(error);
       toast(reason);
       showReceipt([

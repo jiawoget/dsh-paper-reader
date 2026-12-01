@@ -4,7 +4,12 @@ import type { TranslationPipeline } from '@huggingface/transformers';
 import type { GlossaryEntry } from '../shared/glossary.js';
 import { isObject } from './service-types.js';
 import { hasDecoderRepetition, translationQualityError } from '../shared/translation-quality.js';
-import { normalizeModelTerms, protectedTerms, resolveHeading, type ProtectedTerm } from './local-translation-terms.js';
+import {
+  normalizeModelTerms,
+  protectedTerms,
+  resolveHeading,
+  type ProtectedTerm
+} from './local-translation-terms.js';
 
 const simplify = Converter({ from: 't', to: 'cn' });
 const englishSentences = new Intl.Segmenter('en', { granularity: 'sentence' });
@@ -19,12 +24,17 @@ function isByline(source: string): boolean {
 }
 
 function splitToFit(sentence: string, model: TranslationPipeline): string[] {
-  if (model.tokenizer.encode(sentence).length <= 160) return [sentence];
+  if (model.tokenizer.encode(sentence).length <= 160) {
+    return [sentence];
+  }
   const middle = Math.floor(sentence.length / 2);
   const left = sentence.lastIndexOf(' ', middle);
   const right = sentence.indexOf(' ', middle);
   const cut = left > middle / 2 ? left : right > 0 && right < sentence.length - 1 ? right : middle;
-  return [...splitToFit(sentence.slice(0, cut).trim(), model), ...splitToFit(sentence.slice(cut).trim(), model)];
+  return [
+    ...splitToFit(sentence.slice(0, cut).trim(), model),
+    ...splitToFit(sentence.slice(cut).trim(), model)
+  ];
 }
 
 async function translatePassage(
@@ -33,12 +43,23 @@ async function translatePassage(
   userGlossary: readonly GlossaryEntry[] = []
 ): Promise<string> {
   const title = resolveHeading(source, userGlossary);
-  if (title) return title;
-  if (isByline(source) || /^(?:[A-Z][\p{L}'’-]+ ){1,3}(?:Research|Laboratories|Labs)$/u.test(source)) return source;
+  if (title) {
+    return title;
+  }
+  if (
+    isByline(source) ||
+    /^(?:[A-Z][\p{L}'’-]+ ){1,3}(?:Research|Laboratories|Labs)$/u.test(source)
+  ) {
+    return source;
+  }
   const prepared = source.replace(/\bFig\.\s*(?=\d)/gi, 'Figure ');
-  const parts = [...englishSentences.segment(prepared)].flatMap(({ segment }) => splitToFit(segment.trim(), model));
+  const parts = [...englishSentences.segment(prepared)].flatMap(({ segment }) =>
+    splitToFit(segment.trim(), model)
+  );
   const translated: string[] = [];
-  for (const part of parts) translated.push(await translateSentence(part, model, userGlossary));
+  for (const part of parts) {
+    translated.push(await translateSentence(part, model, userGlossary));
+  }
   return translated.join(' ');
 }
 
@@ -47,12 +68,16 @@ async function decode(
   model: TranslationPipeline,
   terms: readonly ProtectedTerm[] = []
 ): Promise<string> {
-  if (!/[A-Za-z]{2}/.test(source)) return simplify(source);
+  if (!/[A-Za-z]{2}/.test(source)) {
+    return simplify(source);
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     const options = attempt === 0 ? undefined : { no_repeat_ngram_size: 3 };
     const [row] = await model(source, options);
     const target = normalizeModelTerms(simplify(row?.translation_text.trim() ?? ''), terms);
-    if (target && !translationQualityError(source, target)) return target;
+    if (target && !translationQualityError(source, target)) {
+      return target;
+    }
   }
   throw new Error('Unusable model output.');
 }
@@ -63,12 +88,16 @@ async function translateSentence(
   userGlossary: readonly GlossaryEntry[] = []
 ): Promise<string> {
   const terms = protectedTerms(source, userGlossary);
-  if (!terms.length) return decode(source, model);
+  if (!terms.length) {
+    return decode(source, model);
+  }
   if (terms.length === 1) {
-    const [term] = terms,
-      before = source.slice(0, term.start),
-      after = source.slice(term.end);
-    if (/^[\s\p{P}]*$/u.test(before + after)) return before + term.target + after.replace(/\.$/, '。');
+    const [term] = terms;
+    const before = source.slice(0, term.start);
+    const after = source.slice(term.end);
+    if (/^[\s\p{P}]*$/u.test(before + after)) {
+      return before + term.target + after.replace(/\.$/, '。');
+    }
   }
 
   let natural = '';
@@ -79,15 +108,23 @@ async function translateSentence(
   }
   if (natural) {
     const counts = new Map<string, number>();
-    for (const { target } of terms) counts.set(target, (counts.get(target) ?? 0) + 1);
-    if ([...counts].every(([target, count]) => natural.split(target).length - 1 >= count)) return natural;
+    for (const { target } of terms) {
+      counts.set(target, (counts.get(target) ?? 0) + 1);
+    }
+    if ([...counts].every(([target, count]) => natural.split(target).length - 1 >= count)) {
+      return natural;
+    }
   }
 
   const fragments: string[] = [];
-  const existing = new Set(Array.from(source.matchAll(/x\s*(\d+)\s*>/gi), match => Number(match[1])));
-  let end = 0,
-    offset = 1;
-  while (terms.some((_, i) => existing.has(offset + i))) offset += terms.length;
+  const existing = new Set(
+    Array.from(source.matchAll(/x\s*(\d+)\s*>/gi), match => Number(match[1]))
+  );
+  let end = 0;
+  let offset = 1;
+  while (terms.some((_, i) => existing.has(offset + i))) {
+    offset += terms.length;
+  }
   let masked = '';
   for (const [index, term] of terms.entries()) {
     const prefix = source.slice(end, term.start);
@@ -109,23 +146,36 @@ async function translateSentence(
     seen.add(index);
     return terms[index].target;
   });
-  if (valid && seen.size === terms.length && !hasDecoderRepetition(restored, source)) return restored;
+  if (valid && seen.size === terms.length && !hasDecoderRepetition(restored, source)) {
+    return restored;
+  }
   // Rarely the model drops or duplicates a marker. Translate the intervening
   // text separately so every identifier is restored exactly once in that case.
   const parts: string[] = [];
   for (const [index, fragment] of fragments.entries()) {
-    if (fragment.trim()) parts.push(await decode(fragment.trim(), model));
-    if (terms[index]) parts.push(terms[index].target);
+    if (fragment.trim()) {
+      parts.push(await decode(fragment.trim(), model));
+    }
+    if (terms[index]) {
+      parts.push(terms[index].target);
+    }
   }
   return parts.join(' ');
 }
 
 async function run(): Promise<void> {
   const chunks: Buffer[] = [];
-  for await (const bytes of stdin) chunks.push(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
+  for await (const bytes of stdin) {
+    chunks.push(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
+  }
   const request: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  if (!isObject(request) || typeof request.directory !== 'string' || !Array.isArray(request.blocks))
+  if (
+    !isObject(request) ||
+    typeof request.directory !== 'string' ||
+    !Array.isArray(request.blocks)
+  ) {
     throw new Error('Bad worker request.');
+  }
   let model: TranslationPipeline;
   try {
     const { env, pipeline } = await import('@huggingface/transformers');
@@ -144,17 +194,24 @@ async function run(): Promise<void> {
   const userGlossary: GlossaryEntry[] = [];
   if (Array.isArray(request.glossary)) {
     for (const entry of request.glossary) {
-      if (!isObject(entry) || typeof entry.term !== 'string' || !entry.term.trim()) continue;
+      if (!isObject(entry) || typeof entry.term !== 'string' || !entry.term.trim()) {
+        continue;
+      }
       const translation =
-        typeof entry.translation === 'string' && entry.translation.trim() ? entry.translation.trim() : undefined;
-      userGlossary.push(translation ? { term: entry.term.trim(), translation } : { term: entry.term.trim() });
+        typeof entry.translation === 'string' && entry.translation.trim()
+          ? entry.translation.trim()
+          : undefined;
+      userGlossary.push(
+        translation ? { term: entry.term.trim(), translation } : { term: entry.term.trim() }
+      );
     }
   }
   try {
     const translations: Record<string, string> = {};
     for (const item of request.blocks) {
-      if (!isObject(item) || typeof item.id !== 'string' || typeof item.text !== 'string')
+      if (!isObject(item) || typeof item.id !== 'string' || typeof item.text !== 'string') {
         throw new Error('Bad passage.');
+      }
       translations[item.id] = await translatePassage(item.text, model, userGlossary);
     }
     stdout.write(JSON.stringify({ translations }));

@@ -24,8 +24,9 @@ test('parseWorkspaceHash recognizes research views, reader, and ignores unrelate
   assert.deepEqual(parseWorkspaceHash('#research/'), { mode: 'research', view: 'deep-search' });
   assert.deepEqual(parseWorkspaceHash('#reader'), { mode: 'reader' });
   assert.deepEqual(parseWorkspaceHash(''), { mode: 'reader' });
-  for (const ignored of ['#doc=pagedattention', '#paperScroll', '#research/nonexistent'])
+  for (const ignored of ['#doc=pagedattention', '#paperScroll', '#research/nonexistent']) {
     assert.equal(parseWorkspaceHash(ignored), null);
+  }
 });
 
 test('workspaceHashUrl updates hash while preserving doc and page query parameters', () => {
@@ -37,7 +38,11 @@ test('workspaceHashUrl updates hash while preserving doc and page query paramete
 test('buildSourceLinkHref produces stable native anchor URLs and upgrades stale origins', () => {
   const base = 'http://127.0.0.1:41234/api/paper-reader/app/index.html?doc=pagedattention&page=1';
   const built = new URL(
-    buildSourceLinkHref(base, { docId: 'pagedattention', page: 6, anchor: 'block-tables' }, 'block tables')
+    buildSourceLinkHref(
+      base,
+      { docId: 'pagedattention', page: 6, anchor: 'block-tables' },
+      'block tables'
+    )
   );
   assert.deepEqual(
     [
@@ -78,8 +83,8 @@ test('buildSourceLinkHref produces stable native anchor URLs and upgrades stale 
 
 test('syncThemeColorMeta creates and updates meta[name="theme-color"] across themes', () => {
   const meta = { name: '', content: '' };
-  let attached = false,
-    paperVar = '';
+  let attached = false;
+  let paperVar = '';
   const fakeDoc = {
     documentElement: {} as Element,
     head: {

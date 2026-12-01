@@ -1,0 +1,14 @@
+id: no-skipped-or-only-tests
+language: TypeScript
+severity: error
+message: "Do not commit skipped or focused tests (.skip / .only)."
+files:
+  - "tests/**/*.ts"
+rule:
+  any:
+    - pattern: test.skip($$$ARGS)
+    - pattern: test.only($$$ARGS)
+    - pattern: it.skip($$$ARGS)
+    - pattern: it.only($$$ARGS)
+    - pattern: describe.skip($$$ARGS)
+    - pattern: describe.only($$$ARGS)

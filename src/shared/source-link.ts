@@ -17,10 +17,10 @@ export interface SavedSelectionRange {
 }
 
 export function readSelectionRange(url: URL): SavedSelectionRange | undefined {
-  const start = url.searchParams.get('rangeStart'),
-    end = url.searchParams.get('rangeEnd');
-  const endAnchor = url.searchParams.get('endAnchor'),
-    tail = url.searchParams.get('rangeTail');
+  const start = url.searchParams.get('rangeStart');
+  const end = url.searchParams.get('rangeEnd');
+  const endAnchor = url.searchParams.get('endAnchor');
+  const tail = url.searchParams.get('rangeTail');
   if (
     !start ||
     !end ||
@@ -31,8 +31,9 @@ export function readSelectionRange(url: URL): SavedSelectionRange | undefined {
     !/^[A-Za-z0-9_.:-]{1,128}$/u.test(endAnchor) ||
     !tail ||
     tail.length > 80
-  )
+  ) {
     return;
+  }
   return {
     start: Number(start),
     end: Number(end),
@@ -48,25 +49,41 @@ export function writeSelectionRange(url: URL, range?: SavedSelectionRange): void
     url.searchParams.set('endAnchor', range.endAnchor);
     url.searchParams.set('rangeEnd', String(range.end));
     url.searchParams.set('rangeTail', range.tail);
-    if (range.order) url.searchParams.set('rangeOrder', range.order);
-    else url.searchParams.delete('rangeOrder');
+    if (range.order) {
+      url.searchParams.set('rangeOrder', range.order);
+    } else {
+      url.searchParams.delete('rangeOrder');
+    }
   } else {
-    for (const key of ['rangeStart', 'endAnchor', 'rangeEnd', 'rangeTail', 'rangeOrder']) url.searchParams.delete(key);
+    for (const key of ['rangeStart', 'endAnchor', 'rangeEnd', 'rangeTail', 'rangeOrder']) {
+      url.searchParams.delete(key);
+    }
   }
 }
 
 export function readTranslatedLocator(url: URL): TranslatedLocator | undefined {
   const text = url.searchParams.get('targetQuote');
-  if (!text) return;
+  if (!text) {
+    return;
+  }
   const raw = url.searchParams.get('targetOffset');
   const offset = raw && /^\d+$/u.test(raw) ? Number(raw) : undefined;
   return Number.isSafeInteger(offset) ? { text, offset } : { text };
 }
 
 export function writeTranslatedLocator(url: URL, locator?: TranslatedLocator): void {
-  if (locator?.text) url.searchParams.set('targetQuote', quoteLocator(locator.text));
-  else url.searchParams.delete('targetQuote');
-  if (locator?.offset !== undefined && Number.isSafeInteger(locator.offset) && locator.offset >= 0) {
+  if (locator?.text) {
+    url.searchParams.set('targetQuote', quoteLocator(locator.text));
+  } else {
+    url.searchParams.delete('targetQuote');
+  }
+  if (
+    locator?.offset !== undefined &&
+    Number.isSafeInteger(locator.offset) &&
+    locator.offset >= 0
+  ) {
     url.searchParams.set('targetOffset', String(locator.offset));
-  } else url.searchParams.delete('targetOffset');
+  } else {
+    url.searchParams.delete('targetOffset');
+  }
 }

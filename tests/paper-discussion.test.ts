@@ -12,7 +12,9 @@ import { paperEvidence } from '../src/reader/paper-evidence.js';
 test('large papers retain distributed evidence on a tie and retrieve a distant passage using an English search expansion', () => {
   const pages = Array.from({ length: 180 }, (_, i) => ({
     page: i + 1,
-    text: 'An ordinary observation. '.repeat(80) + (i === 142 ? ' A quokka-graded localization result was 3.09.' : '')
+    text:
+      'An ordinary observation. '.repeat(80) +
+      (i === 142 ? ' A quokka-graded localization result was 3.09.' : '')
   }));
   const overview = paperEvidence('Long paper', pages, '概括全文。');
   assert.ok(overview.partial);
@@ -21,7 +23,11 @@ test('large papers retain distributed evidence on a tie and retrieve a distant p
     [...sampled].filter(p => p > 90).length >= 17,
     'A query without hits should distribute the budget across the entire paper.'
   );
-  const specific = paperEvidence('Long paper', pages, '定位的结果是多少？ quokka graded localization');
+  const specific = paperEvidence(
+    'Long paper',
+    pages,
+    '定位的结果是多少？ quokka graded localization'
+  );
   assert.ok(specific.excerpts.some(p => p.page === 143 && p.text.includes('3.09')));
 });
 
@@ -33,10 +39,16 @@ test('paper answers use evidence from other pages and persist alongside passage 
     calls++;
     const packet = JSON.parse(String(options?.body));
     const data = JSON.parse(packet.messages[1].content);
-    if (calls === 1) assert.equal(data.paper.excerpts[1].text, 'Our test set contains 732 questions.');
-    if (calls === 3) assert.match(JSON.stringify(data.history), /732 questions/);
+    if (calls === 1) {
+      assert.equal(data.paper.excerpts[1].text, 'Our test set contains 732 questions.');
+    }
+    if (calls === 3) {
+      assert.match(JSON.stringify(data.history), /732 questions/);
+    }
     return Response.json({
-      choices: [{ message: { content: 'The evaluation used 732 questions.' }, finish_reason: 'stop' }]
+      choices: [
+        { message: { content: 'The evaluation used 732 questions.' }, finish_reason: 'stop' }
+      ]
     });
   };
   const service = createServices({ root, fetchImpl });
@@ -50,7 +62,12 @@ test('paper answers use evidence from other pages and persist alongside passage 
       { page: 2, text: 'Our test set contains 732 questions.' }
     ]
   };
-  const ask = { docId: 'methods', requestId: randomUUID(), question: 'How many evaluation questions?', paper };
+  const ask = {
+    docId: 'methods',
+    requestId: randomUUID(),
+    question: 'How many evaluation questions?',
+    paper
+  };
   await Promise.all([service('chat.ask', ask), service('chat.ask', ask)]);
   const source = {
     docId: 'methods',
@@ -58,7 +75,8 @@ test('paper answers use evidence from other pages and persist alongside passage 
     page: 2,
     anchor: 'p2-b3',
     label: 'Methods',
-    sourceUrl: 'http://localhost:29812/api/paper-reader/app/index.html?doc=methods&page=2&anchor=p2-b3',
+    sourceUrl:
+      'http://localhost:29812/api/paper-reader/app/index.html?doc=methods&page=2&anchor=p2-b3',
     selected: 'test set',
     original: 'test set',
     context: 'Our test set contains 732 questions.',
@@ -90,24 +108,30 @@ test('paper answers use evidence from other pages and persist alongside passage 
     ]
   );
   assert.deepEqual((await reopened('chat.history', { docId: 'other' })).exchanges, []);
-  await reopened('chat.ask', { ...ask, requestId: randomUUID(), question: 'How many did you say?' });
+  await reopened('chat.ask', {
+    ...ask,
+    requestId: randomUUID(),
+    question: 'How many did you say?'
+  });
   assert.equal(calls, 3);
 });
 
 test('desktop connection tests are read-only and filing uses an instance-bound key confirmed by Zotero', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-zotero-desktop-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let authorized = 0,
-    changed = false;
+  let authorized = 0;
+  let changed = false;
   const headers = { 'Zotero-Server-ID': 'disposable-instance', 'Zotero-API-Version': '3' };
   const service = createServices({
     root,
     fetchImpl: async (raw, options) => {
-      const url = new URL(String(raw)),
-        h = new Headers(options?.headers);
+      const url = new URL(String(raw));
+      const h = new Headers(options?.headers);
       assert.equal(url.origin, 'http://127.0.0.1:23119');
       assert.notEqual(h.get('Zotero-API-Key'), 'WEB-CREDENTIAL');
-      if (url.pathname === '/api/') return new Response('Zotero API', { headers });
+      if (url.pathname === '/api/') {
+        return new Response('Zotero API', { headers });
+      }
       if (url.pathname === '/api/local/authorize') {
         assert.equal(h.get('Zotero-Server-ID'), 'disposable-instance');
         authorized++;
@@ -118,14 +142,18 @@ test('desktop connection tests are read-only and filing uses an instance-bound k
         version: 5,
         data: { itemType: 'book', title: 'Methods', collections: changed ? ['READINGS'] : [] }
       };
-      if (url.pathname === '/api/users/0/items/top') return Response.json([item], { headers });
+      if (url.pathname === '/api/users/0/items/top') {
+        return Response.json([item], { headers });
+      }
       if (url.pathname === '/api/users/0/items/ITEM2345' && options?.method === 'PATCH') {
         assert.equal(h.get('Zotero-API-Key'), 'local-token');
         assert.equal(h.get('Zotero-Server-ID'), 'disposable-instance');
         changed = true;
         return new Response(null, { status: 204, headers });
       }
-      if (url.pathname === '/api/users/0/items/ITEM2345') return Response.json(item, { headers });
+      if (url.pathname === '/api/users/0/items/ITEM2345') {
+        return Response.json(item, { headers });
+      }
       throw Error('Unexpected Zotero endpoint ' + url.pathname);
     }
   });
@@ -137,7 +165,9 @@ test('desktop connection tests are read-only and filing uses an instance-bound k
   assert.equal(authorized, 0);
   await service('zotero.save', { docId: 'paper', key: 'ITEM2345', collections: ['READINGS'] });
   assert.equal(authorized, 1);
-  assert.deepEqual((await service('zotero.get', { docId: 'paper' })).item?.collections, ['READINGS']);
+  assert.deepEqual((await service('zotero.get', { docId: 'paper' })).item?.collections, [
+    'READINGS'
+  ]);
   assert.doesNotMatch(JSON.stringify(await service('state')), /WEB-CREDENTIAL|local-token/);
 });
 
@@ -145,7 +175,12 @@ test('an existing reader can keep using its v2 database alongside a paper conver
   const root = await mkdtemp(path.join(tmpdir(), 'reader-compat-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const service = createServices({ root });
-  await service('history.add', { docId: 'previous', page: 1, text: 'Prior lookup', meaning: 'Previous result.' });
+  await service('history.add', {
+    docId: 'previous',
+    page: 1,
+    text: 'Prior lookup',
+    meaning: 'Previous result.'
+  });
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
   try {
     assert.equal(
@@ -157,14 +192,21 @@ test('an existing reader can keep using its v2 database alongside a paper conver
   } finally {
     db.close();
   }
-  assert.deepEqual((await createServices({ root })('chat.history', { docId: 'previous' })).exchanges, []);
+  assert.deepEqual(
+    (await createServices({ root })('chat.history', { docId: 'previous' })).exchanges,
+    []
+  );
   assert.equal((await service('state')).history[0]?.meaning, 'Previous result.');
 });
 
 test('a public web library needs only its ID to search and link, and cannot file without a write credential', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-public-zotero-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const reference = { key: 'X42A7DEE', version: 4, data: { itemType: 'book', title: 'Microscopy', collections: [] } };
+  const reference = {
+    key: 'X42A7DEE',
+    version: 4,
+    data: { itemType: 'book', title: 'Microscopy', collections: [] }
+  };
   const service = createServices({
     root,
     fetchImpl: async (raw, options) => {
@@ -177,7 +219,10 @@ test('a public web library needs only its ID to search and link, and cannot file
   });
   await service('settings.save', { zoteroMode: 'web', zoteroLibraryId: '475425' });
   assert.equal((await service('zotero.status')).access, 'read');
-  assert.equal((await service('zotero.search', { query: 'microscopy' })).items[0].title, 'Microscopy');
+  assert.equal(
+    (await service('zotero.search', { query: 'microscopy' })).items[0].title,
+    'Microscopy'
+  );
   await service('zotero.link', { docId: 'reading', key: 'X42A7DEE' });
   assert.equal((await service('zotero.get', { docId: 'reading' })).item?.key, 'X42A7DEE');
   await assert.rejects(service('zotero.save', { title: 'New', collections: [] }), { status: 403 });
@@ -191,14 +236,23 @@ test('chat.delete removes single exchanges and threads across restarts and exclu
     llm: {
       listProviders: () => [{ id: 'p' }],
       listModels: async () => [{ id: 'm', name: 'M' }],
-      async *stream(packet: { messages?: { content: { text?: string }[] }[]; signal?: AbortSignal }) {
+      async *stream(packet: {
+        messages?: { content: { text?: string }[] }[];
+        signal?: AbortSignal;
+      }) {
         const payload = JSON.parse(packet.messages?.[0]?.content?.[0]?.text || '{}');
-        if (Array.isArray(payload.history)) seenHistory = payload.history;
+        if (Array.isArray(payload.history)) {
+          seenHistory = payload.history;
+        }
         yield { type: 'text-delta', text: 'First chunk ' };
         if (payload.question === 'abort-me') {
-          if (packet.signal?.aborted) throw new Error('aborted');
+          if (packet.signal?.aborted) {
+            throw new Error('aborted');
+          }
           await new Promise((_, reject) =>
-            packet.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+            packet.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+              once: true
+            })
           );
         }
         yield { type: 'text-delta', text: 'complete.' };
@@ -207,10 +261,15 @@ test('chat.delete removes single exchanges and threads across restarts and exclu
     }
   };
   const service = createServices({ root, ctx });
-  const paper = { title: 'P', pageCount: 1, partial: false, excerpts: [{ page: 1, text: 'Body text.' }] };
-  const id1 = randomUUID(),
-    id2 = randomUUID(),
-    selId = randomUUID();
+  const paper = {
+    title: 'P',
+    pageCount: 1,
+    partial: false,
+    excerpts: [{ page: 1, text: 'Body text.' }]
+  };
+  const id1 = randomUUID();
+  const id2 = randomUUID();
+  const selId = randomUUID();
   const selThread = 'selection-' + 'b'.repeat(64);
   const source = {
     docId: 'doc1',
@@ -231,16 +290,29 @@ test('chat.delete removes single exchanges and threads across restarts and exclu
     text: 'Body',
     context: 'Body text.',
     question: 'Selection question',
-    record: { docId: 'doc1', thread: selThread, requestId: selId, question: 'Selection question', source }
+    record: {
+      docId: 'doc1',
+      thread: selThread,
+      requestId: selId,
+      question: 'Selection question',
+      source
+    }
   });
-  assert.deepEqual(await service('chat.delete', { docId: 'wrong-doc', requestId: id1 }), { deleted: 0 });
+  assert.deepEqual(await service('chat.delete', { docId: 'wrong-doc', requestId: id1 }), {
+    deleted: 0
+  });
   assert.deepEqual(await service('chat.delete', { docId: 'doc1', requestId: id1 }), { deleted: 1 });
   const reopened = createServices({ root, ctx });
   assert.deepEqual(
     (await reopened('chat.history', { docId: 'doc1' })).exchanges.map(e => e.requestId),
     [id2, selId]
   );
-  await reopened('chat.ask', { docId: 'doc1', requestId: randomUUID(), question: 'Third question', paper });
+  await reopened('chat.ask', {
+    docId: 'doc1',
+    requestId: randomUUID(),
+    question: 'Third question',
+    paper
+  });
   assert.equal(
     seenHistory.some(h => JSON.stringify(h).includes('First question')),
     false
@@ -249,12 +321,18 @@ test('chat.delete removes single exchanges and threads across restarts and exclu
     seenHistory.some(h => JSON.stringify(h).includes('Second question')),
     true
   );
-  assert.deepEqual(await reopened('chat.delete', { docId: 'doc1', thread: 'paper' }), { deleted: 2 });
+  assert.deepEqual(await reopened('chat.delete', { docId: 'doc1', thread: 'paper' }), {
+    deleted: 2
+  });
   assert.deepEqual(
-    (await createServices({ root, ctx })('chat.history', { docId: 'doc1' })).exchanges.map(e => e.requestId),
+    (await createServices({ root, ctx })('chat.history', { docId: 'doc1' })).exchanges.map(
+      e => e.requestId
+    ),
     [selId]
   );
-  assert.deepEqual(await reopened('chat.delete', { docId: 'doc1', thread: selThread }), { deleted: 1 });
+  assert.deepEqual(await reopened('chat.delete', { docId: 'doc1', thread: selThread }), {
+    deleted: 1
+  });
   assert.deepEqual((await reopened('chat.history', { docId: 'doc1' })).exchanges, []);
   const controller = new AbortController();
   const deltas: string[] = [];
@@ -283,28 +361,33 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
     page: i + 1,
     text:
       i === 0
-        ? 'Abstract. '.repeat(260) + '\nFigure 1: Throughput comparison in tokens/s across vLLM and FasterTransformer.'
+        ? 'Abstract. '.repeat(260) +
+          '\nFigure 1: Throughput comparison in tokens/s across vLLM and FasterTransformer.'
         : i === 9
           ? 'Figure 13(a): Request rate 30.42 req/s vs 13.62 req/s.'
           : 'Background system details. '.repeat(60)
   }));
   assert.ok(
-    paperEvidence('PagedAttention', longPages, 'Is there a token/s throughput figure? Check Fig 1.').excerpts.some(
-      e => e.page === 1 && /Figure 1:.*tokens\/s/.test(e.text)
-    )
+    paperEvidence(
+      'PagedAttention',
+      longPages,
+      'Is there a token/s throughput figure? Check Fig 1.'
+    ).excerpts.some(e => e.page === 1 && /Figure 1:.*tokens\/s/.test(e.text))
   );
   const calls: { system: string; data: Record<string, unknown> }[] = [];
   const service = createServices({
     root,
     fetchImpl: async (_url, init) => {
-      const packet = JSON.parse(String(init?.body)),
-        user = packet.messages[1].content;
+      const packet = JSON.parse(String(init?.body));
+      const user = packet.messages[1].content;
       calls.push({
         system: packet.messages[0].content,
         data: JSON.parse(typeof user === 'string' ? user : user[0].text)
       });
       return Response.json({
-        choices: [{ message: { content: 'Figure 1 shows throughput (p. 1).' }, finish_reason: 'stop' }]
+        choices: [
+          { message: { content: 'Figure 1 shows throughput (p. 1).' }, finish_reason: 'stop' }
+        ]
       });
     }
   });
@@ -317,7 +400,8 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
     page: 10,
     anchor: 'region-10-10-50-50',
     label: 'Page 10 · Fig. 13(a)',
-    sourceUrl: 'http://localhost:29812/api/paper-reader/app/index.html?doc=pa&page=10&anchor=region-10-10-50-50',
+    sourceUrl:
+      'http://localhost:29812/api/paper-reader/app/index.html?doc=pa&page=10&anchor=region-10-10-50-50',
     selected: 'Fig. 13(a)',
     original: '',
     context: '30.42 vs 13.62',
@@ -346,11 +430,17 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
   });
   assert.deepEqual(calls[0].data.history, []);
   assert.equal(calls[0].data.previousMaterial, undefined);
-  assert.match(calls[0].system, /current crop only \(Fig\. 13\(a\), p\. 10\).*Never make a whole-paper negative claim/);
+  assert.match(
+    calls[0].system,
+    /current crop only \(Fig\. 13\(a\), p\. 10\).*Never make a whole-paper negative claim/
+  );
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
   try {
     replaceDocPages(db, 'pa', [
-      { page: 1, text: 'Figure 1: vLLM achieves higher throughput (tokens/s) than FasterTransformer.' },
+      {
+        page: 1,
+        text: 'Figure 1: vLLM achieves higher throughput (tokens/s) than FasterTransformer.'
+      },
       { page: 10, text: 'Figure 13(a): 30.42 req/s vs 13.62 req/s.' }
     ]);
   } finally {
@@ -377,5 +467,10 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
   );
   const saved = (await createServices({ root })('chat.history', { docId: 'pa' })).exchanges;
   assert.equal(saved[0].evidenceScope, 'crop_only');
-  assert.deepEqual(saved[1].coverage, { pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] });
+  assert.deepEqual(saved[1].coverage, {
+    pageCount: 16,
+    pagesUsed: 2,
+    partial: true,
+    inspectedPages: [1, 10]
+  });
 });

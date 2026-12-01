@@ -14,7 +14,9 @@ export function resolveTranslationEngine(
   settings: Settings,
   targetLanguage: string
 ): TranslationEngine {
-  if (reported) return reported;
+  if (reported) {
+    return reported;
+  }
   return settings.aiMode === 'unconfigured' &&
     settings.localTranslationAvailable &&
     targetsSimplifiedChinese(targetLanguage)
@@ -29,11 +31,21 @@ export function buildPageProvenance(
   targetLanguage: string,
   totalPages: number
 ): PageTranslationProvenance {
-  if (source === 'bundled')
-    return { engine: 'bundled', source: 'bundled', ...(totalPages > 1 && { cachedPages: totalPages, totalPages }) };
+  if (source === 'bundled') {
+    return {
+      engine: 'bundled',
+      source: 'bundled',
+      ...(totalPages > 1 && { cachedPages: totalPages, totalPages })
+    };
+  }
   const engine = resolveTranslationEngine(meta?.engine, settings, targetLanguage);
   const cachedPages = meta?.cachedPages !== undefined ? Math.max(1, meta.cachedPages) : undefined;
-  return { engine, source, ...(cachedPages !== undefined && { cachedPages }), ...(totalPages > 1 && { totalPages }) };
+  return {
+    engine,
+    source,
+    ...(cachedPages !== undefined && { cachedPages }),
+    ...(totalPages > 1 && { totalPages })
+  };
 }
 
 export function formatTranslationProvenance(
@@ -53,7 +65,10 @@ export function formatTranslationProvenance(
           ? '在线模型'
           : 'Online model';
   const total = info.totalPages && info.totalPages > 1 ? info.totalPages : 0;
-  const cached = total && info.cachedPages !== undefined ? Math.max(0, Math.min(total, info.cachedPages)) : undefined;
+  const cached =
+    total && info.cachedPages !== undefined
+      ? Math.max(0, Math.min(total, info.cachedPages))
+      : undefined;
   const pages = cached !== undefined ? (zh ? `${cached}/${total} 页` : `${cached}/${total}`) : '';
   if (info.source === 'bundled') {
     const title =
@@ -76,14 +91,21 @@ export function formatTranslationProvenance(
         ? '本次实时翻译'
         : 'Live translation';
   const suffix =
-    cached !== undefined ? (zh ? `（已缓存 ${cached}/${total} 页）` : ` (${cached} of ${total} pages cached)`) : '';
+    cached !== undefined
+      ? zh
+        ? `（已缓存 ${cached}/${total} 页）`
+        : ` (${cached} of ${total} pages cached)`
+      : '';
   return {
     text: [eng, src, pages].filter(Boolean).join(' · '),
     title: zh ? `由${eng}生成 · ${detail}${suffix}` : `Translated by ${eng} · ${detail}${suffix}`
   };
 }
 
-export function renderTranslationProvenance(node: HTMLElement, info?: PageTranslationProvenance): void {
+export function renderTranslationProvenance(
+  node: HTMLElement,
+  info?: PageTranslationProvenance
+): void {
   if (!info) {
     node.hidden = true;
     node.textContent = node.title = '';
@@ -98,8 +120,11 @@ export function renderTranslationProvenance(node: HTMLElement, info?: PageTransl
   node.title = title;
   node.dataset.engine = info.engine;
   node.dataset.source = info.source;
-  if (info.cachedPages !== undefined) node.dataset.cachedPages = String(info.cachedPages);
-  else delete node.dataset.cachedPages;
+  if (info.cachedPages !== undefined) {
+    node.dataset.cachedPages = String(info.cachedPages);
+  } else {
+    delete node.dataset.cachedPages;
+  }
 }
 
 export function formatTranslatedSearchCoverage(opts: {
@@ -111,11 +136,13 @@ export function formatTranslatedSearchCoverage(opts: {
   zh?: boolean;
 }): { text: string; partial: boolean; emptyPartial: boolean } | undefined {
   const query = opts.query.trim();
-  if (!query || !opts.bilingual) return undefined;
-  const zh = opts.zh ?? isZhLocale(),
-    total = Math.max(1, opts.totalPages),
-    covered = Math.max(0, Math.min(total, opts.translatedPages)),
-    partial = covered < total;
+  if (!query || !opts.bilingual) {
+    return undefined;
+  }
+  const zh = opts.zh ?? isZhLocale();
+  const total = Math.max(1, opts.totalPages);
+  const covered = Math.max(0, Math.min(total, opts.translatedPages));
+  const partial = covered < total;
   const text = zh
     ? `${opts.matchCount} 处匹配 · 已检索 ${covered}/${total} 页译文`
     : `${opts.matchCount} ${opts.matchCount === 1 ? 'match' : 'matches'} · ${covered}/${total} translated ${total === 1 ? 'page' : 'pages'} searched`;

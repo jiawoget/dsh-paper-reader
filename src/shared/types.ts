@@ -61,11 +61,8 @@ import type { IntakeMetadata } from './academic-intake.js';
 import type { DiagnosticsSummary } from './diagnostics.js';
 import type {
   ArxivFormat,
-  BookInfo,
-  BookSection,
   ChatExchange,
   ChatRequest,
-  ChatSource,
   DocMeta,
   DocMetadata,
   DocPageRecord,
@@ -73,7 +70,6 @@ import type {
   DocumentInfo,
   EvidenceScope,
   GraphPaper,
-  GraphSource,
   PaperEvidence,
   QuestionModel,
   ReadingSide,
@@ -269,7 +265,8 @@ export interface ReaderBlock {
   label?: string;
   translation?: string;
 }
-export type RegionIntent = 'ask' | 'explain' | 'note' | 'continue' | 'reopen' | 'pin' | 'copy' | 'save' | 'cancel';
+export type RegionIntent =
+  'ask' | 'explain' | 'note' | 'continue' | 'reopen' | 'pin' | 'copy' | 'save' | 'cancel';
 export type RegionAction = (hit: SelectionHit, intent: RegionIntent) => void | Promise<void>;
 export type TranslationEngine = 'online' | 'local' | 'bundled';
 export interface TranslationResult {
@@ -281,7 +278,12 @@ export interface PageView {
   blocks: ReaderBlock[];
   select(hit?: SelectionHit): void;
   highlight(id: string, on?: boolean, quote?: string, target?: TranslatedLocator): void;
-  locate(id: string, quote?: string, target?: TranslatedLocator, range?: SavedSelectionRange): boolean;
+  locate(
+    id: string,
+    quote?: string,
+    target?: TranslatedLocator,
+    range?: SavedSelectionRange
+  ): boolean;
   figureImage?(id: string): string | null;
   sourceRect?(id: string): DOMRect | null;
   beginRegion?(attach?: boolean): void;
@@ -349,7 +351,8 @@ export interface ZoteroStatus {
   detail: string;
   linkedDocIds?: string[];
 }
-export const LOCAL_MODEL_INSTALL_COMMAND = 'dsh plugin --profile web exec paper-reader-install-model';
+export const LOCAL_MODEL_INSTALL_COMMAND =
+  'dsh plugin --profile web exec paper-reader-install-model';
 export interface LocalTranslationDiagnostic {
   kind: 'missing_weights' | 'load_failed';
   modelDir: string;
@@ -408,7 +411,10 @@ export interface Operations {
   'ai.models': [Record<string, never>, QuestionCatalog];
   'ai.selectModel': [{ questionModel: QuestionModel | null }, { questionModel?: QuestionModel }];
   'outline.get': [{ docId: string }, { entries: PdfOutlineEntry[] }];
-  'outline.generate': [{ docId: string; pageCount: number; pages: PdfOutlinePage[] }, { entries: PdfOutlineEntry[] }];
+  'outline.generate': [
+    { docId: string; pageCount: number; pages: PdfOutlinePage[] },
+    { entries: PdfOutlineEntry[] }
+  ];
   'book.progress.get': [{ docId: string }, { place: BookPlace | null }];
   'book.progress.save': [{ docId: string; place: BookPlace }, { place: BookPlace }];
   state: [Record<string, never>, ReaderState];
@@ -441,11 +447,23 @@ export interface Operations {
   'library.createAbstract': [CreateAbstractInput, { doc: DocumentInfo }];
   'library.importRefs': [
     { text: string; format?: BulkRefFormat | 'auto'; tag?: string },
-    { created: number; existing: number; skipped: number; docs: DocumentInfo[]; items: BulkImportItem[] }
+    {
+      created: number;
+      existing: number;
+      skipped: number;
+      docs: DocumentInfo[];
+      items: BulkImportItem[];
+    }
   ];
   'library.exportRefs': [
     { docIds?: string[]; format: BulkRefFormat },
-    { format: BulkRefFormat; filename: string; content: string; count: number; incompleteAuthorIds?: string[] }
+    {
+      format: BulkRefFormat;
+      filename: string;
+      content: string;
+      count: number;
+      incompleteAuthorIds?: string[];
+    }
   ];
   'library.progress.save': [
     { docId: string; lastPage?: number; pageCount?: number; scrollFraction?: number },
@@ -463,7 +481,13 @@ export interface Operations {
     { meta: DocMeta }
   ];
   'library.bulkTriage': [
-    { docIds: string[]; addTags?: string[]; removeTags?: string[]; status?: DocStatus; starred?: boolean },
+    {
+      docIds: string[];
+      addTags?: string[];
+      removeTags?: string[];
+      status?: DocStatus;
+      starred?: boolean;
+    },
     { updated: number }
   ];
   'library.suggestTags': [{ docId: string }, { tags: string[]; source: 'ai' | 'offline' }];
@@ -517,14 +541,24 @@ export interface Operations {
     { resource: DocResource }
   ];
   'doc.resources.remove': [{ id: string }, { removed: boolean }];
-  'doc.resources.update': [{ id: string; status: 'linked' | 'dismissed' }, { resource: DocResource }];
+  'doc.resources.update': [
+    { id: string; status: 'linked' | 'dismissed' },
+    { resource: DocResource }
+  ];
   'doc.resources.discover': [{ docId: string }, DocResourcesDiscoverResult];
   'web.import': [WebArticle & { anchor?: string; dedupe?: boolean }, OpenDocument];
   'web.open': [{ url: string; arxivFormat?: ArxivFormat; dedupe?: boolean }, OpenDocument];
   'book.section': [{ docId: string; page: number }, { doc: DocumentInfo }];
   'book.pages': [{ docId: string }, { pages: DocPageRecord[] }];
   'article.capture.save': [
-    { docId: string; page: number; location: string; image: string; regionText: string; label: string },
+    {
+      docId: string;
+      page: number;
+      location: string;
+      image: string;
+      regionText: string;
+      label: string;
+    },
     { anchor: string }
   ];
   'article.capture.get': [
@@ -533,7 +567,13 @@ export interface Operations {
   ];
   'translation.get': [{ docId: string; page: number; targetLanguage?: string }, TranslationResult];
   'translation.page': [
-    { docId: string; page: number; blocks: ReaderBlock[]; targetLanguage?: string; force?: boolean },
+    {
+      docId: string;
+      page: number;
+      blocks: ReaderBlock[];
+      targetLanguage?: string;
+      force?: boolean;
+    },
     TranslationResult
   ];
   ai: [
@@ -557,11 +597,20 @@ export interface Operations {
   ];
   'chat.history': [{ docId: string; thread?: string }, { exchanges: ChatExchange[] }];
   'chat.delete': [{ docId: string; requestId?: string; thread?: string }, { deleted: number }];
-  'chat.ask': [ChatRequest & { paper: PaperEvidence; questionModel?: QuestionModel | null }, { text: string }];
-  'chat.searchTerms': [{ question: string; questionModel?: QuestionModel | null }, { text: string }];
+  'chat.ask': [
+    ChatRequest & { paper: PaperEvidence; questionModel?: QuestionModel | null },
+    { text: string }
+  ];
+  'chat.searchTerms': [
+    { question: string; questionModel?: QuestionModel | null },
+    { text: string }
+  ];
   'annotation.list': [{ docId: string }, { annotations: PaperAnnotation[] }];
   'annotation.save': [AnnotationSaveInput, { annotation: PaperAnnotation }];
-  'annotation.delete': [{ docId: string; id: string; expectedUpdatedAt: string }, { deleted: boolean }];
+  'annotation.delete': [
+    { docId: string; id: string; expectedUpdatedAt: string },
+    { deleted: boolean }
+  ];
   'note.save': [
     SourceRecord & {
       id?: string;
@@ -578,9 +627,15 @@ export interface Operations {
   ];
   'note.delete': [{ id: string; expectedUpdatedAt?: string }, { id: string; deleted: boolean }];
   'notebook.get': [NotebookRequest, NotebookSnapshot];
-  'notebook.write': [NotebookRequest & { markdown: string; expectedRevision: string }, NotebookSnapshot];
+  'notebook.write': [
+    NotebookRequest & { markdown: string; expectedRevision: string },
+    NotebookSnapshot
+  ];
   'notebook.open': [{ docId: string; page?: number; expectedUri: string }, { uri: string }];
-  'vocab.save': [SourceRecord & { text: string; meaning: string; context: string }, { word: WordRecord }];
+  'vocab.save': [
+    SourceRecord & { text: string; meaning: string; context: string },
+    { word: WordRecord }
+  ];
   'vocab.delete': [{ id: string }, unknown];
   'history.add': [SourceRecord & { text: string; meaning: string; context?: string }, unknown];
   'settings.save': [
@@ -613,7 +668,10 @@ export interface Operations {
     },
     { settings: Settings }
   ];
-  'obsidian.export': [NotebookRequest, { path: string; notes?: number; words?: number; annotations?: number }];
+  'obsidian.export': [
+    NotebookRequest,
+    { path: string; notes?: number; words?: number; annotations?: number }
+  ];
   'zotero.collections': [{ library?: string }, { collections: Collection[]; library: string }];
   'zotero.browse': [
     { query?: string; collection?: string; start?: number; library?: string },
@@ -631,7 +689,14 @@ export interface Operations {
   'zotero.get': [{ docId: string; key?: string }, { item: ZoteroItem | null }];
   'zotero.search': [{ query: string }, { items: ZoteroItem[] }];
   'zotero.save': [
-    { docId?: string; key?: string; title: string; url?: string; doi?: string; collections: string[] },
+    {
+      docId?: string;
+      key?: string;
+      title: string;
+      url?: string;
+      doi?: string;
+      collections: string[];
+    },
     { key: string }
   ];
 }

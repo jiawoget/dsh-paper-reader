@@ -70,7 +70,10 @@ test('buildCitationGraphEdges persists direct_citation, co_citation, bib_couplin
     }
   ];
   const forward = buildCitationGraphEdges(nodes, refs, new Map([['W1', ['W6']]]), fallbacks);
-  assert.deepEqual(forward, buildCitationGraphEdges([...nodes].reverse(), refs, new Map([['W1', ['W6']]]), fallbacks));
+  assert.deepEqual(
+    forward,
+    buildCitationGraphEdges([...nodes].reverse(), refs, new Map([['W1', ['W6']]]), fallbacks)
+  );
 
   const direct = forward.find(e => e.source === 'W1' && e.target === 'W2');
   assert.deepEqual(
@@ -93,7 +96,14 @@ test('buildCitationGraphEdges persists direct_citation, co_citation, bib_couplin
 
   const bib = forward.find(e => e.source === 'W5' && e.target === 'W6');
   assert.deepEqual(
-    [bib?.relationType, bib?.direction, bib?.provider, bib?.sharedCount, bib?.sharedPapers, bib?.reason],
+    [
+      bib?.relationType,
+      bib?.direction,
+      bib?.provider,
+      bib?.sharedCount,
+      bib?.sharedPapers,
+      bib?.reason
+    ],
     ['bib_coupling', 'undirected', 'openalex', 3, ['EXT1', 'EXT2', 'EXT3'], '3 shared references']
   );
 
@@ -112,25 +122,31 @@ test('buildCitationGraphEdges persists direct_citation, co_citation, bib_couplin
 
 test('exploreCitationGraph enforces exact Earlier vs Later direction and multi-seed order invariance across S2 and OpenAlex fallback', async () => {
   const s2Bodies: string[] = [];
-  const runScenario = async (seeds: string[], direction: 'earlier' | 'later' | 'similar', failS2 = false) => {
+  const runScenario = async (
+    seeds: string[],
+    direction: 'earlier' | 'later' | 'similar',
+    failS2 = false
+  ) => {
     const db = new DatabaseSync(':memory:');
     ensureResearchSchema(db);
     const fetchFn: typeof fetch = async (input, init) => {
       const url = String(input);
-      if (url.includes('/works/W1?'))
+      if (url.includes('/works/W1?')) {
         return jsonRes(
           makeOa('W1', 'Seed One', 2022, 300, ['W100', 'W101'], {
             doi: 'https://doi.org/10.1000/s1',
             related_works: ['https://openalex.org/W300']
           })
         );
-      if (url.includes('/works/W2?'))
+      }
+      if (url.includes('/works/W2?')) {
         return jsonRes(
           makeOa('W2', 'Seed Two', 2023, 250, ['W101', 'W102'], {
             doi: 'https://doi.org/10.1000/s2',
             related_works: ['https://openalex.org/W300']
           })
         );
+      }
       if (url.includes('filter=openalex')) {
         const ids = decodeURIComponent(new URL(url).searchParams.get('filter') ?? '')
           .replace('openalex:', '')
@@ -138,13 +154,14 @@ test('exploreCitationGraph enforces exact Earlier vs Later direction and multi-s
           .filter(Boolean);
         return jsonRes({ results: ids.map(id => makeOa(id, `Work ${id}`, 2020, 80)) });
       }
-      if (url.includes('filter=cites'))
+      if (url.includes('filter=cites')) {
         return jsonRes({
           results: [
             makeOa('W200', 'Citer 200', 2024, 90, ['W1']),
             makeOa('W201', 'Citer 201', 2025, 40, ['W2', 'W200'])
           ]
         });
+      }
       if (url.includes('recommendations/v1/papers')) {
         s2Bodies.push(String(init?.body ?? ''));
         return failS2
@@ -180,8 +197,8 @@ test('exploreCitationGraph enforces exact Earlier vs Later direction and multi-s
     }
   };
 
-  const earlierAB = await runScenario(['W1', 'W2'], 'earlier'),
-    earlierBA = await runScenario(['W2', 'W1'], 'earlier');
+  const earlierAB = await runScenario(['W1', 'W2'], 'earlier');
+  const earlierBA = await runScenario(['W2', 'W1'], 'earlier');
   assert.deepEqual(earlierAB.edges, earlierBA.edges);
   assert.ok(
     earlierAB.edges.some(
@@ -202,8 +219,8 @@ test('exploreCitationGraph enforces exact Earlier vs Later direction and multi-s
     )
   );
 
-  const laterAB = await runScenario(['W1', 'W2'], 'later'),
-    laterBA = await runScenario(['W2', 'W1'], 'later');
+  const laterAB = await runScenario(['W1', 'W2'], 'later');
+  const laterBA = await runScenario(['W2', 'W1'], 'later');
   assert.deepEqual(laterAB.edges, laterBA.edges);
   assert.ok(
     laterAB.edges.some(
@@ -224,8 +241,8 @@ test('exploreCitationGraph enforces exact Earlier vs Later direction and multi-s
     )
   );
 
-  const simAB = await runScenario(['W1', 'W2'], 'similar'),
-    simBA = await runScenario(['W2', 'W1'], 'similar');
+  const simAB = await runScenario(['W1', 'W2'], 'similar');
+  const simBA = await runScenario(['W2', 'W1'], 'similar');
   assert.equal(s2Bodies.length, 2);
   assert.equal(s2Bodies[0], s2Bodies[1]);
   assert.deepEqual(simAB.edges, simBA.edges);
@@ -235,8 +252,8 @@ test('exploreCitationGraph enforces exact Earlier vs Later direction and multi-s
     ['external_rec', 'undirected', 's2', ['W1', 'W2']]
   );
 
-  const fbAB = await runScenario(['W1', 'W2'], 'similar', true),
-    fbBA = await runScenario(['W2', 'W1'], 'similar', true);
+  const fbAB = await runScenario(['W1', 'W2'], 'similar', true);
+  const fbBA = await runScenario(['W2', 'W1'], 'similar', true);
   assert.ok(fbAB.degraded.includes('s2') && fbBA.degraded.includes('s2'));
   assert.deepEqual(fbAB.edges, fbBA.edges);
   const oaEdge = fbAB.edges.find(e => e.target === 'W300');
@@ -252,27 +269,52 @@ test('exploreCitationGraph EuropePMC fallback preserves direct citation directio
     ensureResearchSchema(db);
     const fetchFn: typeof fetch = async input => {
       const url = String(input);
-      if (url.includes('api.openalex.org')) return jsonRes({}, 429);
-      if (url.includes('europepmc') && url.includes('search?'))
+      if (url.includes('api.openalex.org')) {
+        return jsonRes({}, 429);
+      }
+      if (url.includes('europepmc') && url.includes('search?')) {
         return jsonRes({
           resultList: {
             result: [
-              { pmid: '12345', title: 'Clinical Seed', pubYear: '2023', authorString: 'Dr. Seed', citedByCount: '12' }
+              {
+                pmid: '12345',
+                title: 'Clinical Seed',
+                pubYear: '2023',
+                authorString: 'Dr. Seed',
+                citedByCount: '12'
+              }
             ]
           }
         });
-      if (url.includes('/MED/12345/references'))
+      }
+      if (url.includes('/MED/12345/references')) {
         return jsonRes({
           referenceList: {
-            reference: [{ id: '67890', title: 'Prior Clinical Work', pubYear: '2020', authorString: 'Dr. Prior' }]
+            reference: [
+              {
+                id: '67890',
+                title: 'Prior Clinical Work',
+                pubYear: '2020',
+                authorString: 'Dr. Prior'
+              }
+            ]
           }
         });
-      if (url.includes('/MED/12345/citations'))
+      }
+      if (url.includes('/MED/12345/citations')) {
         return jsonRes({
           citationList: {
-            citation: [{ id: '99999', title: 'Followup Clinical Trial', pubYear: '2025', authorString: 'Dr. Follow' }]
+            citation: [
+              {
+                id: '99999',
+                title: 'Followup Clinical Trial',
+                pubYear: '2025',
+                authorString: 'Dr. Follow'
+              }
+            ]
           }
         });
+      }
       return jsonRes({}, 404);
     };
     try {
@@ -284,8 +326,8 @@ test('exploreCitationGraph EuropePMC fallback preserves direct citation directio
       db.close();
     }
   };
-  const earlier = await runEpmc('earlier'),
-    later = await runEpmc('later');
+  const earlier = await runEpmc('earlier');
+  const later = await runEpmc('later');
   assert.ok(earlier.degraded.includes('openalex') && later.degraded.includes('openalex'));
   assert.deepEqual(
     [
@@ -348,7 +390,11 @@ test('citation-edge-list helpers normalize legacy edges and format relation, pro
     nodeMap
   );
   assert.deepEqual(
-    [formatEdgeRelationLabel(coMeta.relationType), formatEdgeBasis(coMeta, nodeMap), coMeta.sharedPapers],
+    [
+      formatEdgeRelationLabel(coMeta.relationType),
+      formatEdgeBasis(coMeta, nodeMap),
+      coMeta.sharedPapers
+    ],
     ['Co-cited', 'Co-cited by 3 papers', ['W8', 'W9']]
   );
 

@@ -39,13 +39,22 @@ test('URL sanitizer, domain classifier, and in-paper resource extractor handle v
   ]) {
     assert.equal(sanitizeResourceUrl(bad), null, `should reject ${bad}`);
   }
-  assert.equal(sanitizeResourceUrl(' https://github.com/vllm-project/vllm '), 'https://github.com/vllm-project/vllm');
-  assert.equal(normalizeResourceUrl('https://GITHUB.COM/Org/Repo.GIT/#top'), 'https://github.com/org/repo');
+  assert.equal(
+    sanitizeResourceUrl(' https://github.com/vllm-project/vllm '),
+    'https://github.com/vllm-project/vllm'
+  );
+  assert.equal(
+    normalizeResourceUrl('https://GITHUB.COM/Org/Repo.GIT/#top'),
+    'https://github.com/org/repo'
+  );
   assert.equal(
     normalizeResourceUrl('https://HuggingFace.co/Datasets/Org/Bench/'),
     'https://huggingface.co/datasets/org/bench'
   );
-  assert.notEqual(normalizeResourceUrl('https://youtu.be/AbCd'), normalizeResourceUrl('https://youtu.be/abcd'));
+  assert.notEqual(
+    normalizeResourceUrl('https://youtu.be/AbCd'),
+    normalizeResourceUrl('https://youtu.be/abcd')
+  );
   assert.notEqual(
     normalizeResourceUrl('https://www.bilibili.com/video/BV1Ab'),
     normalizeResourceUrl('https://www.bilibili.com/video/bv1ab')
@@ -68,7 +77,9 @@ test('URL sanitizer, domain classifier, and in-paper resource extractor handle v
     ['https://example.org/misc', 'other'],
     ['https://huggingface.co/papers/2309.06180', 'other']
   ];
-  for (const [url, expected] of cases) assert.equal(classifyResourceKind(url), expected, url);
+  for (const [url, expected] of cases) {
+    assert.equal(classifyResourceKind(url), expected, url);
+  }
 
   const text = [
     'Paper at https://arxiv.org/abs/2309.06180 and https://example.edu/self. Ignore https://github.com/ and https://github.com/topics/llm.',
@@ -90,12 +101,16 @@ test('URL sanitizer, domain classifier, and in-paper resource extractor handle v
 test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete cascade hygiene', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-doc-resources-crud-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const act = createServices({ root, library, store });
 
-  const paper = (await act('library.createAbstract', { title: 'PagedAttention Paper', doi: '10.1145/3600006.3613165' }))
-    .doc;
+  const paper = (
+    await act('library.createAbstract', {
+      title: 'PagedAttention Paper',
+      doi: '10.1145/3600006.3613165'
+    })
+  ).doc;
   const slides = (
     await act('web.import', {
       title: 'SOSP23 Talk Deck.pptx',
@@ -104,7 +119,11 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
     })
   ).doc;
   const notes = (
-    await act('web.import', { title: 'Companion Notes', url: 'https://example.org/notes', paragraphs: ['Notes body'] })
+    await act('web.import', {
+      title: 'Companion Notes',
+      url: 'https://example.org/notes',
+      paragraphs: ['Notes body']
+    })
   ).doc;
 
   const checkDb = new DatabaseSync(path.join(root, 'reader.sqlite'));
@@ -112,18 +131,29 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
   checkDb.exec('DROP TABLE doc_resources');
   assert.equal(hasResearchSchema(checkDb), false);
   checkDb.close();
-  assert.deepEqual(await act('doc.resources.list', { docId: paper.id }), { resources: [], backlinks: [] });
+  assert.deepEqual(await act('doc.resources.list', { docId: paper.id }), {
+    resources: [],
+    backlinks: []
+  });
 
   for (const badUrl of ['javascript:alert(1)', 'data:text/html,<svg>', 'file:///etc/passwd']) {
-    await assert.rejects(act('doc.resources.add', { docId: paper.id, url: badUrl }), { status: 400 });
+    await assert.rejects(act('doc.resources.add', { docId: paper.id, url: badUrl }), {
+      status: 400
+    });
   }
-  await assert.rejects(act('doc.resources.add', { docId: paper.id, targetDocId: paper.id }), { status: 400 });
-  await assert.rejects(act('doc.resources.add', { docId: paper.id, targetDocId: 'missing-doc' }), { status: 404 });
+  await assert.rejects(act('doc.resources.add', { docId: paper.id, targetDocId: paper.id }), {
+    status: 400
+  });
+  await assert.rejects(act('doc.resources.add', { docId: paper.id, targetDocId: 'missing-doc' }), {
+    status: 404
+  });
 
-  const repo = (await act('doc.resources.add', { docId: paper.id, url: 'https://github.com/vllm-project/vllm' }))
-    .resource;
+  const repo = (
+    await act('doc.resources.add', { docId: paper.id, url: 'https://github.com/vllm-project/vllm' })
+  ).resource;
   assert.deepEqual([repo.kind, repo.status, repo.title], ['code', 'linked', 'vllm-project/vllm']);
-  const localLink = (await act('doc.resources.add', { docId: paper.id, targetDocId: slides.id })).resource;
+  const localLink = (await act('doc.resources.add', { docId: paper.id, targetDocId: slides.id }))
+    .resource;
   assert.deepEqual([localLink.kind, localLink.targetDocId], ['slides', slides.id]);
   const hybridLink = (
     await act('doc.resources.add', {
@@ -146,7 +176,11 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
     false
   );
   const keptHybrid = afterCompanionDel.resources.find(r => r.id === hybridLink.id);
-  assert.ok(keptHybrid && keptHybrid.url === 'https://vllm-lab.github.io/' && keptHybrid.targetDocId === undefined);
+  assert.ok(
+    keptHybrid &&
+      keptHybrid.url === 'https://vllm-lab.github.io/' &&
+      keptHybrid.targetDocId === undefined
+  );
 
   assert.deepEqual(await act('doc.resources.remove', { id: repo.id }), { removed: true });
   assert.deepEqual(await act('doc.resources.remove', { id: repo.id }), { removed: false });
@@ -155,7 +189,9 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
   for (const id of [paper.id, slides.id, notes.id]) {
-    const row = db.prepare('SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?').get(id, id) as {
+    const row = db
+      .prepare('SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?')
+      .get(id, id) as {
       n: number;
     };
     assert.equal(Number(row.n), 0);
@@ -165,19 +201,24 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
 test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respects dismissed/linked, and degrades gracefully', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-doc-resources-disc-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
 
-  let failApis = false,
-    variant = false;
+  let failApis = false;
+  let variant = false;
   const readResource: ResourceReader = async raw => {
     const url = String(raw);
-    if (failApis) throw Object.assign(new Error('HTTP 429 rate limited'), { status: 502 });
-    if (url.includes('huggingface.co/api/papers/2309.06180'))
+    if (failApis) {
+      throw Object.assign(new Error('HTTP 429 rate limited'), { status: 502 });
+    }
+    if (url.includes('huggingface.co/api/papers/2309.06180')) {
       return jsonRes(url, {
-        githubRepo: variant ? 'https://github.com/vLLM-Project/vLLM/' : 'https://github.com/vllm-project/vllm',
+        githubRepo: variant
+          ? 'https://github.com/vLLM-Project/vLLM/'
+          : 'https://github.com/vllm-project/vllm',
         projectPage: 'https://vllm.ai/blog/paged'
       });
+    }
     if (url.includes('api.github.com/search/repositories')) {
       return jsonRes(url, {
         items: [
@@ -210,8 +251,11 @@ test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respect
         ]
       });
     }
-    if (url.includes('api.openalex.org/works/'))
-      return jsonRes(url, { best_oa_location: { landing_page_url: 'https://oa-lab.github.io/demo' } });
+    if (url.includes('api.openalex.org/works/')) {
+      return jsonRes(url, {
+        best_oa_location: { landing_page_url: 'https://oa-lab.github.io/demo' }
+      });
+    }
     throw Object.assign(new Error('HTTP 404'), { status: 502 });
   };
   const act = createServices({ root, library, store, readResource });
@@ -219,7 +263,8 @@ test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respect
     await act('library.createAbstract', {
       title: 'Efficient Memory Management for LLM Serving with PagedAttention',
       url: 'https://arxiv.org/abs/2309.06180',
-      abstract: 'Watch the talk at https://youtu.be/paged23 and see https://huggingface.co/datasets/vllm/traces.'
+      abstract:
+        'Watch the talk at https://youtu.be/paged23 and see https://huggingface.co/datasets/vllm/traces.'
     })
   ).doc;
   await new Promise(resolve => setTimeout(resolve, 15));
@@ -245,8 +290,13 @@ test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respect
   assert.equal((await act('doc.resources.list', {})).pendingCounts?.[paper.id], 5);
 
   const hfRepo = first.resources.find(r => r.url === 'https://github.com/vllm-project/vllm')!;
-  const ghBench = first.resources.find(r => r.url === 'https://github.com/org/pagedattention-bench')!;
-  assert.equal((await act('doc.resources.update', { id: hfRepo.id, status: 'linked' })).resource.status, 'linked');
+  const ghBench = first.resources.find(
+    r => r.url === 'https://github.com/org/pagedattention-bench'
+  )!;
+  assert.equal(
+    (await act('doc.resources.update', { id: hfRepo.id, status: 'linked' })).resource.status,
+    'linked'
+  );
   assert.equal(
     (await act('doc.resources.update', { id: ghBench.id, status: 'dismissed' })).resource.status,
     'dismissed'
@@ -268,17 +318,27 @@ test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respect
   );
 
   const resurrected = (
-    await act('doc.resources.add', { docId: paper.id, url: 'https://GITHUB.COM/Org/PagedAttention-Bench.git/' })
+    await act('doc.resources.add', {
+      docId: paper.id,
+      url: 'https://GITHUB.COM/Org/PagedAttention-Bench.git/'
+    })
   ).resource;
   assert.deepEqual([resurrected.id, resurrected.status], [ghBench.id, 'linked']);
 
-  const oaPaper = (await act('library.createAbstract', { title: 'Unique OA Demo Study', doi: '10.1000/oa-demo' })).doc;
+  const oaPaper = (
+    await act('library.createAbstract', { title: 'Unique OA Demo Study', doi: '10.1000/oa-demo' })
+  ).doc;
   const oaDisc = await act('doc.resources.discover', { docId: oaPaper.id });
-  assert.ok(oaDisc.resources.some(r => r.url === 'https://oa-lab.github.io/demo' && r.source === 'openalex'));
+  assert.ok(
+    oaDisc.resources.some(r => r.url === 'https://oa-lab.github.io/demo' && r.source === 'openalex')
+  );
 
   failApis = true;
   const fallbackDoc = (
-    await act('library.createAbstract', { title: 'Offline Resilient Paper', doi: '10.1000/offline-paper' })
+    await act('library.createAbstract', {
+      title: 'Offline Resilient Paper',
+      doi: '10.1000/offline-paper'
+    })
   ).doc;
   const degradedRes = await act('doc.resources.discover', { docId: fallbackDoc.id });
   assert.deepEqual(degradedRes.degraded, ['github', 'openalex']);
@@ -334,22 +394,33 @@ test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respect
     }
   });
   const raceDoc = (
-    await autoAct('library.createAbstract', { title: 'Race Delete Paper', url: 'https://arxiv.org/abs/2402.00001' })
+    await autoAct('library.createAbstract', {
+      title: 'Race Delete Paper',
+      url: 'https://arxiv.org/abs/2402.00001'
+    })
   ).doc;
   await autoAct('library.delete', { id: raceDoc.id });
   releaseSlow();
   await new Promise(resolve => setTimeout(resolve, 25));
   assert.equal(
-    (await autoAct('doc.resources.list', { docId: raceDoc.id, includeDismissed: true })).resources.length,
+    (await autoAct('doc.resources.list', { docId: raceDoc.id, includeDismissed: true })).resources
+      .length,
     0
   );
 
   const ephemeralRoot = await mkdtemp(path.join(tmpdir(), 'reader-doc-resources-bg-'));
-  const bgStore = new ReaderStore(ephemeralRoot),
-    bgLib = new Library(ephemeralRoot, undefined, id => bgStore.deleteDocument(id));
-  const bgDoc = await bgLib.createAbstract({ title: 'Fast Teardown Paper', url: 'https://arxiv.org/abs/2401.00001' });
+  const bgStore = new ReaderStore(ephemeralRoot);
+  const bgLib = new Library(ephemeralRoot, undefined, id => bgStore.deleteDocument(id));
+  const bgDoc = await bgLib.createAbstract({
+    title: 'Fast Teardown Paper',
+    url: 'https://arxiv.org/abs/2401.00001'
+  });
   await rm(ephemeralRoot, { recursive: true, force: true });
-  scheduleResourceDiscovery({ root: ephemeralRoot, library: bgLib, store: bgStore, readResource }, bgDoc, true);
+  scheduleResourceDiscovery(
+    { root: ephemeralRoot, library: bgLib, store: bgStore, readResource },
+    bgDoc,
+    true
+  );
   await new Promise(resolve => setTimeout(resolve, 25));
   assert.equal(existsSync(ephemeralRoot), false);
 });

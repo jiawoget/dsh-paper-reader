@@ -1,4 +1,10 @@
-import type { ChatExchange, ChatRequest, ChatSource, DocumentInfo, WordRecord } from '../shared/types.js';
+import type {
+  ChatExchange,
+  ChatRequest,
+  ChatSource,
+  DocumentInfo,
+  WordRecord
+} from '../shared/types.js';
 import { paperEvidenceNotice } from '../shared/chat-grounding.js';
 import { selectedAnswer } from './answer-markdown.js';
 import { AnswerNotebookAction } from './answer-notebook.js';
@@ -56,13 +62,23 @@ export class PaperChat {
   private readonly toggle = el('button', 'paper-chat-toggle');
   private readonly detail = el('span', 'paper-chat-summary');
   private readonly content = el('div', 'paper-chat-content');
-  private readonly log = createChatLog('paper-chat-log', label('Paper chat history', '全文问答记录'), p => {
-    void this.app.navigate(this.app.doc.id, p).catch(e => toast(message(e)));
-  });
+  private readonly log = createChatLog(
+    'paper-chat-log',
+    label('Paper chat history', '全文问答记录'),
+    p => {
+      void this.app.navigate(this.app.doc.id, p).catch(e => toast(message(e)));
+    }
+  );
   private readonly prompts = createPromptBar('paper', prompt => {
     const state = this.current();
-    if (state && this.doc)
-      void this.send({ docId: this.doc.id, requestId: crypto.randomUUID(), question: prompt, source: state.source });
+    if (state && this.doc) {
+      void this.send({
+        docId: this.doc.id,
+        requestId: crypto.randomUUID(),
+        question: prompt,
+        source: state.source
+      });
+    }
   });
   private readonly stream = createStreamSlot(this.log, () => this.app.pageCount);
   private readonly notice = el('div', 'paper-chat-notice');
@@ -104,7 +120,12 @@ export class PaperChat {
     this.toggle.ariaLabel = label('Paper chat', '全文问答');
     this.toggle.setAttribute('aria-controls', 'paper-chat-content');
     this.content.id = 'paper-chat-content';
-    this.toggle.append(icon('chat', 16), el('strong', '', this.toggle.ariaLabel), this.detail, icon('next', 14));
+    this.toggle.append(
+      icon('chat', 16),
+      el('strong', '', this.toggle.ariaLabel),
+      this.detail,
+      icon('next', 14)
+    );
     this.toggle.onclick = () => {
       this.setOpen(!this.expanded);
       if (this.expanded && this.doc) {
@@ -113,17 +134,24 @@ export class PaperChat {
       }
     };
     document.addEventListener('selectionchange', () => {
-      if (!this.expanded || document.activeElement?.closest('.answer-notebook')) return;
-      const selected = selectedAnswer(this.log),
-        action = selected && this.noteActions.get(selected.body.dataset.exchangeId!);
-      if (action !== this.excerptAction) this.excerptAction?.select();
+      if (!this.expanded || document.activeElement?.closest('.answer-notebook')) {
+        return;
+      }
+      const selected = selectedAnswer(this.log);
+      const action = selected && this.noteActions.get(selected.body.dataset.exchangeId!);
+      if (action !== this.excerptAction) {
+        this.excerptAction?.select();
+      }
       action?.select(selected?.text);
       this.excerptAction = action;
     });
     this.scope.id = 'paper-chat-scope';
     this.scope.setAttribute('role', 'status');
     this.sourceQuote.dir = 'auto';
-    this.removeSelection.ariaLabel = this.removeSelection.title = label('Remove selected passage', '移除选段');
+    this.removeSelection.ariaLabel = this.removeSelection.title = label(
+      'Remove selected passage',
+      '移除选段'
+    );
     this.removeSelection.append(icon('close', 12));
     this.attachment.append(
       this.scope,
@@ -139,15 +167,17 @@ export class PaperChat {
     this.input.placeholder = label('Ask about this paper…', '对这篇文章提问…');
     this.input.rows = 1;
     this.input.maxLength = 16_000;
-    const form = el('form', 'paper-chat-form'),
-      row = el('div', 'paper-chat-input'),
-      history = el('div', 'paper-chat-transcript');
+    const form = el('form', 'paper-chat-form');
+    const row = el('div', 'paper-chat-input');
+    const history = el('div', 'paper-chat-transcript');
     row.append(this.input, this.sendStop.send, this.sendStop.stop);
     form.append(this.attachment, row);
     history.append(this.log);
     this.content.append(this.drafts, history, this.notice, form);
     window.addEventListener('reader-question-drafts', event => {
-      if (this.expanded && (event as CustomEvent<string>).detail === this.doc?.id) this.renderDrafts();
+      if (this.expanded && (event as CustomEvent<string>).detail === this.doc?.id) {
+        this.renderDrafts();
+      }
     });
     this.input.oninput = () => {
       const state = this.current();
@@ -159,7 +189,9 @@ export class PaperChat {
     bindChatComposer(this.input, form, () => !this.sendStop.send.disabled);
     form.onsubmit = event => {
       event.preventDefault();
-      if (!this.sendStop.send.disabled) void this.send();
+      if (!this.sendStop.send.disabled) {
+        void this.send();
+      }
     };
     this.resize();
     this.root.append(this.grip, this.toggle, this.content);
@@ -167,7 +199,9 @@ export class PaperChat {
   }
   open(): void {
     this.setOpen(true);
-    if (this.doc) void this.reload(this.doc.id);
+    if (this.doc) {
+      void this.reload(this.doc.id);
+    }
     this.input.focus({ preventScroll: true });
   }
   private setOpen(open: boolean): void {
@@ -193,39 +227,58 @@ export class PaperChat {
     this.input.placeholder = doc.book
       ? label('Ask about this section…', '对这一节提问…')
       : label('Ask about this paper…', '对这篇文章提问…');
-    if (!this.conversations.has(doc.id))
+    if (!this.conversations.has(doc.id)) {
       this.conversations.set(doc.id, { draft: '', exchanges: [], loaded: false, version: 0 });
+    }
     this.render();
-    if (this.expanded) void this.reload(doc.id);
+    if (this.expanded) {
+      void this.reload(doc.id);
+    }
   }
   selected(source?: ChatSource): void {
-    if (source && source.docId !== this.doc?.id) return;
+    if (source && source.docId !== this.doc?.id) {
+      return;
+    }
     this.selectionCandidate = source;
     const state = this.current();
-    if (source && state?.source?.sourceUrl === source.sourceUrl && !state.pending) state.source = source;
+    if (source && state?.source?.sourceUrl === source.sourceUrl && !state.pending) {
+      state.source = source;
+    }
     this.render();
   }
   private setSource(source?: ChatSource): void {
     const state = this.current();
-    if (!state) return;
+    if (!state) {
+      return;
+    }
     state.source = source;
     this.render();
     this.input.focus({ preventScroll: true });
   }
   async reload(docId: string): Promise<void> {
     const state = this.conversations.get(docId);
-    if (!state) return;
+    if (!state) {
+      return;
+    }
     const version = ++state.version;
     try {
       const { exchanges } = await api('chat.history', { docId });
-      if (version !== state.version) return;
+      if (version !== state.version) {
+        return;
+      }
       state.exchanges = exchanges;
       state.loaded = true;
-      if (!state.retry) state.issue = undefined;
+      if (!state.retry) {
+        state.issue = undefined;
+      }
     } catch (error) {
-      if (version === state.version) state.issue = message(error);
+      if (version === state.version) {
+        state.issue = message(error);
+      }
     }
-    if (docId === this.doc?.id) this.render();
+    if (docId === this.doc?.id) {
+      this.render();
+    }
   }
   private current(): Conversation | undefined {
     return this.doc && this.conversations.get(this.doc.id);
@@ -245,29 +298,50 @@ export class PaperChat {
     const saved = this.doc ? paperQuestions(this.doc.id) : [];
     this.drafts.hidden = !saved.length;
     this.drafts.replaceChildren();
-    if (!saved.length) return;
-    this.drafts.append(el('summary', '', label('Unsent questions', '未发送的追问') + ' (' + saved.length + ')'));
+    if (!saved.length) {
+      return;
+    }
+    this.drafts.append(
+      el('summary', '', label('Unsent questions', '未发送的追问') + ' (' + saved.length + ')')
+    );
     for (const entry of saved) {
-      const question = (entry.drafts.find(([key]) => key === entry.active) ?? entry.drafts[0])[1].text;
-      this.drafts.append(button(this.location(entry.source) + ' · ' + question, () => this.resume(entry), 'text-btn'));
+      const question = (entry.drafts.find(([key]) => key === entry.active) ?? entry.drafts[0])[1]
+        .text;
+      this.drafts.append(
+        button(this.location(entry.source) + ' · ' + question, () => this.resume(entry), 'text-btn')
+      );
     }
   }
   async revealExchange(id: string): Promise<void> {
-    const doc = this.doc,
-      state = this.current();
-    if (!doc || !state) return;
+    const doc = this.doc;
+    const state = this.current();
+    if (!doc || !state) {
+      return;
+    }
     await this.reload(doc.id);
-    if (this.doc !== doc) return;
+    if (this.doc !== doc) {
+      return;
+    }
     const exchange = state.exchanges.find(turn => turn.requestId === id);
-    if (!exchange)
-      throw Error(state.issue || label('This discussion is unavailable in this paper.', '本篇论文中找不到这条问答。'));
+    if (!exchange) {
+      throw Error(
+        state.issue ||
+          label('This discussion is unavailable in this paper.', '本篇论文中找不到这条问答。')
+      );
+    }
     if (exchange.source && exchange.thread !== 'paper') {
       await this.resume({ source: exchange.source, thread: exchange.thread }, id);
       return;
     }
     this.setOpen(true);
-    const answer = this.log.querySelector<HTMLElement>('.paper-answer[data-exchange-id="' + CSS.escape(id) + '"]');
-    if (!answer) throw Error(label('This discussion is unavailable in this paper.', '本篇论文中找不到这条问答。'));
+    const answer = this.log.querySelector<HTMLElement>(
+      '.paper-answer[data-exchange-id="' + CSS.escape(id) + '"]'
+    );
+    if (!answer) {
+      throw Error(
+        label('This discussion is unavailable in this paper.', '本篇论文中找不到这条问答。')
+      );
+    }
     answer.scrollIntoView({ block: 'nearest' });
     answer.focus({ preventScroll: true });
   }
@@ -287,16 +361,21 @@ export class PaperChat {
     this.detail.textContent = state?.source
       ? label('Selection · ', '选段 · ') + this.location(state.source)
       : state?.exchanges.length
-        ? state.exchanges.length + label(state.exchanges.length === 1 ? ' exchange' : ' exchanges', ' 轮问答')
+        ? state.exchanges.length +
+          label(state.exchanges.length === 1 ? ' exchange' : ' exchanges', ' 轮问答')
         : '';
-    if (!this.expanded || !state) return;
+    if (!this.expanded || !state) {
+      return;
+    }
     this.modelPicker.refresh();
     this.clearChat.sync(
       Boolean(state.exchanges.some(e => e.thread === 'paper') || state.stopped),
       Boolean(state.pending)
     );
     this.renderDrafts();
-    if (this.input.value !== state.draft) this.input.value = state.draft;
+    if (this.input.value !== state.draft) {
+      this.input.value = state.draft;
+    }
     this.controls(state);
     this.renderLog(state);
     this.prompts.sync(
@@ -306,7 +385,9 @@ export class PaperChat {
     );
     if (this.notebookRevision !== this.app.notebook?.revision) {
       this.notebookRevision = this.app.notebook?.revision;
-      for (const action of this.noteActions.values()) action.refresh();
+      for (const action of this.noteActions.values()) {
+        action.refresh();
+      }
     }
     const source = state.source;
     const scope = source
@@ -314,16 +395,23 @@ export class PaperChat {
       : this.doc?.book
         ? label('Current section', '当前小节')
         : label('Whole paper', '全文');
-    if (this.scope.textContent !== scope) this.scope.textContent = scope;
+    if (this.scope.textContent !== scope) {
+      this.scope.textContent = scope;
+    }
     this.sourceLocation.hidden = this.sourceQuote.hidden = this.removeSelection.hidden = !source;
     this.useSelection.hidden = Boolean(source || !this.selectionCandidate);
     this.sourceLocation.textContent = source ? this.location(source) : '';
     this.sourceQuote.textContent = this.sourceQuote.title = source?.selected ?? '';
     renderChatNotice(this.notice, {
       disconnected: !questionConnected(this.app.state.settings),
-      disconnectedText: label('Connect a model to chat about this paper.', '请连接模型以使用全文问答。'),
+      disconnectedText: label(
+        'Connect a model to chat about this paper.',
+        '请连接模型以使用全文问答。'
+      ),
       error: state.issue,
-      onRetry: state.issue ? () => (state.retry ? this.send(state.retry) : this.reload(this.doc!.id)) : undefined,
+      onRetry: state.issue
+        ? () => (state.retry ? this.send(state.retry) : this.reload(this.doc!.id))
+        : undefined,
       onConnect: () => settingsDialog(this.app)
     });
   }
@@ -337,7 +425,9 @@ export class PaperChat {
       record =>
         record.docId === this.doc?.id &&
         record.meaning.trim() &&
-        !state.exchanges.some(turn => turn.source?.anchor === record.anchor && turn.answer === record.meaning)
+        !state.exchanges.some(
+          turn => turn.source?.anchor === record.anchor && turn.answer === record.meaning
+        )
     );
     const version = [
       this.doc?.id,
@@ -350,13 +440,17 @@ export class PaperChat {
       state.stopped?.request.requestId,
       state.stopped?.answer.length
     ].join('|');
-    if (version === this.logVersion) return;
-    const scroll = this.log.scrollTop,
-      atBottom = this.log.scrollHeight - this.log.clientHeight - scroll < 24;
+    if (version === this.logVersion) {
+      return;
+    }
+    const scroll = this.log.scrollTop;
+    const atBottom = this.log.scrollHeight - this.log.clientHeight - scroll < 24;
     this.logVersion = version;
     this.stream.cancel();
     this.log.replaceChildren();
-    if (archive.length) this.legacyLookups(archive);
+    if (archive.length) {
+      this.legacyLookups(archive);
+    }
     if (!state.exchanges.length && !state.pending && !state.stopped) {
       this.log.append(
         el(
@@ -367,16 +461,26 @@ export class PaperChat {
             : label('Loading chat…', '正在加载问答记录…')
         )
       );
-      if (state.loaded) this.log.append(this.prompts.root);
+      if (state.loaded) {
+        this.log.append(this.prompts.root);
+      }
     }
     const materials = new Map<string, Set<string>>();
     for (const { thread, source } of state.exchanges) {
-      if (!source || thread === 'paper') continue;
-      (materials.get(thread) ?? materials.set(thread, new Set()).get(thread)!).add(materialKey(source));
+      if (!source || thread === 'paper') {
+        continue;
+      }
+      (materials.get(thread) ?? materials.set(thread, new Set()).get(thread)!).add(
+        materialKey(source)
+      );
     }
     for (const exchange of state.exchanges) {
       this.question(exchange, exchange.thread !== 'paper');
-      const evidenceText = paperEvidenceNotice(exchange.coverage, Boolean(this.doc?.book), isZhLocale());
+      const evidenceText = paperEvidenceNotice(
+        exchange.coverage,
+        Boolean(this.doc?.book),
+        isZhLocale()
+      );
       const evidence = evidenceText ? el('small', 'paper-chat-evidence', evidenceText) : undefined;
       let note = this.noteActions.get(exchange.requestId);
       if (!note) {
@@ -389,7 +493,13 @@ export class PaperChat {
             : { docId: exchange.docId, sourceUrl: url.href };
         this.noteActions.set(
           exchange.requestId,
-          (note = new AnswerNotebookAction(this.app, origin, exchange.answer, exchange.requestId, 'archive'))
+          (note = new AnswerNotebookAction(
+            this.app,
+            origin,
+            exchange.answer,
+            exchange.requestId,
+            'archive'
+          ))
         );
       }
       const actions: HTMLElement[] = [note.root];
@@ -402,7 +512,11 @@ export class PaperChat {
               ? label('Continue with this screenshot', '继续问这张截图')
               : label('Continue with this passage', '继续问这段原文');
         actions.push(
-          button(caption, () => this.resume({ source, thread: exchange.thread }), 'text-btn resume-discussion')
+          button(
+            caption,
+            () => this.resume({ source, thread: exchange.thread }),
+            'text-btn resume-discussion'
+          )
         );
       }
       this.log.append(
@@ -454,27 +568,41 @@ export class PaperChat {
     this.log.scrollTop = atBottom ? this.log.scrollHeight : scroll;
   }
   private async deleteExchange(requestId: string): Promise<void> {
-    const doc = this.doc,
-      state = this.current();
-    if (!doc || !state) return;
+    const doc = this.doc;
+    const state = this.current();
+    if (!doc || !state) {
+      return;
+    }
     const removed = state.exchanges.find(turn => turn.requestId === requestId);
     await api('chat.delete', { docId: doc.id, requestId });
     state.exchanges = state.exchanges.filter(turn => turn.requestId !== requestId);
     this.noteActions.delete(requestId);
     this.logVersion = '';
-    if (removed && removed.thread !== 'paper') this.app.exchangeDeleted?.(removed.thread, requestId);
-    if (this.doc === doc) this.render();
+    if (removed && removed.thread !== 'paper') {
+      this.app.exchangeDeleted?.(removed.thread, requestId);
+    }
+    if (this.doc === doc) {
+      this.render();
+    }
   }
   private async clearPaperChat(): Promise<void> {
-    const doc = this.doc,
-      state = this.current();
-    if (!doc || !state) return;
+    const doc = this.doc;
+    const state = this.current();
+    if (!doc || !state) {
+      return;
+    }
     await api('chat.delete', { docId: doc.id, thread: 'paper' });
-    for (const turn of state.exchanges) if (turn.thread === 'paper') this.noteActions.delete(turn.requestId);
+    for (const turn of state.exchanges) {
+      if (turn.thread === 'paper') {
+        this.noteActions.delete(turn.requestId);
+      }
+    }
     state.exchanges = state.exchanges.filter(turn => turn.thread !== 'paper');
     state.stopped = state.retry = state.issue = undefined;
     this.logVersion = '';
-    if (this.doc === doc) this.render();
+    if (this.doc === doc) {
+      this.render();
+    }
     void this.reload(doc.id);
   }
   private question(turn: ChatRequest, passageThread: boolean): void {
@@ -487,7 +615,9 @@ export class PaperChat {
           ? label('Selection chat', '选段讨论')
           : label('Selected passage', '所选原文');
       const sourceUrl = new URL(source.sourceUrl);
-      if (passageThread) sourceUrl.searchParams.set('reply', turn.requestId);
+      if (passageThread) {
+        sourceUrl.searchParams.set('reply', turn.requestId);
+      }
       chip = sourceChip(
         this.app,
         {
@@ -515,10 +645,16 @@ export class PaperChat {
   private legacyLookups(records: WordRecord[]): void {
     const previous = el('details', 'paper-chat-lookups');
     previous.append(
-      el('summary', '', label('Previous lookups (' + records.length + ')', '历史查询（' + records.length + '）'))
+      el(
+        'summary',
+        '',
+        label('Previous lookups (' + records.length + ')', '历史查询（' + records.length + '）')
+      )
     );
     previous.addEventListener('toggle', () => {
-      if (!previous.open || previous.children.length > 1) return;
+      if (!previous.open || previous.children.length > 1) {
+        return;
+      }
       for (const record of records) {
         const entry = el('div');
         entry.append(
@@ -532,9 +668,11 @@ export class PaperChat {
     this.log.append(previous);
   }
   private async send(retry?: ChatRequest): Promise<void> {
-    const state = this.current(),
-      doc = this.doc;
-    if (!doc || !state || state.pending || !questionConnected(this.app.state.settings)) return;
+    const state = this.current();
+    const doc = this.doc;
+    if (!doc || !state || state.pending || !questionConnected(this.app.state.settings)) {
+      return;
+    }
     const questionModel = this.app.state.settings.questionModel ?? null;
     const question = state.draft.trim();
     const same = state.retry?.question === question && state.retry.source === state.source;
@@ -545,8 +683,11 @@ export class PaperChat {
         question,
         source: state.source
       };
-    if (!request.question) return;
-    const clearedDraft = !retry && state.draft.trim() === request.question ? state.draft : undefined;
+    if (!request.question) {
+      return;
+    }
+    const clearedDraft =
+      !retry && state.draft.trim() === request.question ? state.draft : undefined;
     if (clearedDraft !== undefined) {
       state.draft = '';
       this.input.value = '';
@@ -582,28 +723,46 @@ export class PaperChat {
         paper.partial = true;
         paper.pageCount = doc.book.sections.length;
       }
-      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       const { text } = await apiStream(
         'chat.ask',
         { ...request, paper, questionModel },
         delta => {
           state.streamText = (state.streamText ?? '') + delta;
-          if (this.doc === doc) this.stream.push(state.streamText);
+          if (this.doc === doc) {
+            this.stream.push(state.streamText);
+          }
         },
         controller.signal
       );
-      if (this.doc === doc) this.stream.finish();
-      if (!state.exchanges.some(turn => turn.requestId === request.requestId))
-        state.exchanges.push({ ...request, thread: 'paper', answer: text, createdAt: new Date().toISOString() });
-      if (state.source === request.source) state.source = undefined;
+      if (this.doc === doc) {
+        this.stream.finish();
+      }
+      if (!state.exchanges.some(turn => turn.requestId === request.requestId)) {
+        state.exchanges.push({
+          ...request,
+          thread: 'paper',
+          answer: text,
+          createdAt: new Date().toISOString()
+        });
+      }
+      if (state.source === request.source) {
+        state.source = undefined;
+      }
       await this.reload(doc.id);
     } catch (error) {
-      if (this.doc === doc) this.stream.finish();
+      if (this.doc === doc) {
+        this.stream.finish();
+      }
       settleStreamFailure({
         aborted: controller.signal.aborted,
         streamText: state.streamText,
         restoreDraft: () => {
-          if (clearedDraft !== undefined && !state.draft) state.draft = clearedDraft;
+          if (clearedDraft !== undefined && !state.draft) {
+            state.draft = clearedDraft;
+          }
         },
         onStopped: answer => {
           state.stopped = { request, answer };
@@ -615,7 +774,9 @@ export class PaperChat {
       });
     } finally {
       state.controller = state.streamText = state.pending = undefined;
-      if (this.doc === doc) this.render();
+      if (this.doc === doc) {
+        this.render();
+      }
     }
   }
   private resize(): void {
@@ -631,7 +792,9 @@ export class PaperChat {
       const percent = Math.round(this.ratio * 100);
       this.root.style.setProperty('--chat-height', percent + 'dvh');
       grip.setAttribute('aria-valuenow', String(percent));
-      if (persist) localStorage.setItem('reader.paper-chat.ratio', String(this.ratio));
+      if (persist) {
+        localStorage.setItem('reader.paper-chat.ratio', String(this.ratio));
+      }
     };
     apply(this.ratio, false);
     window.addEventListener('reader-layout-reset', () => apply(0.36, true));
@@ -639,7 +802,8 @@ export class PaperChat {
       grip,
       reversed: () => true,
       step: 36,
-      onAdjust: (delta, reset) => apply(reset ? 0.36 : this.ratio - delta / Math.max(1, window.innerHeight), false),
+      onAdjust: (delta, reset) =>
+        apply(reset ? 0.36 : this.ratio - delta / Math.max(1, window.innerHeight), false),
       onCommit: () => apply(this.ratio, true)
     });
   }

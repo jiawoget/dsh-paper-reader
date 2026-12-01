@@ -1,4 +1,9 @@
-import type { LibraryChatMessage, LibraryChatPreset, LibraryChatSource, LibraryCitationRef } from './research-types.js';
+import type {
+  LibraryChatMessage,
+  LibraryChatPreset,
+  LibraryChatSource,
+  LibraryCitationRef
+} from './research-types.js';
 import type { DocumentInfo } from './types.js';
 
 interface SavedNoteRef {
@@ -45,20 +50,26 @@ export function filterHistoryByScope(
   effectiveDocIds: readonly string[],
   allowUntagged: boolean
 ): LibraryChatMessage[] {
-  const allowed = new Set(canonicalScopeDocIds(effectiveDocIds)),
-    out: LibraryChatMessage[] = [];
+  const allowed = new Set(canonicalScopeDocIds(effectiveDocIds));
+  const out: LibraryChatMessage[] = [];
   const ok = (m: LibraryChatMessage) =>
     m.scopeDocIds === undefined
       ? allowUntagged
       : m.scopeDocIds.length > 0 && m.scopeDocIds.every(id => allowed.has(id));
   for (let i = 0; i < history.length; i++) {
-    const cur = history[i],
-      next = history[i + 1];
+    const cur = history[i];
+    const next = history[i + 1];
     if (cur.role === 'user' && next?.role === 'assistant') {
-      if (ok(cur) && ok(next))
-        out.push({ role: 'user', content: cur.content }, { role: 'assistant', content: next.content });
+      if (ok(cur) && ok(next)) {
+        out.push(
+          { role: 'user', content: cur.content },
+          { role: 'assistant', content: next.content }
+        );
+      }
       i++;
-    } else if (ok(cur)) out.push({ role: cur.role, content: cur.content });
+    } else if (ok(cur)) {
+      out.push({ role: cur.role, content: cur.content });
+    }
   }
   return out;
 }
@@ -84,7 +95,11 @@ const cloneTurn = (t: ChatTurn, fb: readonly string[]): ChatTurn => ({
   usedDocIds: [...(t.usedDocIds ?? [])],
   usedAbstractOnlyIds: [...(t.usedAbstractOnlyIds ?? [])],
   scopeDocIds: canonicalScopeDocIds(
-    Array.isArray(t.scopeDocIds) && t.scopeDocIds.length ? t.scopeDocIds : t.usedDocIds?.length ? t.usedDocIds : fb
+    Array.isArray(t.scopeDocIds) && t.scopeDocIds.length
+      ? t.scopeDocIds
+      : t.usedDocIds?.length
+        ? t.usedDocIds
+        : fb
   ),
   sources: Array.isArray(t.sources) ? t.sources.map(s => ({ ...s })) : [],
   savedNote: t.savedNote ? { ...t.savedNote } : undefined
@@ -107,30 +122,38 @@ export class LibraryChatBranchStore {
   }
   setActiveScope(docIds: readonly string[]): boolean {
     const next = scopeKeyFor(docIds);
-    if (next === this.activeKey) return false;
+    if (next === this.activeKey) {
+      return false;
+    }
     this.activeKey = next;
     return true;
   }
   recordTurn(branchDocIds: readonly string[], turn: ChatTurn): void {
-    const scopeDocIds = canonicalScopeDocIds(branchDocIds),
-      key = scopeDocIds.join('\u001f'),
-      existing = this.branches.get(key);
+    const scopeDocIds = canonicalScopeDocIds(branchDocIds);
+    const key = scopeDocIds.join('\u001f');
+    const existing = this.branches.get(key);
     if (existing) {
       existing.turns.push(turn);
       existing.updatedAt = Date.now();
-    } else this.branches.set(key, { key, scopeDocIds, turns: [turn], updatedAt: Date.now() });
+    } else {
+      this.branches.set(key, { key, scopeDocIds, turns: [turn], updatedAt: Date.now() });
+    }
   }
   listSavedBranches(): ChatScopeBranch[] {
-    return [...this.branches.values()].filter(b => b.turns.length > 0).sort((a, b) => b.updatedAt - a.updatedAt);
+    return [...this.branches.values()]
+      .filter(b => b.turns.length > 0)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
   }
   dropSavedNotes(drop: (docId: string) => boolean): boolean {
     let changed = false;
-    for (const b of this.branches.values())
-      for (const t of b.turns)
+    for (const b of this.branches.values()) {
+      for (const t of b.turns) {
         if (t.savedNote && drop(t.savedNote.docId)) {
           t.savedNote = undefined;
           changed = true;
         }
+      }
+    }
     return changed;
   }
   save(): { branches: ChatScopeBranch[]; activeScopeKey: string } {
@@ -152,12 +175,21 @@ export class LibraryChatBranchStore {
     const list = Array.isArray(raw.branches)
       ? raw.branches
       : Array.isArray(raw.turns) && raw.turns.length
-        ? [{ key: scopeKeyFor(fallbackIds), scopeDocIds: [...fallbackIds], turns: raw.turns, updatedAt: Date.now() }]
+        ? [
+            {
+              key: scopeKeyFor(fallbackIds),
+              scopeDocIds: [...fallbackIds],
+              turns: raw.turns,
+              updatedAt: Date.now()
+            }
+          ]
         : [];
     for (const b of list) {
-      if (!b || !Array.isArray(b.turns) || !b.turns.length) continue;
-      const scopeDocIds = canonicalScopeDocIds(b.scopeDocIds ?? []),
-        key = scopeDocIds.join('\u001f');
+      if (!b || !Array.isArray(b.turns) || !b.turns.length) {
+        continue;
+      }
+      const scopeDocIds = canonicalScopeDocIds(b.scopeDocIds ?? []);
+      const key = scopeDocIds.join('\u001f');
       this.branches.set(key, {
         key,
         scopeDocIds,
@@ -174,11 +206,11 @@ export function resolveSaveCandidates(
   allDocs: readonly DocumentInfo[],
   selectedDocs: readonly DocumentInfo[] = []
 ): DocumentInfo[] {
-  const byId = new Map(allDocs.map(d => [d.id, d])),
-    ids = canonicalScopeDocIds([
-      ...(turn.sources.length ? turn.sources.map(s => s.docId) : turn.usedDocIds),
-      ...turn.citations.map(c => c.docId)
-    ]);
+  const byId = new Map(allDocs.map(d => [d.id, d]));
+  const ids = canonicalScopeDocIds([
+    ...(turn.sources.length ? turn.sources.map(s => s.docId) : turn.usedDocIds),
+    ...turn.citations.map(c => c.docId)
+  ]);
   const found = ids.map(id => byId.get(id)).filter((d): d is DocumentInfo => Boolean(d));
   return (found.length ? found : [...selectedDocs]).sort(
     (a, b) => Number(a.kind === 'abstract') - Number(b.kind === 'abstract') || cmpId(a.id, b.id)
@@ -186,12 +218,18 @@ export function resolveSaveCandidates(
 }
 
 export function buildCrossPaperNote(
-  turn: Pick<ChatTurn, 'question' | 'answer' | 'citations' | 'sources' | 'usedDocIds' | 'truncatedCount'>,
+  turn: Pick<
+    ChatTurn,
+    'question' | 'answer' | 'citations' | 'sources' | 'usedDocIds' | 'truncatedCount'
+  >,
   target: DocumentInfo,
   zh: boolean
 ): { page: number; label: string; quote: string; text: string; sources: NoteSourceEntry[] } {
   const map = new Map(
-    turn.sources.map(s => [s.docId, { docId: s.docId, title: s.title, kind: s.kind, pages: [] as number[] }])
+    turn.sources.map(s => [
+      s.docId,
+      { docId: s.docId, title: s.title, kind: s.kind, pages: [] as number[] }
+    ])
   );
   for (const c of turn.citations) {
     const entry = map.get(c.docId) ?? {
@@ -206,8 +244,9 @@ export function buildCrossPaperNote(
       Number.isSafeInteger(c.page) &&
       c.page >= 1 &&
       !entry.pages.includes(c.page)
-    )
+    ) {
       entry.pages.push(c.page);
+    }
     map.set(c.docId, entry);
   }
   const sources = [...map.values()].map(s => ({
@@ -219,14 +258,16 @@ export function buildCrossPaperNote(
       `- ${s.title} — ${s.kind === 'abstract' ? (zh ? '仅摘要' : 'Abstract') : s.pages.length ? (zh ? `第 ${s.pages.join('、')} 页` : `p. ${s.pages.join(', ')}`) : zh ? '全文' : 'Full text'}`
   );
   const cap =
-      turn.truncatedCount > 0
-        ? zh
-          ? `，已截断至 30 篇，另有 ${turn.truncatedCount} 篇未计入`
-          : `, capped at 30; +${turn.truncatedCount} omitted`
-        : '',
-    targetAbs = target.kind === 'abstract';
-  const heading = zh ? `来源（${sources.length} 篇${cap}）：` : `Sources (${sources.length}${cap}):`,
-    page = targetAbs ? 1 : (sources.find(s => s.docId === target.id)?.pages[0] ?? 1);
+    turn.truncatedCount > 0
+      ? zh
+        ? `，已截断至 30 篇，另有 ${turn.truncatedCount} 篇未计入`
+        : `, capped at 30; +${turn.truncatedCount} omitted`
+      : '';
+  const targetAbs = target.kind === 'abstract';
+  const heading = zh
+    ? `来源（${sources.length} 篇${cap}）：`
+    : `Sources (${sources.length}${cap}):`;
+  const page = targetAbs ? 1 : (sources.find(s => s.docId === target.id)?.pages[0] ?? 1);
   return {
     page,
     label: targetAbs
@@ -237,7 +278,9 @@ export function buildCrossPaperNote(
         ? '文献库对话'
         : 'Library Chat',
     quote: turn.question.slice(0, 220),
-    text: lines.length ? `${turn.answer.trimEnd()}\n\n---\n${heading}\n${lines.join('\n')}` : turn.answer,
+    text: lines.length
+      ? `${turn.answer.trimEnd()}\n\n---\n${heading}\n${lines.join('\n')}`
+      : turn.answer,
     sources
   };
 }

@@ -92,23 +92,38 @@ const BUILTINS: readonly BuiltinTemplate[] = [
   ]
 ];
 
-const isChineseLocale = () => typeof navigator !== 'undefined' && /^zh(?:-|$)/i.test(navigator.language);
+const isChineseLocale = () =>
+  typeof navigator !== 'undefined' && /^zh(?:-|$)/i.test(navigator.language);
 
 export function parseCustomPrompts(raw?: string): CustomPromptTemplate[] {
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   const entries = new Map<string, CustomPromptTemplate>();
   for (const line of raw.replace(/\r\n?/g, '\n').split('\n')) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue;
+    }
     const sep = trimmed.search(/[|｜]/u);
-    if (sep <= 0) continue;
-    const left = trimmed.slice(0, sep).trim(),
-      prompt = trimmed.slice(sep + 1).trim();
-    if (!left || !prompt) continue;
+    if (sep <= 0) {
+      continue;
+    }
+    const left = trimmed.slice(0, sep).trim();
+    const prompt = trimmed.slice(sep + 1).trim();
+    if (!left || !prompt) {
+      continue;
+    }
     const scoped = /^(paper|selection|region)\s*[:：]\s*(.*)$/iu.exec(left);
-    const scope: CustomPromptScope = scoped ? (scoped[1].toLowerCase() === 'paper' ? 'paper' : 'selection') : 'all';
+    const scope: CustomPromptScope = scoped
+      ? scoped[1].toLowerCase() === 'paper'
+        ? 'paper'
+        : 'selection'
+      : 'all';
     const text = (scoped ? scoped[2] : left).trim();
-    if (!text) continue;
+    if (!text) {
+      continue;
+    }
     const key = scope + '\u0000' + text.normalize('NFKC').toLowerCase();
     entries.delete(key);
     entries.set(key, { scope, label: text, prompt });
@@ -116,30 +131,47 @@ export function parseCustomPrompts(raw?: string): CustomPromptTemplate[] {
   return [...entries.values()].slice(0, MAX_CUSTOM_PROMPTS);
 }
 
-export function promptsForScope(scope: PromptScope, customPrompts?: string, zh = isChineseLocale()): ResearchPrompt[] {
-  const builtin: ResearchPrompt[] = BUILTINS.filter(item => item[1] === scope).map(([id, s, en, cn, pEn, pZh]) => ({
-    id,
-    scope: s,
-    label: zh ? cn : en,
-    prompt: zh ? pZh : pEn
-  }));
+export function promptsForScope(
+  scope: PromptScope,
+  customPrompts?: string,
+  zh = isChineseLocale()
+): ResearchPrompt[] {
+  const builtin: ResearchPrompt[] = BUILTINS.filter(item => item[1] === scope).map(
+    ([id, s, en, cn, pEn, pZh]) => ({
+      id,
+      scope: s,
+      label: zh ? cn : en,
+      prompt: zh ? pZh : pEn
+    })
+  );
   const custom: ResearchPrompt[] = parseCustomPrompts(customPrompts)
     .filter(item => item.scope === 'all' || item.scope === scope)
-    .map((item, index) => ({ id: 'custom-' + index, scope, label: item.label, prompt: item.prompt, custom: true }));
+    .map((item, index) => ({
+      id: 'custom-' + index,
+      scope,
+      label: item.label,
+      prompt: item.prompt,
+      custom: true
+    }));
   return [...builtin, ...custom];
 }
 
-export function createPromptBar(scope: PromptScope, onPick: (prompt: string) => void | Promise<void>) {
+export function createPromptBar(
+  scope: PromptScope,
+  onPick: (prompt: string) => void | Promise<void>
+) {
   const root = el('div', 'chat-prompt-bar');
   root.setAttribute('role', 'group');
   root.hidden = true;
-  let signature = '',
-    lastDisabled: boolean | undefined;
+  let signature = '';
+  let lastDisabled: boolean | undefined;
   return {
     root,
     sync(customPrompts: string | undefined, visible: boolean, disabled: boolean): void {
       root.hidden = !visible;
-      if (!visible) return;
+      if (!visible) {
+        return;
+      }
       const zh = isChineseLocale();
       const nextSig = (zh ? '1' : '0') + '\u0000' + (customPrompts ?? '');
       if (nextSig !== signature) {
@@ -148,20 +180,28 @@ export function createPromptBar(scope: PromptScope, onPick: (prompt: string) => 
         root.ariaLabel = label('Research prompts', '学术提示词');
         root.replaceChildren();
         for (const item of promptsForScope(scope, customPrompts, zh)) {
-          const btn = el('button', 'chat-prompt-chip' + (item.custom ? ' is-custom' : ''), item.label);
+          const btn = el(
+            'button',
+            'chat-prompt-chip' + (item.custom ? ' is-custom' : ''),
+            item.label
+          );
           btn.type = 'button';
           btn.dataset.promptId = item.id;
           btn.title = item.prompt;
           btn.disabled = disabled;
           btn.onclick = () => {
-            if (!btn.disabled) void Promise.resolve(onPick(item.prompt)).catch(e => toast(message(e)));
+            if (!btn.disabled) {
+              void Promise.resolve(onPick(item.prompt)).catch(e => toast(message(e)));
+            }
           };
           activateAfterTouchDrag(btn);
           root.append(btn);
         }
       } else if (lastDisabled !== disabled) {
         lastDisabled = disabled;
-        for (const chip of root.querySelectorAll('button')) chip.disabled = disabled;
+        for (const chip of root.querySelectorAll('button')) {
+          chip.disabled = disabled;
+        }
       }
     }
   };

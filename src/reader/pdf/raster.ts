@@ -12,11 +12,12 @@ function cropCacheKey(area: Box): string {
 }
 
 function waitFor(task: Promise<unknown>, signal?: AbortSignal): Promise<void> {
-  if (!signal)
+  if (!signal) {
     return task.then(
       () => undefined,
       () => undefined
     );
+  }
   signal.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
@@ -30,7 +31,11 @@ function waitFor(task: Promise<unknown>, signal?: AbortSignal): Promise<void> {
 }
 
 // INVARIANT: Serialize PDFPageProxy.render() calls per page so full-page raster draws and region crops never race on shared pdf.js page state.
-export function serializePageRender<T>(page: object, run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+export function serializePageRender<T>(
+  page: object,
+  run: () => Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
   const previous = pageQueues.get(page) ?? Promise.resolve();
   let release!: () => void;
   const gate = new Promise<void>(resolve => {
@@ -88,13 +93,17 @@ export class PageRaster {
 
   watchDensity(...sheets: HTMLElement[]): void {
     const visible = new Set<Element>();
-    let previous = 0,
-      timer = 0;
+    let previous = 0;
+    let timer = 0;
     let media: MediaQueryList | undefined;
     const check = () => {
-      if (this.signal.aborted || document.hidden || !visible.size) return;
+      if (this.signal.aborted || document.hidden || !visible.size) {
+        return;
+      }
       const current = window.devicePixelRatio || 1;
-      if (current === previous) return;
+      if (current === previous) {
+        return;
+      }
       previous = current;
       media?.removeEventListener('change', check);
       media = matchMedia('(resolution: ' + current + 'dppx)');
@@ -110,16 +119,23 @@ export class PageRaster {
       check();
       // Chromium can update DPR in a settled iframe without firing media-query or resize events.
       // Read just the ratio while paper is visible. Layout and PDF work run only when it changes.
-      if (!timer) timer = window.setInterval(check, 600);
+      if (!timer) {
+        timer = window.setInterval(check, 600);
+      }
     };
     const visibility = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        if (entry.isIntersecting) visible.add(entry.target);
-        else visible.delete(entry.target);
+        if (entry.isIntersecting) {
+          visible.add(entry.target);
+        } else {
+          visible.delete(entry.target);
+        }
       }
       sync();
     });
-    for (const sheet of sheets) visibility.observe(sheet);
+    for (const sheet of sheets) {
+      visibility.observe(sheet);
+    }
     document.addEventListener('visibilitychange', sync, { signal: this.signal });
     window.addEventListener('focus', check, { signal: this.signal });
     this.signal.addEventListener(
@@ -140,7 +156,10 @@ export class PageRaster {
   }
 
   private requestedWidth(): number {
-    const width = Math.max(this.original.getBoundingClientRect().width, this.artwork.getBoundingClientRect().width);
+    const width = Math.max(
+      this.original.getBoundingClientRect().width,
+      this.artwork.getBoundingClientRect().width
+    );
     // Keep text and figures sharp at desktop zoom levels without allocating unbounded surfaces.
     const density = (window.devicePixelRatio || 1) * (window.visualViewport?.scale || 1);
     const scale = Math.min(
@@ -154,12 +173,16 @@ export class PageRaster {
   private async draw(): Promise<void> {
     while (!this.signal.aborted) {
       const width = this.requestedWidth();
-      if (this.original.width >= width && this.original.width <= width * 1.12) return;
+      if (this.original.width >= width && this.original.width <= width * 1.12) {
+        return;
+      }
       await serializePageRender(
         this.page,
         async () => {
           const currentWidth = this.requestedWidth();
-          if (this.original.width >= currentWidth && this.original.width <= currentWidth * 1.12) return;
+          if (this.original.width >= currentWidth && this.original.width <= currentWidth * 1.12) {
+            return;
+          }
           const viewport = this.page.getViewport({ scale: currentWidth / this.pageWidth });
           const next = this.canvas();
           next.width = currentWidth;
@@ -201,25 +224,36 @@ export class PageRaster {
   schedule(): void {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
-      if (!this.signal.aborted)
+      if (!this.signal.aborted) {
         void this.refresh().catch(error => {
-          if (!this.signal.aborted) console.error('Unable to refresh the PDF drawing.', error);
+          if (!this.signal.aborted) {
+            console.error('Unable to refresh the PDF drawing.', error);
+          }
         });
+      }
     }, 110);
   }
 }
 
-export async function cropPdfPage(page: PDFPageProxy, area: Box, signal?: AbortSignal): Promise<string> {
+export async function cropPdfPage(
+  page: PDFPageProxy,
+  area: Box,
+  signal?: AbortSignal
+): Promise<string> {
   signal?.throwIfAborted();
   const key = cropCacheKey(area);
   const hit = cropCache.get(page)?.get(key);
-  if (hit) return hit;
+  if (hit) {
+    return hit;
+  }
   // WHY: pdf.js time-slicing yields under CPU load can shift subpixel AA by 1-5 levels on repeat renders of the same page region; memoize per PDFPageProxy.
   return serializePageRender(
     page,
     async () => {
       const cached = cropCache.get(page)?.get(key);
-      if (cached) return cached;
+      if (cached) {
+        return cached;
+      }
       // WHY: Render only the cropped rectangle at readable resolution, including on small phones.
       const { canvas, scale } = regionCanvas(document, area.width, area.height);
       const task = page.render({
@@ -241,7 +275,9 @@ export async function cropPdfPage(page: PDFPageProxy, area: Box, signal?: AbortS
         }
         if (entries.size >= MAX_CROP_CACHE) {
           const oldest = entries.keys().next().value;
-          if (oldest !== undefined) entries.delete(oldest);
+          if (oldest !== undefined) {
+            entries.delete(oldest);
+          }
         }
         entries.set(key, png);
         return png;

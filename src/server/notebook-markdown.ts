@@ -25,8 +25,12 @@ function formatNote(note: Entry, doc: Omit<StoredNotebook, 'markdown'>): string 
       .split(/\r?\n/)
       .map(line => '> ' + line)
       .join('\n');
-  if (note.quote) reference.push(quoted(note.quote));
-  if (note.context && note.context !== note.quote) reference.push('**Selected text**', quoted(note.context));
+  if (note.quote) {
+    reference.push(quoted(note.quote));
+  }
+  if (note.context && note.context !== note.quote) {
+    reference.push('**Selected text**', quoted(note.context));
+  }
   return [
     '<!-- paper-reader:note ' + note.id + ' -->',
     note.text,
@@ -40,19 +44,32 @@ export function initialMarkdown(doc: Omit<StoredNotebook, 'markdown'>, notes: En
   return (
     [
       '# ' + heading(doc.chapter?.title ?? doc.title.replace(/\.pdf$/i, '')),
-      '[Open in Paper Reader](<' + source(doc.sourceUrl, doc.docId, doc.chapter?.firstPage ?? 1, '') + '>)',
+      '[Open in Paper Reader](<' +
+        source(doc.sourceUrl, doc.docId, doc.chapter?.firstPage ?? 1, '') +
+        '>)',
       ...notes.map(note => formatNote(note, doc))
     ].join('\n\n') + '\n'
   );
 }
 
-export function putNote(markdown: string, note: Entry, doc: StoredNotebook, beforeId?: string): string {
+export function putNote(
+  markdown: string,
+  note: Entry,
+  doc: StoredNotebook,
+  beforeId?: string
+): string {
   const parsed = blocks(markdown);
   const current = parsed.find(block => block.id === note.id);
-  if (current) return markdown.slice(0, current.bodyStart) + note.text + markdown.slice(current.bodyEnd);
+  if (current) {
+    return markdown.slice(0, current.bodyStart) + note.text + markdown.slice(current.bodyEnd);
+  }
   const before = beforeId && parsed.find(block => block.id === beforeId);
-  if (beforeId && !before)
-    throw new ServiceError(409, 'The note at this insertion point moved or was deleted. Choose a new position.');
+  if (beforeId && !before) {
+    throw new ServiceError(
+      409,
+      'The note at this insertion point moved or was deleted. Choose a new position.'
+    );
+  }
   const at = before ? before.start : markdown.length;
   const prefix = markdown.slice(0, at);
   const spacing = !prefix || /\n\s*\n$/.test(prefix) ? '' : prefix.endsWith('\n') ? '\n' : '\n\n';
@@ -61,7 +78,9 @@ export function putNote(markdown: string, note: Entry, doc: StoredNotebook, befo
 
 export function withoutNote(markdown: string, id: string): string {
   const block = blocks(markdown).find(item => item.id === id);
-  if (!block) return markdown;
+  if (!block) {
+    return markdown;
+  }
   const tail = markdown.slice(block.end).replace(/^(?:\r?\n){1,2}/, '');
   return markdown.slice(0, block.start) + tail;
 }
@@ -82,7 +101,12 @@ function sourceFields(doc: StoredNotebook, block: Block, previous?: Entry): Inpu
   if (!match || (!legacy && (!doc.chapter || caption.startsWith('OpenStax · ')))) {
     return previous
       ? { ...previous }
-      : { docId: doc.docId, title: doc.title, page: doc.chapter?.firstPage ?? 1, sourceUrl: doc.sourceUrl };
+      : {
+          docId: doc.docId,
+          title: doc.title,
+          page: doc.chapter?.firstPage ?? 1,
+          sourceUrl: doc.sourceUrl
+        };
   }
   const destination = URL.parse(match[2]);
   if (!destination || destination.pathname !== '/api/paper-reader/app/index.html') {
@@ -100,17 +124,27 @@ function sourceFields(doc: StoredNotebook, block: Block, previous?: Entry): Inpu
   }
   const link = new URL(address(match[2], true));
   if (link.searchParams.get('doc') !== doc.docId) {
-    throw new ServiceError(409, 'A source link belongs to a different document. Check the link in the Markdown file.');
+    throw new ServiceError(
+      409,
+      'A source link belongs to a different document. Check the link in the Markdown file.'
+    );
   }
   const page = Number(link.searchParams.get('page'));
   const section = doc.chapter?.sections.get(page);
-  if (doc.chapter && !section)
-    throw new ServiceError(409, 'A linked note belongs to another chapter. Check its passage link.');
+  if (doc.chapter && !section) {
+    throw new ServiceError(
+      409,
+      'A linked note belongs to another chapter. Check its passage link.'
+    );
+  }
   let label = legacy?.[1] ?? '';
   if (!legacy && section) {
     const prefix = section.title + ' · ';
-    if (previous && chapterPassageLabel(section.title, previous.label) === caption) label = previous.label;
-    else if (caption !== section.title) label = caption.startsWith(prefix) ? caption.slice(prefix.length) : caption;
+    if (previous && chapterPassageLabel(section.title, previous.label) === caption) {
+      label = previous.label;
+    } else if (caption !== section.title) {
+      label = caption.startsWith(prefix) ? caption.slice(prefix.length) : caption;
+    }
   }
   return {
     docId: doc.docId,
@@ -123,34 +157,59 @@ function sourceFields(doc: StoredNotebook, block: Block, previous?: Entry): Inpu
   };
 }
 
-export function reconcileNotes(records: NotebookRecords, doc: StoredNotebook, previous: string, next: string): void {
-  if (previous === next) return;
+export function reconcileNotes(
+  records: NotebookRecords,
+  doc: StoredNotebook,
+  previous: string,
+  next: string
+): void {
+  if (previous === next) {
+    return;
+  }
   const old = new Map(blocks(previous).map(block => [block.id, block]));
   for (const block of blocks(next)) {
     const prior = records.note(block.id);
-    if (prior && prior.docId !== doc.docId)
+    if (prior && prior.docId !== doc.docId) {
       throw new ServiceError(409, 'A note ID already belongs to another document.');
-    if (prior && doc.chapter && !doc.chapter.sections.has(prior.page))
+    }
+    if (prior && doc.chapter && !doc.chapter.sections.has(prior.page)) {
       throw new ServiceError(409, 'A note ID already belongs to another chapter.');
+    }
     const oldBlock = old.get(block.id);
     old.delete(block.id);
     const text = next.slice(block.bodyStart, block.bodyEnd);
-    if (prior && prior.text === text && oldBlock?.reference === block.reference) continue;
-    const fields = !prior || oldBlock?.reference !== block.reference ? sourceFields(doc, block, prior) : {};
-    records.save({ ...fields, id: prior?.id, text, insert: true }, prior ? undefined : block.id, true);
+    if (prior && prior.text === text && oldBlock?.reference === block.reference) {
+      continue;
+    }
+    const fields =
+      !prior || oldBlock?.reference !== block.reference ? sourceFields(doc, block, prior) : {};
+    records.save(
+      { ...fields, id: prior?.id, text, insert: true },
+      prior ? undefined : block.id,
+      true
+    );
   }
-  for (const id of old.keys()) records.remove({ id });
+  for (const id of old.keys()) {
+    records.remove({ id });
+  }
 }
 
-export function contentFor(markdown: string, entries: Entry[]): Pick<NotebookSnapshot, 'notes' | 'parts'> {
+export function contentFor(
+  markdown: string,
+  entries: Entry[]
+): Pick<NotebookSnapshot, 'notes' | 'parts'> {
   const indexed = new Map(entries.map(note => [note.id, note]));
   const notes: Entry[] = [];
   const parts: NotebookSnapshot['parts'] = [];
   let position = 0;
   const addFreeText = (end: number) => {
     let free = markdown.slice(position, end);
-    if (position === 0) free = free.replace(/^# [^\r\n]*\r?\n\r?\n\[Open in Paper Reader\]\(<[^>]+>\)\r?\n?/, '');
-    if (free.trim()) parts.push({ markdown: free });
+    if (position === 0) {
+      free = free.replace(/^# [^\r\n]*\r?\n\r?\n\[Open in Paper Reader\]\(<[^>]+>\)\r?\n?/, '');
+    }
+    if (free.trim()) {
+      parts.push({ markdown: free });
+    }
   };
   for (const block of blocks(markdown)) {
     addFreeText(block.start);

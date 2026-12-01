@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { PaperAnnotation } from '../shared/annotations.js';
-import { chapterPassageLabel, escapedComments, markdownHeading as heading } from '../shared/notebook-structure.js';
-import { formatHighlightsSection, formatYamlFrontmatter, isLiveAnnotation } from '../shared/reading-pack.js';
+import {
+  chapterPassageLabel,
+  escapedComments,
+  markdownHeading as heading
+} from '../shared/notebook-structure.js';
+import {
+  formatHighlightsSection,
+  formatYamlFrontmatter,
+  isLiveAnnotation
+} from '../shared/reading-pack.js';
 import {
   quoteLocator,
   readSelectionRange,
@@ -12,7 +20,15 @@ import {
 } from '../shared/source-link.js';
 import type { DocumentInfo, SourceRecord } from '../shared/types.js';
 import { ReaderStore, type NotebookChapter } from './reader-store.js';
-import { address, ServiceError, single, stringValue, type Entries, type Entry, type Input } from './service-types.js';
+import {
+  address,
+  ServiceError,
+  single,
+  stringValue,
+  type Entries,
+  type Entry,
+  type Input
+} from './service-types.js';
 import { vaultMarkdown } from './vault-markdown.js';
 import {
   fileContent,
@@ -31,15 +47,25 @@ function hash(text: string): string {
 export function filenameFor(title: string, docId: string): string {
   return filenameStem(title) + ' - ' + hash(docId).slice(0, 12) + '.md';
 }
-export function source(base: string, docId: string, page: number, anchor: string, quote = ''): string {
+export function source(
+  base: string,
+  docId: string,
+  page: number,
+  anchor: string,
+  quote = ''
+): string {
   const url = new URL(base);
   url.pathname = '/api/paper-reader/app/index.html';
   url.search = '';
   url.hash = '';
   url.searchParams.set('doc', docId);
   url.searchParams.set('page', String(page));
-  if (anchor) url.searchParams.set('anchor', anchor);
-  if (quote.trim()) url.searchParams.set('quote', quoteLocator(quote));
+  if (anchor) {
+    url.searchParams.set('anchor', anchor);
+  }
+  if (quote.trim()) {
+    url.searchParams.set('quote', quoteLocator(quote));
+  }
   return url.href;
 }
 export function sourceText(
@@ -70,34 +96,59 @@ export function sourceText(
 function vocabulary(base: string, words: Entry[], chapter?: NotebookChapter): string[] {
   const rows = ['## Vocabulary'];
   for (const word of words) {
-    rows.push('', '### ' + heading(word.text), '', sourceText(word, base, '', chapter?.sections.get(word.page)?.title));
-    if (word.meaning) rows.push('', escapedComments(word.meaning));
-    if (word.context)
+    rows.push(
+      '',
+      '### ' + heading(word.text),
+      '',
+      sourceText(word, base, '', chapter?.sections.get(word.page)?.title)
+    );
+    if (word.meaning) {
+      rows.push('', escapedComments(word.meaning));
+    }
+    if (word.context) {
       rows.push(
         '',
         ...escapedComments(word.context)
           .split(/\r?\n/)
           .map(line => '> ' + line)
       );
+    }
   }
   return rows;
 }
-function markdown(title: string, docId: string, base: string, entries: Entries, highlights = ''): string {
-  const rows = ['# ' + heading(title), '', '[Open in Paper Reader](<' + source(base, docId, 1, '') + '>)'];
-  if (entries.notes.length) rows.push('', '## Notes');
+function markdown(
+  title: string,
+  docId: string,
+  base: string,
+  entries: Entries,
+  highlights = ''
+): string {
+  const rows = [
+    '# ' + heading(title),
+    '',
+    '[Open in Paper Reader](<' + source(base, docId, 1, '') + '>)'
+  ];
+  if (entries.notes.length) {
+    rows.push('', '## Notes');
+  }
   for (const note of entries.notes) {
     rows.push('', sourceText(note, base, note.quote), '');
-    if (note.quote)
+    if (note.quote) {
       rows.push(
         ...escapedComments(note.quote)
           .split(/\r?\n/)
           .map(line => '> ' + line),
         ''
       );
+    }
     rows.push(escapedComments(note.text));
   }
-  if (highlights) rows.push('', highlights);
-  if (entries.vocabulary.length) rows.push('', ...vocabulary(base, entries.vocabulary));
+  if (highlights) {
+    rows.push('', highlights);
+  }
+  if (entries.vocabulary.length) {
+    rows.push('', ...vocabulary(base, entries.vocabulary));
+  }
   return rows.join('\n');
 }
 function mergeMarkdown(previous: string, content: string, docId: string): string {
@@ -108,7 +159,9 @@ function mergeMarkdown(previous: string, content: string, docId: string): string
   const end = previous.indexOf(close);
   if (start < 0 && end < 0) {
     const outside =
-      previous && !previous.endsWith('\n\n') ? previous + (previous.endsWith('\n') ? '\n' : '\n\n') : previous;
+      previous && !previous.endsWith('\n\n')
+        ? previous + (previous.endsWith('\n') ? '\n' : '\n\n')
+        : previous;
     return outside + generated + '\n';
   }
   const headerEnd = previous.indexOf('-->', start);
@@ -128,7 +181,9 @@ function mergeMarkdown(previous: string, content: string, docId: string): string
   const embeddedHash = previous.slice(start + (prefix + ' begin ').length, headerEnd).trim();
   const inner = previous.slice(headerEnd + 3, end).replace(/^\r?\n|\r?\n$/g, '');
   const retained =
-    hash(inner.replace(/\r\n/g, '\n')) === embeddedHash ? '' : '\n\n## Edits retained from Obsidian\n\n' + inner;
+    hash(inner.replace(/\r\n/g, '\n')) === embeddedHash
+      ? ''
+      : '\n\n## Edits retained from Obsidian\n\n' + inner;
   return previous.slice(0, start) + generated + retained + previous.slice(end + close.length);
 }
 export function exportChapterVocabulary(
@@ -139,7 +194,9 @@ export function exportChapterVocabulary(
   chapter?: NotebookChapter
 ): string {
   const id = key + '/vocabulary';
-  if (!words.length && !previous.includes('<!-- Paper Reader ' + hash(id).slice(0, 20))) return previous;
+  if (!words.length && !previous.includes('<!-- Paper Reader ' + hash(id).slice(0, 20))) {
+    return previous;
+  }
   return mergeMarkdown(previous, vocabulary(base, words, chapter).join('\n'), id);
 }
 const markLink = (ann: PaperAnnotation, base: string, section?: string) =>
@@ -158,9 +215,11 @@ export function exportChapterMarks(
   annotations: PaperAnnotation[],
   chapter?: NotebookChapter
 ): string {
-  const id = key + '/annotations',
-    live = annotations.filter(isLiveAnnotation);
-  if (!live.length && !previous.includes('<!-- Paper Reader ' + hash(id).slice(0, 20))) return previous;
+  const id = key + '/annotations';
+  const live = annotations.filter(isLiveAnnotation);
+  if (!live.length && !previous.includes('<!-- Paper Reader ' + hash(id).slice(0, 20))) {
+    return previous;
+  }
   const content = formatHighlightsSection(live, {
     sectionTitle: page => chapter?.sections.get(page)?.title,
     formatLink: ann => markLink(ann, base, chapter?.sections.get(ann.page)?.title)
@@ -185,13 +244,16 @@ export function exportNotebook(
     ];
     sources.useSavedSources([zotero?.original ?? '', ...candidates]);
     const base =
-      candidates.find(url => url && /^\/api\/paper-reader\/app\/(?:index\.html)?$/.test(new URL(url).pathname)) ??
+      candidates.find(
+        url => url && /^\/api\/paper-reader\/app\/(?:index\.html)?$/.test(new URL(url).pathname)
+      ) ??
       (supplied || 'http://localhost/');
     try {
       const folder = vaultFolder(settings.vaultPath, undefined, true);
       const name = filename ?? filenameFor(title, docId);
-      if (name !== path.basename(name) || !name.endsWith('.md'))
+      if (name !== path.basename(name) || !name.endsWith('.md')) {
         throw new ServiceError(500, 'The stored note filename is invalid.');
+      }
       const file = path.join(folder, name);
       const observed = fileContent(file);
       const doc: DocumentInfo = sources.doc ?? {
@@ -223,7 +285,11 @@ export function exportNotebook(
         portableCitation(label, sources.targets(url, settings.vaultPath, folder, zotero?.link));
       const generated = vaultMarkdown(content, docId, render, false);
       const seed = observed?.trim() ? observed : formatYamlFrontmatter(doc, zotero);
-      writeMarkdown(file, observed, vaultMarkdown(mergeMarkdown(seed, generated, docId), docId, render, false));
+      writeMarkdown(
+        file,
+        observed,
+        vaultMarkdown(mergeMarkdown(seed, generated, docId), docId, render, false)
+      );
       return {
         path: file,
         notes: entries.notes.length,
@@ -231,7 +297,9 @@ export function exportNotebook(
         annotations: liveMarks.length
       };
     } catch (error) {
-      if (error instanceof ServiceError) throw error;
+      if (error instanceof ServiceError) {
+        throw error;
+      }
       throw new ServiceError(
         503,
         'Cannot write to the configured Obsidian vault. Check its path and write permissions.'

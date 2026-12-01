@@ -50,8 +50,14 @@ const normTitle = (s?: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
-export const emptyCitationTarget = (docId = ''): CitationsTarget => ({ docId, doi: '', arxivId: '', query: '' });
-export const hasCitationTarget = (t: CitationsTarget): boolean => Boolean(t.docId || t.doi || t.arxivId || t.query);
+export const emptyCitationTarget = (docId = ''): CitationsTarget => ({
+  docId,
+  doi: '',
+  arxivId: '',
+  query: ''
+});
+export const hasCitationTarget = (t: CitationsTarget): boolean =>
+  Boolean(t.docId || t.doi || t.arxivId || t.query);
 export const citationAnalyzePayload = (
   t: CitationsTarget,
   direction: CitationDirection,
@@ -90,10 +96,10 @@ export function statementToGraphPaper(
   docs: readonly DocumentInfo[],
   savedMap: ReadonlyMap<string, string>
 ): GraphPaper {
-  const saved = savedMap.get(s.citingKey),
-    doi = s.citingDoi?.toLowerCase(),
-    ax = s.citingArxiv?.toLowerCase(),
-    nt = normTitle(s.citingTitle);
+  const saved = savedMap.get(s.citingKey);
+  const doi = s.citingDoi?.toLowerCase();
+  const ax = s.citingArxiv?.toLowerCase();
+  const nt = normTitle(s.citingTitle);
   const localId =
     (s.citingDocId && docs.some(d => d.id === s.citingDocId) ? s.citingDocId : undefined) ??
     (saved && docs.some(d => d.id === saved) ? saved : undefined) ??
@@ -103,7 +109,8 @@ export function statementToGraphPaper(
         (ax && (d.url?.toLowerCase().includes(ax) || d.doi?.toLowerCase().includes(ax))) ||
         (nt.length >= 16 && normTitle(d.paperTitle || d.title) === nt)
     )?.id;
-  const src: GraphSource = s.source === 's2' ? 's2' : s.source === 'europepmc' ? 'europepmc' : 'openalex';
+  const src: GraphSource =
+    s.source === 's2' ? 's2' : s.source === 'europepmc' ? 'europepmc' : 'openalex';
   return {
     id: s.citingKey,
     title: s.citingTitle,
@@ -122,8 +129,8 @@ export function statementToGraphPaper(
 }
 
 const isBareCitationId = (s: string, doi?: string, arxivId?: string): boolean => {
-  const t = s.trim(),
-    low = t.toLowerCase();
+  const t = s.trim();
+  const low = t.toLowerCase();
   return (
     !t ||
     (Boolean(doi) && low === doi!.toLowerCase()) ||
@@ -138,13 +145,19 @@ export function canonicalCitationTargetKey(t: {
   arxivId?: string;
   query?: string;
 }): string {
-  const docId = t.docId?.trim(),
-    doi = cleanDoi(t.doi).toLowerCase(),
-    arxivId = (t.arxivId?.trim() || extractArxivId(doi) || '').toLowerCase(),
-    query = t.query?.trim().toLowerCase();
-  if (docId) return 'doc:' + docId;
-  if (doi && !/^10\.48550\/arxiv\./i.test(doi)) return 'doi:' + doi;
-  if (arxivId) return 'arxiv:' + arxivId;
+  const docId = t.docId?.trim();
+  const doi = cleanDoi(t.doi).toLowerCase();
+  const arxivId = (t.arxivId?.trim() || extractArxivId(doi) || '').toLowerCase();
+  const query = t.query?.trim().toLowerCase();
+  if (docId) {
+    return 'doc:' + docId;
+  }
+  if (doi && !/^10\.48550\/arxiv\./i.test(doi)) {
+    return 'doi:' + doi;
+  }
+  if (arxivId) {
+    return 'arxiv:' + arxivId;
+  }
   return doi ? 'doi:' + doi : query ? 'q:' + query : '';
 }
 
@@ -152,8 +165,8 @@ const sameCitationIdentity = (
   a: { key?: string; docId?: string; doi?: string; arxivId?: string },
   b: { key?: string; docId?: string; doi?: string; arxivId?: string }
 ): boolean => {
-  const axA = (a.arxivId?.trim() || extractArxivId(a.doi) || '').toLowerCase(),
-    axB = (b.arxivId?.trim() || extractArxivId(b.doi) || '').toLowerCase();
+  const axA = (a.arxivId?.trim() || extractArxivId(a.doi) || '').toLowerCase();
+  const axB = (b.arxivId?.trim() || extractArxivId(b.doi) || '').toLowerCase();
   return Boolean(
     (a.key && b.key && a.key === b.key) ||
     (a.docId && b.docId && a.docId === b.docId) ||
@@ -167,13 +180,16 @@ export function upsertRecentCitations(
   input: Omit<RecentCitationEntry, 'key'> & { key?: string },
   max = RECENT_CAP
 ): RecentCitationEntry[] {
-  const rawTitle = input.title.trim(),
-    docId = input.docId?.trim() || undefined,
-    doi = cleanDoi(input.doi) || undefined;
-  const arxivId = input.arxivId?.trim().toLowerCase() || extractArxivId(doi)?.toLowerCase() || undefined;
+  const rawTitle = input.title.trim();
+  const docId = input.docId?.trim() || undefined;
+  const doi = cleanDoi(input.doi) || undefined;
+  const arxivId =
+    input.arxivId?.trim().toLowerCase() || extractArxivId(doi)?.toLowerCase() || undefined;
   const query = !docId && !doi && !arxivId ? input.query?.trim() || rawTitle : undefined;
   const key = input.key?.trim() || canonicalCitationTargetKey({ docId, doi, arxivId, query });
-  if (!rawTitle || !key) return [...list];
+  if (!rawTitle || !key) {
+    return [...list];
+  }
   const prev = list.find(item => sameCitationIdentity(item, { key, docId, doi, arxivId }));
   const title =
     prev && !isBareCitationId(prev.title, doi, arxivId) && isBareCitationId(rawTitle, doi, arxivId)
@@ -193,19 +209,30 @@ export function upsertRecentCitations(
     ...(arxivId ? { arxivId } : {}),
     ...(query ? { query } : {})
   };
-  return [next, ...list.filter(item => !sameCitationIdentity(item, next))].slice(0, Math.max(1, max));
+  return [next, ...list.filter(item => !sameCitationIdentity(item, next))].slice(
+    0,
+    Math.max(1, max)
+  );
 }
 
 export function parseRecentCitations(raw: string | null): RecentCitationEntry[] {
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
     let out: RecentCitationEntry[] = [];
     for (const row of [...parsed].reverse()) {
-      if (!row || typeof row !== 'object') continue;
+      if (!row || typeof row !== 'object') {
+        continue;
+      }
       const r = row as Record<string, unknown>;
-      if (typeof r.title !== 'string' || !r.title.trim()) continue;
+      if (typeof r.title !== 'string' || !r.title.trim()) {
+        continue;
+      }
       out = upsertRecentCitations(out, {
         key: typeof r.key === 'string' ? r.key : undefined,
         title: r.title,
@@ -222,24 +249,31 @@ export function parseRecentCitations(raw: string | null): RecentCitationEntry[] 
   }
 }
 
-export function parseDirectCitationTarget(raw: string, docs: readonly DocumentInfo[]): CitationsTarget | null {
+export function parseDirectCitationTarget(
+  raw: string,
+  docs: readonly DocumentInfo[]
+): CitationsTarget | null {
   const text = raw.trim();
-  if (!text) return null;
-  const parsed = parseAcademicInput(text),
-    pmid = /^pmid:?\s*(\d+)$/i.exec(text)?.[1],
-    oaId = /^(?:https?:\/\/openalex\.org\/)?(W\d+)\/?$/i.exec(text)?.[1]?.toUpperCase();
+  if (!text) {
+    return null;
+  }
+  const parsed = parseAcademicInput(text);
+  const pmid = /^pmid:?\s*(\d+)$/i.exec(text)?.[1];
+  const oaId = /^(?:https?:\/\/openalex\.org\/)?(W\d+)\/?$/i.exec(text)?.[1]?.toUpperCase();
   if (parsed?.kind === 'arxiv') {
-    const id = parsed.id.toLowerCase(),
-      hit = docs.find(d => extractArxivId(d.url, d.doi)?.toLowerCase() === id);
+    const id = parsed.id.toLowerCase();
+    const hit = docs.find(d => extractArxivId(d.url, d.doi)?.toLowerCase() === id);
     return { docId: hit?.id ?? '', doi: '', arxivId: id, query: '' };
   }
   if (parsed?.kind === 'doi') {
-    const doi = parsed.doi,
-      low = doi.toLowerCase(),
-      hit = docs.find(d => cleanDoi(d.doi).toLowerCase() === low);
+    const doi = parsed.doi;
+    const low = doi.toLowerCase();
+    const hit = docs.find(d => cleanDoi(d.doi).toLowerCase() === low);
     return { docId: hit?.id ?? '', doi, arxivId: '', query: '' };
   }
-  return pmid || oaId ? { docId: '', doi: '', arxivId: '', query: pmid ? `PMID:${pmid}` : oaId! } : null;
+  return pmid || oaId
+    ? { docId: '', doi: '', arxivId: '', query: pmid ? `PMID:${pmid}` : oaId! }
+    : null;
 }
 
 const loadRecent = (): RecentCitationEntry[] => {
@@ -253,7 +287,9 @@ const loadRecent = (): RecentCitationEntry[] => {
 };
 const saveRecent = (list: readonly RecentCitationEntry[]): void => {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(CITATIONS_RECENT_KEY, JSON.stringify(list));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CITATIONS_RECENT_KEY, JSON.stringify(list));
+    }
   } catch {}
 };
 const externalMeta = (p: GraphPaper): string =>
@@ -261,7 +297,9 @@ const externalMeta = (p: GraphPaper): string =>
     p.inLibrary ? researchText.inLibraryNode() : '',
     p.authors.length > 1 ? `${p.authors[0]} et al.` : (p.authors[0] ?? ''),
     p.year ? String(p.year) : '',
-    typeof p.citationCount === 'number' && p.citationCount > 0 ? researchText.citedCount(p.citationCount) : '',
+    typeof p.citationCount === 'number' && p.citationCount > 0
+      ? researchText.citedCount(p.citationCount)
+      : '',
     p.venue ?? '',
     p.doi ? `DOI: ${p.doi}` : p.arxivId ? `arXiv:${p.arxivId}` : ''
   ]
@@ -282,8 +320,11 @@ export class CitationsWorkbench {
   constructor(private readonly opts: CitationsWorkbenchOptions) {
     this.pickerWrap = el('div', 'cit-wb-wrap');
     this.triggerBtn = mkBtn('btn cit-wb-trigger', '', () => {
-      if (this.openState) this.close(false);
-      else this.open();
+      if (this.openState) {
+        this.close(false);
+      } else {
+        this.open();
+      }
     });
     this.triggerBtn.ariaLabel = researchText.citationsSearchLabel();
     this.triggerBtn.setAttribute('aria-haspopup', 'dialog');
@@ -325,13 +366,22 @@ export class CitationsWorkbench {
       externalSearch: async (query, signal) => {
         try {
           const res = await api('graph.search', { query, limit: 8 }, false, signal);
-          const items = res.papers.map(p => ({ id: p.id, title: p.title, meta: externalMeta(p), paper: p }));
+          const items = res.papers.map(p => ({
+            id: p.id,
+            title: p.title,
+            meta: externalMeta(p),
+            paper: p
+          }));
           return {
             items,
-            ...(!items.length && res.degraded.length ? { note: researchText.pickerExternalDegraded() } : {})
+            ...(!items.length && res.degraded.length
+              ? { note: researchText.pickerExternalDegraded() }
+              : {})
           };
         } catch (err) {
-          if (signal.aborted || isAbortError(err)) throw err;
+          if (signal.aborted || isAbortError(err)) {
+            throw err;
+          }
           return { items: [], note: researchText.pickerExternalDegraded() };
         }
       },
@@ -339,13 +389,18 @@ export class CitationsWorkbench {
     });
     this.pickerWrap.append(this.triggerBtn, this.picker.root);
     this.outsideClick = e => {
-      if (this.openState && !(e.target instanceof Node && this.pickerWrap.contains(e.target))) this.close(false);
+      if (this.openState && !(e.target instanceof Node && this.pickerWrap.contains(e.target))) {
+        this.close(false);
+      }
     };
     document.addEventListener('pointerdown', this.outsideClick);
     this.recentStrip = el('nav', 'cit-recent-strip');
     this.recentStrip.setAttribute('aria-label', researchText.citationsRecentLabel());
     this.recentList = el('div', 'cit-recent-list');
-    this.recentStrip.append(el('span', 'cit-recent-label', researchText.citationsRecent()), this.recentList);
+    this.recentStrip.append(
+      el('span', 'cit-recent-label', researchText.citationsRecent()),
+      this.recentList
+    );
     this.sync();
   }
 
@@ -353,12 +408,15 @@ export class CitationsWorkbench {
     const p = item.paper;
     this.close(false);
     if (!p) {
-      this.opts.onSelectTarget({ docId: '', doi: '', arxivId: '', query: item.title }, { title: item.title });
+      this.opts.onSelectTarget(
+        { docId: '', doi: '', arxivId: '', query: item.title },
+        { title: item.title }
+      );
       return;
     }
-    const docId = p.inLibrary && p.docId ? p.docId : '',
-      doi = p.doi ?? '',
-      arxivId = p.arxivId ?? '';
+    const docId = p.inLibrary && p.docId ? p.docId : '';
+    const doi = p.doi ?? '';
+    const arxivId = p.arxivId ?? '';
     this.opts.onSelectTarget(
       { docId, doi, arxivId, query: !docId && !doi && !arxivId ? p.title : '' },
       { title: p.title, year: p.year }
@@ -373,18 +431,23 @@ export class CitationsWorkbench {
     this.triggerBtn.setAttribute('aria-expanded', 'true');
   }
   close(refocus = false): void {
-    if (!this.openState) return;
+    if (!this.openState) {
+      return;
+    }
     this.openState = false;
     this.picker.close();
     this.triggerBtn.setAttribute('aria-expanded', 'false');
-    if (refocus && this.triggerBtn.isConnected) this.triggerBtn.focus({ preventScroll: true });
+    if (refocus && this.triggerBtn.isConnected) {
+      this.triggerBtn.focus({ preventScroll: true });
+    }
   }
   refresh(): void {
     this.picker.refresh();
     this.sync();
   }
   recordAnalyzed(info: CitationTargetInfo): void {
-    const query = !info.docId && !info.doi && !info.arxivId && info.pmid ? `PMID:${info.pmid}` : undefined;
+    const query =
+      !info.docId && !info.doi && !info.arxivId && info.pmid ? `PMID:${info.pmid}` : undefined;
     this.recent = upsertRecentCitations(this.recent, {
       title: info.title,
       year: info.year,
@@ -405,8 +468,11 @@ export class CitationsWorkbench {
         continue;
       }
       changed = true;
-      const key = item.doi || item.arxivId ? canonicalCitationTargetKey({ doi: item.doi, arxivId: item.arxivId }) : '';
-      if (key)
+      const key =
+        item.doi || item.arxivId
+          ? canonicalCitationTargetKey({ doi: item.doi, arxivId: item.arxivId })
+          : '';
+      if (key) {
         next.push({
           key,
           title: item.title,
@@ -414,6 +480,7 @@ export class CitationsWorkbench {
           ...(item.doi ? { doi: item.doi } : {}),
           ...(item.arxivId ? { arxivId: item.arxivId } : {})
         });
+      }
     }
     if (changed) {
       this.recent = next;
@@ -430,14 +497,21 @@ export class CitationsWorkbench {
   private renderRecent(): void {
     this.recentList.replaceChildren();
     this.recentStrip.hidden = this.recent.length === 0;
-    if (!this.recent.length) return;
-    const cur = this.opts.target(),
-      curId = { ...cur, key: canonicalCitationTargetKey(cur) };
+    if (!this.recent.length) {
+      return;
+    }
+    const cur = this.opts.target();
+    const curId = { ...cur, key: canonicalCitationTargetKey(cur) };
     for (const entry of this.recent) {
       const chip = mkBtn('btn cit-recent-chip', '', () => {
         this.close(false);
         this.opts.onSelectTarget(
-          { docId: entry.docId ?? '', doi: entry.doi ?? '', arxivId: entry.arxivId ?? '', query: entry.query ?? '' },
+          {
+            docId: entry.docId ?? '',
+            doi: entry.doi ?? '',
+            arxivId: entry.arxivId ?? '',
+            query: entry.query ?? ''
+          },
           { title: entry.title, year: entry.year }
         );
       });

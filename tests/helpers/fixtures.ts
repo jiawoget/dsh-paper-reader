@@ -26,8 +26,16 @@ export const makeOaWork = (
   related_works: [],
   ...extra
 });
-type StreamReq = { system: string; messages: { content: { text?: string }[] }[]; signal: AbortSignal };
-type MockReply = (sys: string, data: Record<string, unknown>, sig?: AbortSignal) => Promise<string> | string;
+type StreamReq = {
+  system: string;
+  messages: { content: { text?: string }[] }[];
+  signal: AbortSignal;
+};
+type MockReply = (
+  sys: string,
+  data: Record<string, unknown>,
+  sig?: AbortSignal
+) => Promise<string> | string;
 export const makeMockLlmHost = (reply: MockReply) => ({
   llm: {
     listProviders: () => [{ id: 'mock' }],
@@ -42,12 +50,18 @@ export const makeMockLlmHost = (reply: MockReply) => ({
 export function mountPluginRoutes(t: TestContext, root: string, llm?: unknown) {
   const prev = process.env.PAPER_READER_HOME;
   process.env.PAPER_READER_HOME = root;
-  t.after(() => (prev === undefined ? delete process.env.PAPER_READER_HOME : (process.env.PAPER_READER_HOME = prev)));
+  t.after(() =>
+    prev === undefined
+      ? delete process.env.PAPER_READER_HOME
+      : (process.env.PAPER_READER_HOME = prev)
+  );
   const routes = new Map<string, (req: Request) => Promise<Response>>();
   apply({
     connection: { fetch: { register: r => routes.set(r.path, r.fetch) } },
     inject: (svcs, setup) => {
-      if (llm && svcs[0] === 'llm') setup({ llm } as never);
+      if (llm && svcs[0] === 'llm') {
+        setup({ llm } as never);
+      }
       return () => {};
     }
   });
@@ -58,17 +72,39 @@ const LEGACY_DDL =
   'CREATE VIRTUAL TABLE doc_pages_fts USING fts5(docId, page, text);' +
   'CREATE TABLE topics(id TEXT PRIMARY KEY);CREATE TABLE graph_cache(cacheKey TEXT PRIMARY KEY);' +
   'CREATE TABLE paper_cards(doc_id TEXT PRIMARY KEY);';
-export function createLegacyResearchDb(t: TestContext, extraSql: readonly string[] = []): DatabaseSync {
+export function createLegacyResearchDb(
+  t: TestContext,
+  extraSql: readonly string[] = []
+): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec([LEGACY_DDL, ...extraSql].join(';'));
   return db;
 }
-export function seedExtractionCells(db: DatabaseSync, tid: string, mDoc: string, sDoc: string, kind: string): void {
+export function seedExtractionCells(
+  db: DatabaseSync,
+  tid: string,
+  mDoc: string,
+  sDoc: string,
+  kind: string
+): void {
   const ins = db.prepare(
     'INSERT INTO extraction_cells(table_id,doc_id,col_id,value,quote,page,reasoning,verified,manual_override,source_kind,status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'
   );
-  ins.run(tid, mDoc, 'method', 'PagedAttention', 'block table', 6, 'Grounded', 1, 0, 'pdf', 'done', 1700000000000);
+  ins.run(
+    tid,
+    mDoc,
+    'method',
+    'PagedAttention',
+    'block table',
+    6,
+    'Grounded',
+    1,
+    0,
+    'pdf',
+    'done',
+    1700000000000
+  );
   ins.run(tid, sDoc, '__screen__', 'yes', '', null, 'Included', 0, 1, kind, 'done', 1700000000000);
 }
 export const citationCoverage = (
@@ -92,17 +128,17 @@ export interface ZipEntry {
   fakeUncompressed?: number;
 }
 export function buildZip(entries: ZipEntry[]): Buffer {
-  const locals: Buffer[] = [],
-    cds: Buffer[] = [];
+  const locals: Buffer[] = [];
+  const cds: Buffer[] = [];
   let offset = 0;
   for (const item of entries) {
-    const nameBuf = Buffer.from(item.name, 'utf8'),
-      raw = Buffer.isBuffer(item.data) ? item.data : Buffer.from(item.data, 'utf8');
-    const method = item.store ? 0 : 8,
-      payload = method === 0 ? raw : deflateRawSync(raw),
-      uncompressed = item.fakeUncompressed ?? raw.length;
-    const lfh = Buffer.alloc(30),
-      cd = Buffer.alloc(46);
+    const nameBuf = Buffer.from(item.name, 'utf8');
+    const raw = Buffer.isBuffer(item.data) ? item.data : Buffer.from(item.data, 'utf8');
+    const method = item.store ? 0 : 8;
+    const payload = method === 0 ? raw : deflateRawSync(raw);
+    const uncompressed = item.fakeUncompressed ?? raw.length;
+    const lfh = Buffer.alloc(30);
+    const cd = Buffer.alloc(46);
     lfh.writeUInt32LE(0x04034b50, 0);
     lfh.writeUInt16LE(20, 4);
     lfh.writeUInt16LE(0x0800, 6);
@@ -123,8 +159,8 @@ export function buildZip(entries: ZipEntry[]): Buffer {
     cds.push(cd, nameBuf);
     offset += lfh.length + nameBuf.length + payload.length;
   }
-  const cdBuf = Buffer.concat(cds),
-    eocd = Buffer.alloc(22);
+  const cdBuf = Buffer.concat(cds);
+  const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(entries.length, 8);
   eocd.writeUInt16LE(entries.length, 10);
@@ -133,7 +169,9 @@ export function buildZip(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...locals, cdBuf, eocd]);
 }
 
-export async function withSessionStorage<T>(run: (store: Map<string, string>) => T | Promise<T>): Promise<T> {
+export async function withSessionStorage<T>(
+  run: (store: Map<string, string>) => T | Promise<T>
+): Promise<T> {
   const store = new Map<string, string>();
   const prevStorage = globalThis.sessionStorage;
   Object.defineProperty(globalThis, 'sessionStorage', {

@@ -22,7 +22,9 @@ export function outlineAnchor(top = 0, title = ''): string {
 }
 export function outlineLocation(anchor: string): { top: number; title: string } | undefined {
   const match = /^outline:(\d{1,6})(?::(.{1,180}))?$/u.exec(anchor);
-  if (!match) return;
+  if (!match) {
+    return;
+  }
   const top = Number(match[1]) / 100000;
   return top <= 1 ? { top, title: match[2] ?? '' } : undefined;
 }
@@ -53,7 +55,9 @@ export class ReaderContents {
     this.translation.addEventListener('scroll', onScroll, { passive: true });
     new ResizeObserver(() => {
       const visible = this.panel.clientHeight > 0;
-      if (visible && !this.visible) this.refresh(true);
+      if (visible && !this.visible) {
+        this.refresh(true);
+      }
       this.visible = visible;
     }).observe(this.panel);
     new ResizeObserver(onScroll).observe(byId('original'));
@@ -70,13 +74,20 @@ export class ReaderContents {
       this.panel.replaceChildren();
       this.panel.scrollTop = 0;
     }
-    if (changed || page !== this.page) this.picked = undefined;
+    if (changed || page !== this.page) {
+      this.picked = undefined;
+    }
     this.doc = doc;
     this.page = page;
     this.pdf = pdf;
-    if (changed && doc.book) this.buildBook(doc);
-    else if (changed && !pdf) this.buildArticle(doc);
-    if (this.panel.clientHeight) this.refresh(changed);
+    if (changed && doc.book) {
+      this.buildBook(doc);
+    } else if (changed && !pdf) {
+      this.buildArticle(doc);
+    }
+    if (this.panel.clientHeight) {
+      this.refresh(changed);
+    }
     this.schedule();
   }
 
@@ -88,14 +99,20 @@ export class ReaderContents {
     this.track(reveal);
   }
   private schedule(): void {
-    if (this.frame || !this.panel.clientHeight) return;
+    if (this.frame || !this.panel.clientHeight) {
+      return;
+    }
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.track(false);
     });
   }
   remember(destination: ContentsDestination): void {
-    this.picked = { destination, scroll: this.paper.scrollTop, translation: this.translation.scrollTop };
+    this.picked = {
+      destination,
+      scroll: this.paper.scrollTop,
+      translation: this.translation.scrollTop
+    };
     this.track(true);
   }
 
@@ -114,7 +131,9 @@ export class ReaderContents {
       const choice = ++this.choice;
       void this.go(entry)
         .then(reached => {
-          if (!reached || choice !== this.choice || !node.isConnected) return;
+          if (!reached || choice !== this.choice || !node.isConnected) {
+            return;
+          }
           this.remember(entry);
         })
         .catch(error => toast(message(error)));
@@ -130,12 +149,12 @@ export class ReaderContents {
   }
   private buildBook(doc: DocumentInfo): void {
     const nav = this.nav(label('Book contents', '全书目录'));
-    let chapter = '',
-      list: HTMLUListElement | undefined;
+    let chapter = '';
+    let list: HTMLUListElement | undefined;
     doc.book!.sections.forEach((section, i) => {
       if (!list || section.chapterId !== chapter) {
-        const group = el('details', 'toc-chapter'),
-          summary = el('summary');
+        const group = el('details', 'toc-chapter');
+        const summary = el('summary');
         summary.append(icon('next', 14), el('span', '', section.chapterTitle));
         list = el('ul');
         group.append(summary, list);
@@ -151,10 +170,11 @@ export class ReaderContents {
   private buildArticle(doc: DocumentInfo): void {
     const entries: Entry[] = [];
     for (const [i, title] of (doc.paragraphs ?? []).entries()) {
-      const anchor = 'p-' + (i + 1),
-        kind = doc.articleLayout?.[anchor]?.kind ?? '';
-      if (/^h[1-6]$/.test(kind) && title.trim() && title.trim() !== doc.title.trim())
+      const anchor = 'p-' + (i + 1);
+      const kind = doc.articleLayout?.[anchor]?.kind ?? '';
+      if (/^h[1-6]$/.test(kind) && title.trim() && title.trim() !== doc.title.trim()) {
         entries.push({ title, page: 1, level: Number(kind.slice(1)), anchor });
+      }
     }
     if (entries.length) {
       const firstLevel = Math.min(...entries.map(entry => entry.level));
@@ -162,23 +182,29 @@ export class ReaderContents {
       this.tree(entries, false);
     } else {
       this.status(label('This article has no section headings.', '这篇文章没有小标题。'));
-      this.panel.append(this.row({ title: label('Start of article', '文章开头'), page: 1, level: 1 }));
+      this.panel.append(
+        this.row({ title: label('Start of article', '文章开头'), page: 1, level: 1 })
+      );
     }
   }
 
   private tree(entries: Entry[], pdf: boolean, generated = false): void {
     this.entries = [];
     this.active = undefined;
-    const nav = this.nav(pdf ? label('PDF contents', 'PDF 目录') : label('Article contents', '文章目录'));
+    const nav = this.nav(
+      pdf ? label('PDF contents', 'PDF 目录') : label('Article contents', '文章目录')
+    );
     const list = el('ul');
     nav.append(list);
     const parents: { level: number; item: HTMLLIElement; list?: HTMLUListElement }[] = [];
     for (const entry of entries) {
-      while (parents.length && parents.at(-1)!.level >= entry.level) parents.pop();
+      while (parents.length && parents.at(-1)!.level >= entry.level) {
+        parents.pop();
+      }
       const parent = parents.at(-1);
       if (parent && !parent.list) {
-        const children = el('ul'),
-          title = parent.item.querySelector('.toc-label')!.textContent;
+        const children = el('ul');
+        const title = parent.item.querySelector('.toc-label')!.textContent;
         const expanded = entries.length <= 45;
         const toggle = el('button', 'toc-fold');
         toggle.type = 'button';
@@ -194,15 +220,17 @@ export class ReaderContents {
         parent.item.append(children);
         parent.list = children;
       }
-      const item = el('li'),
-        line = el('div', 'toc-line');
+      const item = el('li');
+      const line = el('div', 'toc-line');
       line.append(this.row(entry, pdf));
       item.append(line);
       (parent?.list ?? list).append(item);
       parents.push({ level: entry.level, item });
     }
     this.panel.replaceChildren();
-    if (generated) this.panel.append(el('p', 'toc-origin', label('AI-generated contents', 'AI 生成的目录')));
+    if (generated) {
+      this.panel.append(el('p', 'toc-origin', label('AI-generated contents', 'AI 生成的目录')));
+    }
     this.panel.append(nav);
     this.track(true);
   }
@@ -218,17 +246,26 @@ export class ReaderContents {
     try {
       // Some readable PDFs have a damaged bookmark dictionary.
       const entries = await pdf.outline().catch(() => null);
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        return;
+      }
       if (entries?.length) {
         this.tree(entries, true);
         return;
       }
       const saved = await api('outline.get', { docId: this.doc!.id });
-      if (signal.aborted) return;
-      if (saved.entries.length) this.tree(saved.entries, true, true);
-      else this.offerGeneration(pdf, undefined, entries === null);
+      if (signal.aborted) {
+        return;
+      }
+      if (saved.entries.length) {
+        this.tree(saved.entries, true, true);
+      } else {
+        this.offerGeneration(pdf, undefined, entries === null);
+      }
     } catch (error) {
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        return;
+      }
       this.status(label('Could not open the contents. ', '目录未能打开。') + message(error));
       this.panel.append(button(label('Try again', '重试'), () => this.loadPdf(pdf, signal)));
     }
@@ -242,18 +279,23 @@ export class ReaderContents {
       ? label('The PDF bookmarks could not be read.', '这份 PDF 的书签无法读取。')
       : label('This PDF has no bookmarks.', '这份 PDF 没有书签。');
     if (error) {
-      if (noModel) detail = label('Connect an AI model to generate contents.', '连接 AI 模型后即可生成目录。');
-      else if (/invalid PDF contents|could not identify any sections/i.test(error))
+      if (noModel) {
+        detail = label('Connect an AI model to generate contents.', '连接 AI 模型后即可生成目录。');
+      } else if (/invalid PDF contents|could not identify any sections/i.test(error)) {
         detail = label(error, '模型未能生成可定位到原文的目录。请重试。');
-      else if (/too many pages for contents generation/i.test(error))
+      } else if (/too many pages for contents generation/i.test(error)) {
         detail = label(
           'Split this PDF into smaller volumes to generate contents.',
           '这份 PDF 页数过多，请分卷后生成目录。'
         );
-      else detail = error;
+      } else {
+        detail = error;
+      }
     }
     this.status(detail);
-    if (noModel) this.panel.append(button(label('Connect a model', '连接模型'), this.settings, 'text-btn'));
+    if (noModel) {
+      this.panel.append(button(label('Connect a model', '连接模型'), this.settings, 'text-btn'));
+    }
     const action = button(
       error ? label('Try again', '重试') : label('Generate contents with AI', '用 AI 生成目录'),
       () => this.generate(pdf, this.job.signal),
@@ -267,9 +309,13 @@ export class ReaderContents {
     const status = this.status(label('Reading the PDF…', '正在读取 PDF…'));
     try {
       const pages = await pdf.outlinePages((done, total) => {
-        if (!signal.aborted) status.textContent = label('Reading pages ', '正在读取页码 ') + done + ' / ' + total;
+        if (!signal.aborted) {
+          status.textContent = label('Reading pages ', '正在读取页码 ') + done + ' / ' + total;
+        }
       }, signal);
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        return;
+      }
       if (!pages.some(page => page.lines.length)) {
         this.status(
           label(
@@ -281,14 +327,20 @@ export class ReaderContents {
       }
       status.textContent = label('Generating contents…', '正在生成目录…');
       const result = await api('outline.generate', { docId, pageCount: pdf.pages, pages });
-      if (!signal.aborted) this.tree(result.entries, true, true);
+      if (!signal.aborted) {
+        this.tree(result.entries, true, true);
+      }
     } catch (error) {
-      if (!signal.aborted) this.offerGeneration(pdf, message(error));
+      if (!signal.aborted) {
+        this.offerGeneration(pdf, message(error));
+      }
     }
   }
 
   private track(reveal: boolean): void {
-    if (!this.entries.length || !this.panel.clientHeight) return;
+    if (!this.entries.length || !this.panel.clientHeight) {
+      return;
+    }
     if (
       this.picked &&
       Math.abs(this.paper.scrollTop - this.picked.scroll) <= 2 &&
@@ -309,48 +361,69 @@ export class ReaderContents {
     }
     this.picked = undefined;
     let current: Row | undefined;
-    if (this.doc?.book) current = this.entries[this.page - 1];
-    else if (this.pdf) {
+    if (this.doc?.book) {
+      current = this.entries[this.page - 1];
+    } else if (this.pdf) {
       const top = this.pdfTop() + 0.002;
       for (const row of this.entries) {
-        const e = row.entry,
-          best = current?.entry;
-        if (e.page > this.page || (e.page === this.page && (e.top ?? 0) > top)) continue;
+        const e = row.entry;
+        const best = current?.entry;
+        if (e.page > this.page || (e.page === this.page && (e.top ?? 0) > top)) {
+          continue;
+        }
         if (
           !best ||
           e.page > best.page ||
           (e.page === best.page && (e.page < this.page || (e.top ?? 0) >= (best.top ?? 0)))
-        )
+        ) {
           current = row;
+        }
       }
     } else {
       const host = byId('original').offsetWidth ? byId('original') : this.translation;
       const line = this.paper.getBoundingClientRect().top + 48;
       for (const row of this.entries) {
-        const heading = row.entry.anchor && host.querySelector<HTMLElement>('[data-anchor="' + row.entry.anchor + '"]');
-        if (heading && heading.getBoundingClientRect().top > line) break;
+        const heading =
+          row.entry.anchor &&
+          host.querySelector<HTMLElement>('[data-anchor="' + row.entry.anchor + '"]');
+        if (heading && heading.getBoundingClientRect().top > line) {
+          break;
+        }
         current = row;
       }
     }
     this.mark(current, reveal);
   }
   private mark(row: Row | undefined, reveal: boolean): void {
-    if (!reveal && this.active === row) return;
+    if (!reveal && this.active === row) {
+      return;
+    }
     this.active?.button.removeAttribute('aria-current');
     this.active = row;
-    if (!row) return;
+    if (!row) {
+      return;
+    }
     row.button.setAttribute('aria-current', 'location');
     const chapter = row.button.closest('details');
-    if (chapter) chapter.open = true;
-    for (let list = row.button.closest('ul'); list; list = list.parentElement?.closest('ul') ?? null) {
+    if (chapter) {
+      chapter.open = true;
+    }
+    for (
+      let list = row.button.closest('ul');
+      list;
+      list = list.parentElement?.closest('ul') ?? null
+    ) {
       if (list.hidden) {
         list.hidden = false;
         list.parentElement?.querySelector('.toc-fold')?.setAttribute('aria-expanded', 'true');
       }
     }
-    const panel = this.panel.getBoundingClientRect(),
-      item = row.button.getBoundingClientRect();
-    if (item.top < panel.top) this.panel.scrollTop += item.top - panel.top - 8;
-    else if (item.bottom > panel.bottom) this.panel.scrollTop += item.bottom - panel.bottom + 8;
+    const panel = this.panel.getBoundingClientRect();
+    const item = row.button.getBoundingClientRect();
+    if (item.top < panel.top) {
+      this.panel.scrollTop += item.top - panel.top - 8;
+    } else if (item.bottom > panel.bottom) {
+      this.panel.scrollTop += item.bottom - panel.bottom + 8;
+    }
   }
 }

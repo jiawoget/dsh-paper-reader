@@ -10,7 +10,10 @@ export function bookSlug(value: unknown): value is string {
 
 export function openStaxUrl(book: string, section?: string): string {
   return (
-    'https://openstax.org/books/' + encodeURIComponent(book) + '/pages/' + (section ? encodeURIComponent(section) : '')
+    'https://openstax.org/books/' +
+    encodeURIComponent(book) +
+    '/pages/' +
+    (section ? encodeURIComponent(section) : '')
   );
 }
 
@@ -23,20 +26,26 @@ export function openStaxLocation(raw: unknown): OpenStaxLocation | undefined {
     url.username ||
     url.password ||
     url.port
-  )
+  ) {
     return;
+  }
   const match =
     /^\/books\/([^/]+)(?:\/pages(?:\/([^/]+))?)?\/?$/.exec(url.pathname) ??
     /^\/details\/books\/([^/]+)\/?$/.exec(url.pathname);
-  if (!match) return;
-  let book: string, section: string | undefined;
+  if (!match) {
+    return;
+  }
+  let book: string;
+  let section: string | undefined;
   try {
     book = decodeURIComponent(match[1]);
     section = match[2] ? decodeURIComponent(match[2]) : undefined;
   } catch {
     return;
   }
-  if (!bookSlug(book) || (section && !bookSlug(section))) return;
+  if (!bookSlug(book) || (section && !bookSlug(section))) {
+    return;
+  }
   let fragment = url.hash.slice(1);
   try {
     fragment = decodeURIComponent(fragment);

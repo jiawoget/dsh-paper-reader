@@ -18,42 +18,60 @@ function searchable(character: string): string {
 }
 
 /** The layout supplies spaces between positioned runs that the DOM text nodes can omit. */
-function sourceSlice(paragraph: string, prefix: string, selected: string): { text: string; offset?: number } {
+function sourceSlice(
+  paragraph: string,
+  prefix: string,
+  selected: string
+): { text: string; offset?: number } {
   const needle = searchable(selected);
-  if (!needle) return { text: selected };
+  if (!needle) {
+    return { text: selected };
+  }
   const { corpus, offsets } = indexNodes([{ data: paragraph }]);
   const hint = searchable(prefix).length;
   const at = corpus.startsWith(needle, hint) ? hint : corpus.indexOf(needle);
-  if (at < 0) return { text: selected };
-  const offset = offsets[at].offset,
-    end = offsets[at + needle.length - 1].end;
+  if (at < 0) {
+    return { text: selected };
+  }
+  const offset = offsets[at].offset;
+  const end = offsets[at + needle.length - 1].end;
   return { text: paragraph.slice(offset, end), offset };
 }
 
 /** Native PDF runs can split any word across fonts, lines or hyphenation marks. */
 export function findQuote(spans: HTMLElement[], quote: string, prefix?: string): Range | null {
   const needle = searchable(quote);
-  if (!needle) return null;
-  const { corpus, offsets } = indexNodes(spans.map(s => s.firstChild).filter((n): n is Text => n instanceof Text));
+  if (!needle) {
+    return null;
+  }
+  const { corpus, offsets } = indexNodes(
+    spans.map(s => s.firstChild).filter((n): n is Text => n instanceof Text)
+  );
   const hint = prefix === undefined ? -1 : searchable(prefix).length;
   const at = hint >= 0 && corpus.startsWith(needle, hint) ? hint : corpus.indexOf(needle);
-  if (at < 0) return null;
-  const first = offsets[at],
-    last = offsets[at + needle.length - 1];
+  if (at < 0) {
+    return null;
+  }
+  const first = offsets[at];
+  const last = offsets[at + needle.length - 1];
   const range = document.createRange();
   range.setStart(first.node, first.offset);
   range.setEnd(last.node, last.end);
   return range;
 }
 
-function indexNodes<T extends { readonly data: string }>(nodes: Iterable<T>): { corpus: string; offsets: Glyph<T>[] } {
+function indexNodes<T extends { readonly data: string }>(
+  nodes: Iterable<T>
+): { corpus: string; offsets: Glyph<T>[] } {
   let corpus = '';
   const offsets: Glyph<T>[] = [];
   for (const node of nodes) {
     let offset = 0;
     for (const character of node.data) {
       const key = searchable(character);
-      for (let i = 0; i < key.length; i++) offsets.push({ node, offset, end: offset + character.length });
+      for (let i = 0; i < key.length; i++) {
+        offsets.push({ node, offset, end: offset + character.length });
+      }
       corpus += key;
       offset += character.length;
     }
@@ -65,30 +83,36 @@ export function findTextMatches<T extends { readonly data: string }>(
   nodes: Iterable<T>,
   query: string
 ): { node: T; start: number; end: number }[][] {
-  let needle = '',
-    pendingSpace = false;
+  let needle = '';
+  let pendingSpace = false;
   const breaks: number[] = [];
   for (const character of query) {
     if (/\s/u.test(character)) {
-      if (needle) pendingSpace = true;
+      if (needle) {
+        pendingSpace = true;
+      }
       continue;
     }
     const key = searchable(character);
-    if (!key) continue;
+    if (!key) {
+      continue;
+    }
     if (pendingSpace) {
       breaks.push(needle.length);
       pendingSpace = false;
     }
     needle += key;
   }
-  if (!needle) return [];
+  if (!needle) {
+    return [];
+  }
   const { corpus, offsets } = indexNodes(nodes);
   const matches: { node: T; start: number; end: number }[][] = [];
   for (let pos = 0; (pos = corpus.indexOf(needle, pos)) >= 0;) {
     if (
       !breaks.every(b => {
-        const p = offsets[pos + b - 1],
-          n = offsets[pos + b];
+        const p = offsets[pos + b - 1];
+        const n = offsets[pos + b];
         return p.node !== n.node || /[\s\u00ad\-‐‑]/u.test(p.node.data.slice(p.end, n.offset));
       })
     ) {
@@ -96,12 +120,13 @@ export function findTextMatches<T extends { readonly data: string }>(
       continue;
     }
     const parts: { node: T; start: number; end: number }[] = [];
-    let start = offsets[pos],
-      end = start;
+    let start = offsets[pos];
+    let end = start;
     for (let i = pos + 1; i < pos + needle.length; i++) {
       const cur = offsets[i];
-      if (cur.node === end.node) end = cur;
-      else {
+      if (cur.node === end.node) {
+        end = cur;
+      } else {
         parts.push({ node: start.node, start: start.offset, end: end.end });
         start = end = cur;
       }
@@ -114,8 +139,9 @@ export function findTextMatches<T extends { readonly data: string }>(
       offsets[pos].node === end.node &&
       offsets[pos].offset === end.offset &&
       offsets[pos].end === end.end
-    )
+    ) {
       pos++;
+    }
   }
   return matches;
 }
@@ -134,11 +160,17 @@ export function findQuotes(nodes: Iterable<Text>, query: string): Range[][] {
 export function paintRange(range: Range, sheet: Sheet, width: number): HTMLElement[] {
   const plane = sheet.plane.getBoundingClientRect();
   const scale =
-    sheet.outer.dataset.pdfSide === 'translation' && sheet.outer.dataset.focus === 'passage' ? 1 : plane.width / width;
-  if (!scale) return [];
+    sheet.outer.dataset.pdfSide === 'translation' && sheet.outer.dataset.focus === 'passage'
+      ? 1
+      : plane.width / width;
+  if (!scale) {
+    return [];
+  }
   const markers: HTMLElement[] = [];
   for (const r of range.getClientRects()) {
-    if (r.width <= 0.4 || r.height <= 0.4) continue;
+    if (r.width <= 0.4 || r.height <= 0.4) {
+      continue;
+    }
     const marker = element('div', 'pdf-quote-mark');
     place(marker, {
       x: (r.left - plane.left) / scale,
@@ -153,7 +185,11 @@ export function paintRange(range: Range, sheet: Sheet, width: number): HTMLEleme
 }
 
 function belonging(node: Node | null): HTMLElement | null {
-  return (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>('[data-block-id]') ?? null;
+  return (
+    (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(
+      '[data-block-id]'
+    ) ?? null
+  );
 }
 
 function normalizeSelected(text: string): string {
@@ -179,12 +215,21 @@ export function listenForSelections(input: HitInput): void {
   const { root, side, page, passages, signal, reflow } = input;
   const from = side === 'source' ? 'original' : 'translated';
   let lastRange: Range | undefined;
-  const emit = (segments: SelectionSegment[], value: string, rect: DOMRect, isFigure = false, previewClick = false) => {
-    const first = segments[0],
-      p = first && passages.get(first.id);
-    if (!p || !value.trim()) return;
+  const emit = (
+    segments: SelectionSegment[],
+    value: string,
+    rect: DOMRect,
+    isFigure = false,
+    previewClick = false
+  ) => {
+    const first = segments[0];
+    const p = first && passages.get(first.id);
+    if (!p || !value.trim()) {
+      return;
+    }
     const context = segments.map(part => passages.get(part.id)!.text).join('\n\n');
-    const sourceQuote = side === 'source' ? value : segments.map(part => part.original).join('\n\n');
+    const sourceQuote =
+      side === 'source' ? value : segments.map(part => part.original).join('\n\n');
     const index = p.text.indexOf(first.original);
     const sourceOffset =
       side === 'source'
@@ -213,9 +258,13 @@ export function listenForSelections(input: HitInput): void {
   };
   const selected = (deduplicate: boolean): boolean => {
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
+    if (!selection || selection.isCollapsed || !selection.rangeCount) {
+      return false;
+    }
     const range = selection.getRangeAt(0);
-    if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return false;
+    if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) {
+      return false;
+    }
     if (
       deduplicate &&
       lastRange &&
@@ -223,30 +272,50 @@ export function listenForSelections(input: HitInput): void {
       range.startOffset === lastRange.startOffset &&
       range.endContainer === lastRange.endContainer &&
       range.endOffset === lastRange.endOffset
-    )
+    ) {
       return false;
+    }
     const value = normalizeSelected(selection.toString());
-    if (!value) return false;
+    if (!value) {
+      return false;
+    }
     const segments: SelectionSegment[] = [];
     for (const [id, passage] of passages) {
       const ranges: Range[] = [];
       let prefix = '';
       for (const element of input.textNodes(id)) {
         const node = element.firstChild;
-        if (!(node instanceof Text)) continue;
+        if (!(node instanceof Text)) {
+          continue;
+        }
         const clipped = clipToText(range, node);
         if (clipped) {
-          if (!ranges.length) prefix += node.data.slice(0, clipped.startOffset);
+          if (!ranges.length) {
+            prefix += node.data.slice(0, clipped.startOffset);
+          }
           ranges.push(clipped);
-        } else if (!ranges.length) prefix += node.data;
+        } else if (!ranges.length) {
+          prefix += node.data;
+        }
       }
       const raw = ranges.map(part => part.toString()).join('');
-      if (!raw.trim()) continue;
+      if (!raw.trim()) {
+        continue;
+      }
       const slice =
-        side === 'source' ? sourceSlice(passage.text, prefix, raw) : { text: raw, offset: ranges[0].startOffset };
-      segments.push({ id, ...pairSelection(passage, slice.text, from, slice.offset), offset: slice.offset, ranges });
+        side === 'source'
+          ? sourceSlice(passage.text, prefix, raw)
+          : { text: raw, offset: ranges[0].startOffset };
+      segments.push({
+        id,
+        ...pairSelection(passage, slice.text, from, slice.offset),
+        offset: slice.offset,
+        ranges
+      });
     }
-    if (!segments.length) return false;
+    if (!segments.length) {
+      return false;
+    }
     segments.sort((a, b) => a.ranges[0].compareBoundaryPoints(Range.START_TO_START, b.ranges[0]));
     const focus =
       selection.focusNode === range.startContainer && selection.focusOffset === range.startOffset
@@ -254,16 +323,22 @@ export function listenForSelections(input: HitInput): void {
         : segments.at(-1)!.ranges.at(-1)!;
     const text = reflow ? segments.map(part => part.original).join('\n\n') : value;
     lastRange = range.cloneRange();
-    emit(segments, text, Array.from(focus.getClientRects()).at(-1) ?? focus.getBoundingClientRect());
+    emit(
+      segments,
+      text,
+      Array.from(focus.getClientRects()).at(-1) ?? focus.getBoundingClientRect()
+    );
     return true;
   };
-  let frame = 0,
-    touchTimer = 0,
-    touch = false;
+  let frame = 0;
+  let touchTimer = 0;
+  let touch = false;
   const afterGesture = (deduplicate = false) => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      if (!signal.aborted) selected(deduplicate);
+      if (!signal.aborted) {
+        selected(deduplicate);
+      }
     });
   };
   const afterTouchSelection = () => {
@@ -275,7 +350,9 @@ export function listenForSelections(input: HitInput): void {
     'pointerdown',
     event => {
       touch = event.pointerType === 'touch';
-      if (touch) lastRange = undefined;
+      if (touch) {
+        lastRange = undefined;
+      }
       clearTimeout(touchTimer);
     },
     { signal }
@@ -283,15 +360,20 @@ export function listenForSelections(input: HitInput): void {
   root.addEventListener(
     'pointerup',
     event => {
-      if (event.pointerType === 'touch') afterTouchSelection();
-      else afterGesture();
+      if (event.pointerType === 'touch') {
+        afterTouchSelection();
+      } else {
+        afterGesture();
+      }
     },
     { signal }
   );
   root.addEventListener(
     'pointercancel',
     event => {
-      if (event.pointerType === 'touch') afterTouchSelection();
+      if (event.pointerType === 'touch') {
+        afterTouchSelection();
+      }
     },
     { signal }
   );
@@ -299,9 +381,15 @@ export function listenForSelections(input: HitInput): void {
     'selectionchange',
     () => {
       const selection = window.getSelection();
-      if (!selection || selection.isCollapsed) lastRange = undefined;
-      else if (touch && root.contains(selection.anchorNode) && root.contains(selection.focusNode))
+      if (!selection || selection.isCollapsed) {
+        lastRange = undefined;
+      } else if (
+        touch &&
+        root.contains(selection.anchorNode) &&
+        root.contains(selection.focusNode)
+      ) {
         afterTouchSelection();
+      }
     },
     { signal }
   );
@@ -320,20 +408,27 @@ export function listenForSelections(input: HitInput): void {
         (event.shiftKey || event.key === 'Shift') &&
         root.contains(window.getSelection()?.focusNode ?? null) &&
         !(event.target instanceof Element && event.target.closest('#card, #rail, dialog'))
-      )
+      ) {
         afterGesture();
+      }
     },
     { signal }
   );
-  if (reflow) return;
+  if (reflow) {
+    return;
+  }
   root.addEventListener(
     'click',
     event => {
-      if (!(event.target instanceof Element)) return;
+      if (!(event.target instanceof Element)) {
+        return;
+      }
       const target = belonging(event.target);
-      const id = target?.dataset.blockId,
-        passage = id ? passages.get(id) : undefined;
-      if (!target || !id || !passage) return;
+      const id = target?.dataset.blockId;
+      const passage = id ? passages.get(id) : undefined;
+      if (!target || !id || !passage) {
+        return;
+      }
       const isFigure = target.classList.contains('pdf-figure');
       if (isFigure) {
         window.getSelection()?.removeAllRanges();
@@ -345,8 +440,9 @@ export function listenForSelections(input: HitInput): void {
           true,
           event.detail > 0
         );
-      } else if (!window.getSelection()?.isCollapsed) return;
-      else if (side === 'translation' && passage.translation) {
+      } else if (!window.getSelection()?.isCollapsed) {
+        return;
+      } else if (side === 'translation' && passage.translation) {
         emit(
           [{ id, ...pairSelection(passage, passage.translation, from), ranges: [] }],
           passage.translation,

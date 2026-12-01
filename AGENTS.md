@@ -1,6 +1,6 @@
 # AGENTS.md — Agent Workflow, UX & Code Quality Rules for `dsh-paper-reader`
 
-This repository is maintained as a **long-term, zero-framework, zero-bloat local-first product** (`src/reader`, `src/server`, `src/extension`, `src/shared`, `public/`). Every feature, fix, and cleanup follows a strict branch-verify-dual-review-PR-squash-merge workflow.
+This repository is maintained as a **long-term, lean, local-first product** (`src/reader`, `src/server`, `src/extension`, `src/shared`, `public/`). Prefer small, mature, MIT/Apache-licensed libraries and browser/Node platform primitives over hand-rolled parsers, linters, DOM frameworks, or bespoke algorithms. Every feature, refactor, fix, and cleanup follows a strict plan-ahead, branch, 4-layer gate, dual-review, PR, and squash-merge workflow.
 
 ## Key References
 
@@ -21,8 +21,8 @@ Read the relevant source of truth before starting work:
    - Always run tests and exploratory browser checks on an isolated port (`--port 0`, or a dedicated unused port such as `29822` / `29830`) with a temporary `DSH_HOME` and `PAPER_READER_HOME`. Terminate all spawned servers/browsers and remove temp directories before finishing.
 2. **Repo Hygiene:**
    - `dist/` is gitignored and built locally via `npm run build` (`prepare` builds on install) — never commit `dist/` build artifacts.
-   - Keep machine-local and scratch files untracked (`.agents/`, `.impeccable/`, `artifacts/`, `.npmrc`, screenshots).
-   - Zero new npm dependencies unless explicitly approved by the maintainer.
+   - Keep machine-local and scratch files untracked (`.agents/`, `.impeccable/`, `artifacts/`, `.npmrc`, screenshots). Always stage explicit file paths (`git add <files>`); never run `git add -A` or `git add .`.
+   - **Mature Deps Over Hand-Rolled Wheels:** Prefer battle-tested, lightweight dependencies (that delete more custom code/complexity than they add and pass `npm audit --omit=dev --audit-level=high`) over maintaining bespoke parsers, linters, DOM frameworks, or layout/graph/validation engines.
 
 ---
 
@@ -75,7 +75,8 @@ Every feature, fix, or cleanup task must follow these steps in order. Do not pus
 - **Replace and delete in the same PR:** Delete obsolete implementations and legacy CSS rules instead of leaving compatibility shims, feature flags, commented-out code, or another CSS override layer.
 - **Preserve behavior & assertions:** Preserve existing user-visible behavior and passing tests unless the task explicitly changes behavior. Never weaken or delete test assertions merely to make a failing test pass.
 - **Do not bypass quality gates:** Never introduce `any`, `as unknown as`, `eslint-disable`, `@ts-ignore`, skipped tests, or `TODO` placeholders.
-- **Formatting & readability:** Format TypeScript with Prettier (`npm run format` / `npm run format:check`, `printWidth: 120`, single statement per line). Never horizontally pack/golf multiple statements onto one line to dodge file-size limits.
+- **Design deep modules (`codebase-design`):** Before rewriting any non-trivial cluster, design clean narrow interfaces hiding complex internals (apply `DESIGN-IT-TWICE` + `DEEPENING` deletion test and replace-don't-layer testing). Never copy-paste old hardcoded workarounds, paper/site-specific regexes, polling loops, or DOM-scraping hacks into rewritten code.
+- **Formatting & anti-golfing readability:** Prettier (`printWidth: 100`) formats `src/`, `public/`, `extension/`, `tests/`, and `scripts/` via `npm run format` / `npm run format:check` (and `husky` + `lint-staged` pre-commit). ESLint (`curly: all`, `one-var: never`, `@stylistic/max-statements-per-line: 1`, `no-nested-ternary`, `sonarjs/cognitive-complexity`) and Stylelint (`declaration-block-single-line-max-declarations: 0`) strictly forbid single-line packing or golfing.
 - **Why-only comments:** Keep code self-documenting and avoid narration/What comments; concise Why-only comments explaining non-obvious invariants, security boundaries, or host compatibility are allowed using explicit tags (`// INVARIANT:`, `// SECURITY:`, `// COMPAT:`, `// WHY:`). Leave untouched pre-existing comments as-is.
 - **Bilingual & theme parity:** Any user-facing UI change must stay consistent across EN/ZH locales, Light/Dark themes, and `prefers-reduced-motion`.
 
@@ -83,7 +84,7 @@ Every feature, fix, or cleanup task must follow these steps in order. Do not pus
 
 Before merging (and before opening/finalizing a PR), complete **automated verification** plus **two independent review agents** on the PR branch. Neither review agent may rubber-stamp based on "CI passed."
 
-#### 3a. Local Build & Automated Verification
+#### 3a. Local Build & 4-Layer Defense-in-Depth Verification
 
 Run locally and verify every check passes:
 
@@ -91,9 +92,16 @@ Run locally and verify every check passes:
 npm run format:check
 npm run typecheck
 npm run build
-npm run check -- --diff origin/main --strict-diff
+npm run check
+npm run metrics
 npm test
 ```
+
+Where `npm run check` runs the industry static quality stack (zero custom regex hygiene scripts):
+- **Layer 1 (Formatting & Anti-Golfing Lint):** Prettier (`format:check`), ESLint + `@stylistic` + `SonarJS` (`lint:ts`), Stylelint (`lint:css`).
+- **Layer 2 (AST Policy & Architecture):** `ast-grep` declarative YAML rules (`lint:ast`, `rules/ast-grep/`), `dependency-cruiser` 5-layer isolation & 0-cycle graph (`lint:deps`).
+- **Layer 3 (Dead Code & Clones):** `knip` dead files/exports/types/deps (`lint:dead`), `jscpd` token-based intra- & cross-file clone gate (`lint:dup`).
+- **Layer 4 (Build & 4D Anti-Gaming Metrics):** `npm run typecheck`, `npm run build`, and `npm run metrics` (Prettier LoC, AST Statements, AST Non-Trivia Nodes, and Gzipped `dist/` bundles vs `.ci/metrics-baseline.json`).
 
 Also run:
 - `npm run check:ux-smoke` on every PR that touches `public/` or UI code (fast deterministic desktop `1024–1440px` + mobile `390×844` Light/Dark geometry, touch-target, tab-jitter, and fold check — catches CSS/geometry defects before reviewers spin up)
@@ -145,13 +153,13 @@ If an E2E suite cannot run due to a genuine environment blocker, stop and report
    - **R5 — Deletion & Simplification Accountability:**
      - Every review must actively ask: *"What in this PR (or in the touched files) can be deleted, unified, or written in half the lines without losing clarity or behavior?"*
 3. **Required Deliverable (Mandatory Scorecard at top of every Code Quality Review):**
+   Run two-axis review (`code-review` skill: **Standards** with Fowler's 12 code smells skipping what tooling already enforces + **Spec** parity) and include the 4D Anti-Gaming Metrics delta from `npm run metrics`:
    ```markdown
    ## Code Quality & Anti-Bloat Scorecard
-   - Net LoC delta (excl. dist/lock): +X / -Y (net Z)
-   - Prod vs Test delta & ratio: prod +A/-B | test +C/-D (ratio R:1)
-   - Largest touched file (before -> after): path (N1 -> N2 lines)
-   - Cross-file duplication & dead-export check: PASS / FAIL
-   - Code deleted or simplified in this PR: <explicit list, or why 0 deletions>
+   - 4D Metrics delta (LoC / AST Stmts / AST Nodes / Gzip bytes): from `npm run metrics`
+   - Static 4-layer gate (`npm run check` + `npm run format:check`): PASS / FAIL
+   - Hardcoded workarounds / compromises eliminated (and zero carried over): <explicit list>
+   - Deep-module & Fowler-12 smell audit: PASS / FAIL
    - Verdict: APPROVE / REQUEST_CHANGES
    ```
 
@@ -162,11 +170,11 @@ Resolve every blocking finding from **both** review agents, rebuild `dist/`, re-
 Enforce these 6 rules to keep delivery 3×–4× faster without relaxing any UX or code quality gate:
 
 - **V1 — Pre-Flight Deterministic UX Smoke:** Run `npm run check:ux-smoke` before invoking `Live-Data Judge` on any UI/CSS PR to eliminate deterministic geometry/touch-target/overflow ping-pong on Iter 1.
-- **V2 — Delta-Scoped Re-Verification & Micro-Fix Fast Path:** On Iter 2+, **only re-run the rejecting reviewer(s)** (and any newly impacted domain); already-`APPROVE`d reviewers carry forward automatically. For `<= 15`-line surgical CSS/focus/ARIA/label micro-fixes, run a fast `< 4m` targeted delta probe + 1–2 directly affected E2E suites + `npm run check -- --diff origin/main --strict-diff` instead of a full multi-agent/full-E2E re-run.
-- **V3 — 4-Way Parallel E2E & Zero Same-SHA Duplication:** Always execute multi-suite E2E via `npm run test:e2e` (default `concurrency=4`, isolated `--port 0`). When the author already ran and logged passing E2E on the exact same commit SHA (`git rev-parse HEAD`), `Code Quality Reviewer` does **not** serially re-run the identical full E2E batch — verify SHA parity, `npm run check -- --diff origin/main --strict-diff`, clean `npm run build`, and run only targeted adversarial/new checks.
-- **V4 — Strict 2-Reviewer Consolidation (No Redundant 4-Agent Fan-Out):** Keep exactly two independent review agents per PR — **Live-Data Judge** (reusing `tests/e2e/helpers/` probes rather than rewriting 300-line scripts from scratch) and **Code Quality Reviewer** (absorbing logic/security/race adversarial checks). Do **not** spawn a redundant standalone Forensic Auditor when `npm run check -- --diff origin/main --strict-diff` and `npm run build` already enforce mechanical integrity.
+- **V2 — Delta-Scoped Re-Verification & Micro-Fix Fast Path:** On Iter 2+, **only re-run the rejecting reviewer(s)** (and any newly impacted domain); already-`APPROVE`d reviewers carry forward automatically. For `<= 15`-line surgical CSS/focus/ARIA/label micro-fixes, run a fast `< 4m` targeted delta probe + 1–2 directly affected E2E suites + `npm run check` instead of a full multi-agent/full-E2E re-run.
+- **V3 — 4-Way Parallel E2E & Zero Same-SHA Duplication:** Always execute multi-suite E2E via `npm run test:e2e` (default `concurrency=4`, isolated `--port 0`). When the author already ran and logged passing E2E on the exact same commit SHA (`git rev-parse HEAD`), `Code Quality Reviewer` does **not** serially re-run the identical full E2E batch — verify SHA parity, `npm run check`, `npm run metrics`, clean `npm run build`, and run only targeted adversarial/new checks.
+- **V4 — Strict 2-Reviewer Consolidation (No Redundant 4-Agent Fan-Out):** Keep exactly two independent review agents per PR — **Live-Data Judge** (reusing `tests/e2e/helpers/` probes rather than rewriting 300-line scripts from scratch) and **Code Quality Reviewer** (two-axis `code-review` Standards/Fowler-12 + Spec, absorbing logic/security/race adversarial checks). Do **not** spawn a redundant standalone Forensic Auditor when `npm run check` and `npm run build` already enforce mechanical integrity.
 - **V5 — Flat Orchestration (`<= 2` Layers) & Inline PR Delivery:** Avoid deep nested sub-orchestrator chains (`<= 2` layers max) and redundant per-PR cold-start explorers when codebase context is already mapped. Never spawn a separate Delivery Subagent just for `git push`, `gh pr create`, and `gh pr merge --squash` — execute delivery inline once gates pass.
-- **V6 — Optional Worktree Pipelining:** Non-conflicting PRs may prepare in an isolated git worktree while the prior PR is in review/merge, then rebase cleanly onto synced `main`.
+- **V6 — Pipelined Lookahead Planning & Worktrees:** Before rewriting slice `N`, run parallel read-only planning subagents (`codebase-design` / `DESIGN-IT-TWICE`) to lock its interface and compromise-deletion plan. While slice `N` is implementing/reviewing, run slice `N+1` lookahead planning in parallel so slices execute continuously with zero idle wait.
 
 ### 4. Open a Pull Request
 
@@ -182,7 +190,7 @@ Enforce these 6 rules to keep delivery 3×–4× faster without relaxing any UX 
 
 ### 5. Automated PR Review / CI Checks (When Active)
 
-- `.github/workflows/ci.yml` runs `fast-gate` (`format:check`, `typecheck`, `build`, `check --diff origin/main --strict-diff`, `npm test`), `ux-smoke` (`check:ux-smoke` on PRs; full `test:e2e` on `main`/schedule), and `security-audit` (`npm audit --omit=dev --audit-level=high`). Wait for all CI checks and any automated PR review bot (e.g., `chatgpt-codex-connector[bot]`) to pass before merging.
+- `.github/workflows/ci.yml` runs `fast-gate` (`format:check`, `lint:ts`, `lint:css`, `lint:ast`, `lint:deps`, `lint:dead`, `lint:dup`, `build`, `metrics`, `npm test`), `ux-smoke` (`check:ux-smoke` on PRs; full `test:e2e` on `main`/schedule), and `security-audit` (`npm audit --omit=dev --audit-level=high`). Wait for all CI checks and any automated PR review bot (e.g., `chatgpt-codex-connector[bot]`) to pass before merging.
 - Fix valid findings on the branch (re-running verification and pushing), or reply concisely on the PR for false positives.
 
 ### 6. Squash-Merge and Sync `main`
@@ -206,7 +214,7 @@ git pull --ff-only
 
 - [ ] Dedicated branch created from latest `main`
 - [ ] Clean implementation: reused existing helpers, deleted obsolete code/CSS, zero unapproved deps, zero `3080` interference
-- [ ] Local verification passed (`npm run format:check`, `npm run typecheck`, `npm run build`, `npm run check -- --diff origin/main --strict-diff`, `npm test`, `npm run check:ux-smoke` on UI PRs, parallel E2E via `npm run test:e2e`)
+- [ ] Local verification passed (`npm run format:check`, `npm run typecheck`, `npm run build`, `npm run check`, `npm run metrics`, `npm test`, `npm run check:ux-smoke` on UI PRs, parallel E2E via `npm run test:e2e`)
 - [ ] **Live-Data Judge** (`APPROVE`): `impeccable` per-interaction scores + exploratory headless browser testing across desktop/mobile, EN/ZH, Light/Dark, and dynamic states
 - [ ] **Code Quality Reviewer** (`APPROVE`): 6-item Anti-Bloat Scorecard, zero copy-paste/AI slop/dead code/non-why added comments, ratchet & diff budgets respected, adversarial logic/security checks passed
 - [ ] Iter 2+ followed delta-scoped re-verification (no re-running already-`APPROVE`d reviewers or identical same-SHA E2E batches)

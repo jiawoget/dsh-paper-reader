@@ -5,7 +5,12 @@ import { listAnnotations, saveAnnotation, deleteAnnotation } from './annotations
 import { listDocMeta, saveDocProgress, searchLibrary, updateDocTriage } from './doc-meta.js';
 import { cascadeDeleteDocRows } from './doc-trash.js';
 import { diagnosticSummary, recordDiagnostic, type SqliteDiagnosticsInfo } from './diagnostics.js';
-import { configureDatabase, ensureSqliteFile, migrateDatabase, readSqliteDiagnostics } from './sqlite-migrations.js';
+import {
+  configureDatabase,
+  ensureSqliteFile,
+  migrateDatabase,
+  readSqliteDiagnostics
+} from './sqlite-migrations.js';
 import { readArticleLocation, readArticleRegion } from '../shared/article-region.js';
 import { bookPlace, type BookPlace } from '../shared/book-place.js';
 import type { PdfOutlineEntry } from '../shared/pdf-outline.js';
@@ -37,11 +42,17 @@ function trackOpenStore(store: ReaderStore): WeakRef<ReaderStore> {
   if (!exitHookRegistered) {
     exitHookRegistered = true;
     process.once('exit', () => {
-      for (const ref of openStores) ref.deref()?.close();
+      for (const ref of openStores) {
+        ref.deref()?.close();
+      }
       openStores.clear();
     });
   }
-  for (const ref of openStores) if (!ref.deref()) openStores.delete(ref);
+  for (const ref of openStores) {
+    if (!ref.deref()) {
+      openStores.delete(ref);
+    }
+  }
   const ref = new WeakRef(store);
   openStores.add(ref);
   return ref;
@@ -60,7 +71,9 @@ const upsertEntry = `
 `;
 function readColumn(row: Row, column: string): string {
   const value = row[column];
-  if (typeof value !== 'string') throw new ServiceError(500, 'A stored reading record contains an invalid field.');
+  if (typeof value !== 'string') {
+    throw new ServiceError(500, 'A stored reading record contains an invalid field.');
+  }
   return value;
 }
 function articleCaptureScope(input: Input): { docId: string; page: number } {
@@ -89,16 +102,21 @@ function decodeEntry(row: Row): Entry {
 }
 function settingsFor(db: DatabaseSync): PrivateSettings {
   const row = db.prepare('SELECT data FROM prefs WHERE id=1').get();
-  if (!row) return { ...initialSettings };
+  if (!row) {
+    return { ...initialSettings };
+  }
   const json: unknown = JSON.parse(readColumn(row, 'data'));
-  if (!isObject(json)) throw new ServiceError(500, 'The saved reader settings are invalid.');
+  if (!isObject(json)) {
+    throw new ServiceError(500, 'The saved reader settings are invalid.');
+  }
   // Persisted values use the same field constraints as freshly submitted values.
   return mergeSettings({ ...initialSettings }, json);
 }
 function collect(rows: Iterable<Row>): Entries {
   const result: Entries = { notes: [], vocabulary: [], history: [] };
   for (const row of rows) {
-    const group = row.kind === 'note' ? result.notes : row.kind === 'word' ? result.vocabulary : result.history;
+    const group =
+      row.kind === 'note' ? result.notes : row.kind === 'word' ? result.vocabulary : result.history;
     group.push(decodeEntry(row));
   }
   return result;
@@ -111,14 +129,18 @@ function identityFor(kind: EntryKind, entry: Entry): string {
         ? [entry.text.toLowerCase().replace(/\s+/g, ' ')]
         : [entry.text, entry.meaning];
   const position = [entry.docId || entry.sourceUrl, entry.page, entry.anchor];
-  if (kind === 'note' && entry.context) content.push(entry.context);
+  if (kind === 'note' && entry.context) {
+    content.push(entry.context);
+  }
   return createHash('sha256')
     .update(JSON.stringify([...position, ...content]))
     .digest('hex');
 }
 function entryFor(kind: EntryKind, input: Input, prior?: Entry, allowEmpty = false): Entry {
   const next = { ...prior, ...input };
-  const now = new Date(Math.max(Date.now(), prior ? Date.parse(prior.updatedAt) + 1 : 0)).toISOString();
+  const now = new Date(
+    Math.max(Date.now(), prior ? Date.parse(prior.updatedAt) + 1 : 0)
+  ).toISOString();
   const docId = single(next.docId, 'document ID', 512, kind !== 'history');
   const page = pageNumber(next.page ?? 1);
   const anchor = single(next.anchor, 'passage anchor', 4096);
@@ -129,8 +151,11 @@ function entryFor(kind: EntryKind, input: Input, prior?: Entry, allowEmpty = fal
       url.pathname = '/api/paper-reader/app/index.html';
       url.searchParams.set('doc', docId);
       url.searchParams.set('page', String(page));
-      if (anchor) url.searchParams.set('anchor', anchor);
-      else url.searchParams.delete('anchor');
+      if (anchor) {
+        url.searchParams.set('anchor', anchor);
+      } else {
+        url.searchParams.delete('anchor');
+      }
       sourceUrl = url.href;
     }
   }
@@ -187,17 +212,28 @@ export const notebookKey = (docId: string, chapter?: NotebookChapter) =>
 
 function checkVersion(input: Input, previous?: Entry): void {
   if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== previous?.updatedAt) {
-    throw new ServiceError(409, 'This note changed. Review the latest text before saving your draft.');
+    throw new ServiceError(
+      409,
+      'This note changed. Review the latest text before saving your draft.'
+    );
   }
 }
 
-function storeEntry(db: DatabaseSync, kind: EntryKind, input: Input, importedId?: string, allowEmpty = false): Entry {
+function storeEntry(
+  db: DatabaseSync,
+  kind: EntryKind,
+  input: Input,
+  importedId?: string,
+  allowEmpty = false
+): Entry {
   let prior: Entry | undefined;
   let previousIdentity = '';
   if (input.id !== undefined) {
     const id = single(input.id, 'record ID', 128, true);
     const record = db.prepare('SELECT * FROM entries WHERE id=? AND kind=?').get(id, kind);
-    if (!record) throw new ServiceError(404, 'This record was deleted. Refresh and try again.');
+    if (!record) {
+      throw new ServiceError(404, 'This record was deleted. Refresh and try again.');
+    }
     prior = decodeEntry(record);
     previousIdentity = readColumn(record, 'identity');
   }
@@ -205,12 +241,20 @@ function storeEntry(db: DatabaseSync, kind: EntryKind, input: Input, importedId?
   const value = entryFor(kind, input, prior, allowEmpty);
   if (kind === 'note' && input.createId !== undefined) {
     const id = single(input.createId, 'new note ID', 36, true);
-    if (prior || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(id)) {
+    if (
+      prior ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(id)
+    ) {
       throw new ServiceError(400, 'A new note needs a valid creation ID.');
     }
     const row = db.prepare('SELECT * FROM entries WHERE id=?').get(id);
     if (row) {
-      if (row.kind !== 'note' || row.docId !== value.docId || row.page !== value.page || row.anchor !== value.anchor) {
+      if (
+        row.kind !== 'note' ||
+        row.docId !== value.docId ||
+        row.page !== value.page ||
+        row.anchor !== value.anchor
+      ) {
         throw new ServiceError(409, 'This note ID belongs to a different reading record.');
       }
       // The first request may have committed even when its response never reached the reader.
@@ -227,9 +271,14 @@ function storeEntry(db: DatabaseSync, kind: EntryKind, input: Input, importedId?
   if (kind === 'note' && input.selectionNote === true && !prior) {
     const location = (href: string) => {
       const url = URL.parse(href);
-      if (!url) return;
+      if (!url) {
+        return;
+      }
       const target = readTranslatedLocator(url);
-      return { translated: Boolean(target), offset: readSelectionRange(url)?.start ?? target?.offset };
+      return {
+        translated: Boolean(target),
+        offset: readSelectionRange(url)?.start ?? target?.offset
+      };
     };
     const position = location(value.sourceUrl);
     const candidates = db
@@ -245,20 +294,25 @@ function storeEntry(db: DatabaseSync, kind: EntryKind, input: Input, importedId?
         (previous.translated === position.translated && previous.offset === position.offset)
       );
     });
-    if (existing)
+    if (existing) {
       throw new ServiceError(
         409,
         'Another editor saved a note for this selection. Reopen it to review the latest text.'
       );
+    }
   }
   const separateNote =
-    kind === 'note' && (input.insert === true || importedId || previousIdentity.startsWith('notebook/'));
+    kind === 'note' &&
+    (input.insert === true || importedId || previousIdentity.startsWith('notebook/'));
   const identity = separateNote ? 'notebook/' + value.id : identityFor(kind, value);
-  const duplicate = db.prepare('SELECT * FROM entries WHERE kind=? AND identity=?').get(kind, identity);
+  const duplicate = db
+    .prepare('SELECT * FROM entries WHERE kind=? AND identity=?')
+    .get(kind, identity);
   if (duplicate) {
     const existing = decodeEntry(duplicate);
-    if (prior && prior.id !== existing.id)
+    if (prior && prior.id !== existing.id) {
       throw new ServiceError(409, 'A record already contains that passage and text.');
+    }
     if (!prior) {
       value.id = existing.id;
       value.createdAt = existing.createdAt;
@@ -283,16 +337,27 @@ export class NotebookRecords {
     const namespace =
       settings.zoteroMode === 'desktop' || !settings.zoteroLibraryId
         ? 'desktop/%/users/0'
-        : '/' + (settings.zoteroLibraryType === 'group' ? 'groups' : 'users') + '/' + settings.zoteroLibraryId;
+        : '/' +
+          (settings.zoteroLibraryType === 'group' ? 'groups' : 'users') +
+          '/' +
+          settings.zoteroLibraryId;
     const rows = this.db
       .prepare(
         `SELECT c.library,c.itemKey,COALESCE(s.original,'') AS original,COALESCE(s.webUrl,'') AS webUrl FROM citations c
       LEFT JOIN zotero_sources s ON c.library=s.library AND c.itemKey=s.itemKey WHERE c.identity=? AND c.library LIKE ?`
       )
       .all('document/' + docId, namespace);
-    if (rows.length !== 1) return;
+    if (rows.length !== 1) {
+      return;
+    }
     const { library, itemKey } = rows[0];
-    if (typeof library !== 'string' || typeof itemKey !== 'string' || !/^[A-Z0-9]{8}$/.test(itemKey)) return;
+    if (
+      typeof library !== 'string' ||
+      typeof itemKey !== 'string' ||
+      !/^[A-Z0-9]{8}$/.test(itemKey)
+    ) {
+      return;
+    }
     const link = library.startsWith('desktop/')
       ? 'zotero://select/library/items/' + itemKey
       : readColumn(rows[0], 'webUrl') || 'https://www.zotero.org' + library + '/items/' + itemKey;
@@ -323,7 +388,9 @@ export class NotebookRecords {
       .map(decodeEntry);
   }
   annotations(docId: string, chapter?: NotebookChapter): PaperAnnotation[] {
-    return listAnnotations(this.db, { docId }).filter(item => !chapter || chapter.sections.has(item.page));
+    return listAnnotations(this.db, { docId }).filter(
+      item => !chapter || chapter.sections.has(item.page)
+    );
   }
   save(input: Input, importedId?: string, allowEmpty = false): Entry {
     return storeEntry(this.db, 'note', input, importedId, allowEmpty);
@@ -332,10 +399,17 @@ export class NotebookRecords {
     const id = single(input.id, 'note ID', 128, true);
     const previous = this.note(id);
     checkVersion(input, previous);
-    return { id, deleted: Boolean(this.db.prepare("DELETE FROM entries WHERE kind='note' AND id=?").run(id).changes) };
+    return {
+      id,
+      deleted: Boolean(
+        this.db.prepare("DELETE FROM entries WHERE kind='note' AND id=?").run(id).changes
+      )
+    };
   }
   document(docId: string, chapter?: NotebookChapter): StoredNotebook | undefined {
-    const row = this.db.prepare('SELECT * FROM notebook_documents WHERE docId=?').get(notebookKey(docId, chapter));
+    const row = this.db
+      .prepare('SELECT * FROM notebook_documents WHERE docId=?')
+      .get(notebookKey(docId, chapter));
     return (
       row && {
         docId,
@@ -376,13 +450,17 @@ export class ReaderStore {
   #dbStatKey?: string;
   #cleanupRef?: WeakRef<ReaderStore>;
   constructor(root: string) {
-    if (!path.isAbsolute(root)) throw new ServiceError(500, 'Set an absolute data directory for the reader.');
+    if (!path.isAbsolute(root)) {
+      throw new ServiceError(500, 'Set an absolute data directory for the reader.');
+    }
     this.#root = path.resolve(root);
   }
   close(): void {
     const db = this.#db;
     this.#db = this.#dbStatKey = undefined;
-    if (this.#cleanupRef) openStores.delete(this.#cleanupRef);
+    if (this.#cleanupRef) {
+      openStores.delete(this.#cleanupRef);
+    }
     this.#cleanupRef = undefined;
     try {
       db?.close();
@@ -390,7 +468,9 @@ export class ReaderStore {
   }
   #open(): { db: DatabaseSync; reused: boolean } {
     const { file, statKey } = ensureSqliteFile(this.#root);
-    if (this.#db && this.#dbStatKey === statKey) return { db: this.#db, reused: true };
+    if (this.#db && this.#dbStatKey === statKey) {
+      return { db: this.#db, reused: true };
+    }
     this.close();
     const db = new DatabaseSync(file, { timeout: 5000 });
     this.#db = db;
@@ -418,12 +498,23 @@ export class ReaderStore {
         return result;
       } catch (error) {
         try {
-          if (db?.isTransaction) db.exec('ROLLBACK');
+          if (db?.isTransaction) {
+            db.exec('ROLLBACK');
+          }
         } catch {}
-        if (!db || db.isTransaction) this.close();
-        if (error instanceof ServiceError) throw error;
+        if (!db || db.isTransaction) {
+          this.close();
+        }
+        if (error instanceof ServiceError) {
+          throw error;
+        }
         // COMPAT: Recover once if an external connection dropped a table/column while this persistent handle stayed open.
-        if (reused && !retried && error instanceof Error && /no such (?:table|column):/i.test(error.message)) {
+        if (
+          reused &&
+          !retried &&
+          error instanceof Error &&
+          /no such (?:table|column):/i.test(error.message)
+        ) {
           retried = true;
           this.close();
           continue;
@@ -450,11 +541,22 @@ export class ReaderStore {
   async saveArticleCapture(input: Input, attachments?: Input): Promise<{ anchor: string }> {
     const { docId, page } = articleCaptureScope(input);
     const { location } = input;
-    if (typeof location !== 'string' || !readArticleLocation(location))
+    if (typeof location !== 'string' || !readArticleLocation(location)) {
       throw new ServiceError(400, 'Invalid article screenshot location.');
-    if (typeof input.regionText !== 'string')
-      throw new ServiceError(400, 'Include the selected text or an empty string for an image-only screenshot.');
-    const regionText = stringValue(input.regionText, 'text inside selected area', 100_000, false, true);
+    }
+    if (typeof input.regionText !== 'string') {
+      throw new ServiceError(
+        400,
+        'Include the selected text or an empty string for an image-only screenshot.'
+      );
+    }
+    const regionText = stringValue(
+      input.regionText,
+      'text inside selected area',
+      100_000,
+      false,
+      true
+    );
     const label = stringValue(input.label, 'screenshot label', 512, true, true);
     const { bytes } = await readRegionImage(input.image, attachments);
     const hash = createHash('sha256')
@@ -473,14 +575,24 @@ export class ReaderStore {
   articleCapture(input: Input): { image: string; regionText: string; label: string } {
     const { docId, page } = articleCaptureScope(input);
     const { anchor } = input;
-    if (typeof anchor !== 'string' || !readArticleRegion(anchor))
+    if (typeof anchor !== 'string' || !readArticleRegion(anchor)) {
       throw new ServiceError(400, 'Invalid article screenshot anchor.');
+    }
     return this.#transaction(false, db => {
       const row = db
-        .prepare('SELECT image,regionText,label FROM article_captures WHERE docId=? AND page=? AND anchor=?')
+        .prepare(
+          'SELECT image,regionText,label FROM article_captures WHERE docId=? AND page=? AND anchor=?'
+        )
         .get(docId, page, anchor);
-      if (!row) throw new ServiceError(404, 'This screenshot was not found in the selected article or book section.');
-      if (!(row.image instanceof Uint8Array)) throw new ServiceError(500, 'The saved screenshot is damaged.');
+      if (!row) {
+        throw new ServiceError(
+          404,
+          'This screenshot was not found in the selected article or book section.'
+        );
+      }
+      if (!(row.image instanceof Uint8Array)) {
+        throw new ServiceError(500, 'The saved screenshot is damaged.');
+      }
       return {
         image: 'data:image/png;base64,' + Buffer.from(row.image).toString('base64'),
         regionText: readColumn(row, 'regionText'),
@@ -490,17 +602,20 @@ export class ReaderStore {
   }
   pdfOutline(docId: string, completed?: PdfOutlineEntry[]): PdfOutlineEntry[] {
     return this.#transaction(completed !== undefined, db => {
-      if (completed)
+      if (completed) {
         db.prepare('INSERT INTO pdf_outlines VALUES(?,?) ON CONFLICT(docId) DO NOTHING').run(
           docId,
           JSON.stringify(completed)
         );
+      }
       const row = db.prepare('SELECT contents FROM pdf_outlines WHERE docId=?').get(docId);
       return row ? (JSON.parse(readColumn(row, 'contents')) as PdfOutlineEntry[]) : [];
     });
   }
   bookPosition(id: unknown): BookPlace | null {
-    if (typeof id !== 'string' || !/^book-[a-f\d]{64}$/.test(id)) throw new ServiceError(400, 'Invalid book ID.');
+    if (typeof id !== 'string' || !/^book-[a-f\d]{64}$/.test(id)) {
+      throw new ServiceError(400, 'Invalid book ID.');
+    }
     return this.#transaction(false, db => {
       const row = db.prepare('SELECT place FROM book_positions WHERE docId=?').get(id);
       return row ? (bookPlace(JSON.parse(readColumn(row, 'place'))) ?? null) : null;
@@ -508,8 +623,9 @@ export class ReaderStore {
   }
   saveBookPosition(id: unknown, value: unknown): BookPlace {
     const place = bookPlace(value);
-    if (typeof id !== 'string' || !/^book-[a-f\d]{64}$/.test(id) || !place)
+    if (typeof id !== 'string' || !/^book-[a-f\d]{64}$/.test(id) || !place) {
       throw new ServiceError(400, 'Invalid reading position.');
+    }
     return this.#transaction(true, db => {
       db.prepare(
         'INSERT INTO book_positions(docId,updated,place) VALUES(?,?,?) ON CONFLICT(docId) DO UPDATE SET updated=excluded.updated,place=excluded.place WHERE excluded.updated>=book_positions.updated'
@@ -545,26 +661,31 @@ export class ReaderStore {
   chatHistory(docId: string, thread?: string): ChatExchange[] {
     return this.#transaction(false, db => {
       const rows = thread
-        ? db.prepare('SELECT exchange FROM chat_exchanges WHERE docId=? AND thread=? ORDER BY rowid').all(docId, thread)
+        ? db
+            .prepare(
+              'SELECT exchange FROM chat_exchanges WHERE docId=? AND thread=? ORDER BY rowid'
+            )
+            .all(docId, thread)
         : db.prepare('SELECT exchange FROM chat_exchanges WHERE docId=? ORDER BY rowid').all(docId);
       return rows.map(row => JSON.parse(readColumn(row, 'exchange')) as ChatExchange);
     });
   }
   chatExchange(requestId: string): ChatExchange | undefined {
     return this.#transaction(false, db => {
-      const row = db.prepare('SELECT exchange FROM chat_exchanges WHERE requestId=?').get(requestId);
+      const row = db
+        .prepare('SELECT exchange FROM chat_exchanges WHERE requestId=?')
+        .get(requestId);
       return row && (JSON.parse(readColumn(row, 'exchange')) as ChatExchange);
     });
   }
   saveExchange(exchange: ChatExchange): ChatExchange {
     return this.#transaction(true, db => {
-      db.prepare('INSERT INTO chat_exchanges VALUES(?,?,?,?) ON CONFLICT(requestId) DO NOTHING').run(
-        exchange.requestId,
-        exchange.docId,
-        exchange.thread,
-        JSON.stringify(exchange)
-      );
-      const row = db.prepare('SELECT exchange FROM chat_exchanges WHERE requestId=?').get(exchange.requestId)!;
+      db.prepare(
+        'INSERT INTO chat_exchanges VALUES(?,?,?,?) ON CONFLICT(requestId) DO NOTHING'
+      ).run(exchange.requestId, exchange.docId, exchange.thread, JSON.stringify(exchange));
+      const row = db
+        .prepare('SELECT exchange FROM chat_exchanges WHERE requestId=?')
+        .get(exchange.requestId)!;
       return JSON.parse(readColumn(row, 'exchange')) as ChatExchange;
     });
   }
@@ -576,8 +697,12 @@ export class ReaderStore {
               .prepare('DELETE FROM chat_exchanges WHERE docId=? AND requestId=? AND thread=?')
               .run(docId, filter.requestId, filter.thread)
           : filter.requestId
-            ? db.prepare('DELETE FROM chat_exchanges WHERE docId=? AND requestId=?').run(docId, filter.requestId)
-            : db.prepare('DELETE FROM chat_exchanges WHERE docId=? AND thread=?').run(docId, filter.thread!)
+            ? db
+                .prepare('DELETE FROM chat_exchanges WHERE docId=? AND requestId=?')
+                .run(docId, filter.requestId)
+            : db
+                .prepare('DELETE FROM chat_exchanges WHERE docId=? AND thread=?')
+                .run(docId, filter.thread!)
         ).changes
       )
     );
@@ -585,11 +710,19 @@ export class ReaderStore {
   zoteroAuthorization(serverId: string, update?: string): string {
     return this.#transaction(update !== undefined, db => {
       if (update !== undefined) {
-        if (update) db.prepare('INSERT OR REPLACE INTO zotero_authorizations VALUES(?,?)').run(serverId, update);
-        else db.prepare('DELETE FROM zotero_authorizations WHERE serverId=?').run(serverId);
+        if (update) {
+          db.prepare('INSERT OR REPLACE INTO zotero_authorizations VALUES(?,?)').run(
+            serverId,
+            update
+          );
+        } else {
+          db.prepare('DELETE FROM zotero_authorizations WHERE serverId=?').run(serverId);
+        }
         return update;
       }
-      const row = db.prepare('SELECT apiKey FROM zotero_authorizations WHERE serverId=?').get(serverId);
+      const row = db
+        .prepare('SELECT apiKey FROM zotero_authorizations WHERE serverId=?')
+        .get(serverId);
       return row ? readColumn(row, 'apiKey') : '';
     });
   }
@@ -619,10 +752,16 @@ export class ReaderStore {
   notebook<T extends { path: string }>(docId: string, write: (input: NotebookInput) => T): T {
     return this.#transaction(true, db => {
       const settings = settingsFor(db);
-      if (!settings.vaultPath) throw new ServiceError(503, 'Set your Obsidian vault directory in Settings.');
-      const row = db.prepare('SELECT filename FROM notebooks WHERE vault=? AND docId=?').get(settings.vaultPath, docId);
+      if (!settings.vaultPath) {
+        throw new ServiceError(503, 'Set your Obsidian vault directory in Settings.');
+      }
+      const row = db
+        .prepare('SELECT filename FROM notebooks WHERE vault=? AND docId=?')
+        .get(settings.vaultPath, docId);
       const entries = collect(
-        db.prepare('SELECT * FROM entries WHERE docId=? ORDER BY page,createdAt,rowid').iterate(docId)
+        db
+          .prepare('SELECT * FROM entries WHERE docId=? ORDER BY page,createdAt,rowid')
+          .iterate(docId)
       );
       const result = write({
         settings,
@@ -641,27 +780,40 @@ export class ReaderStore {
   }
   citation(library: string, identity: string, proposed?: string | null): string | undefined {
     return this.#transaction(proposed !== undefined, db => {
-      const found = db.prepare('SELECT itemKey FROM citations WHERE library=? AND identity=?').get(library, identity);
-      if (found) return readColumn(found, 'itemKey');
-      if (proposed === undefined) return undefined;
+      const found = db
+        .prepare('SELECT itemKey FROM citations WHERE library=? AND identity=?')
+        .get(library, identity);
+      if (found) {
+        return readColumn(found, 'itemKey');
+      }
+      if (proposed === undefined) {
+        return undefined;
+      }
       const alphabet = '23456789ABCDEFGHIJKLMNPQRSTUVWXYZ';
-      const key = proposed ?? Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
+      const key =
+        proposed ?? Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
       db.prepare('INSERT INTO citations VALUES(?,?,?)').run(library, identity, key);
       return key;
     });
   }
-  linkDocument(library: string, docId: string, itemKey: string, source?: { original: string; webUrl?: string }): void {
+  linkDocument(
+    library: string,
+    docId: string,
+    itemKey: string,
+    source?: { original: string; webUrl?: string }
+  ): void {
     this.#transaction(true, db => {
       db.prepare(
         'INSERT INTO citations VALUES(?,?,?) ON CONFLICT(library,identity) DO UPDATE SET itemKey=excluded.itemKey'
       ).run(library, 'document/' + docId, itemKey);
-      if (source)
+      if (source) {
         db.prepare('INSERT OR REPLACE INTO zotero_sources VALUES(?,?,?,?)').run(
           library,
           itemKey,
           source.original,
           source.webUrl || ''
         );
+      }
     });
   }
   documentsForItem(library: string, itemKey: string): string[] {
@@ -675,7 +827,9 @@ export class ReaderStore {
     );
   }
   deleteDocument(docId: string): void {
-    if (!docId || docId === 'pagedattention') return;
+    if (!docId || docId === 'pagedattention') {
+      return;
+    }
     this.#transaction(true, db => cascadeDeleteDocRows(db, docId));
   }
 }

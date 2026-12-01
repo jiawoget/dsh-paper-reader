@@ -71,15 +71,33 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
     JSON.stringify({ paragraphs: ['Chapter 1 body'] })
   );
   await mkdir(path.join(root, 'article-images', bookC, '1'), { recursive: true });
-  await writeFile(path.join(root, 'article-images', bookC, '1', 'fig.png'), Buffer.from([137, 80, 78, 71]));
+  await writeFile(
+    path.join(root, 'article-images', bookC, '1', 'fig.png'),
+    Buffer.from([137, 80, 78, 71])
+  );
   await mkdir(path.join(root, 'translations', docA.id, 'ja'), { recursive: true });
-  await writeFile(path.join(root, 'translations', docA.id, '1.json'), JSON.stringify({ p1: '中文译文' }));
-  await writeFile(path.join(root, 'translations', docA.id, 'ja', '1.json'), JSON.stringify({ p1: '日本語訳' }));
+  await writeFile(
+    path.join(root, 'translations', docA.id, '1.json'),
+    JSON.stringify({ p1: '中文译文' })
+  );
+  await writeFile(
+    path.join(root, 'translations', docA.id, 'ja', '1.json'),
+    JSON.stringify({ p1: '日本語訳' })
+  );
   await mkdir(path.join(root, 'translations', docB.id, 'ja'), { recursive: true });
-  await writeFile(path.join(root, 'translations', docB.id, '1.json'), JSON.stringify({ p1: '保留中文' }));
-  await writeFile(path.join(root, 'translations', docB.id, 'ja', '1.json'), JSON.stringify({ p1: '保留日本語' }));
+  await writeFile(
+    path.join(root, 'translations', docB.id, '1.json'),
+    JSON.stringify({ p1: '保留中文' })
+  );
+  await writeFile(
+    path.join(root, 'translations', docB.id, 'ja', '1.json'),
+    JSON.stringify({ p1: '保留日本語' })
+  );
   await mkdir(path.join(root, 'translations', bookC), { recursive: true });
-  await writeFile(path.join(root, 'translations', bookC, '1.json'), JSON.stringify({ p1: '书籍译文' }));
+  await writeFile(
+    path.join(root, 'translations', bookC, '1.json'),
+    JSON.stringify({ p1: '书籍译文' })
+  );
 
   // Ensure SQLite schema is initialized
   store.configure({ targetLanguage: 'Japanese' });
@@ -151,7 +169,13 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
       now,
       now
     );
-    db.prepare('INSERT INTO annotations VALUES(?,?,?,?,?)').run(`ann-dead-${id}`, id, null, now, now);
+    db.prepare('INSERT INTO annotations VALUES(?,?,?,?,?)').run(
+      `ann-dead-${id}`,
+      id,
+      null,
+      now,
+      now
+    );
 
     db.prepare('INSERT INTO chat_exchanges VALUES(?,?,?,?)').run(
       `chat-paper-${id}`,
@@ -167,8 +191,18 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
     );
 
     for (const key of [id, ...chapterKeys.map(ch => id + '\u001f' + ch)]) {
-      db.prepare('INSERT INTO notebook_documents VALUES(?,?,?,?)').run(key, 'Title', baseUrl, '# Notes');
-      db.prepare('INSERT INTO notebook_vaults VALUES(?,?,?,?)').run('/tmp/vault', key, key + '.md', '# Notes');
+      db.prepare('INSERT INTO notebook_documents VALUES(?,?,?,?)').run(
+        key,
+        'Title',
+        baseUrl,
+        '# Notes'
+      );
+      db.prepare('INSERT INTO notebook_vaults VALUES(?,?,?,?)').run(
+        '/tmp/vault',
+        key,
+        key + '.md',
+        '# Notes'
+      );
       db.prepare('INSERT INTO notebooks VALUES(?,?,?)').run('/tmp/vault', key, key + '.md');
     }
 
@@ -177,7 +211,10 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
       Date.now(),
       JSON.stringify({ page: 1, anchor: 'p-1', fraction: 0.2, side: 'source', updated: 1 })
     );
-    db.prepare('INSERT INTO pdf_outlines VALUES(?,?)').run(id, JSON.stringify([{ title: 'Intro', page: 1, level: 1 }]));
+    db.prepare('INSERT INTO pdf_outlines VALUES(?,?)').run(
+      id,
+      JSON.stringify([{ title: 'Intro', page: 1, level: 1 }])
+    );
     db.prepare('INSERT INTO article_captures VALUES(?,?,?,?,?,?)').run(
       id,
       1,
@@ -191,9 +228,27 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
       'document/' + id,
       'ITEM' + id.slice(4, 8).toUpperCase()
     );
-    db.prepare('INSERT INTO doc_meta VALUES(?,?,?,?,?,?,?,?)').run(id, 'reading', 1, '["ml"]', Date.now(), 2, 10, 0.4);
-    db.prepare('INSERT INTO doc_pages VALUES(?,?,?,?)').run(id, 1, 'PagedAttention block table memory', Date.now());
-    db.prepare('INSERT INTO doc_pages_fts VALUES(?,?,?)').run(id, 1, 'PagedAttention block table memory');
+    db.prepare('INSERT INTO doc_meta VALUES(?,?,?,?,?,?,?,?)').run(
+      id,
+      'reading',
+      1,
+      '["ml"]',
+      Date.now(),
+      2,
+      10,
+      0.4
+    );
+    db.prepare('INSERT INTO doc_pages VALUES(?,?,?,?)').run(
+      id,
+      1,
+      'PagedAttention block table memory',
+      Date.now()
+    );
+    db.prepare('INSERT INTO doc_pages_fts VALUES(?,?,?)').run(
+      id,
+      1,
+      'PagedAttention block table memory'
+    );
   };
 
   populateDoc(docA.id);
@@ -201,7 +256,11 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
   populateDoc(bookC, ['ch-1', 'ch-2']);
   // Also populate a row for pagedattention + global Zotero dedup citation + zotero_sources
   populateDoc('pagedattention');
-  db.prepare('INSERT INTO citations VALUES(?,?,?)').run('/users/1', 'doi/10.1234/shared', 'SHARED01');
+  db.prepare('INSERT INTO citations VALUES(?,?,?)').run(
+    '/users/1',
+    'doi/10.1234/shared',
+    'SHARED01'
+  );
   db.prepare('INSERT INTO zotero_sources VALUES(?,?,?,?)').run(
     '/users/1',
     'SHARED01',
@@ -217,8 +276,14 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
   for (const deletedId of [docA.id, bookC]) {
     const prefix = deletedId + '\u001f';
     assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM entries WHERE docId=?', deletedId), 0);
-    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM annotations WHERE docId=?', deletedId), 0);
-    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM chat_exchanges WHERE docId=?', deletedId), 0);
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM annotations WHERE docId=?', deletedId),
+      0
+    );
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM chat_exchanges WHERE docId=?', deletedId),
+      0
+    );
     assert.equal(
       countRows(
         db,
@@ -249,13 +314,32 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
       ),
       0
     );
-    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', deletedId), 0);
-    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM pdf_outlines WHERE docId=?', deletedId), 0);
-    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM article_captures WHERE docId=?', deletedId), 0);
-    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM citations WHERE identity=?', 'document/' + deletedId), 0);
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', deletedId),
+      0
+    );
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM pdf_outlines WHERE docId=?', deletedId),
+      0
+    );
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM article_captures WHERE docId=?', deletedId),
+      0
+    );
+    assert.equal(
+      countRows(
+        db,
+        'SELECT COUNT(*) AS n FROM citations WHERE identity=?',
+        'document/' + deletedId
+      ),
+      0
+    );
     assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', deletedId), 0);
     assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_pages WHERE docId=?', deletedId), 0);
-    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_pages_fts WHERE docId=?', deletedId), 0);
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM doc_pages_fts WHERE docId=?', deletedId),
+      0
+    );
   }
 
   // Verify disk files removed for Doc A & Book C
@@ -272,13 +356,25 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM entries WHERE docId=?', docB.id), 3);
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM annotations WHERE docId=?', docB.id), 2);
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM chat_exchanges WHERE docId=?', docB.id), 2);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM notebook_documents WHERE docId=?', docB.id), 1);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM notebook_vaults WHERE docId=?', docB.id), 1);
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM notebook_documents WHERE docId=?', docB.id),
+    1
+  );
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM notebook_vaults WHERE docId=?', docB.id),
+    1
+  );
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM notebooks WHERE docId=?', docB.id), 1);
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', docB.id), 1);
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM pdf_outlines WHERE docId=?', docB.id), 1);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM article_captures WHERE docId=?', docB.id), 1);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM citations WHERE identity=?', 'document/' + docB.id), 1);
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM article_captures WHERE docId=?', docB.id),
+    1
+  );
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM citations WHERE identity=?', 'document/' + docB.id),
+    1
+  );
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', docB.id), 1);
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_pages WHERE docId=?', docB.id), 1);
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_pages_fts WHERE docId=?', docB.id), 1);
@@ -288,14 +384,29 @@ test('library.delete cascades all 10 document-scoped SQLite tables and disk file
   // Verify global tables, pagedattention, and non-document citations are untouched
   assert.equal(store.settings().targetLanguage, 'Japanese');
   assert.equal(store.zoteroAuthorization('srv-1'), 'secret-key');
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM citations WHERE identity=?', 'doi/10.1234/shared'), 1);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM zotero_sources WHERE itemKey=?', 'SHARED01'), 1);
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM citations WHERE identity=?', 'doi/10.1234/shared'),
+    1
+  );
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM zotero_sources WHERE itemKey=?', 'SHARED01'),
+    1
+  );
 
   // Direct store.deleteDocument('pagedattention') must be a safe no-op
   store.deleteDocument('pagedattention');
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM entries WHERE docId=?', 'pagedattention'), 3);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM annotations WHERE docId=?', 'pagedattention'), 2);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', 'pagedattention'), 1);
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM entries WHERE docId=?', 'pagedattention'),
+    3
+  );
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM annotations WHERE docId=?', 'pagedattention'),
+    2
+  );
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', 'pagedattention'),
+    1
+  );
 });
 
 test('library.delete enforces boundary status codes (400 sample, 404 traversal/malformed, 200 nonexistent)', async t => {
@@ -307,12 +418,14 @@ test('library.delete enforces boundary status codes (400 sample, 404 traversal/m
 
   await assert.rejects(
     library.delete('pagedattention'),
-    (error: unknown) => error instanceof Error && 'status' in error && (error as { status: number }).status === 400
+    (error: unknown) =>
+      error instanceof Error && 'status' in error && (error as { status: number }).status === 400
   );
   for (const invalid of ['../etc/passwd', 'pdf-123', '', 42, null]) {
     await assert.rejects(
       library.delete(invalid),
-      (error: unknown) => error instanceof Error && 'status' in error && (error as { status: number }).status === 404
+      (error: unknown) =>
+        error instanceof Error && 'status' in error && (error as { status: number }).status === 404
     );
   }
   const missingId = 'pdf-' + 'a'.repeat(64);
@@ -327,9 +440,17 @@ test('book.progress.save, notebook.get, and notebook.write reject deleted stored
   const library = new Library(root, undefined, id => store.deleteDocument(id));
   const act = createServices({ root });
 
-  const pdfDoc = await library.importPdf('Resurrect-Guard.pdf', Buffer.from('%PDF-1.7\nguard payload'));
+  const pdfDoc = await library.importPdf(
+    'Resurrect-Guard.pdf',
+    Buffer.from('%PDF-1.7\nguard payload')
+  );
   const pdfUrl = `http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=${pdfDoc.id}&page=1`;
-  const pdfNb = await act('notebook.get', { docId: pdfDoc.id, title: pdfDoc.title, page: 1, sourceUrl: pdfUrl });
+  const pdfNb = await act('notebook.get', {
+    docId: pdfDoc.id,
+    title: pdfDoc.title,
+    page: 1,
+    sourceUrl: pdfUrl
+  });
   await act('notebook.write', {
     docId: pdfDoc.id,
     title: pdfDoc.title,
@@ -381,21 +502,31 @@ test('book.progress.save, notebook.get, and notebook.write reject deleted stored
     docId: bookId,
     place: { page: 1, anchor: 'p-1', fraction: 0.25, side: 'source', updated: 100 }
   });
-  await act('library.progress.save', { docId: pdfDoc.id, lastPage: 2, pageCount: 5, scrollFraction: 0.3 });
+  await act('library.progress.save', {
+    docId: pdfDoc.id,
+    lastPage: 2,
+    pageCount: 5,
+    scrollFraction: 0.3
+  });
   await act('library.triage', { docId: pdfDoc.id, starred: true, tags: ['guard'] });
 
   assert.deepEqual(await library.delete(pdfDoc.id), { id: pdfDoc.id, deleted: true });
   assert.deepEqual(await library.delete(bookId), { id: bookId, deleted: true });
 
-  await assert.rejects(act('library.progress.save', { docId: pdfDoc.id, lastPage: 1 }), { status: 404 });
-  await assert.rejects(act('library.triage', { docId: pdfDoc.id, starred: false }), { status: 404 });
+  await assert.rejects(act('library.progress.save', { docId: pdfDoc.id, lastPage: 1 }), {
+    status: 404
+  });
+  await assert.rejects(act('library.triage', { docId: pdfDoc.id, starred: false }), {
+    status: 404
+  });
 
   await assert.rejects(
     act('book.progress.save', {
       docId: bookId,
       place: { page: 1, anchor: 'p-2', fraction: 0.5, side: 'source', updated: 200 }
     }),
-    (error: unknown) => error instanceof Error && 'status' in error && (error as { status: number }).status === 404
+    (error: unknown) =>
+      error instanceof Error && 'status' in error && (error as { status: number }).status === 404
   );
   for (const [docId, title, sourceUrl, expectedRevision] of [
     [pdfDoc.id, pdfDoc.title, pdfUrl, pdfNb.revision],
@@ -403,11 +534,20 @@ test('book.progress.save, notebook.get, and notebook.write reject deleted stored
   ] as const) {
     await assert.rejects(
       act('notebook.get', { docId, title, page: 1, sourceUrl }),
-      (error: unknown) => error instanceof Error && 'status' in error && (error as { status: number }).status === 404
+      (error: unknown) =>
+        error instanceof Error && 'status' in error && (error as { status: number }).status === 404
     );
     await assert.rejects(
-      act('notebook.write', { docId, title, page: 1, sourceUrl, expectedRevision, markdown: '# Resurrected' }),
-      (error: unknown) => error instanceof Error && 'status' in error && (error as { status: number }).status === 404
+      act('notebook.write', {
+        docId,
+        title,
+        page: 1,
+        sourceUrl,
+        expectedRevision,
+        markdown: '# Resurrected'
+      }),
+      (error: unknown) =>
+        error instanceof Error && 'status' in error && (error as { status: number }).status === 404
     );
   }
 
@@ -415,7 +555,10 @@ test('book.progress.save, notebook.get, and notebook.write reject deleted stored
   t.after(() => db.close());
   const bookPrefix = bookId + '\u001f';
   assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', bookId), 0);
-  assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM notebook_documents WHERE docId=?', pdfDoc.id), 0);
+  assert.equal(
+    countRows(db, 'SELECT COUNT(*) AS n FROM notebook_documents WHERE docId=?', pdfDoc.id),
+    0
+  );
   assert.equal(
     countRows(
       db,
@@ -450,7 +593,9 @@ test('concurrent library.delete vs library.progress.save and library.triage neve
   }
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
-  for (const id of ids) assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', id), 0);
+  for (const id of ids) {
+    assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', id), 0);
+  }
 });
 
 test('library.deletePreview, soft-delete trash, lossless restore across DB reopen, and permanent purge', async t => {
@@ -467,8 +612,12 @@ test('library.deletePreview, soft-delete trash, lossless restore across DB reope
       paragraphs: ['Unique sentinel token KVBlockRestore99 in web text.']
     })
   ).doc;
-  const companion = (await act('library.createAbstract', { title: 'Companion Paper', abstract: 'Companion abstract.' }))
-    .doc;
+  const companion = (
+    await act('library.createAbstract', {
+      title: 'Companion Paper',
+      abstract: 'Companion abstract.'
+    })
+  ).doc;
   const pdfUrl = `http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=${pdfDoc.id}&page=1`;
   const ann1 = (
     await act('annotation.save', {
@@ -501,7 +650,11 @@ test('library.deletePreview, soft-delete trash, lossless restore across DB reope
       point: { x: 0.2, y: 0.3 }
     })
   ).annotation;
-  await act('annotation.delete', { docId: pdfDoc.id, id: ann2.id, expectedUpdatedAt: ann2.updatedAt });
+  await act('annotation.delete', {
+    docId: pdfDoc.id,
+    id: ann2.id,
+    expectedUpdatedAt: ann2.updatedAt
+  });
   await act('note.save', {
     docId: pdfDoc.id,
     title: pdfDoc.title,
@@ -529,12 +682,24 @@ test('library.deletePreview, soft-delete trash, lossless restore across DB reope
     starred: true,
     tags: ['systems', 'screen:yes', 'llm']
   });
-  await act('doc.resources.add', { docId: pdfDoc.id, url: 'https://github.com/example/rec', title: 'Rec Code' });
+  await act('doc.resources.add', {
+    docId: pdfDoc.id,
+    url: 'https://github.com/example/rec',
+    title: 'Rec Code'
+  });
   const dismissedRes = (
-    await act('doc.resources.add', { docId: pdfDoc.id, url: 'https://example.org/dismissed', title: 'Dismissed' })
+    await act('doc.resources.add', {
+      docId: pdfDoc.id,
+      url: 'https://example.org/dismissed',
+      title: 'Dismissed'
+    })
   ).resource;
   await act('doc.resources.update', { id: dismissedRes.id, status: 'dismissed' });
-  await act('doc.resources.add', { docId: companion.id, targetDocId: pdfDoc.id, title: 'Backlink to Recoverable' });
+  await act('doc.resources.add', {
+    docId: companion.id,
+    targetDocId: pdfDoc.id,
+    title: 'Backlink to Recoverable'
+  });
   const review = await act('review.get', {});
   await act('review.setCell', {
     tableId: review.table.id,
@@ -598,8 +763,9 @@ test('library.deletePreview, soft-delete trash, lossless restore across DB reope
       ['SELECT COUNT(*) AS n FROM extraction_cells WHERE doc_id=?', pdfDoc.id],
       ['SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?', pdfDoc.id],
       ['SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', pdfDoc.id]
-    ] as const)
+    ] as const) {
       assert.equal(countRows(dbMid, sql, ...(sql.includes('OR') ? [p, p] : [p])), 0);
+    }
   } finally {
     dbMid.close();
   }
@@ -631,7 +797,9 @@ test('library.deletePreview, soft-delete trash, lossless restore across DB reope
   assert.equal((await reopened('state', {})).notes.filter(n => n.docId === pdfDoc.id).length, 2);
   assert.equal((await reopened('chat.history', { docId: pdfDoc.id })).exchanges.length, 1);
   assert.equal(
-    (await reopened('review.get', {})).cells.filter(c => c.docId === pdfDoc.id && c.value === 'Paged KV').length,
+    (await reopened('review.get', {})).cells.filter(
+      c => c.docId === pdfDoc.id && c.value === 'Paged KV'
+    ).length,
     1
   );
   const resList = await reopened('doc.resources.list', { docId: pdfDoc.id });
@@ -640,15 +808,27 @@ test('library.deletePreview, soft-delete trash, lossless restore across DB reope
 
   const restoredWeb = await reopened('library.restore', { docId: webDoc.id });
   assert.equal(restoredWeb.doc.id, webDoc.id);
-  assert.equal((await reopened('article.capture.get', { docId: webDoc.id, page: 1, anchor: cap.anchor })).image, png);
-  assert.equal((await reopened('pages.search', { query: 'KVBlockRestore99', docIds: [webDoc.id] })).hits.length, 1);
+  assert.equal(
+    (await reopened('article.capture.get', { docId: webDoc.id, page: 1, anchor: cap.anchor }))
+      .image,
+    png
+  );
+  assert.equal(
+    (await reopened('pages.search', { query: 'KVBlockRestore99', docIds: [webDoc.id] })).hits
+      .length,
+    1
+  );
   assert.equal((await reopened('library.listTrash', {})).items.length, 0);
   assert.equal(existsSync(path.join(root, 'trash', pdfDoc.id)), false);
 
   await assert.rejects(reopened('library.restore', { docId: pdfDoc.id }), { status: 409 });
-  await assert.rejects(reopened('library.restore', { docId: 'pdf-' + 'b'.repeat(64) }), { status: 404 });
+  await assert.rejects(reopened('library.restore', { docId: 'pdf-' + 'b'.repeat(64) }), {
+    status: 404
+  });
   await assert.rejects(reopened('library.restore', { docId: '../escape' }), { status: 404 });
-  await assert.rejects(reopened('library.delete', { docId: 'pagedattention', permanent: true }), { status: 400 });
+  await assert.rejects(reopened('library.delete', { docId: 'pagedattention', permanent: true }), {
+    status: 400
+  });
 
   const permDel = await reopened('library.delete', { docId: pdfDoc.id, permanent: true });
   assert.equal(permDel.deleted, true);
@@ -658,7 +838,10 @@ test('library.deletePreview, soft-delete trash, lossless restore across DB reope
 
   await reopened('library.delete', { docId: webDoc.id });
   assert.equal((await reopened('library.listTrash', {})).items.length, 1);
-  assert.deepEqual(await reopened('library.purgeTrash', { docId: webDoc.id }), { ok: true, purged: 1 });
+  assert.deepEqual(await reopened('library.purgeTrash', { docId: webDoc.id }), {
+    ok: true,
+    purged: 1
+  });
   assert.equal((await reopened('library.listTrash', {})).items.length, 0);
   assert.equal(existsSync(path.join(root, 'trash', webDoc.id)), false);
 });
@@ -674,7 +857,9 @@ test('concurrent library.delete and library.restore serialize cleanly without 50
       paragraphs: ['Unique token RaceTrashFts77.']
     })
   ).doc;
-  const target = (await act('library.createAbstract', { title: 'Target Paper', abstract: 'Target.' })).doc;
+  const target = (
+    await act('library.createAbstract', { title: 'Target Paper', abstract: 'Target.' })
+  ).doc;
   await act('doc.resources.add', {
     docId: doc.id,
     targetDocId: target.id,
@@ -698,7 +883,11 @@ test('concurrent library.delete and library.restore serialize cleanly without 50
   assert.equal(resBoth.filter(r => r.status === 'fulfilled').length, 1);
   const rej = resBoth.find((r): r is PromiseRejectedResult => r.status === 'rejected');
   assert.ok(
-    rej && typeof rej.reason === 'object' && rej.reason !== null && 'status' in rej.reason && rej.reason.status === 409
+    rej &&
+      typeof rej.reason === 'object' &&
+      rej.reason !== null &&
+      'status' in rej.reason &&
+      rej.reason.status === 409
   );
 
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });

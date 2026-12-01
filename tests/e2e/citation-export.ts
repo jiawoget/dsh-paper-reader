@@ -77,38 +77,40 @@ function startAcademicPublisherFixture() {
   ]);
   let arxivPdf: Buffer = Buffer.alloc(0);
 
-  return new Promise<{ origin: string; setArxivPdf: (b: Buffer) => void; close: () => Promise<void> }>(
-    (resolve, reject) => {
-      const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-        if (url.pathname === '/pdf/2401.12345.pdf' && arxivPdf.length) {
-          res.writeHead(200, { 'content-type': 'application/pdf' }).end(arxivPdf);
-          return;
-        }
-        const html = pages.get(url.pathname);
-        if (!html) {
-          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
-          return;
-        }
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+  return new Promise<{
+    origin: string;
+    setArxivPdf: (b: Buffer) => void;
+    close: () => Promise<void>;
+  }>((resolve, reject) => {
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/pdf/2401.12345.pdf' && arxivPdf.length) {
+        res.writeHead(200, { 'content-type': 'application/pdf' }).end(arxivPdf);
+        return;
+      }
+      const html = pages.get(url.pathname);
+      if (!html) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        reject(new Error('Publisher fixture failed to bind a loopback port.'));
+        return;
+      }
+      resolve({
+        origin: 'http://127.0.0.1:' + address.port,
+        setArxivPdf: (b: Buffer) => {
+          arxivPdf = b;
+        },
+        close: () => closeServer(server)
       });
-      server.on('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        const address = server.address();
-        if (!address || typeof address === 'string') {
-          reject(new Error('Publisher fixture failed to bind a loopback port.'));
-          return;
-        }
-        resolve({
-          origin: 'http://127.0.0.1:' + address.port,
-          setArxivPdf: (b: Buffer) => {
-            arxivPdf = b;
-          },
-          close: () => closeServer(server)
-        });
-      });
-    }
-  );
+    });
+  });
 }
 
 async function openReferenceTab(page: Page) {
@@ -134,7 +136,10 @@ async function openWebArticleViaLibrary(page: Page, url: string) {
   await page.locator('.web-reading-sheet[data-side="source"]').waitFor({ state: 'visible' });
 }
 
-const publisherLog = path.join(os.tmpdir(), 'paper-reader-citation-pub-' + randomUUID() + '.ndjson');
+const publisherLog = path.join(
+  os.tmpdir(),
+  'paper-reader-citation-pub-' + randomUUID() + '.ndjson'
+);
 await writeFile(publisherLog, '', { flag: 'wx' });
 
 try {
@@ -157,27 +162,40 @@ try {
         const attachErrorListeners = (tag: string, page: Page) => {
           page.on('pageerror', error => pageErrors.push(`${tag}: ${error.message}`));
           page.on('response', response => {
-            if (response.status() < 400) return;
+            if (response.status() < 400) {
+              return;
+            }
             const url = response.url();
-            if (url.endsWith('/favicon.ico')) return;
+            if (url.endsWith('/favicon.ico')) {
+              return;
+            }
             const postData = response.request().postData() ?? '';
             const expectedDesktopProbe =
-              !zoteroConfigured && response.status() === 503 && postData.includes('"op":"zotero.get"');
+              !zoteroConfigured &&
+              response.status() === 503 &&
+              postData.includes('"op":"zotero.get"');
             if (!expectedDesktopProbe) {
-              consoleErrors.push(`${tag}: HTTP ${response.status()} ${url} (${postData.slice(0, 120)})`);
+              consoleErrors.push(
+                `${tag}: HTTP ${response.status()} ${url} (${postData.slice(0, 120)})`
+              );
             }
           });
           page.on('console', msg => {
-            if (msg.type() !== 'error') return;
+            if (msg.type() !== 'error') {
+              return;
+            }
             const loc = msg.location().url;
-            if (loc.endsWith('/favicon.ico')) return;
+            if (loc.endsWith('/favicon.ico')) {
+              return;
+            }
             // Chromium logs a generic 503 console error for the expected Zotero desktop probe before web Zotero is configured.
             if (
               !zoteroConfigured &&
               msg.text().includes('503 (Service Unavailable)') &&
               loc.endsWith('/api/paper-reader/action')
-            )
+            ) {
               return;
+            }
             consoleErrors.push(`${tag}: ${msg.text()} (${loc})`);
           });
         };
@@ -195,8 +213,13 @@ try {
 
           // Authenticate session cookie, then open standalone reader directly on pagedattention.
           await page.goto(host.authenticatedUrl, { waitUntil: 'domcontentloaded' });
-          await page.goto(host.origin + '/api/paper-reader/app/index.html', { waitUntil: 'domcontentloaded' });
-          await page.locator('#original [data-pdf-side="source"]').first().waitFor({ timeout: 25_000 });
+          await page.goto(host.origin + '/api/paper-reader/app/index.html', {
+            waitUntil: 'domcontentloaded'
+          });
+          await page
+            .locator('#original [data-pdf-side="source"]')
+            .first()
+            .waitFor({ timeout: 25_000 });
 
           await openReferenceTab(page);
 
@@ -206,7 +229,10 @@ try {
             .locator('.citation-export-status')
             .filter({ hasText: 'BibTeX copied to clipboard.' })
             .waitFor({ state: 'visible' });
-          await page.locator('#toast').filter({ hasText: 'BibTeX copied to clipboard.' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#toast')
+            .filter({ hasText: 'BibTeX copied to clipboard.' })
+            .waitFor({ state: 'visible' });
           const copiedBib = await page.evaluate(() => navigator.clipboard.readText());
           assert.ok(copiedBib.startsWith('@inproceedings{kwon2023efficient,\n'), copiedBib);
           assert.ok(
@@ -214,7 +240,10 @@ try {
               '  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},'
             )
           );
-          assert.ok(copiedBib.includes(`  author = {${PAGED_ATTENTION_AUTHORS.join(' and ')}},`), copiedBib);
+          assert.ok(
+            copiedBib.includes(`  author = {${PAGED_ATTENTION_AUTHORS.join(' and ')}},`),
+            copiedBib
+          );
           assert.equal(copiedBib.includes('and others'), false);
           assert.ok(copiedBib.includes('  year = {2023},'));
           assert.ok(copiedBib.includes('  doi = {10.1145/3600006.3613165},'));
@@ -240,7 +269,10 @@ try {
             .locator('.citation-export-status')
             .filter({ hasText: 'RIS copied to clipboard.' })
             .waitFor({ state: 'visible' });
-          await page.locator('#toast').filter({ hasText: 'RIS copied to clipboard.' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#toast')
+            .filter({ hasText: 'RIS copied to clipboard.' })
+            .waitFor({ state: 'visible' });
           const copiedRis = await page.evaluate(() => navigator.clipboard.readText());
           assert.ok(copiedRis.startsWith('TY  - CONF\n'), copiedRis);
           assert.ok(
@@ -283,16 +315,21 @@ try {
           ]);
           assert.equal((await readDownload(recoveryDownload)).text, copiedRis);
           await restoreClipboard(page);
-          console.log('PASS T2-F3-07: Blocked clipboard reports recovery message and Download .ris succeeds.');
+          console.log(
+            'PASS T2-F3-07: Blocked clipboard reports recovery message and Download .ris succeeds.'
+          );
 
           // T2-F3-01: Sparse bare-filename PDF notes.pdf (with Zotero still unconfigured).
           const pdfBytes = await makePdf(context, 'Scratch Notes', [
             'Undated local draft PDF for citation export testing.'
           ]);
-          const importRes = await context.request.post(host.origin + '/api/paper-reader/import-pdf?title=notes.pdf', {
-            headers: { 'content-type': 'application/pdf' },
-            data: pdfBytes
-          });
+          const importRes = await context.request.post(
+            host.origin + '/api/paper-reader/import-pdf?title=notes.pdf',
+            {
+              headers: { 'content-type': 'application/pdf' },
+              data: pdfBytes
+            }
+          );
           assert.equal(importRes.status(), 200);
           const importedNotes = (await importRes.json()) as { doc: DocumentInfo };
           assert.equal(importedNotes.doc.title, 'notes.pdf');
@@ -303,7 +340,10 @@ try {
               waitUntil: 'domcontentloaded'
             }
           );
-          await page.locator('#original [data-pdf-side="source"]').first().waitFor({ timeout: 25_000 });
+          await page
+            .locator('#original [data-pdf-side="source"]')
+            .first()
+            .waitFor({ timeout: 25_000 });
           await openReferenceTab(page);
 
           await page.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
@@ -347,7 +387,10 @@ try {
           await page.getByRole('button', { name: 'Find item', exact: true }).click();
           await page.getByRole('button', { name: zotero.richItem.data.title, exact: true }).click();
           await page.getByRole('button', { name: 'Link this item', exact: true }).click();
-          await page.locator('#railBody').getByText('Linked reference', { exact: true }).waitFor({ state: 'visible' });
+          await page
+            .locator('#railBody')
+            .getByText('Linked reference', { exact: true })
+            .waitFor({ state: 'visible' });
 
           // Immediate export (no reload).
           await page.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
@@ -361,7 +404,9 @@ try {
           assert.ok(enrichedBib.includes('  author = {Ada Lovelace and Charles Babbage},'));
           assert.ok(enrichedBib.includes('  year = {2024},'));
           assert.ok(enrichedBib.includes('  doi = {10.1000/zotero.2024.42},'));
-          assert.ok(enrichedBib.includes('  url = {https://journal.example.org/analytical-engine}'));
+          assert.ok(
+            enrichedBib.includes('  url = {https://journal.example.org/analytical-engine}')
+          );
 
           const [enrichedRisDownload] = await Promise.all([
             page.waitForEvent('download'),
@@ -376,22 +421,34 @@ try {
 
           // Reload and verify linked Zotero enrichment persists.
           await page.reload({ waitUntil: 'domcontentloaded' });
-          await page.locator('#original [data-pdf-side="source"]').first().waitFor({ timeout: 25_000 });
+          await page
+            .locator('#original [data-pdf-side="source"]')
+            .first()
+            .waitFor({ timeout: 25_000 });
           await openReferenceTab(page);
-          await page.locator('#railBody').getByText('Linked reference', { exact: true }).waitFor({ state: 'visible' });
+          await page
+            .locator('#railBody')
+            .getByText('Linked reference', { exact: true })
+            .waitFor({ state: 'visible' });
           await page.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
           await page
             .locator('.citation-export-status')
             .filter({ hasText: 'BibTeX copied to clipboard.' })
             .waitFor({ state: 'visible' });
           assert.equal(await page.evaluate(() => navigator.clipboard.readText()), enrichedBib);
-          console.log('PASS T1-F3-06: Zotero-linked document enriches BibTeX and RIS immediately and after reload.');
+          console.log(
+            'PASS T1-F3-06: Zotero-linked document enriches BibTeX and RIS immediately and after reload.'
+          );
 
           // T1-F3-05 (+ T2-F3-03 multiline abstract): Academic web HTML <meta citation_*> via real web.open.
           await openWebArticleViaLibrary(page, ARTICLE_URLS.academic);
           await openReferenceTab(page);
           const railText = await page.locator('#railBody').textContent();
-          assert.equal(railText?.includes('undefined'), false, 'Reference panel must not render undefined');
+          assert.equal(
+            railText?.includes('undefined'),
+            false,
+            'Reference panel must not render undefined'
+          );
 
           await page.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
           await page
@@ -424,10 +481,14 @@ try {
           assert.equal(webRisLines.at(-1), 'ER  - ');
           assert.ok(
             webRisLines.some(
-              line => line.startsWith('AB  - First line of summary.') && line.includes('Second line of summary.')
+              line =>
+                line.startsWith('AB  - First line of summary.') &&
+                line.includes('Second line of summary.')
             )
           );
-          console.log('PASS T1-F3-05: Academic HTML <meta citation_*> extraction into BibTeX and RIS.');
+          console.log(
+            'PASS T1-F3-05: Academic HTML <meta citation_*> extraction into BibTeX and RIS.'
+          );
 
           // T2-F3-06 (+ T2-F3-02 browser spot-check): Non-ASCII Chinese title + LaTeX special chars.
           await openWebArticleViaLibrary(page, ARTICLE_URLS.nonAscii);
@@ -455,16 +516,23 @@ try {
           ]);
           const cjkRisFile = await readDownload(cjkRisDownload);
           assert.match(cjkRisFile.filename, /^[a-z0-9]+\.ris$/);
-          console.log('PASS T2-F3-02/T2-F3-06: Non-ASCII Chinese + LaTeX special char export & ASCII filenames.');
+          console.log(
+            'PASS T2-F3-02/T2-F3-06: Non-ASCII Chinese + LaTeX special char export & ASCII filenames.'
+          );
 
           // T2-F3-08: Partial Zotero item preserves local doi/url without overwriting with empty strings.
           await openWebArticleViaLibrary(page, ARTICLE_URLS.localMerge);
           await openReferenceTab(page);
           await page.locator('#railBody input[aria-label="Search Zotero"]').fill('Without DOI');
           await page.getByRole('button', { name: 'Find item', exact: true }).click();
-          await page.getByRole('button', { name: zotero.partialItem.data.title, exact: true }).click();
+          await page
+            .getByRole('button', { name: zotero.partialItem.data.title, exact: true })
+            .click();
           await page.getByRole('button', { name: 'Link this item', exact: true }).click();
-          await page.locator('#railBody').getByText('Linked reference', { exact: true }).waitFor({ state: 'visible' });
+          await page
+            .locator('#railBody')
+            .getByText('Linked reference', { exact: true })
+            .waitFor({ state: 'visible' });
 
           await page.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
           await page
@@ -488,21 +556,29 @@ try {
           assert.ok(mergedRis.includes(`UR  - ${ARTICLE_URLS.localMerge}\n`), mergedRis);
           console.log('PASS T2-F3-08: Partial Zotero merge preserves local doi and url.');
 
-          publisher.setArxivPdf(await makePdf(context, 'Smart Intake ArXiv Paper', ['ArXiv intake PDF body.']));
+          publisher.setArxivPdf(
+            await makePdf(context, 'Smart Intake ArXiv Paper', ['ArXiv intake PDF body.'])
+          );
           await page.locator('#library').click();
           const intake = page.getByRole('dialog');
           await intake.getByRole('button', { name: 'Open web page', exact: true }).click();
           await intake.locator('#library-url').fill('2401.12345');
           await intake.getByRole('button', { name: 'Import paper', exact: true }).click();
           await intake.waitFor({ state: 'hidden' });
-          await page.locator('#original [data-pdf-side="source"]').first().waitFor({ timeout: 25_000 });
+          await page
+            .locator('#original [data-pdf-side="source"]')
+            .first()
+            .waitFor({ timeout: 25_000 });
           await openReferenceTab(page);
           await page.locator('.citation-preview-toggle').click();
           await page
             .locator('.citation-preview-code')
             .filter({ hasText: 'eprint = {2401.12345}' })
             .waitFor({ state: 'visible' });
-          await page.locator('.citation-preview-tabs').getByRole('tab', { name: 'RIS', exact: true }).click();
+          await page
+            .locator('.citation-preview-tabs')
+            .getByRole('tab', { name: 'RIS', exact: true })
+            .click();
           await page
             .locator('.citation-preview-code')
             .filter({ hasText: 'N1  - arXiv:2401.12345' })
@@ -517,19 +593,29 @@ try {
             'SOSP',
             '2025',
             '10.1145/2401.12345'
-          ].entries())
+          ].entries()) {
             await inputs.nth(i).fill(val);
+          }
           await page.locator('.citation-export-warning').waitFor({ state: 'hidden' });
           await page
             .locator('.citation-preview-code')
             .filter({ hasText: 'TI  - Refined ArXiv Title' })
             .waitFor({ state: 'visible' });
           await page.getByRole('button', { name: 'Save metadata', exact: true }).click();
-          await page.locator('#toast').filter({ hasText: 'Metadata updated.' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#toast')
+            .filter({ hasText: 'Metadata updated.' })
+            .waitFor({ state: 'visible' });
           await page.reload({ waitUntil: 'domcontentloaded' });
-          await page.locator('#original [data-pdf-side="source"]').first().waitFor({ timeout: 25_000 });
+          await page
+            .locator('#original [data-pdf-side="source"]')
+            .first()
+            .waitFor({ timeout: 25_000 });
           await openReferenceTab(page);
-          await page.locator('#railBody h1').filter({ hasText: 'Refined ArXiv Title' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#railBody h1')
+            .filter({ hasText: 'Refined ArXiv Title' })
+            .waitFor({ state: 'visible' });
           const metaPdf = await makePdf(context, 'Local Meta Extract', [
             'Preprint arXiv:2402.54321 and doi:10.1145/9999.1 body text.'
           ]);
@@ -538,9 +624,16 @@ try {
             page.waitForEvent('filechooser'),
             page.getByRole('dialog').getByRole('button', { name: 'Open file', exact: true }).click()
           ]);
-          await chooser.setFiles({ name: 'local-meta.pdf', mimeType: 'application/pdf', buffer: metaPdf });
+          await chooser.setFiles({
+            name: 'local-meta.pdf',
+            mimeType: 'application/pdf',
+            buffer: metaPdf
+          });
           await page.getByRole('dialog').waitFor({ state: 'hidden' });
-          await page.locator('#original [data-pdf-side="source"]').first().waitFor({ timeout: 25_000 });
+          await page
+            .locator('#original [data-pdf-side="source"]')
+            .first()
+            .waitFor({ timeout: 25_000 });
           await openReferenceTab(page);
           await page.locator('.citation-preview-toggle').click();
           await page
@@ -562,12 +655,20 @@ try {
           attachErrorListeners('zh-CN', zhPage);
 
           await zhPage.goto(host.authenticatedUrl, { waitUntil: 'domcontentloaded' });
-          await zhPage.goto(host.origin + '/api/paper-reader/app/index.html', { waitUntil: 'domcontentloaded' });
-          await zhPage.locator('#original [data-pdf-side="source"]').first().waitFor({ timeout: 25_000 });
+          await zhPage.goto(host.origin + '/api/paper-reader/app/index.html', {
+            waitUntil: 'domcontentloaded'
+          });
+          await zhPage
+            .locator('#original [data-pdf-side="source"]')
+            .first()
+            .waitFor({ timeout: 25_000 });
           await openReferenceTab(zhPage);
 
           assert.equal(await zhPage.locator('#refsTab').textContent(), '文献');
-          await zhPage.locator('.citation-export h3').filter({ hasText: '导出引文' }).waitFor({ state: 'visible' });
+          await zhPage
+            .locator('.citation-export h3')
+            .filter({ hasText: '导出引文' })
+            .waitFor({ state: 'visible' });
           await zhPage.getByRole('button', { name: '复制 BibTeX', exact: true }).click();
           await zhPage
             .locator('.citation-export-status')
@@ -597,7 +698,11 @@ try {
         }
       },
       {
-        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + zoteroPreload, '--import=' + publisherPreload]
+        NODE_OPTIONS: [
+          process.env.NODE_OPTIONS,
+          '--import=' + zoteroPreload,
+          '--import=' + publisherPreload
+        ]
           .filter(Boolean)
           .join(' '),
         READER_TEST_ZOTERO_ORIGIN: zotero.origin,

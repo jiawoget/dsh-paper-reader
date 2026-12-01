@@ -3,7 +3,8 @@ import type { PaperCard } from '../shared/research-types.js';
 import type { DocumentInfo, TopicRecord } from '../shared/types.js';
 
 type SearchIndexCoverageStatus = 'complete' | 'partial' | 'unindexed' | 'no_searchable_docs';
-type TopicMatchBy = 'library' | 'topic_id' | 'topic_name' | 'tag' | 'zotero_collection' | 'unmatched';
+type TopicMatchBy =
+  'library' | 'topic_id' | 'topic_name' | 'tag' | 'zotero_collection' | 'unmatched';
 type TopicCoverageStatus = 'complete' | 'partial' | 'unanalyzed' | 'unmatched';
 
 export interface SearchIndexCoverage {
@@ -29,10 +30,13 @@ interface ExtractionTableRows {
 }
 
 const SQL_IN_CHUNK = 900;
-const isExtractionCol = (colId: string): boolean => colId !== '__screen__' && !colId.startsWith('screen:');
+const isExtractionCol = (colId: string): boolean =>
+  colId !== '__screen__' && !colId.startsWith('screen:');
 
 export function hasSqliteTable(db: DatabaseSync | undefined, name: string): db is DatabaseSync {
-  return Boolean(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
+  return Boolean(
+    db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)
+  );
 }
 
 export function matchTopicScope(
@@ -40,7 +44,9 @@ export function matchTopicScope(
   topics: readonly TopicRecord[],
   topicQuery?: string
 ): { docs: DocumentInfo[]; matchedTopic?: TopicRecord; matchedBy: TopicMatchBy } {
-  if (!topicQuery) return { docs: [...docs], matchedBy: 'library' };
+  if (!topicQuery) {
+    return { docs: [...docs], matchedBy: 'library' };
+  }
   const needle = topicQuery.toLowerCase();
   const byId = topics.find(t => t.id.toLowerCase() === needle);
   const byName = byId ? undefined : topics.find(t => t.name.toLowerCase() === needle);
@@ -48,12 +54,18 @@ export function matchTopicScope(
   const byZotero =
     byId || byName || byTag
       ? undefined
-      : topics.find(t => Boolean(t.zoteroCollection) && t.zoteroCollection.toLowerCase() === needle);
+      : topics.find(
+          t => Boolean(t.zoteroCollection) && t.zoteroCollection.toLowerCase() === needle
+        );
   const matchedTopic = byId ?? byName ?? byTag ?? byZotero;
   const tagTargets = new Set(
-    [needle, matchedTopic?.tag.toLowerCase(), matchedTopic?.name.toLowerCase()].filter((v): v is string => Boolean(v))
+    [needle, matchedTopic?.tag.toLowerCase(), matchedTopic?.name.toLowerCase()].filter(
+      (v): v is string => Boolean(v)
+    )
   );
-  const scopedDocs = docs.filter(doc => (doc.meta?.tags ?? []).some(tag => tagTargets.has(tag.trim().toLowerCase())));
+  const scopedDocs = docs.filter(doc =>
+    (doc.meta?.tags ?? []).some(tag => tagTargets.has(tag.trim().toLowerCase()))
+  );
   const matchedBy: TopicMatchBy = byId
     ? 'topic_id'
     : byName
@@ -74,8 +86,8 @@ export function readSearchIndexCoverage(
 ): SearchIndexCoverage {
   const searchableDocs = scopedDocs.filter(d => d.kind !== 'abstract');
   const abstractOnlyDocIds = scopedDocs.filter(d => d.kind === 'abstract').map(d => d.id);
-  const totalDocuments = scopedDocs.length,
-    searchableDocuments = searchableDocs.length;
+  const totalDocuments = scopedDocs.length;
+  const searchableDocuments = searchableDocs.length;
   if (!searchableDocuments) {
     return {
       totalDocuments,
@@ -100,24 +112,32 @@ export function readSearchIndexCoverage(
         )
         .all(...chunk);
       for (const row of rows) {
-        const id = typeof row.docId === 'string' ? row.docId : '',
-          pages = Number(row.pages ?? 0);
-        if (id && pages > 0) pageCounts.set(id, pages);
+        const id = typeof row.docId === 'string' ? row.docId : '';
+        const pages = Number(row.pages ?? 0);
+        if (id && pages > 0) {
+          pageCounts.set(id, pages);
+        }
       }
     }
   }
   const unindexedDocIds: string[] = [];
-  let indexedDocuments = 0,
-    indexedPages = 0;
+  let indexedDocuments = 0;
+  let indexedPages = 0;
   for (const doc of searchableDocs) {
     const count = pageCounts.get(doc.id) ?? 0;
     if (count > 0) {
       indexedDocuments++;
       indexedPages += count;
-    } else unindexedDocIds.push(doc.id);
+    } else {
+      unindexedDocIds.push(doc.id);
+    }
   }
   const status: SearchIndexCoverageStatus =
-    indexedDocuments === 0 ? 'unindexed' : indexedDocuments < searchableDocuments ? 'partial' : 'complete';
+    indexedDocuments === 0
+      ? 'unindexed'
+      : indexedDocuments < searchableDocuments
+        ? 'partial'
+        : 'complete';
   return {
     totalDocuments,
     searchableDocuments,
@@ -135,16 +155,18 @@ export function buildTopicSummaryCoverage(
   paperCards: readonly PaperCard[],
   extractionTables: readonly ExtractionTableRows[]
 ): TopicSummaryCoverage {
-  const totalDocuments = scopedDocs.length,
-    cardDocIds = new Set(paperCards.map(c => c.docId));
+  const totalDocuments = scopedDocs.length;
+  const cardDocIds = new Set(paperCards.map(c => c.docId));
   const missingCardDocIds = scopedDocs.filter(d => !cardDocIds.has(d.id)).map(d => d.id);
-  const cardsReady = totalDocuments - missingCardDocIds.length,
-    scopedIdSet = new Set(scopedDocs.map(d => d.id));
+  const cardsReady = totalDocuments - missingCardDocIds.length;
+  const scopedIdSet = new Set(scopedDocs.map(d => d.id));
   const extractedDocIds = new Set<string>();
   let extractionCellCount = 0;
   for (const table of extractionTables) {
     for (const row of table.rows) {
-      if (!scopedIdSet.has(row.docId)) continue;
+      if (!scopedIdSet.has(row.docId)) {
+        continue;
+      }
       const count = Object.entries(row.cells).filter(
         ([colId, cell]) => isExtractionCol(colId) && cell.value.trim().length > 0
       ).length;
@@ -163,5 +185,13 @@ export function buildTopicSummaryCoverage(
         : cardsReady === totalDocuments
           ? 'complete'
           : 'partial';
-  return { matchedBy, totalDocuments, cardsReady, missingCardDocIds, extractedDocuments, extractionCellCount, status };
+  return {
+    matchedBy,
+    totalDocuments,
+    cardsReady,
+    missingCardDocIds,
+    extractedDocuments,
+    extractionCellCount,
+    status
+  };
 }

@@ -25,7 +25,9 @@ function decodeResource(row: Row): DocResource {
     kind: toKind(row.kind),
     title: String(row.title ?? ''),
     ...(typeof row.url === 'string' && row.url ? { url: row.url } : {}),
-    ...(typeof row.target_doc_id === 'string' && row.target_doc_id ? { targetDocId: row.target_doc_id } : {}),
+    ...(typeof row.target_doc_id === 'string' && row.target_doc_id
+      ? { targetDocId: row.target_doc_id }
+      : {}),
     status: toStatus(row.status),
     source: String(row.source ?? 'manual'),
     createdAt: Number(row.created_at ?? 0),
@@ -43,11 +45,17 @@ export function ensureDocResourcesSchema(db: DatabaseSync): void {
 
 export function deleteDocResourcesForDoc(db: DatabaseSync, docId: string): void {
   db.prepare('DELETE FROM doc_resources WHERE doc_id=?').run(docId);
-  db.prepare("DELETE FROM doc_resources WHERE target_doc_id=? AND (url IS NULL OR url='')").run(docId);
+  db.prepare("DELETE FROM doc_resources WHERE target_doc_id=? AND (url IS NULL OR url='')").run(
+    docId
+  );
   db.prepare('UPDATE doc_resources SET target_doc_id=NULL WHERE target_doc_id=?').run(docId);
 }
 
-export function listDocResources(db: DatabaseSync, docId: string, includeDismissed = false): DocResourcesListResult {
+export function listDocResources(
+  db: DatabaseSync,
+  docId: string,
+  includeDismissed = false
+): DocResourcesListResult {
   const filter = includeDismissed ? '' : " AND status!='dismissed'";
   const rows = db
     .prepare(
@@ -71,11 +79,15 @@ export function listDocResources(db: DatabaseSync, docId: string, includeDismiss
 export function pendingResourceCounts(db: DatabaseSync): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const row of db
-    .prepare("SELECT doc_id, COUNT(*) AS n FROM doc_resources WHERE status='suggested' GROUP BY doc_id")
+    .prepare(
+      "SELECT doc_id, COUNT(*) AS n FROM doc_resources WHERE status='suggested' GROUP BY doc_id"
+    )
     .all()) {
-    const id = String(row.doc_id ?? ''),
-      count = Number(row.n ?? 0);
-    if (id && count > 0) counts[id] = count;
+    const id = String(row.doc_id ?? '');
+    const count = Number(row.n ?? 0);
+    if (id && count > 0) {
+      counts[id] = count;
+    }
   }
   return counts;
 }
@@ -106,7 +118,9 @@ export function addDocResource(
     );
   const now = Date.now();
   if (existing) {
-    if (input.status === 'suggested') return { resource: existing, created: false };
+    if (input.status === 'suggested') {
+      return { resource: existing, created: false };
+    }
     db.prepare(
       'UPDATE doc_resources SET kind=?, title=?, url=?, target_doc_id=?, status=?, source=?, updated_at=? WHERE id=?'
     ).run(
@@ -121,7 +135,9 @@ export function addDocResource(
     );
     const updated = db.prepare('SELECT * FROM doc_resources WHERE id=?').get(existing.id);
     return {
-      resource: updated ? decodeResource(updated) : { ...existing, status: input.status, updatedAt: now },
+      resource: updated
+        ? decodeResource(updated)
+        : { ...existing, status: input.status, updatedAt: now },
       created: false
     };
   }
@@ -162,8 +178,13 @@ export function updateDocResourceStatus(
   id: string,
   status: 'linked' | 'dismissed'
 ): DocResource | undefined {
-  if (!db.prepare('UPDATE doc_resources SET status=?, updated_at=? WHERE id=?').run(status, Date.now(), id).changes)
+  if (
+    !db
+      .prepare('UPDATE doc_resources SET status=?, updated_at=? WHERE id=?')
+      .run(status, Date.now(), id).changes
+  ) {
     return undefined;
+  }
   const row = db.prepare('SELECT * FROM doc_resources WHERE id=?').get(id);
   return row ? decodeResource(row) : undefined;
 }

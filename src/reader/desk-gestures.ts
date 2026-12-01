@@ -31,9 +31,14 @@ interface SplitterOptions {
   signal?: AbortSignal;
 }
 
-export function clampFloat(panel: HTMLElement, x: number, y: number, bounds: FloatBounds): { x: number; y: number } {
-  const maxX = Math.max(bounds.minX, bounds.maxX - panel.offsetWidth),
-    maxY = Math.max(bounds.minY, bounds.maxY - panel.offsetHeight);
+export function clampFloat(
+  panel: HTMLElement,
+  x: number,
+  y: number,
+  bounds: FloatBounds
+): { x: number; y: number } {
+  const maxX = Math.max(bounds.minX, bounds.maxX - panel.offsetWidth);
+  const maxY = Math.max(bounds.minY, bounds.maxY - panel.offsetHeight);
   return {
     x: clamp(Number.isFinite(x) ? x : bounds.minX, bounds.minX, maxX),
     y: clamp(Number.isFinite(y) ? y : bounds.minY, bounds.minY, maxY)
@@ -45,8 +50,9 @@ export function connectFloat(options: FloatOptions): FloatController {
   let held: { id: number; dx: number; dy: number } | undefined;
   const apply = (x: number, y: number) => {
     const pos = clampFloat(panel, x, y, bounds());
-    if (onMove) onMove(pos.x, pos.y);
-    else {
+    if (onMove) {
+      onMove(pos.x, pos.y);
+    } else {
       panel.style.left = pos.x + 'px';
       panel.style.top = pos.y + 'px';
     }
@@ -55,11 +61,22 @@ export function connectFloat(options: FloatOptions): FloatController {
   handle.addEventListener(
     'pointerdown',
     event => {
-      if (enabled?.() === false || event.button !== 0 || !event.isPrimary) return;
-      if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) return;
+      if (enabled?.() === false || event.button !== 0 || !event.isPrimary) {
+        return;
+      }
+      if (
+        event.target instanceof Element &&
+        event.target.closest('button, a, input, select, textarea')
+      ) {
+        return;
+      }
       onFocus?.();
       event.preventDefault();
-      held = { id: event.pointerId, dx: event.clientX - panel.offsetLeft, dy: event.clientY - panel.offsetTop };
+      held = {
+        id: event.pointerId,
+        dx: event.clientX - panel.offsetLeft,
+        dy: event.clientY - panel.offsetTop
+      };
       handle.setPointerCapture(event.pointerId);
     },
     { signal }
@@ -67,15 +84,18 @@ export function connectFloat(options: FloatOptions): FloatController {
   handle.addEventListener(
     'pointermove',
     event => {
-      if (held?.id === event.pointerId && enabled?.() !== false)
+      if (held?.id === event.pointerId && enabled?.() !== false) {
         apply(event.clientX - held.dx, event.clientY - held.dy);
+      }
     },
     { signal }
   );
   handle.addEventListener(
     'lostpointercapture',
     () => {
-      if (held && enabled?.() !== false) onCommit?.(panel.offsetLeft, panel.offsetTop);
+      if (held && enabled?.() !== false) {
+        onCommit?.(panel.offsetLeft, panel.offsetTop);
+      }
       held = undefined;
     },
     { signal }
@@ -83,11 +103,21 @@ export function connectFloat(options: FloatOptions): FloatController {
   handle.addEventListener(
     'keydown',
     event => {
-      if (enabled?.() === false || event.target !== handle || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (
+        enabled?.() === false ||
+        event.target !== handle ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      ) {
+        return;
+      }
       const step = event.shiftKey ? 60 : 20;
       const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
       const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
-      if (!dx && !dy) return;
+      if (!dx && !dy) {
+        return;
+      }
       onFocus?.();
       event.preventDefault();
       event.stopPropagation();
@@ -101,14 +131,16 @@ export function connectFloat(options: FloatOptions): FloatController {
 
 export function bindSplitter(options: SplitterOptions): void {
   const { grip, root, reversed, step = 20, onAdjust, onApply, onCommit, signal } = options;
-  let pointer: number | undefined,
-    last = 0;
+  let pointer: number | undefined;
+  let last = 0;
   const horizontal = () => grip.getAttribute('aria-orientation') === 'horizontal';
   const coordinate = (event: PointerEvent) => (horizontal() ? event.clientY : event.clientX);
   grip.addEventListener(
     'pointerdown',
     event => {
-      if (event.button !== 0 || !event.isPrimary) return;
+      if (event.button !== 0 || !event.isPrimary) {
+        return;
+      }
       event.preventDefault();
       grip.focus({ preventScroll: true });
       pointer = event.pointerId;
@@ -121,7 +153,9 @@ export function bindSplitter(options: SplitterOptions): void {
   grip.addEventListener(
     'pointermove',
     event => {
-      if (pointer !== event.pointerId) return;
+      if (pointer !== event.pointerId) {
+        return;
+      }
       onAdjust(coordinate(event) - last, false);
       last = coordinate(event);
       onApply?.();
@@ -131,7 +165,9 @@ export function bindSplitter(options: SplitterOptions): void {
   grip.addEventListener(
     'lostpointercapture',
     () => {
-      if (pointer === undefined) return;
+      if (pointer === undefined) {
+        return;
+      }
       pointer = undefined;
       root?.classList.remove('is-resizing');
       onCommit?.();
@@ -141,9 +177,17 @@ export function bindSplitter(options: SplitterOptions): void {
   grip.addEventListener(
     'keydown',
     event => {
-      const [decrease, increase] = horizontal() ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
-      if (event.altKey || event.ctrlKey || event.metaKey || ![decrease, increase, 'Home', 'End'].includes(event.key))
+      const [decrease, increase] = horizontal()
+        ? ['ArrowUp', 'ArrowDown']
+        : ['ArrowLeft', 'ArrowRight'];
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        ![decrease, increase, 'Home', 'End'].includes(event.key)
+      ) {
         return;
+      }
       event.preventDefault();
       event.stopPropagation();
       const distance =
@@ -154,7 +198,12 @@ export function bindSplitter(options: SplitterOptions): void {
           : event.shiftKey
             ? step * 3
             : step;
-      onAdjust(event.key === decrease || event.key === (reversed?.() ? 'End' : 'Home') ? -distance : distance, false);
+      onAdjust(
+        event.key === decrease || event.key === (reversed?.() ? 'End' : 'Home')
+          ? -distance
+          : distance,
+        false
+      );
       onApply?.();
       onCommit?.();
     },

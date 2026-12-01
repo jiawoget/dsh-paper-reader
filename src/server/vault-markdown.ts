@@ -18,8 +18,10 @@ function readerUrl(raw: string, docId: string): URL | undefined {
     ['http:', 'https:'].includes(url.protocol) &&
     readerRoute.test(url.pathname) &&
     url.searchParams.get('doc') === docId
-  )
+  ) {
     return url;
+  }
+  return undefined;
 }
 
 // Only rewrite reader-generated link syntax. Examples in code, third-party
@@ -34,7 +36,14 @@ function citations(markdown: string, docId: string): Citation[] {
       continue;
     }
     if (fence) {
-      if (border && border[1][0] === fence[0] && border[1].length >= fence.length && !border[2].trim()) fence = '';
+      if (
+        border &&
+        border[1][0] === fence[0] &&
+        border[1].length >= fence.length &&
+        !border[2].trim()
+      ) {
+        fence = '';
+      }
       continue;
     }
     lines.push({ text: line[0], start: line.index });
@@ -43,28 +52,51 @@ function citations(markdown: string, docId: string): Citation[] {
   const referenced = new Set<string>();
   const found: Citation[] = [];
   for (const { text, start } of lines) {
-    const definition = /^ {0,3}\[(p\d+-[\da-f]{8})\]:[ \t]*(?:<([^>]+)>|(https?:\/\/\S+))[ \t]*$/iu.exec(text);
+    const definition =
+      /^ {0,3}\[(p\d+-[\da-f]{8})\]:[ \t]*(?:<([^>]+)>|(https?:\/\/\S+))[ \t]*$/iu.exec(text);
     const url = definition && readerUrl(definition[2] ?? definition[3], docId);
     if (definition && url) {
       definitions.set(definition[1].toLowerCase(), url);
-      found.push({ raw: text, definition: definition[1].toLowerCase(), url, from: start, to: start + text.length });
+      found.push({
+        raw: text,
+        definition: definition[1].toLowerCase(),
+        url,
+        from: start,
+        to: start + text.length
+      });
     }
   }
   for (const { text, start } of lines) {
-    const tokens = /`+|\[((?:\\.|[^\[\]\\\r\n])+)\](?:\[(p\d+-[\da-f]{8})\]|\(<(https?:\/\/[^>]+)>\))/giu;
+    const tokens =
+      /`+|\[((?:\\.|[^[\]\\\r\n])+)\](?:\[(p\d+-[\da-f]{8})\]|\(<(https?:\/\/[^>]+)>\))/giu;
     for (let match; (match = tokens.exec(text));) {
       if (!match[1]) {
         const close = text.indexOf(match[0], tokens.lastIndex);
-        if (close >= 0) tokens.lastIndex = close + match[0].length;
+        if (close >= 0) {
+          tokens.lastIndex = close + match[0].length;
+        }
         continue;
       }
       const url = match[2] ? definitions.get(match[2].toLowerCase()) : readerUrl(match[3], docId);
-      if (url && match[2]) referenced.add(match[2].toLowerCase());
-      if (url)
-        found.push({ raw: match[0], label: match[1], url, from: start + match.index, to: start + tokens.lastIndex });
+      if (url && match[2]) {
+        referenced.add(match[2].toLowerCase());
+      }
+      if (url) {
+        found.push({
+          raw: match[0],
+          label: match[1],
+          url,
+          from: start + match.index,
+          to: start + tokens.lastIndex
+        });
+      }
     }
   }
-  for (const cite of found) if (cite.definition && !referenced.has(cite.definition)) cite.label = 'Cited passage';
+  for (const cite of found) {
+    if (cite.definition && !referenced.has(cite.definition)) {
+      cite.label = 'Cited passage';
+    }
+  }
   return found.sort((a, b) => a.from - b.from);
 }
 
@@ -76,11 +108,13 @@ export function vaultMarkdown(
   render: (label: string, url: URL) => string,
   live = true
 ): string {
-  let at = 0,
-    out = '';
+  let at = 0;
+  let out = '';
   for (const cite of citations(markdown, docId)) {
     const shown = cite.label ? render(cite.label, cite.url) : '';
-    const marker = live ? '<!--cite:' + key(cite.raw) + ':' + key(shown.replace(firstLabel, '[]')) + '-->' : '';
+    const marker = live
+      ? '<!--cite:' + key(cite.raw) + ':' + key(shown.replace(firstLabel, '[]')) + '-->'
+      : '';
     out += markdown.slice(at, cite.from) + shown + marker;
     at = cite.to;
   }
@@ -88,29 +122,39 @@ export function vaultMarkdown(
 }
 
 export function readerMarkdown(external: string, baseline: string, docId: string): string {
-  if (!external.includes('<!--cite:')) return external;
+  if (!external.includes('<!--cite:')) {
+    return external;
+  }
   const originals = new Map(citations(baseline, docId).map(cite => [key(cite.raw), cite]));
-  let at = 0,
-    out = '';
+  let at = 0;
+  let out = '';
   for (const marker of external.matchAll(/<!--cite:([\da-f]{16}):([\da-f]{16})-->/g)) {
     const before = external.slice(at, marker.index);
     const cite = originals.get(marker[1]);
     const linked =
-      /\[((?:\\.|[^\[\]\\\r\n])+)\]\(<[^>\r\n]+>\)(?: · \[(?:Library copy|Zotero)\]\(<[^>\r\n]+>\))*$/u.exec(before);
+      /\[((?:\\.|[^[\]\\\r\n])+)\]\(<[^>\r\n]+>\)(?: · \[(?:Library copy|Zotero)\]\(<[^>\r\n]+>\))*$/u.exec(
+        before
+      );
     const shown = linked?.[0] ?? (cite?.label && before.endsWith(cite.label) ? cite.label : '');
     const label = linked?.[1];
     const renamedHeader =
-      cite?.label === 'Open in Paper Reader' && label && !['Original source', 'Library copy', 'Zotero'].includes(label);
+      cite?.label === 'Open in Paper Reader' &&
+      label &&
+      !['Original source', 'Library copy', 'Zotero'].includes(label);
     if (
       !cite ||
       renamedHeader ||
       (cite.definition && label && label !== cite.label) ||
       key(shown.replace(firstLabel, '[]')) !== marker[2]
-    )
+    ) {
       out += before;
-    else {
+    } else {
       const raw =
-        label && cite.label && !cite.definition && cite.label !== 'Open in Paper Reader' && label !== cite.label
+        label &&
+        cite.label &&
+        !cite.definition &&
+        cite.label !== 'Open in Paper Reader' &&
+        label !== cite.label
           ? cite.raw.replace(firstLabel, () => '[' + label + ']')
           : cite.raw;
       out += before.slice(0, before.length - shown.length) + raw;

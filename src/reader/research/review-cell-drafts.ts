@@ -8,7 +8,10 @@ export interface ReviewCellDraft {
   saving?: boolean;
 }
 
-type DraftSnapshot = Pick<ReviewCellDraft, 'value' | 'reasoning' | 'baselineValue' | 'baselineReasoning'>;
+type DraftSnapshot = Pick<
+  ReviewCellDraft,
+  'value' | 'reasoning' | 'baselineValue' | 'baselineReasoning'
+>;
 
 export const reviewCellDraftKey = (tableId: string, docId: string, colId: string): string =>
   `${tableId}::${docId}::${colId}`;
@@ -33,7 +36,9 @@ export class ReviewCellDraftStore {
     return next;
   }
   private pruneIfClean(key: string, cur?: ReviewCellDraft): void {
-    if (cur && !isSnapshotDirty(cur) && !cur.saving && !cur.error) this.drafts.delete(key);
+    if (cur && !isSnapshotDirty(cur) && !cur.saving && !cur.error) {
+      this.drafts.delete(key);
+    }
   }
 
   getDraft(key: string): ReviewCellDraft | undefined {
@@ -45,13 +50,17 @@ export class ReviewCellDraftStore {
   }
   hasAnyDirty(tableId: string): boolean {
     const prefix = `${tableId}::`;
-    for (const key of this.drafts.keys()) if (key.startsWith(prefix) && this.isDirty(key)) return true;
+    for (const key of this.drafts.keys()) {
+      if (key.startsWith(prefix) && this.isDirty(key)) {
+        return true;
+      }
+    }
     return false;
   }
 
   setDraft(key: string, input: DraftSnapshot): ReviewCellDraft | undefined {
-    const prev = this.drafts.get(key),
-      saveSeq = this.bumpSeq(key);
+    const prev = this.drafts.get(key);
+    const saveSeq = this.bumpSeq(key);
     if (!isSnapshotDirty(input) && !prev?.saving) {
       this.drafts.delete(key);
       return undefined;
@@ -70,14 +79,18 @@ export class ReviewCellDraftStore {
 
   commitSave(key: string, seq: number, saved?: { value: string; reasoning?: string }): boolean {
     const cur = this.drafts.get(key);
-    if (!cur) return false;
+    if (!cur) {
+      return false;
+    }
     if (cur.saveSeq === seq) {
       this.drafts.delete(key);
       return true;
     }
     if (saved) {
       cur.baselineValue = saved.value;
-      if (saved.reasoning !== undefined) cur.baselineReasoning = saved.reasoning;
+      if (saved.reasoning !== undefined) {
+        cur.baselineReasoning = saved.reasoning;
+      }
       this.pruneIfClean(key, cur);
     }
     return false;
@@ -100,10 +113,11 @@ export class ReviewCellDraftStore {
   }
   discardDoc(docId: string): void {
     const needle = `::${docId}::`;
-    for (const key of [...this.drafts.keys()])
+    for (const key of [...this.drafts.keys()]) {
       if (key.includes(needle)) {
         this.bumpSeq(key);
         this.drafts.delete(key);
       }
+    }
   }
 }

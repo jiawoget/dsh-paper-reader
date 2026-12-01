@@ -1,5 +1,15 @@
 import type { Collection, DocumentInfo, OpenDocument, ZoteroItem } from '../shared/types.js';
-import { api, button, el, icon, message, readerLabel as t, safeWeb, webPageError, zoteroStatusText } from './ui.js';
+import {
+  api,
+  button,
+  el,
+  icon,
+  message,
+  readerLabel as t,
+  safeWeb,
+  webPageError,
+  zoteroStatusText
+} from './ui.js';
 
 export interface ZoteroBrowsePosition {
   collection: string;
@@ -16,8 +26,8 @@ function collectionOptions(collections: Collection[]): HTMLOptionElement[] {
   const byKey = new Map(collections.map(collection => [collection.key, collection]));
   return collections
     .map(collection => {
-      const path = [collection.name],
-        visited = new Set([collection.key]);
+      const path = [collection.name];
+      const visited = new Set([collection.key]);
       let parent = collection.parentCollection && byKey.get(collection.parentCollection);
       while (parent && !visited.has(parent.key)) {
         path.unshift(parent.name);
@@ -43,20 +53,30 @@ function external(url: string, name: string): HTMLAnchorElement {
 
 function problem(error: unknown): string {
   const detail = message(error);
-  if (/Open Zotero on this computer/i.test(detail))
-    return t('Open Zotero on this computer, then reconnect.', '请在这台电脑上打开 Zotero 后重新连接。');
-  if (/Allow other applications|enable the local API/i.test(detail))
+  if (/Open Zotero on this computer/i.test(detail)) {
+    return t(
+      'Open Zotero on this computer, then reconnect.',
+      '请在这台电脑上打开 Zotero 后重新连接。'
+    );
+  }
+  if (/Allow other applications|enable the local API/i.test(detail)) {
     return t(
       'In Zotero Settings → Advanced, allow other applications to communicate with Zotero, then reconnect.',
       '请在 Zotero 的「设置 → 高级」中允许其他应用与 Zotero 通信后重新连接。'
     );
-  if (/requires a Zotero API key/i.test(detail))
+  }
+  if (/requires a Zotero API key/i.test(detail)) {
     return t(
       'This library needs a Zotero key with read access. Add it in Connection settings.',
       '此资料库需要读取权限。请在「连接设置」中填写 Zotero 密钥。'
     );
-  if (/library changed|another library|library has changed/i.test(detail))
-    return t('The Zotero library has changed. Refresh to browse it.', 'Zotero 资料库已切换。请刷新后重新选择文献。');
+  }
+  if (/library changed|another library|library has changed/i.test(detail)) {
+    return t(
+      'The Zotero library has changed. Refresh to browse it.',
+      'Zotero 资料库已切换。请刷新后重新选择文献。'
+    );
+  }
   return zoteroStatusText(detail);
 }
 
@@ -71,23 +91,39 @@ function savedPageFor(doc: DocumentInfo): number {
   return Number.isFinite(page) && page > 0 ? Math.floor(page) : 0;
 }
 
-function pickLocalCopies(docs: readonly DocumentInfo[], linkedIds: readonly string[], query: string): DocumentInfo[] {
-  const rank = new Map(linkedIds.map((id, i) => [id, i])),
-    needle = query.trim().toLowerCase();
+function pickLocalCopies(
+  docs: readonly DocumentInfo[],
+  linkedIds: readonly string[],
+  query: string
+): DocumentInfo[] {
+  const rank = new Map(linkedIds.map((id, i) => [id, i]));
+  const needle = query.trim().toLowerCase();
   const list = needle
-    ? docs.filter(d => [d.paperTitle, d.title, d.authors, d.doi, d.url].some(v => v?.toLowerCase().includes(needle)))
+    ? docs.filter(d =>
+        [d.paperTitle, d.title, d.authors, d.doi, d.url].some(v =>
+          v?.toLowerCase().includes(needle)
+        )
+      )
     : [...docs];
   return list
     .sort((a, b) => {
-      const al = rank.has(a.id),
-        bl = rank.has(b.id);
-      if (al !== bl) return al ? -1 : 1;
-      if (!al && (a.id === 'pagedattention') !== (b.id === 'pagedattention')) return a.id === 'pagedattention' ? 1 : -1;
-      if ((a.kind === 'abstract') !== (b.kind === 'abstract')) return a.kind === 'abstract' ? 1 : -1;
+      const al = rank.has(a.id);
+      const bl = rank.has(b.id);
+      if (al !== bl) {
+        return al ? -1 : 1;
+      }
+      if (!al && (a.id === 'pagedattention') !== (b.id === 'pagedattention')) {
+        return a.id === 'pagedattention' ? 1 : -1;
+      }
+      if ((a.kind === 'abstract') !== (b.kind === 'abstract')) {
+        return a.kind === 'abstract' ? 1 : -1;
+      }
       const opened = (b.meta?.lastOpenedAt ?? 0) - (a.meta?.lastOpenedAt ?? 0);
       return (
         opened ||
-        (al ? (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0) : (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+        (al
+          ? (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0)
+          : (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
       );
     })
     .slice(0, 5);
@@ -118,23 +154,27 @@ export function browseZotero(
   const result = el('div', 'library-results');
   const more = button(t('More items', '加载更多'), () => loadItems(next), 'btn library-more');
   more.hidden = true;
-  const footer = el('div', 'library-footer'),
-    detail = el('span', 'library-connection');
+  const footer = el('div', 'library-footer');
+  const detail = el('span', 'library-connection');
   const refresh = button(t('Refresh', '刷新'), () => start(true), 'text-btn');
-  footer.append(detail, refresh, button(t('Connection settings', '连接设置'), settings, 'text-btn'));
+  footer.append(
+    detail,
+    refresh,
+    button(t('Connection settings', '连接设置'), settings, 'text-btn')
+  );
   panel.append(filters, status, result, more, footer);
   const live = () => Boolean(panel.closest('dialog[open]'));
-  let probeVersion = 0,
-    generation = 0,
-    collectionRequest = 0,
-    opening = 0,
-    next: number | null = null;
-  let mode: 'web' | 'desktop' | undefined,
-    collections: Collection[] = [],
-    scopeError = '';
-  let offline: OfflineState | undefined,
-    localDocs: DocumentInfo[] | undefined,
-    reconnectBtn: HTMLButtonElement | undefined;
+  let probeVersion = 0;
+  let generation = 0;
+  let collectionRequest = 0;
+  let opening = 0;
+  let next: number | null = null;
+  let mode: 'web' | 'desktop' | undefined;
+  let collections: Collection[] = [];
+  let scopeError = '';
+  let offline: OfflineState | undefined;
+  let localDocs: DocumentInfo[] | undefined;
+  let reconnectBtn: HTMLButtonElement | undefined;
   let searchTimer: ReturnType<typeof setTimeout>;
   const seen = new Set<string>();
 
@@ -147,7 +187,9 @@ export function browseZotero(
           : t('Zotero Web Library · Disconnected', 'Zotero 网页资料库 · 未连接');
       return;
     }
-    if (!mode) return;
+    if (!mode) {
+      return;
+    }
     if (scopeError) {
       detail.textContent = scopeError;
       return;
@@ -155,15 +197,23 @@ export function browseZotero(
     const selected = collections.find(group => group.key === position.collection);
     const url =
       selected &&
-      (mode === 'desktop' ? 'zotero://select/library/collections/' + selected.key : safeWeb(selected.webUrl));
-    if (url) detail.append(external(url, t('Open collection in Zotero', '在 Zotero 中打开分类')));
-    else
+      (mode === 'desktop'
+        ? 'zotero://select/library/collections/' + selected.key
+        : safeWeb(selected.webUrl));
+    if (url) {
+      detail.append(external(url, t('Open collection in Zotero', '在 Zotero 中打开分类')));
+    } else {
       detail.textContent =
-        mode === 'desktop' ? t('Zotero Desktop', '本机 Zotero') : t('Zotero Web Library', 'Zotero 网页资料库');
+        mode === 'desktop'
+          ? t('Zotero Desktop', '本机 Zotero')
+          : t('Zotero Web Library', 'Zotero 网页资料库');
+    }
   }
 
   function renderOffline(focusReconnect = false) {
-    if (!offline) return;
+    if (!offline) {
+      return;
+    }
     const state = offline;
     status.textContent = '';
     more.hidden = true;
@@ -189,14 +239,20 @@ export function browseZotero(
     const actions = el('div', 'zotero-offline-actions');
     actions.append(
       reconnect,
-      ...(openLocal ? [button(t('Open local library', '查看本机已存副本'), openLocal, 'btn', 'library')] : []),
+      ...(openLocal
+        ? [button(t('Open local library', '查看本机已存副本'), openLocal, 'btn', 'library')]
+        : []),
       button(t('Zotero settings', 'Zotero 设置'), settings, 'btn', 'settings')
     );
-    wrap.append(heading, el('p', 'zotero-offline-detail', problem(new Error(state.detail))), actions);
+    wrap.append(
+      heading,
+      el('p', 'zotero-offline-detail', problem(new Error(state.detail))),
+      actions
+    );
     if (localDocs?.length) {
-      const linkedSet = new Set(state.linkedIds),
-        matches = pickLocalCopies(localDocs, state.linkedIds, search.value),
-        cached = el('div', 'zotero-cached');
+      const linkedSet = new Set(state.linkedIds);
+      const matches = pickLocalCopies(localDocs, state.linkedIds, search.value);
+      const cached = el('div', 'zotero-cached');
       cached.append(
         el(
           'h3',
@@ -209,22 +265,24 @@ export function browseZotero(
       if (matches.length) {
         const list = el('div', 'zotero-cached-list');
         matches.forEach((doc, idx) => {
-          const item = el('div', 'zotero-cached-item'),
-            info = el('div', 'zotero-cached-info');
-          const titleText = doc.paperTitle || doc.title,
-            titleEl = el('strong', '', titleText);
+          const item = el('div', 'zotero-cached-item');
+          const info = el('div', 'zotero-cached-info');
+          const titleText = doc.paperTitle || doc.title;
+          const titleEl = el('strong', '', titleText);
           titleEl.id = 'zotero-cached-title-' + idx;
-          const page = savedPageFor(doc),
-            pageText = page
-              ? doc.meta?.pageCount
-                ? t(`p. ${page}/${doc.meta.pageCount}`, `第 ${page}/${doc.meta.pageCount} 页`)
-                : t(`p. ${page}`, `第 ${page} 页`)
-              : '';
+          const page = savedPageFor(doc);
+          const pageText = page
+            ? doc.meta?.pageCount
+              ? t(`p. ${page}/${doc.meta.pageCount}`, `第 ${page}/${doc.meta.pageCount} 页`)
+              : t(`p. ${page}`, `第 ${page} 页`)
+            : '';
           const meta =
             doc.kind === 'abstract'
               ? t('Metadata only · reconnect for full text', '仅题录摘要 · 需重连获取全文')
               : [
-                  linkedSet.has(doc.id) ? t('Zotero copy', 'Zotero 已存副本') : t('Local copy', '本机已存副本'),
+                  linkedSet.has(doc.id)
+                    ? t('Zotero copy', 'Zotero 已存副本')
+                    : t('Local copy', '本机已存副本'),
                   pageText
                 ]
                   .filter(Boolean)
@@ -232,11 +290,17 @@ export function browseZotero(
           const text = el('span', 'library-row-text');
           text.append(titleEl, el('small', '', meta));
           info.append(icon(doc.book ? 'book' : doc.kind === 'web' ? 'globe' : 'note', 18), text);
-          const openBtn = button(t('Open', '继续阅读'), () => read({ doc }), 'btn zotero-cached-open');
+          const openBtn = button(
+            t('Open', '继续阅读'),
+            () => read({ doc }),
+            'btn zotero-cached-open'
+          );
           openBtn.setAttribute('aria-describedby', titleEl.id);
           openBtn.title = titleText;
           info.addEventListener('click', () => {
-            if (!openBtn.disabled) openBtn.click();
+            if (!openBtn.disabled) {
+              openBtn.click();
+            }
           });
           item.append(info, openBtn);
           list.append(item);
@@ -245,7 +309,11 @@ export function browseZotero(
       } else if (search.value.trim()) {
         const empty = el('div', 'zotero-cached-empty');
         empty.append(
-          el('span', '', t('No cached local copies match this search.', '没有与当前搜索匹配的本机副本。')),
+          el(
+            'span',
+            '',
+            t('No cached local copies match this search.', '没有与当前搜索匹配的本机副本。')
+          ),
           button(
             t('Show all local copies', '显示全部本机副本'),
             () => {
@@ -261,7 +329,9 @@ export function browseZotero(
       wrap.append(cached);
     }
     result.replaceChildren(wrap);
-    if (focusReconnect) reconnect.focus({ preventScroll: true });
+    if (focusReconnect) {
+      reconnect.focus({ preventScroll: true });
+    }
   }
 
   async function enterOffline(nextState: OfflineState, focusReconnect = false) {
@@ -272,7 +342,9 @@ export function browseZotero(
       localDocs = await api('library.list', {})
         .then(res => res.docs)
         .catch(() => []);
-      if (!live() || version !== probeVersion) return;
+      if (!live() || version !== probeVersion) {
+        return;
+      }
     }
     renderOffline(focusReconnect);
   }
@@ -282,23 +354,32 @@ export function browseZotero(
     const issue = el('div', 'library-item-status');
     issue.setAttribute('role', 'status');
     const target =
-      mode === 'desktop' ? 'zotero://select/library/items/' + encodeURIComponent(item.key) : safeWeb(item.webUrl);
+      mode === 'desktop'
+        ? 'zotero://select/library/items/' + encodeURIComponent(item.key)
+        : safeWeb(item.webUrl);
     const title = item.title || item.doi || item.url || t('Untitled item', '无标题条目');
     const open = button(
       '',
       async () => {
         const version = ++opening;
         const current = () => live() && row.isConnected && version === opening;
-        for (const status of result.querySelectorAll('.library-item-status')) status.replaceChildren();
+        for (const status of result.querySelectorAll('.library-item-status')) {
+          status.replaceChildren();
+        }
         issue.textContent = t('Opening…', '正在打开…');
         let original: string | undefined;
         try {
           const destination = await api('zotero.open', { key: item.key, library });
-          if (!current()) return;
+          if (!current()) {
+            return;
+          }
           if (destination.kind === 'unavailable') {
             issue.replaceChildren(
               document.createTextNode(
-                t('No readable full text is available for this item. ', '这条文献没有可在此阅读的全文。 ')
+                t(
+                  'No readable full text is available for this item. ',
+                  '这条文献没有可在此阅读的全文。 '
+                )
               ),
               external(destination.zoteroUrl, t('View item in Zotero', '在 Zotero 查看条目'))
             );
@@ -309,15 +390,27 @@ export function browseZotero(
             return;
           }
           original = safeWeb(destination.url);
-          if (!original) throw Error(t('The item has no web address.', '这条文献没有网页地址。'));
+          if (!original) {
+            throw Error(t('The item has no web address.', '这条文献没有网页地址。'));
+          }
           const opened = await api('web.open', { url: original });
-          if (!current()) return;
+          if (!current()) {
+            return;
+          }
           await api('zotero.link', { key: item.key, docId: opened.doc.id, library });
-          if (current()) await read(opened);
+          if (current()) {
+            await read(opened);
+          }
         } catch (error) {
-          if (!current()) return;
-          issue.replaceChildren(document.createTextNode((original ? webPageError(error) : problem(error)) + ' '));
-          if (original) issue.append(external(original, t('Open original page', '打开原网页')));
+          if (!current()) {
+            return;
+          }
+          issue.replaceChildren(
+            document.createTextNode((original ? webPageError(error) : problem(error)) + ' ')
+          );
+          if (original) {
+            issue.append(external(original, t('Open original page', '打开原网页')));
+          }
         }
       },
       'library-document'
@@ -328,7 +421,9 @@ export function browseZotero(
     const year = item.date?.match(/(?:^|\D)([12]\d{3})(?:\D|$)/)?.[1];
     const domain = safeWeb(item.url) ? new URL(item.url!).hostname : '';
     const metadata = [item.creator, year || item.date, domain].filter(Boolean);
-    if (metadata.length) text.append(el('small', '', metadata.join(' · ')));
+    if (metadata.length) {
+      text.append(el('small', '', metadata.join(' · ')));
+    }
     open.append(icon(item.type === 'webpage' ? 'globe' : 'note', 18), text);
     row.append(open);
     if (target) {
@@ -344,10 +439,12 @@ export function browseZotero(
   }
 
   async function loadItems(start: number | null = 0) {
-    if (start === null || !live() || offline) return;
+    if (start === null || !live() || offline) {
+      return;
+    }
     const version = ++generation;
-    const query = search.value.trim(),
-      collection = position.collection;
+    const query = search.value.trim();
+    const collection = position.collection;
     position.query = search.value;
     if (!start) {
       result.replaceChildren();
@@ -365,13 +462,17 @@ export function browseZotero(
         start,
         library: position.library
       });
-      if (!live() || version !== generation) return;
+      if (!live() || version !== generation) {
+        return;
+      }
       onConnected?.();
       mode = page.mode;
       position.library = page.library;
       showLocation();
       for (const item of page.items) {
-        if (seen.has(item.key)) continue;
+        if (seen.has(item.key)) {
+          continue;
+        }
         seen.add(item.key);
         showRow(item, page.library);
       }
@@ -386,11 +487,15 @@ export function browseZotero(
               ? t('This collection has no items.', '这个分类中还没有文献。')
               : t('Your Zotero library has no items.', '这个 Zotero 资料库中还没有文献。');
     } catch (error) {
-      if (!live() || version !== generation) return;
+      if (!live() || version !== generation) {
+        return;
+      }
       if (!start && isConnectionError(error)) {
         const probe = ++probeVersion;
         const check = await api('zotero.status', {}).catch(() => null);
-        if (!live() || probe !== probeVersion) return;
+        if (!live() || probe !== probeVersion) {
+          return;
+        }
         await enterOffline({
           mode: check?.mode ?? mode ?? 'desktop',
           detail: check?.detail ?? message(error),
@@ -399,13 +504,19 @@ export function browseZotero(
         return;
       }
       status.textContent = problem(error);
-      if (start) more.hidden = false;
+      if (start) {
+        more.hidden = false;
+      }
     } finally {
-      if (live() && version === generation) result.setAttribute('aria-busy', 'false');
+      if (live() && version === generation) {
+        result.setAttribute('aria-busy', 'false');
+      }
     }
   }
   async function loadCollections() {
-    if (offline) return;
+    if (offline) {
+      return;
+    }
     const version = ++collectionRequest;
     try {
       const data = await api('zotero.collections', { library: position.library });
@@ -414,8 +525,9 @@ export function browseZotero(
         version !== collectionRequest ||
         offline ||
         (position.library && data.library !== position.library)
-      )
+      ) {
         return;
+      }
       collections = data.collections;
       scopeError = '';
       scope.replaceChildren(all, ...collectionOptions(collections));
@@ -455,7 +567,9 @@ export function browseZotero(
     }
     try {
       const check = await api('zotero.status', {});
-      if (!live() || version !== probeVersion) return;
+      if (!live() || version !== probeVersion) {
+        return;
+      }
       mode = check.mode;
       if (!check.connected) {
         await enterOffline(
@@ -472,11 +586,12 @@ export function browseZotero(
       void loadItems();
       void loadCollections();
     } catch (error) {
-      if (live() && version === probeVersion)
+      if (live() && version === probeVersion) {
         await enterOffline(
           { mode: mode ?? 'desktop', detail: message(error), linkedIds: offline?.linkedIds ?? [] },
           fromReconnect
         );
+      }
     }
   }
   function changingFilters() {
@@ -500,14 +615,18 @@ export function browseZotero(
     }, 180);
   });
   scope.addEventListener('change', () => {
-    if (offline) return;
+    if (offline) {
+      return;
+    }
     changingFilters();
     position.collection = scope.value;
     showLocation();
     void loadItems();
   });
   function returnedFromZotero() {
-    if (live()) void start(true);
+    if (live()) {
+      void start(true);
+    }
   }
   panel.addEventListener('click', event => {
     const link = event.target instanceof Element && event.target.closest('a');

@@ -66,11 +66,18 @@ const STOP_TOKENS = new Set([
 ]);
 const inflight = new Set<string>();
 
-function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal): Promise<T> {
-  const ac = new AbortController(),
-    onAbort = () => ac.abort();
-  if (parent?.aborted) ac.abort();
-  else parent?.addEventListener('abort', onAbort, { once: true });
+function withTimeout<T>(
+  ms: number,
+  run: (signal: AbortSignal) => Promise<T>,
+  parent?: AbortSignal
+): Promise<T> {
+  const ac = new AbortController();
+  const onAbort = () => ac.abort();
+  if (parent?.aborted) {
+    ac.abort();
+  } else {
+    parent?.addEventListener('abort', onAbort, { once: true });
+  }
   const timer = setTimeout(() => ac.abort(), ms);
   timer.unref?.();
   return run(ac.signal).finally(() => {
@@ -80,14 +87,26 @@ function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, pa
 }
 
 const titleTokens = (title: string): string[] =>
-  [...new Set((title.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(t => !STOP_TOKENS.has(t)))].slice(0, 8);
+  [
+    ...new Set((title.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(t => !STOP_TOKENS.has(t)))
+  ].slice(0, 8);
 
-function repoMatchesPaper(item: Record<string, unknown>, arxivId: string | undefined, tokens: string[]): boolean {
-  const topics = Array.isArray(item.topics) ? item.topics.filter(t => typeof t === 'string').join(' ') : '';
+function repoMatchesPaper(
+  item: Record<string, unknown>,
+  arxivId: string | undefined,
+  tokens: string[]
+): boolean {
+  const topics = Array.isArray(item.topics)
+    ? item.topics.filter(t => typeof t === 'string').join(' ')
+    : '';
   const hay =
     `${typeof item.full_name === 'string' ? item.full_name : ''} ${typeof item.name === 'string' ? item.name : ''} ${typeof item.description === 'string' ? item.description : ''} ${topics}`.toLowerCase();
-  if (arxivId && hay.includes(arxivId.toLowerCase())) return true;
-  if (!tokens.length) return false;
+  if (arxivId && hay.includes(arxivId.toLowerCase())) {
+    return true;
+  }
+  if (!tokens.length) {
+    return false;
+  }
   const hits = tokens.filter(t => hay.includes(t));
   return tokens.length === 1
     ? hits.length === 1 && tokens[0].length >= 5
@@ -102,20 +121,32 @@ function pushCandidate(
   hintKind?: DocResourceKind,
   rawTitle?: unknown
 ): boolean {
-  if (typeof rawUrl !== 'string') return false;
+  if (typeof rawUrl !== 'string') {
+    return false;
+  }
   const clean = sanitizeResourceUrl(rawUrl);
-  if (!clean) return false;
+  if (!clean) {
+    return false;
+  }
   const norm = normalizeResourceUrl(clean);
-  if (seen.has(norm)) return false;
+  if (seen.has(norm)) {
+    return false;
+  }
   const kind = hintKind ?? classifyResourceKind(clean);
   const title =
-    typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim().slice(0, 120) : defaultResourceTitle(clean, kind);
+    typeof rawTitle === 'string' && rawTitle.trim()
+      ? rawTitle.trim().slice(0, 120)
+      : defaultResourceTitle(clean, kind);
   seen.add(norm);
   out.push({ url: clean, kind, title, source });
   return true;
 }
 
-async function fetchJson(readResource: ResourceReader, url: string, signal?: AbortSignal): Promise<unknown> {
+async function fetchJson(
+  readResource: ResourceReader,
+  url: string,
+  signal?: AbortSignal
+): Promise<unknown> {
   const res = await withTimeout(8_000, sig => readResource(url, 'json', { signal: sig }), signal);
   return JSON.parse(res.bytes.toString('utf8')) as unknown;
 }
@@ -126,32 +157,45 @@ export async function discoverDocResources(
   opts?: { includeRemote?: boolean; signal?: AbortSignal }
 ): Promise<DocResourcesDiscoverResult> {
   const includeRemote = opts?.includeRemote ?? true;
-  const full = doc.paragraphs || doc.abstract || doc.book ? doc : await deps.library.get(doc.id).catch(() => doc);
+  const full =
+    doc.paragraphs || doc.abstract || doc.book
+      ? doc
+      : await deps.library.get(doc.id).catch(() => doc);
   const parts: string[] = [];
-  if (full.abstract) parts.push(full.abstract);
-  if (full.paragraphs?.length) parts.push(full.paragraphs.slice(0, 80).join('\n'));
+  if (full.abstract) {
+    parts.push(full.abstract);
+  }
+  if (full.paragraphs?.length) {
+    parts.push(full.paragraphs.slice(0, 80).join('\n'));
+  }
   if ((full.kind === 'pdf' || Boolean(full.book) || !parts.length) && existsSync(deps.root)) {
     try {
-      for (const p of deps.store.withDb(false, db => getDocPages(db, full.id).slice(0, 3)))
-        if (p.text) parts.push(p.text);
+      for (const p of deps.store.withDb(false, db => getDocPages(db, full.id).slice(0, 3))) {
+        if (p.text) {
+          parts.push(p.text);
+        }
+      }
     } catch (error) {
       recordDiagnostic('doc-resources', error, 'read-pages');
     }
   }
-  const combined = parts.join('\n'),
-    ownClean = full.url ? sanitizeResourceUrl(full.url) : null;
-  const seen = new Set<string>(ownClean ? [normalizeResourceUrl(ownClean)] : []),
-    candidates: Candidate[] = [],
-    degraded: string[] = [];
-  for (const item of extractInPaperResources(combined, full.url))
+  const combined = parts.join('\n');
+  const ownClean = full.url ? sanitizeResourceUrl(full.url) : null;
+  const seen = new Set<string>(ownClean ? [normalizeResourceUrl(ownClean)] : []);
+  const candidates: Candidate[] = [];
+  const degraded: string[] = [];
+  for (const item of extractInPaperResources(combined, full.url)) {
     pushCandidate(candidates, seen, item.url, 'in-paper', item.kind, item.title);
+  }
   const arxivId =
     extractArxivId(full.url, full.doi) ??
     ARXIV_TEXT_RE.exec(combined)?.[1]?.toLowerCase() ??
     ARXIV_URL_TEXT_RE.exec(combined)?.[1]?.toLowerCase();
   const doi = cleanDoi(full.doi);
   const tokens = titleTokens(
-    (full.paperTitle || full.title || '').replace(/\.(?:pdf|md|markdown|html?|pptx|docx)$/i, '').trim()
+    (full.paperTitle || full.title || '')
+      .replace(/\.(?:pdf|md|markdown|html?|pptx|docx)$/i, '')
+      .trim()
   );
 
   if (includeRemote) {
@@ -162,7 +206,11 @@ export async function discoverDocResources(
           `https://huggingface.co/api/papers/${encodeURIComponent(arxivId)}`,
           opts?.signal
         );
-        const rec = isObject(body) ? (isObject(body.paper) ? { ...body.paper, ...body } : body) : null;
+        const rec = isObject(body)
+          ? isObject(body.paper)
+            ? { ...body.paper, ...body }
+            : body
+          : null;
         if (rec) {
           pushCandidate(candidates, seen, rec.githubRepo, 'huggingface', 'code');
           pushCandidate(candidates, seen, rec.projectPage, 'huggingface', 'project');
@@ -181,8 +229,15 @@ export async function discoverDocResources(
         );
         let added = 0;
         for (const raw of isObject(body) && Array.isArray(body.items) ? body.items : []) {
-          if (!isObject(raw) || !repoMatchesPaper(raw, arxivId, tokens)) continue;
-          if (pushCandidate(candidates, seen, raw.html_url, 'github', 'code', raw.full_name) && ++added >= 2) break;
+          if (!isObject(raw) || !repoMatchesPaper(raw, arxivId, tokens)) {
+            continue;
+          }
+          if (
+            pushCandidate(candidates, seen, raw.html_url, 'github', 'code', raw.full_name) &&
+            ++added >= 2
+          ) {
+            break;
+          }
         }
       } catch {
         degraded.push('github');
@@ -203,9 +258,13 @@ export async function discoverDocResources(
             body.best_oa_location,
             ...(Array.isArray(body.locations) ? body.locations : [])
           ]) {
-            if (!isObject(loc) || typeof loc.landing_page_url !== 'string') continue;
+            if (!isObject(loc) || typeof loc.landing_page_url !== 'string') {
+              continue;
+            }
             const kind = classifyResourceKind(loc.landing_page_url);
-            if (kind !== 'other') pushCandidate(candidates, seen, loc.landing_page_url, 'openalex', kind);
+            if (kind !== 'other') {
+              pushCandidate(candidates, seen, loc.landing_page_url, 'openalex', kind);
+            }
           }
         }
       } catch {
@@ -214,11 +273,14 @@ export async function discoverDocResources(
     }
   }
 
-  if (!existsSync(deps.root) || !deps.library.hasSync(full.id))
+  if (!existsSync(deps.root) || !deps.library.hasSync(full.id)) {
     return { resources: [], backlinks: [], discovered: 0, degraded };
+  }
   const discovered = candidates.length
     ? deps.store.withDb(true, db => {
-        if (!deps.library.hasSync(full.id)) return 0;
+        if (!deps.library.hasSync(full.id)) {
+          return 0;
+        }
         let count = 0;
         for (const c of candidates) {
           if (
@@ -230,8 +292,9 @@ export async function discoverDocResources(
               status: 'suggested',
               source: c.source
             }).created
-          )
+          ) {
             count++;
+          }
         }
         return count;
       })
@@ -239,14 +302,21 @@ export async function discoverDocResources(
   return { ...deps.store.withDb(false, db => listDocResources(db, full.id)), discovered, degraded };
 }
 
-export function scheduleResourceDiscovery(deps: ResourceDiscoveryDeps, doc: DocumentInfo, includeRemote = true): void {
+export function scheduleResourceDiscovery(
+  deps: ResourceDiscoveryDeps,
+  doc: DocumentInfo,
+  includeRemote = true
+): void {
   const key = `${deps.root}\0${doc.id}`;
-  if (!doc.id || inflight.has(key)) return;
+  if (!doc.id || inflight.has(key)) {
+    return;
+  }
   inflight.add(key);
   void Promise.resolve()
     .then(async () => {
-      if (existsSync(deps.root) && deps.library.hasSync(doc.id))
+      if (existsSync(deps.root) && deps.library.hasSync(doc.id)) {
         await discoverDocResources(deps, doc, { includeRemote });
+      }
     })
     .catch(error => recordDiagnostic('doc-resources', error, 'background-discover'))
     .finally(() => {

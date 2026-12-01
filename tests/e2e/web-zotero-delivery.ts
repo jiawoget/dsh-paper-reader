@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import { saveOriginAndOpenReader, until } from './extension-controls.js';
 import { withHost, type HostFixture } from './host.js';
-import { fixtureCollection, fixturePdfTitle, startLibraryFixture } from './web-zotero-delivery-fixture.js';
+import {
+  fixtureCollection,
+  fixturePdfTitle,
+  startLibraryFixture
+} from './web-zotero-delivery-fixture.js';
 
 const arxiv = {
   url: 'https://arxiv.org/html/2404.19737v1',
@@ -38,21 +42,28 @@ const results = (...names: string[]) => names.join(' · ');
 
 async function launch(host: HostFixture, useFixture = false): Promise<BrowserContext> {
   const args = ['--enable-unsafe-extension-debugging', '--no-proxy-server'];
-  if (useFixture) args.push('--host-resolver-rules=MAP reader-delivery.test 127.0.0.1');
-  const context = await chromium.launchPersistentContext(path.join(host.scratch, 'delivery-chrome'), {
-    executablePath: host.executable,
-    headless: true,
-    viewport: desktopViewport,
-    locale: 'en-US',
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args
-  });
+  if (useFixture) {
+    args.push('--host-resolver-rules=MAP reader-delivery.test 127.0.0.1');
+  }
+  const context = await chromium.launchPersistentContext(
+    path.join(host.scratch, 'delivery-chrome'),
+    {
+      executablePath: host.executable,
+      headless: true,
+      viewport: desktopViewport,
+      locale: 'en-US',
+      ignoreDefaultArgs: ['--disable-extensions'],
+      args
+    }
+  );
   // Opening external publishers must not submit data to them. Loopback requests
   // can still save notes and settings in the disposable reader store.
   await context.route(/^https?:\/\//, route => {
-    const request = route.request(),
-      url = new URL(request.url());
-    if (url.hostname !== '127.0.0.1' && !['GET', 'HEAD'].includes(request.method())) return route.abort();
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.hostname !== '127.0.0.1' && !['GET', 'HEAD'].includes(request.method())) {
+      return route.abort();
+    }
     return route.continue();
   });
   return context;
@@ -67,7 +78,9 @@ async function openApp(page: Page, host: HostFixture): Promise<void> {
 
 async function library(page: Page): Promise<Locator> {
   const dialog = page.getByRole('dialog', { name: 'Library', exact: true });
-  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Open library', exact: true }).click();
+  if (!(await dialog.isVisible())) {
+    await page.getByRole('button', { name: 'Open library', exact: true }).click();
+  }
   await dialog.getByRole('tab', { name: 'Zotero', exact: true }).waitFor({ timeout: 6_000 });
   return dialog;
 }
@@ -98,7 +111,9 @@ async function configureZotero(page: Page, mode: 'desktop' | 'web'): Promise<voi
     assert.equal(await dialog.getByLabel('Zotero API key').inputValue(), '');
   }
   await dialog.getByRole('button', { name: 'Test Zotero connection', exact: true }).click();
-  await dialog.getByText(mode === 'web' ? /Public web library connected/ : /Desktop library connected/).waitFor();
+  await dialog
+    .getByText(mode === 'web' ? /Public web library connected/ : /Desktop library connected/)
+    .waitFor();
   await dialog.getByRole('button', { name: 'Save connection', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
 }
@@ -115,7 +130,9 @@ function note(panel: Page, text: string) {
 
 async function showNote(page: Page, text: string): Promise<void> {
   const show = page.getByRole('button', { name: 'Show notes', exact: true });
-  if (await show.isVisible()) await show.click();
+  if (await show.isVisible()) {
+    await show.click();
+  }
   await page.getByRole('tab', { name: 'Notes', exact: true }).click();
   await note(page, text).waitFor();
 }
@@ -128,13 +145,17 @@ async function savePassageNote(
   section?: string
 ): Promise<void> {
   const rail = page.getByRole('button', { name: 'Close notes', exact: true });
-  if (await rail.isVisible()) await rail.click();
+  if (await rail.isVisible()) {
+    await rail.click();
+  }
   await scope.scrollIntoViewIfNeeded();
   await scope.evaluate((element, value) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const start = node.textContent!.indexOf(value);
-      if (start < 0) continue;
+      if (start < 0) {
+        continue;
+      }
       document.getSelection()!.setBaseAndExtent(node, start, node, start + value.length);
       element.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
       return;
@@ -142,23 +163,33 @@ async function savePassageNote(
     throw new Error('The source passage could not be found as selectable text.');
   }, quote);
   const card = page.locator('#card');
-  if (section) assert.equal(await card.locator('.selection-location').innerText(), section);
+  if (section) {
+    assert.equal(await card.locator('.selection-location').innerText(), section);
+  }
   await card.getByRole('button', { name: 'Write note', exact: true }).click();
   await card.getByRole('textbox', { name: 'Your note' }).fill(text);
   await card.getByRole('button', { name: 'Save note', exact: true }).click();
   await card.locator('.selection-saved-note').getByText(text, { exact: true }).waitFor();
   await card.getByRole('button', { name: /^Close (?:selection|passage workspace)$/ }).click();
   const collapse = card.getByRole('button', { name: 'Close selection', exact: true });
-  if (await collapse.isVisible()) await collapse.click();
+  if (await collapse.isVisible()) {
+    await collapse.click();
+  }
   await showNote(page, text);
 }
 
 const original = (page: Page) =>
   page.locator('#original').getByRole('article', { name: 'Original article', exact: true });
 
-async function article(page: Page, expected: { title: string; url: string; section: string }): Promise<Locator> {
+async function article(
+  page: Page,
+  expected: { title: string; url: string; section: string }
+): Promise<Locator> {
   const source = original(page);
-  await source.getByRole('heading', { name: expected.title, exact: true }).first().waitFor({ timeout: 45_000 });
+  await source
+    .getByRole('heading', { name: expected.title, exact: true })
+    .first()
+    .waitFor({ timeout: 45_000 });
   await source.getByRole('heading', { name: expected.section, exact: true }).waitFor();
   const publisher = source.getByRole('link', { name: 'Original webpage', exact: true });
   assert.equal(
@@ -171,14 +202,16 @@ async function article(page: Page, expected: { title: string; url: string; secti
 async function goToSection(page: Page, section: string): Promise<void> {
   const source = original(page);
   const contents = page.locator('#contentsPanel');
-  if (!(await contents.isVisible())) await page.locator('#contentsToggle').click();
+  if (!(await contents.isVisible())) {
+    await page.locator('#contentsToggle').click();
+  }
   await contents.getByRole('button', { name: section, exact: true }).click();
   const target = source.getByRole('heading', { name: section, exact: true });
   await until(
     () =>
       target.evaluate(element => {
-        const box = element.getBoundingClientRect(),
-          viewport = document.querySelector('#paperScroll')!.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        const viewport = document.querySelector('#paperScroll')!.getBoundingClientRect();
         return box.bottom > viewport.top && box.top < viewport.bottom;
       }),
     'The contents link must scroll to the real section heading.'
@@ -193,7 +226,11 @@ async function pasteAddress(page: Page, url: string): Promise<void> {
   await dialog.waitFor({ state: 'hidden', timeout: 45_000 });
 }
 
-async function captureArticle(context: BrowserContext, host: HostFixture, url: string): Promise<Page> {
+async function captureArticle(
+  context: BrowserContext,
+  host: HostFixture,
+  url: string
+): Promise<Page> {
   const browser = await context.browser()!.newBrowserCDPSession();
   const { id } = await browser.send('Extensions.loadUnpacked', { path: extensionPath });
   await browser.detach();
@@ -213,12 +250,16 @@ async function reopenOnDevice(page: Page, title: string, id: string): Promise<vo
   await device(dialog).click();
   await row(dialog, title).click();
   await dialog.waitFor({ state: 'hidden' });
-  assert.equal(documentId(page), id, 'Reopening from the library must reuse the saved reading document.');
+  assert.equal(
+    documentId(page),
+    id,
+    'Reopening from the library must reuse the saved reading document.'
+  );
 }
 
 async function fitViewport(page: Page, surface: Locator): Promise<void> {
-  const box = await surface.boundingBox(),
-    viewport = page.viewportSize();
+  const box = await surface.boundingBox();
+  const viewport = page.viewportSize();
   assert.ok(
     box && viewport && box.x >= -0.5 && box.x + box.width <= viewport.width + 0.5,
     'The surface must stay inside its viewport.'
@@ -253,7 +294,10 @@ async function fixtureAcceptance(): Promise<void> {
           fixture.populate();
           await dialog.getByRole('button', { name: 'Refresh', exact: true }).click();
           await collection(dialog).selectOption(fixtureCollection);
-          assert.match(await collection(dialog).locator('option:checked').innerText(), /Systems.*Papers/);
+          assert.match(
+            await collection(dialog).locator('option:checked').innerText(),
+            /Systems.*Papers/
+          );
           const search = dialog.getByRole('searchbox', { name: 'Search Zotero', exact: true });
           await search.fill('No item matches this fixture query');
           await dialog.getByText(/no (?:matching|results|items match)/i).waitFor();
@@ -262,8 +306,14 @@ async function fixtureAcceptance(): Promise<void> {
           await dialog.waitFor({ state: 'hidden' });
           await page.locator('#original .pdf-sheet').first().waitFor();
           const pdfId = documentId(page);
-          assert.notEqual(pdfId, 'pagedattention', 'The Zotero attachment imported as its own file.');
-          const attachmentRequest = fixture.requests.find(request => request.path === fixture.filePath);
+          assert.notEqual(
+            pdfId,
+            'pagedattention',
+            'The Zotero attachment imported as its own file.'
+          );
+          const attachmentRequest = fixture.requests.find(
+            request => request.path === fixture.filePath
+          );
           assert.ok(attachmentRequest, 'Opening must read bytes from the Zotero attachment route.');
           const pdfQuote = 'Efficient Memory Management';
           const pdfNote = 'Revisit how block allocation affects KV-cache fragmentation.';
@@ -289,7 +339,10 @@ async function fixtureAcceptance(): Promise<void> {
           dialog = await library(reader);
           await zotero(dialog).click();
           await dialog.getByText(/open zotero on this computer/i).waitFor();
-          assert.ok(await device(dialog).isVisible(), 'The offline panel leaves local documents accessible.');
+          assert.ok(
+            await device(dialog).isVisible(),
+            'The offline panel leaves local documents accessible.'
+          );
           await screenshot(host, reader, 'fixture-zotero-offline-desktop');
           await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
           await reopenOnDevice(reader, fixturePdfTitle, pdfId);
@@ -311,7 +364,9 @@ async function fixtureAcceptance(): Promise<void> {
         }
       },
       {
-        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + fixturePreload].filter(Boolean).join(' '),
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + fixturePreload]
+          .filter(Boolean)
+          .join(' '),
         PAPER_READER_TEST_DESKTOP_ZOTERO: fixture.origin
       }
     );
@@ -337,7 +392,8 @@ async function liveArticleAcceptance(): Promise<void> {
       const figure = originalPaper.locator('figure img').first();
       await figure.scrollIntoViewIfNeeded();
       await until(
-        () => figure.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
+        () =>
+          figure.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
         'The original arXiv figure must render, with its caption preserved.'
       );
       const captionId = await caption.getAttribute('id');
@@ -345,7 +401,10 @@ async function liveArticleAcceptance(): Promise<void> {
         captionId && (await figure.getAttribute('aria-describedby')) === captionId,
         'Assistive technology must be able to associate the figure with its caption.'
       );
-      assert.ok(await originalPaper.locator('math').count(), 'The original arXiv math must retain its semantics.');
+      assert.ok(
+        await originalPaper.locator('math').count(),
+        'The original arXiv math must retain its semantics.'
+      );
       await figure.evaluate(el => el.scrollIntoView({ block: 'start' }));
       await page.mouse.move(8, 8);
       await screenshot(host, page, 'live-arxiv-figure-desktop');
@@ -357,16 +416,20 @@ async function liveArticleAcceptance(): Promise<void> {
         await originalBlog.locator('pre').filter({ hasText: 'var a [4]int' }).count(),
         'The publisher code sample must retain its block format.'
       );
-      assert.equal(await originalBlog.getByText('Skip to Main Content', { exact: true }).count(), 0);
+      assert.equal(
+        await originalBlog.getByText('Skip to Main Content', { exact: true }).count(),
+        0
+      );
       const diagram = originalBlog.locator('figure img').nth(1);
       await diagram.scrollIntoViewIfNeeded();
       await until(
-        () => diagram.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
+        () =>
+          diagram.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
         'The Go Blog slice diagram must load from the captured page.'
       );
       await goToSection(reader, blog.section);
-      const blogId = documentId(reader),
-        blogNote = 'Check when a re-slice shares the backing array.';
+      const blogId = documentId(reader);
+      const blogNote = 'Check when a re-slice shares the backing array.';
       await savePassageNote(
         reader,
         originalBlog.locator('p').filter({ hasText: blog.quote }),
@@ -397,8 +460,14 @@ async function liveArticleAcceptance(): Promise<void> {
 
 async function liveZoteroAcceptance(): Promise<void> {
   const api = 'https://api.zotero.org/users/' + publicLibrary;
-  const response = await fetch(api + '/items/' + publicItemKey, { headers: { 'Zotero-API-Version': '3' } });
-  assert.equal(response.status, 200, 'The published example library must respond without credentials.');
+  const response = await fetch(api + '/items/' + publicItemKey, {
+    headers: { 'Zotero-API-Version': '3' }
+  });
+  assert.equal(
+    response.status,
+    200,
+    'The published example library must respond without credentials.'
+  );
   const item = await response.json();
   assert.equal(item.data.title, publicItemTitle);
   assert.ok(item.data.collections.includes(publicCollection));
@@ -413,21 +482,29 @@ async function liveZoteroAcceptance(): Promise<void> {
       let dialog = await library(page);
       await zotero(dialog).click();
       await collection(dialog).selectOption(publicCollection);
-      assert.match(await collection(dialog).locator('option:checked').innerText(), /Zotero techy stuff/);
-      await dialog.getByRole('searchbox', { name: 'Search Zotero', exact: true }).fill('creating_bibliographies');
+      assert.match(
+        await collection(dialog).locator('option:checked').innerText(),
+        /Zotero techy stuff/
+      );
+      await dialog
+        .getByRole('searchbox', { name: 'Search Zotero', exact: true })
+        .fill('creating_bibliographies');
       await row(dialog, publicItemTitle).waitFor();
       await screenshot(host, page, 'live-zotero-collection-desktop');
       await page.setViewportSize(mobileViewport);
       await fitViewport(page, dialog);
-      await fitViewport(page, dialog.getByRole('searchbox', { name: 'Search Zotero', exact: true }));
+      await fitViewport(
+        page,
+        dialog.getByRole('searchbox', { name: 'Search Zotero', exact: true })
+      );
       await fitViewport(page, collection(dialog));
       await screenshot(host, page, 'live-zotero-collection-390');
       await page.setViewportSize(desktopViewport);
       await row(dialog, publicItemTitle).click();
       await dialog.waitFor({ state: 'hidden', timeout: 45_000 });
       const source = await article(page, publicArticle);
-      const referenceId = documentId(page),
-        referenceNote = 'Check Quick Copy before exporting the bibliography.';
+      const referenceId = documentId(page);
+      const referenceNote = 'Check Quick Copy before exporting the bibliography.';
       await savePassageNote(
         page,
         source.locator('p').filter({ hasText: publicArticle.quote }),
@@ -438,7 +515,9 @@ async function liveZoteroAcceptance(): Promise<void> {
       dialog = await library(page);
       await zotero(dialog).click();
       await collection(dialog).selectOption(publicCollection);
-      await dialog.getByRole('searchbox', { name: 'Search Zotero', exact: true }).fill('creating_bibliographies');
+      await dialog
+        .getByRole('searchbox', { name: 'Search Zotero', exact: true })
+        .fill('creating_bibliographies');
       await row(dialog, publicItemTitle).click();
       await dialog.waitFor({ state: 'hidden', timeout: 45_000 });
       assert.equal(documentId(page), referenceId);
@@ -460,9 +539,14 @@ async function liveZoteroAcceptance(): Promise<void> {
   });
 }
 
-await mkdir(fileURLToPath(new URL('../../artifacts/reviews/web-zotero/', import.meta.url)), { recursive: true });
+await mkdir(fileURLToPath(new URL('../../artifacts/reviews/web-zotero/', import.meta.url)), {
+  recursive: true
+});
 if (process.argv.includes('--live')) {
   await liveArticleAcceptance();
   await liveZoteroAcceptance();
-} else if (process.argv.includes('--live-zotero')) await liveZoteroAcceptance();
-else await fixtureAcceptance();
+} else if (process.argv.includes('--live-zotero')) {
+  await liveZoteroAcceptance();
+} else {
+  await fixtureAcceptance();
+}

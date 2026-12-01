@@ -1,21 +1,59 @@
-import type { DocDeleteCounts, DocDeletePreview, DocumentInfo, TrashedDocument } from '../shared/types.js';
+import type {
+  DocDeleteCounts,
+  DocDeletePreview,
+  DocumentInfo,
+  TrashedDocument
+} from '../shared/types.js';
 import { researchText } from './research/labels.js';
-import { api, button, el, icon, message, readerLabel as t, toast, undoLabel, type ReaderPort } from './ui.js';
+import {
+  api,
+  button,
+  el,
+  icon,
+  message,
+  readerLabel as t,
+  toast,
+  undoLabel,
+  type ReaderPort
+} from './ui.js';
 
 function formatDeleteSummary(counts: DocDeleteCounts): string {
   const parts: string[] = [];
-  if (counts.highlights)
-    parts.push(t(`${counts.highlights} highlight${counts.highlights === 1 ? '' : 's'}`, `${counts.highlights} 条高亮`));
-  if (counts.notes) parts.push(t(`${counts.notes} note${counts.notes === 1 ? '' : 's'}`, `${counts.notes} 条笔记`));
-  if (counts.chats) parts.push(t(`${counts.chats} chat${counts.chats === 1 ? '' : 's'}`, `${counts.chats} 次对话`));
-  if (counts.reviewCells)
+  if (counts.highlights) {
     parts.push(
-      t(`${counts.reviewCells} review cell${counts.reviewCells === 1 ? '' : 's'}`, `${counts.reviewCells} 项提取`)
+      t(
+        `${counts.highlights} highlight${counts.highlights === 1 ? '' : 's'}`,
+        `${counts.highlights} 条高亮`
+      )
     );
-  if (counts.resources)
-    parts.push(t(`${counts.resources} resource${counts.resources === 1 ? '' : 's'}`, `${counts.resources} 条资源`));
-  const total = counts.highlights + counts.notes + counts.chats + counts.reviewCells + counts.resources;
-  if (!total) return t('No linked notes or marks.', '无关联笔记或标记。');
+  }
+  if (counts.notes) {
+    parts.push(t(`${counts.notes} note${counts.notes === 1 ? '' : 's'}`, `${counts.notes} 条笔记`));
+  }
+  if (counts.chats) {
+    parts.push(t(`${counts.chats} chat${counts.chats === 1 ? '' : 's'}`, `${counts.chats} 次对话`));
+  }
+  if (counts.reviewCells) {
+    parts.push(
+      t(
+        `${counts.reviewCells} review cell${counts.reviewCells === 1 ? '' : 's'}`,
+        `${counts.reviewCells} 项提取`
+      )
+    );
+  }
+  if (counts.resources) {
+    parts.push(
+      t(
+        `${counts.resources} resource${counts.resources === 1 ? '' : 's'}`,
+        `${counts.resources} 条资源`
+      )
+    );
+  }
+  const total =
+    counts.highlights + counts.notes + counts.chats + counts.reviewCells + counts.resources;
+  if (!total) {
+    return t('No linked notes or marks.', '无关联笔记或标记。');
+  }
   return parts.length > 1
     ? t(`${total} linked items: ${parts.join(' · ')}`, `共 ${total} 项关联：${parts.join(' · ')}`)
     : parts[0];
@@ -23,7 +61,9 @@ function formatDeleteSummary(counts: DocDeleteCounts): string {
 
 function formatDeletedAt(iso: string): string {
   const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return '';
+  if (!Number.isFinite(ts)) {
+    return '';
+  }
   try {
     return new Intl.DateTimeFormat(undefined, {
       month: 'short',
@@ -58,7 +98,9 @@ export class LibraryTrashController {
   setItems(items: TrashedDocument[]): void {
     this.items = items;
     this.syncToggle();
-    if (this.showing) this.renderView();
+    if (this.showing) {
+      this.renderView();
+    }
   }
   isShowing(): boolean {
     return this.showing;
@@ -81,26 +123,38 @@ export class LibraryTrashController {
     this.showing = open;
     this.panelEl.hidden = !open;
     this.cb.onToggleView(open);
-    if (open) this.renderView();
-    else if (!this.toggleBtn.hidden) this.toggleBtn.focus({ preventScroll: true });
+    if (open) {
+      this.renderView();
+    } else if (!this.toggleBtn.hidden) {
+      this.toggleBtn.focus({ preventScroll: true });
+    }
     this.syncToggle();
   }
   async restore(docId: string, reopen = false): Promise<void> {
     const { doc } = await api('library.restore', { docId });
     this.items = this.items.filter(item => item.docId !== docId);
     this.cb.app.notifyDocumentMutated?.(doc.id);
-    if (reopen) await this.cb.app.navigate(doc.id);
-    else await this.cb.app.refresh();
+    if (reopen) {
+      await this.cb.app.navigate(doc.id);
+    } else {
+      await this.cb.app.refresh();
+    }
     if (this.cb.isOpen()) {
       this.cb.onRestored(doc);
       this.syncToggle();
-      if (this.showing && !this.items.length) this.toggle(false);
-      else if (this.showing) this.renderView();
+      if (this.showing && !this.items.length) {
+        this.toggle(false);
+      } else if (this.showing) {
+        this.renderView();
+      }
     }
     toast(t('Document restored.', '文档已恢复。'));
   }
   showMovedToast(docId: string, wasActive: boolean): void {
-    toast(t('Moved to Trash.', '已移入回收站。'), { label: undoLabel(), run: () => this.restore(docId, wasActive) });
+    toast(t('Moved to Trash.', '已移入回收站。'), {
+      label: undoLabel(),
+      run: () => this.restore(docId, wasActive)
+    });
   }
 
   buildConfirm(opts: {
@@ -130,7 +184,11 @@ export class LibraryTrashController {
         )
       );
     }
-    const trashBtn = button(t('Move to Trash', '移入回收站'), opts.onMoveToTrash, 'btn library-delete-confirm');
+    const trashBtn = button(
+      t('Move to Trash', '移入回收站'),
+      opts.onMoveToTrash,
+      'btn library-delete-confirm'
+    );
     trashBtn.ariaLabel = trashBtn.title = t('Move to Trash', '移入回收站');
     const cancelBtn = button(researchText.resourceCancel(), opts.onCancel, 'btn');
     actions.append(trashBtn, cancelBtn);
@@ -146,10 +204,14 @@ export class LibraryTrashController {
       void api('library.deletePreview', { docId: opts.docId }).then(
         preview => {
           this.previewCache.set(opts.docId, preview);
-          if (opts.isConfirming() && panel.isConnected) impact.textContent = formatDeleteSummary(preview);
+          if (opts.isConfirming() && panel.isConnected) {
+            impact.textContent = formatDeleteSummary(preview);
+          }
         },
         error => {
-          if (opts.isConfirming() && panel.isConnected) impact.textContent = message(error);
+          if (opts.isConfirming() && panel.isConnected) {
+            impact.textContent = message(error);
+          }
         }
       );
     }
@@ -185,7 +247,9 @@ export class LibraryTrashController {
           'btn library-delete-confirm'
         );
         emptyWrap.replaceChildren(emptyBtn);
-        if (focus) emptyBtn.focus({ preventScroll: true });
+        if (focus) {
+          emptyBtn.focus({ preventScroll: true });
+        }
       };
       emptyWrap.addEventListener('keydown', e => {
         if (e.key === 'Escape' && !e.isComposing && emptyWrap.children.length > 1) {
@@ -198,31 +262,47 @@ export class LibraryTrashController {
       head.append(emptyWrap);
     }
     if (!this.items.length) {
-      this.panelEl.replaceChildren(head, el('p', 'library-status', t('Trash is empty.', '回收站为空。')));
+      this.panelEl.replaceChildren(
+        head,
+        el('p', 'library-status', t('Trash is empty.', '回收站为空。'))
+      );
       return;
     }
     const list = el('div', 'library-trash-list');
     for (const item of this.items) {
       const row = el('div', 'library-trash-item');
       row.dataset.docId = item.docId;
-      const main = el('div', 'library-trash-main'),
-        text = el('span', 'library-row-text');
+      const main = el('div', 'library-trash-main');
+      const text = el('span', 'library-row-text');
       text.append(
         el('strong', '', item.title),
-        el('small', '', [formatDeletedAt(item.deletedAt), formatDeleteSummary(item.counts)].filter(Boolean).join(' · '))
+        el(
+          'small',
+          '',
+          [formatDeletedAt(item.deletedAt), formatDeleteSummary(item.counts)]
+            .filter(Boolean)
+            .join(' · ')
+        )
       );
       main.append(icon(item.kind === 'web' ? 'globe' : 'note', 18), text);
       const actions = el('div', 'library-trash-actions');
       actions.append(
-        button(t('Restore', '恢复'), () => this.restore(item.docId, false), 'btn primary library-trash-restore'),
+        button(
+          t('Restore', '恢复'),
+          () => this.restore(item.docId, false),
+          'btn primary library-trash-restore'
+        ),
         button(
           t('Delete permanently', '永久删除'),
           async () => {
             await api('library.purgeTrash', { docId: item.docId });
             this.items = this.items.filter(x => x.docId !== item.docId);
             this.syncToggle();
-            if (!this.items.length) this.toggle(false);
-            else this.renderView();
+            if (!this.items.length) {
+              this.toggle(false);
+            } else {
+              this.renderView();
+            }
             toast(t('Deleted permanently.', '已永久删除。'));
           },
           'btn library-delete-confirm library-trash-purge'

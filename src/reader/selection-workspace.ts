@@ -1,5 +1,9 @@
 import type { AnnotationColor } from '../shared/annotations.js';
-import { ANNOTATION_COLORS, highlightColorLabel, highlightDotAriaLabel } from './annotation-colors.js';
+import {
+  ANNOTATION_COLORS,
+  highlightColorLabel,
+  highlightDotAriaLabel
+} from './annotation-colors.js';
 import type { DiscussionRef } from './discussion-drafts.js';
 import { insertNotebookPassage } from './notebook-loader.js';
 import { SelectionChat, type ChatState } from './selection-chat.js';
@@ -32,7 +36,9 @@ interface CardActionsHandle {
 export function excerpt(text: string, limit: number): string {
   const normalized = text.replace(/\s+/gu, ' ').trim();
   const characters = Array.from(normalized);
-  if (characters.length <= limit) return normalized;
+  if (characters.length <= limit) {
+    return normalized;
+  }
   const prefix = characters.slice(0, limit).join('');
   const wordEnd = prefix.lastIndexOf(' ');
   return (wordEnd > limit * 0.7 ? prefix.slice(0, wordEnd) : prefix).trimEnd() + '…';
@@ -45,7 +51,9 @@ export function passagePreview(selection: string): HTMLElement {
   quotation.id = 'selection-passage';
   quotation.dir = 'auto';
   section.append(quotation);
-  if (short === selection) return section;
+  if (short === selection) {
+    return section;
+  }
   const more = el('button', 'selection-disclosure');
   more.type = 'button';
   more.setAttribute('aria-controls', quotation.id);
@@ -53,7 +61,9 @@ export function passagePreview(selection: string): HTMLElement {
   const expand = (open: boolean) => {
     quotation.textContent = open ? selection : short;
     more.setAttribute('aria-expanded', String(open));
-    more.ariaLabel = more.title = open ? label('Show less', '收起') : label('Show full passage', '展开全文');
+    more.ariaLabel = more.title = open
+      ? label('Show less', '收起')
+      : label('Show full passage', '展开全文');
   };
   expand(false);
   more.onclick = () => expand(more.getAttribute('aria-expanded') !== 'true');
@@ -84,7 +94,10 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
       const dot = button('', () => opts.onHighlight!(color), 'highlight-dot');
       dot.dataset.color = color;
       dot.ariaLabel = highlightDotAriaLabel(color);
-      dot.title = label(`${highlightColorLabel(color)}: highlight only`, `${highlightColorLabel(color)}：仅高亮`);
+      dot.title = label(
+        `${highlightColorLabel(color)}: highlight only`,
+        `${highlightColorLabel(color)}：仅高亮`
+      );
       group.append(dot);
     }
     actions.append(group);
@@ -93,7 +106,11 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
     const chatGroup = el('div', 'selection-chat-group');
     chatGroup.setAttribute('role', 'group');
     chatGroup.ariaLabel = label('Ask AI', '提问');
-    const follow = button(label('Ask in this discussion', '接着问'), opts.onContinueDiscussion, 'btn primary');
+    const follow = button(
+      label('Ask in this discussion', '接着问'),
+      opts.onContinueDiscussion,
+      'btn primary'
+    );
     opts.chat.action.classList.remove('primary');
     opts.chat.action.textContent = label('Ask separately', '单独提问');
     chatGroup.append(follow, opts.chat.action);
@@ -101,7 +118,9 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   } else {
     actions.append(opts.chat.action);
   }
-  if (opts.includeNotes) actions.append(opts.notesAction);
+  if (opts.includeNotes) {
+    actions.append(opts.notesAction);
+  }
 
   const menu = el('nav', 'selection-more-menu');
   menu.id = 'selectionMoreMenu';
@@ -121,16 +140,24 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   actions.append(more);
 
   const closeMenu = (restoreFocus = false): boolean => {
-    if (!menu.matches(':popover-open')) return false;
+    if (!menu.matches(':popover-open')) {
+      return false;
+    }
     menu.hidePopover();
-    if (restoreFocus && more.isConnected) more.focus({ preventScroll: true });
+    if (restoreFocus && more.isConnected) {
+      more.focus({ preventScroll: true });
+    }
     return true;
   };
   const reposition = (opening = false): void => {
-    if (!opening && !menu.matches(':popover-open')) return;
+    if (!opening && !menu.matches(':popover-open')) {
+      return;
+    }
     const trigger = more.getBoundingClientRect();
     if (!trigger.width && !trigger.height) {
-      if (!opening) closeMenu(false);
+      if (!opening) {
+        closeMenu(false);
+      }
       return;
     }
     const width = menu.offsetWidth || 184;
@@ -155,8 +182,12 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
       glyph
     );
 
-  if (opts.onSaveWord) menu.append(item(label('Save word', '收藏词语'), opts.onSaveWord, 'star'));
-  if (opts.onRetranslate) menu.append(item(label('Re-translate passage', '重译此段'), opts.onRetranslate, 'refresh'));
+  if (opts.onSaveWord) {
+    menu.append(item(label('Save word', '收藏词语'), opts.onSaveWord, 'star'));
+  }
+  if (opts.onRetranslate) {
+    menu.append(item(label('Re-translate passage', '重译此段'), opts.onRetranslate, 'refresh'));
+  }
   const link = item(label('Insert passage link', '引用到笔记'), opts.onInsertLink, 'arrow');
   const linkHint = label(
     'Insert citation link at cursor in Notes without creating a new note',
@@ -171,7 +202,9 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   menu.append(language);
 
   menu.addEventListener('beforetoggle', event => {
-    if (event.newState === 'open') reposition(true);
+    if (event.newState === 'open') {
+      reposition(true);
+    }
   });
   menu.addEventListener('toggle', () => {
     const open = menu.matches(':popover-open');
@@ -188,7 +221,10 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
       closeMenu(true);
       return;
     }
-    moveMenuFocus(Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])')), event);
+    moveMenuFocus(
+      Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])')),
+      event
+    );
   });
 
   const syncLanguage = (narrow: boolean, comparing: boolean, hasWorkspace: boolean): void => {
@@ -198,7 +234,9 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
         ? label('Show original', '查看原文')
         : label('Show translation', '查看译文')
       : label('Open bilingual view', '打开双语对照');
-    if (languageCaption.textContent !== destination) languageCaption.textContent = destination;
+    if (languageCaption.textContent !== destination) {
+      languageCaption.textContent = destination;
+    }
   };
 
   return { actions, menu, syncLanguage, reposition, closeMenu };
@@ -207,7 +245,12 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
 export class SelectionWorkspace {
   private readonly discussions = new Map<string, ChatState>();
   private readonly notesBySelection = new Map<string, NoteState>();
-  private active?: { thread: string; selection: string; notes: SelectionNotes; chat: SelectionChat };
+  private active?: {
+    thread: string;
+    selection: string;
+    notes: SelectionNotes;
+    chat: SelectionChat;
+  };
   private recent?: DiscussionRef;
   constructor(private app: ReaderPort) {}
 
@@ -245,7 +288,9 @@ export class SelectionWorkspace {
       state,
       notes,
       () => {
-        if (this.active?.thread === thread) this.active.chat.render();
+        if (this.active?.thread === thread) {
+          this.active.chat.render();
+        }
       },
       closeChat,
       () => {
@@ -255,7 +300,9 @@ export class SelectionWorkspace {
     );
     const actions = el('div', 'card-actions');
     actions.append(chat.action);
-    if (item.hit.regionText === undefined) actions.append(notes.action);
+    if (item.hit.regionText === undefined) {
+      actions.append(notes.action);
+    }
     this.active = { thread, selection, notes, chat };
     return {
       actions,
@@ -273,29 +320,39 @@ export class SelectionWorkspace {
   }
   exchangeDeleted(thread: string, requestId: string): void {
     const state = this.discussions.get(thread);
-    if (!state) return;
-    const index = state.turns.findIndex(turn => turn.role === 'assistant' && turn.requestId === requestId);
+    if (!state) {
+      return;
+    }
+    const index = state.turns.findIndex(
+      turn => turn.role === 'assistant' && turn.requestId === requestId
+    );
     if (index >= 0) {
       const start = index > 0 && state.turns[index - 1].role === 'user' ? index - 1 : index;
       state.turns.splice(start, index - start + 1);
       state.answerActions?.clear();
     }
-    if (this.active?.thread === thread) this.active.chat.resetLog();
-    else if (
+    if (this.active?.thread === thread) {
+      this.active.chat.resetLog();
+    } else if (
       !state.turns.length &&
       !state.pending &&
       !state.failure &&
       !state.stopped &&
       ![...state.drafts.values()].some(draft => draft.text)
-    )
+    ) {
       this.discussions.delete(thread);
+    }
   }
   close(): void {
-    if (!this.active) return;
+    if (!this.active) {
+      return;
+    }
     const { thread, selection, chat, notes } = this.active;
     notes.destroy();
     chat.destroy();
-    if (!this.notesBySelection.get(selection)?.draft) this.notesBySelection.delete(selection);
+    if (!this.notesBySelection.get(selection)?.draft) {
+      this.notesBySelection.delete(selection);
+    }
     const state = this.discussions.get(thread)!;
     if (
       !state.turns.length &&
@@ -303,8 +360,9 @@ export class SelectionWorkspace {
       !state.failure &&
       !state.stopped &&
       ![...state.drafts.values()].some(draft => draft.text)
-    )
+    ) {
       this.discussions.delete(thread);
+    }
     this.active = undefined;
   }
 }

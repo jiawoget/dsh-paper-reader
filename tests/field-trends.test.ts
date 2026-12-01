@@ -12,7 +12,11 @@ import {
   sortTrendTopics,
   type TrendTopicRow
 } from '../src/shared/research-types.js';
-import { buildTrendChartModel, computeYScale, formatChartValue } from '../src/reader/research/field-trends-chart.js';
+import {
+  buildTrendChartModel,
+  computeYScale,
+  formatChartValue
+} from '../src/reader/research/field-trends-chart.js';
 import {
   matchLocalDocsForTopic,
   queryFieldTrends,
@@ -110,19 +114,24 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
   const db = new DatabaseSync(':memory:');
   ensureResearchSchema(db);
   const fetchFn: typeof fetch = async input => {
-    const url = new URL(String(input)),
-      f = url.searchParams.get('filter') ?? '',
-      gb = url.searchParams.get('group_by') ?? '';
+    const url = new URL(String(input));
+    const f = url.searchParams.get('filter') ?? '';
+    const gb = url.searchParams.get('group_by') ?? '';
     if (url.hostname === 'api.openalex.org') {
-      if (gb === 'primary_topic.id')
+      if (gb === 'primary_topic.id') {
         return jsonRes({
           group_by: [
             { key: 'unknown', key_display_name: 'unknown', count: 999 },
             { key: 'https://openalex.org/T10028', key_display_name: 'Topic Modeling', count: 145 },
-            { key: 'https://openalex.org/T11714', key_display_name: 'Multimodal Learning', count: 38 }
+            {
+              key: 'https://openalex.org/T11714',
+              key_display_name: 'Multimodal Learning',
+              count: 38
+            }
           ]
         });
-      if (gb === 'publication_year' && f.includes('T10028'))
+      }
+      if (gb === 'publication_year' && f.includes('T10028')) {
         return jsonRes({
           group_by: [
             { key: '2022', count: 10 },
@@ -132,7 +141,8 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
             { key: '2026', count: 20 }
           ]
         });
-      if (gb === 'publication_year' && f.includes('T11714'))
+      }
+      if (gb === 'publication_year' && f.includes('T11714')) {
         return jsonRes({
           group_by: [
             { key: '2022', count: 2 },
@@ -142,30 +152,38 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
             { key: '2026', count: 5 }
           ]
         });
-      if (f.includes('T10028'))
+      }
+      if (f.includes('T10028')) {
         return jsonRes({
           results: [
             { publication_year: 2024, cited_by_count: 100 },
             { publication_year: 2025, cited_by_count: 200 }
           ]
         });
-      if (f.includes('T11714')) return jsonRes({ results: [{ publication_year: 2025, cited_by_count: 40 }] });
+      }
+      if (f.includes('T11714')) {
+        return jsonRes({ results: [{ publication_year: 2025, cited_by_count: 40 }] });
+      }
     }
     if (url.hostname === 'www.ebi.ac.uk') {
-      const q = url.searchParams.get('query') ?? '',
-        hits: Record<string, number> = { 2022: 12, 2023: 18, 2024: 45, 2025: 75, 2026: 30 };
-      if (url.searchParams.get('resultType') === 'core')
+      const q = url.searchParams.get('query') ?? '';
+      const hits: Record<string, number> = { 2022: 12, 2023: 18, 2024: 45, 2025: 75, 2026: 30 };
+      if (url.searchParams.get('resultType') === 'core') {
         return jsonRes({
           resultList: {
             result: [
               {
                 meshHeadingList: {
-                  meshHeading: [{ descriptorName: 'Humans' }, { descriptorName: 'Glucagon-Like Peptide-1 Receptor' }]
+                  meshHeading: [
+                    { descriptorName: 'Humans' },
+                    { descriptorName: 'Glucagon-Like Peptide-1 Receptor' }
+                  ]
                 }
               }
             ]
           }
         });
+      }
       const ym = /PUB_YEAR:(\d{4})/.exec(q)?.[1];
       return ym && hits[ym] !== undefined
         ? jsonRes({ hitCount: hits[ym] })
@@ -219,7 +237,10 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
       }
     );
     assert.ok(
-      hit.fromCache && typeof hit.cachedAt === 'number' && hit.cachedAt > 0 && hit.topics[0].totalVolume === 120
+      hit.fromCache &&
+        typeof hit.cachedAt === 'number' &&
+        hit.cachedAt > 0 &&
+        hit.topics[0].totalVolume === 120
     );
 
     const staleAt = Date.now() - 86_400_000;
@@ -228,9 +249,14 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
       { query: 'LLM inference', source: 'openalex', windowYears: 3 },
       { ...ctx, fetchFn: async () => jsonRes({}, 429), sleepFn: async () => {} }
     );
-    assert.ok(offline.fromCache && offline.cachedAt === staleAt && offline.degraded.includes('openalex'));
+    assert.ok(
+      offline.fromCache && offline.cachedAt === staleAt && offline.degraded.includes('openalex')
+    );
 
-    const epmc = await queryFieldTrends({ query: 'GLP-1', source: 'europepmc', windowYears: 5 }, ctx);
+    const epmc = await queryFieldTrends(
+      { query: 'GLP-1', source: 'europepmc', windowYears: 5 },
+      ctx
+    );
     assert.ok(
       epmc.topics[0].topicName === 'Glucagon-Like Peptide-1 Receptor' &&
         epmc.topics[0].totalVolume === 180 &&
@@ -258,10 +284,17 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
       60_000
     );
     await assert.rejects(
-      () => queryFieldTrends({ query: 'abortcheck', windowYears: 5 }, { ...ctx, signal: ac.signal }),
+      () =>
+        queryFieldTrends({ query: 'abortcheck', windowYears: 5 }, { ...ctx, signal: ac.signal }),
       e => e instanceof ServiceError && e.status === 499
     );
-    setGraphCache(db, 'oa:trends:topics:abortempty:2022-2026', 'openalex', { group_by: [] }, 60_000);
+    setGraphCache(
+      db,
+      'oa:trends:topics:abortempty:2022-2026',
+      'openalex',
+      { group_by: [] },
+      60_000
+    );
     await assert.rejects(
       () =>
         queryFieldTrends(
@@ -294,8 +327,14 @@ test('queryFieldTrends parses OpenAlex/Europe PMC, caches in graph_cache, falls 
       sleepFn: async () => {},
       fetchFn: async u => (String(u).includes('T11714') ? jsonRes({}, 500) : fetchFn(u))
     };
-    await queryFieldTrends({ query: 'partialfail', source: 'openalex', windowYears: 3 }, partialCtx);
-    const partial = await queryFieldTrends({ query: 'partialfail', source: 'openalex', windowYears: 3 }, partialCtx);
+    await queryFieldTrends(
+      { query: 'partialfail', source: 'openalex', windowYears: 3 },
+      partialCtx
+    );
+    const partial = await queryFieldTrends(
+      { query: 'partialfail', source: 'openalex', windowYears: 3 },
+      partialCtx
+    );
     assert.deepEqual(
       partial.topics.map(r => r.topicId),
       ['T10028']
@@ -311,14 +350,17 @@ test('trends.query local coverage matches doc_meta live on add/tag/delete, and t
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new ReaderStore(root);
   const fetchImpl: typeof fetch = async input => {
-    const url = new URL(String(input)),
-      f = url.searchParams.get('filter') ?? '',
-      gb = url.searchParams.get('group_by') ?? '';
-    if (gb === 'primary_topic.id')
+    const url = new URL(String(input));
+    const f = url.searchParams.get('filter') ?? '';
+    const gb = url.searchParams.get('group_by') ?? '';
+    if (gb === 'primary_topic.id') {
       return jsonRes({
-        group_by: [{ key: 'https://openalex.org/T10028', key_display_name: 'Quantized Inference', count: 50 }]
+        group_by: [
+          { key: 'https://openalex.org/T10028', key_display_name: 'Quantized Inference', count: 50 }
+        ]
       });
-    if (gb === 'publication_year')
+    }
+    if (gb === 'publication_year') {
       return jsonRes({
         group_by: [
           { key: '2022', count: 5 },
@@ -327,7 +369,12 @@ test('trends.query local coverage matches doc_meta live on add/tag/delete, and t
           { key: '2025', count: 20 }
         ]
       });
-    if (f.includes('publication_year:2025') && !gb && url.searchParams.get('select')?.includes('title')) {
+    }
+    if (
+      f.includes('publication_year:2025') &&
+      !gb &&
+      url.searchParams.get('select')?.includes('title')
+    ) {
       return jsonRes({
         results: [
           {
@@ -338,14 +385,20 @@ test('trends.query local coverage matches doc_meta live on add/tag/delete, and t
             doi: 'https://doi.org/10.1000/q1',
             authorships: [{ author: { display_name: 'Jane Doe' } }],
             best_oa_location: { pdf_url: 'https://arxiv.org/pdf/2501.00001.pdf' },
-            primary_topic: { id: 'https://openalex.org/T10028', display_name: 'Quantized Inference' }
+            primary_topic: {
+              id: 'https://openalex.org/T10028',
+              display_name: 'Quantized Inference'
+            }
           },
           {
             id: 'https://openalex.org/W11',
             title: 'Wrong Year Paper',
             publication_year: 2024,
             cited_by_count: 99,
-            primary_topic: { id: 'https://openalex.org/T10028', display_name: 'Quantized Inference' }
+            primary_topic: {
+              id: 'https://openalex.org/T10028',
+              display_name: 'Quantized Inference'
+            }
           },
           {
             id: 'https://openalex.org/W12',
@@ -366,7 +419,10 @@ test('trends.query local coverage matches doc_meta live on add/tag/delete, and t
     fetchImpl
   });
 
-  assert.equal((await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount, 0);
+  assert.equal(
+    (await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount,
+    0
+  );
   const { doc } = await act('library.createAbstract', {
     title: 'Matched Quantized Paper',
     year: '2025',
@@ -408,14 +464,28 @@ test('trends.query local coverage matches doc_meta live on add/tag/delete, and t
   );
 
   await act('library.triage', { docId: doc.id, tags: [] });
-  assert.equal((await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount, 0);
+  assert.equal(
+    (await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount,
+    0
+  );
   await act('library.triage', { docId: doc.id, tags: ['Quantized Inference'] });
-  assert.equal((await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount, 1);
+  assert.equal(
+    (await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount,
+    1
+  );
   await act('library.delete', { id: doc.id });
-  assert.equal((await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount, 0);
+  assert.equal(
+    (await act('trends.query', { query: 'quantization', windowYears: 5 })).topics[0].localCount,
+    0
+  );
   assert.deepEqual(
     matchLocalDocsForTopic('T1', 'Topic Modeling', [
-      { id: 'd1', kind: 'abstract', title: 'Unrelated', meta: { status: 'unread', starred: false, tags: ['mod'] } }
+      {
+        id: 'd1',
+        kind: 'abstract',
+        title: 'Unrelated',
+        meta: { status: 'unread', starred: false, tags: ['mod'] }
+      }
     ]),
     []
   );
@@ -523,7 +593,12 @@ test('trends.query local coverage matches doc_meta live on add/tag/delete, and t
 });
 
 test('Field Trends chart model: top-6 slicing, YTD dashed split, growth null-YTD + negative baseline, Y-scale & edge cases', () => {
-  const mkRow = (id: string, vols: number[], yoys: (number | null)[], heats: number[]): TrendTopicRow => ({
+  const mkRow = (
+    id: string,
+    vols: number[],
+    yoys: (number | null)[],
+    heats: number[]
+  ): TrendTopicRow => ({
     topicId: id,
     topicName: `Topic ${id}`,
     totalVolume: vols.reduce((a, b) => a + b, 0),
@@ -560,7 +635,12 @@ test('Field Trends chart model: top-6 slicing, YTD dashed split, growth null-YTD
   assert.equal(volModel.yScale.min, 0);
   assert.ok(volModel.yScale.max >= 47 && !volModel.yScale.zeroLine);
 
-  const citeModel = buildTrendChartModel(eight.slice(0, 2), [2023, 2024, 2025, 2026], 2026, 'citations');
+  const citeModel = buildTrendChartModel(
+    eight.slice(0, 2),
+    [2023, 2024, 2025, 2026],
+    2026,
+    'citations'
+  );
   assert.ok(citeModel.series[0].ytdPath.startsWith('M ') && citeModel.yScale.max >= 35);
   assert.equal(formatChartValue(1500, 'volume'), '1.5k');
   assert.equal(formatChartValue(4.2, 'citations'), '4.2');
@@ -571,22 +651,36 @@ test('Field Trends chart model: top-6 slicing, YTD dashed split, growth null-YTD
   const growthModel = buildTrendChartModel(negRows, [2023, 2024, 2025, 2026], 2026, 'growth');
   assert.equal(growthModel.series[0].points.length, 3);
   assert.equal(growthModel.series[0].ytdPath, '');
-  assert.ok(growthModel.yScale.zeroLine && growthModel.yScale.min < 0 && growthModel.yScale.max > 0);
+  assert.ok(
+    growthModel.yScale.zeroLine && growthModel.yScale.min < 0 && growthModel.yScale.max > 0
+  );
   assert.ok(growthModel.yScale.ticks.some(tk => tk.value === 0 && tk.label === '0%'));
 
   const hiddenRescale = buildTrendChartModel(
-    [mkRow('BIG', [1000, 2000], [null, 1], [100, 200]), mkRow('SMALL', [10, 20], [null, 1], [1, 2])],
+    [
+      mkRow('BIG', [1000, 2000], [null, 1], [100, 200]),
+      mkRow('SMALL', [10, 20], [null, 1], [1, 2])
+    ],
     [2023, 2024],
     2026,
     'volume',
     { hiddenIds: new Set(['BIG']) }
   );
-  assert.ok(hiddenRescale.yScale.max <= 40 && hiddenRescale.series[0].hidden && !hiddenRescale.series[1].hidden);
+  assert.ok(
+    hiddenRescale.yScale.max <= 40 &&
+      hiddenRescale.series[0].hidden &&
+      !hiddenRescale.series[1].hidden
+  );
 
   const emptyModel = buildTrendChartModel([], [], 2026, 'volume');
   assert.deepEqual(emptyModel.series, []);
   assert.deepEqual(emptyModel.yearXs, []);
-  const oneYr = buildTrendChartModel([mkRow('ONE', [Number.NaN], [Number.NaN], [Number.NaN])], [2023], 2026, 'volume');
+  const oneYr = buildTrendChartModel(
+    [mkRow('ONE', [Number.NaN], [Number.NaN], [Number.NaN])],
+    [2023],
+    2026,
+    'volume'
+  );
   assert.equal(oneYr.yearXs.length, 1);
   assert.ok(Number.isFinite(oneYr.yearXs[0]) && Number.isFinite(oneYr.series[0].points[0].y));
   assert.deepEqual(computeYScale(Number.NaN, Number.NaN, 'growth'), {
@@ -604,16 +698,30 @@ test('Field Trends chart model: top-6 slicing, YTD dashed split, growth null-YTD
   );
   const growthLabels = highGrowth.yScale.ticks.map(tk => tk.label);
   assert.equal(new Set(growthLabels).size, growthLabels.length);
-  assert.ok(growthLabels.includes('+2k%') && growthLabels.includes('+4k%') && !growthLabels.includes('>+999%'));
+  assert.ok(
+    growthLabels.includes('+2k%') &&
+      growthLabels.includes('+4k%') &&
+      !growthLabels.includes('>+999%')
+  );
   assert.equal(formatChartValue(15, 'growth'), '+1.5k%');
   assert.equal(formatChartValue(-20, 'growth'), '-2k%');
 
-  const smallVol1 = buildTrendChartModel([mkRow('V1', [1, 1], [null, 0], [1, 1])], [2023, 2024], 2026, 'volume');
+  const smallVol1 = buildTrendChartModel(
+    [mkRow('V1', [1, 1], [null, 0], [1, 1])],
+    [2023, 2024],
+    2026,
+    'volume'
+  );
   assert.deepEqual(
     smallVol1.yScale.ticks.map(tk => tk.label),
     ['0', '1']
   );
-  const smallVol2 = buildTrendChartModel([mkRow('V2', [1, 2], [null, 1], [1, 2])], [2023, 2024], 2026, 'volume');
+  const smallVol2 = buildTrendChartModel(
+    [mkRow('V2', [1, 2], [null, 1], [1, 2])],
+    [2023, 2024],
+    2026,
+    'volume'
+  );
   assert.deepEqual(
     smallVol2.yScale.ticks.map(tk => tk.label),
     ['0', '1', '2']
@@ -627,16 +735,21 @@ test('queryFieldTrends supports explicit startYear/endYear cropping, provenance,
   const makeFetch =
     (oaYears: { key: string; count: number }[], epmcFailYear?: string): typeof fetch =>
     async input => {
-      const raw = String(input),
-        url = new URL(raw),
-        gb = url.searchParams.get('group_by') ?? '';
+      const raw = String(input);
+      const url = new URL(raw);
+      const gb = url.searchParams.get('group_by') ?? '';
       seenUrls.push(raw);
       if (url.hostname === 'api.openalex.org') {
-        if (gb === 'primary_topic.id')
+        if (gb === 'primary_topic.id') {
           return jsonRes({
-            group_by: [{ key: 'https://openalex.org/T10028', key_display_name: 'Topic Modeling', count: 145 }]
+            group_by: [
+              { key: 'https://openalex.org/T10028', key_display_name: 'Topic Modeling', count: 145 }
+            ]
           });
-        if (gb === 'publication_year') return jsonRes({ group_by: oaYears });
+        }
+        if (gb === 'publication_year') {
+          return jsonRes({ group_by: oaYears });
+        }
         return jsonRes({
           results: [
             { publication_year: 2024, cited_by_count: 100 },
@@ -647,9 +760,13 @@ test('queryFieldTrends supports explicit startYear/endYear cropping, provenance,
       }
       if (url.hostname === 'www.ebi.ac.uk') {
         const q = url.searchParams.get('query') ?? '';
-        if (url.searchParams.get('resultType') === 'core') return jsonRes({ resultList: { result: [] } });
+        if (url.searchParams.get('resultType') === 'core') {
+          return jsonRes({ resultList: { result: [] } });
+        }
         const ym = /PUB_YEAR:(\d{4})/.exec(q)?.[1];
-        if (ym && ym === epmcFailYear) return jsonRes({}, 500);
+        if (ym && ym === epmcFailYear) {
+          return jsonRes({}, 500);
+        }
         const hits: Record<string, number> = { 2022: 12, 2023: 18, 2024: 45, 2025: 75, 2026: 30 };
         return ym && hits[ym] !== undefined
           ? jsonRes({ hitCount: hits[ym] })
@@ -690,7 +807,9 @@ test('queryFieldTrends supports explicit startYear/endYear cropping, provenance,
     assert.equal(fixed.ytdYear, null);
     assert.equal(fixed.windowYears, 3);
     assert.ok(
-      seenUrls.every(u => u.includes('publication_year%3A2022-2024') || u.includes('publication_year:2022-2024'))
+      seenUrls.every(
+        u => u.includes('publication_year%3A2022-2024') || u.includes('publication_year:2022-2024')
+      )
     );
     const t0 = fixed.topics[0];
     assert.deepEqual(
@@ -810,9 +929,11 @@ test('Field Trends distinguishes confirmed 0 from missing-year failures, protect
   let fail2024 = true;
   const fetchedYears: string[] = [];
   const fetchFn: typeof fetch = async input => {
-    const url = new URL(String(input)),
-      q = url.searchParams.get('query') ?? '';
-    if (url.searchParams.get('resultType') === 'core') return jsonRes({ resultList: { result: [] } });
+    const url = new URL(String(input));
+    const q = url.searchParams.get('query') ?? '';
+    if (url.searchParams.get('resultType') === 'core') {
+      return jsonRes({ resultList: { result: [] } });
+    }
     const ym = /PUB_YEAR:(\d{4})/.exec(q)?.[1];
     if (ym) {
       fetchedYears.push(ym);
@@ -821,11 +942,18 @@ test('Field Trends distinguishes confirmed 0 from missing-year failures, protect
         e.name = 'TimeoutError';
         throw e;
       }
-      return jsonRes({ hitCount: ({ 2023: 0, 2024: 20, 2025: 42 } as Record<string, number>)[ym] ?? 0 });
+      return jsonRes({
+        hitCount: ({ 2023: 0, 2024: 20, 2025: 42 } as Record<string, number>)[ym] ?? 0
+      });
     }
     return jsonRes({ resultList: { result: [{ pubYear: '2025', citedByCount: 50 }] } });
   };
-  const ctx: TrendContext = { withDb: (_, run) => run(db), fetchFn, sleepFn: async () => {}, nowYear: 2026 };
+  const ctx: TrendContext = {
+    withDb: (_, run) => run(db),
+    fetchFn,
+    sleepFn: async () => {},
+    nowYear: 2026
+  };
   try {
     const first = await queryFieldTrends(
       { query: 'rare-enzyme', source: 'europepmc', startYear: 2023, endYear: 2025 },
@@ -833,10 +961,15 @@ test('Field Trends distinguishes confirmed 0 from missing-year failures, protect
     );
     assert.deepEqual(first.years, [2023, 2024, 2025]);
     assert.deepEqual(first.missingRequestedYears, [2024]);
-    const row = first.topics[0],
-      [c23, c24, c25] = row.cells;
+    const row = first.topics[0];
+    const [c23, c24, c25] = row.cells;
     assert.ok(c23.status === 'ok' && c23.volume === 0 && c23.yoyGrowth === null);
-    assert.ok(c24.status === 'missing' && c24.volume === null && c24.error === 'Timeout' && c24.yoyGrowth === null);
+    assert.ok(
+      c24.status === 'missing' &&
+        c24.volume === null &&
+        c24.error === 'Timeout' &&
+        c24.yoyGrowth === null
+    );
     assert.ok(
       c25.status === 'ok' &&
         c25.volume === 42 &&
@@ -916,7 +1049,8 @@ test('Field Trends distinguishes confirmed 0 from missing-year failures, protect
         gapChart.series[0].missingPoints[0].year === 2024
     );
     assert.ok(
-      gapChart.series[0].solidPath.split(' L ').length === 2 && gapChart.series[0].ytdPath.split(' L ').length === 2
+      gapChart.series[0].solidPath.split(' L ').length === 2 &&
+        gapChart.series[0].ytdPath.split(' L ').length === 2
     );
     assert.ok(formatChartValue(null, 'volume') === '—' && formatChartValue(0, 'volume') === '0');
 

@@ -57,8 +57,12 @@ function runSuite(suite: string): Promise<SuiteResult> {
     };
     child.stdout.on('data', append);
     child.stderr.on('data', append);
-    child.once('error', error => resolve({ suite, ok: false, ms: Date.now() - started, output: String(error) }));
-    child.once('close', code => resolve({ suite, ok: code === 0, ms: Date.now() - started, output }));
+    child.once('error', error =>
+      resolve({ suite, ok: false, ms: Date.now() - started, output: String(error) })
+    );
+    child.once('close', code =>
+      resolve({ suite, ok: code === 0, ms: Date.now() - started, output })
+    );
   });
 }
 
@@ -67,11 +71,17 @@ async function main(): Promise<void> {
   let concurrency = Number(process.env.E2E_CONCURRENCY || 4);
   const selected: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    if ((args[i] === '--concurrency' || args[i] === '-c') && args[i + 1]) concurrency = Number(args[++i]);
-    else if (args[i] !== '--') selected.push(args[i]);
+    if ((args[i] === '--concurrency' || args[i] === '-c') && args[i + 1]) {
+      concurrency = Number(args[++i]);
+    } else if (args[i] !== '--') {
+      selected.push(args[i]);
+    }
   }
   const suites = selected.length > 0 ? selected : DEFAULT_SUITES;
-  const limit = Math.max(1, Math.min(8, Number.isFinite(concurrency) ? Math.floor(concurrency) : 4));
+  const limit = Math.max(
+    1,
+    Math.min(8, Number.isFinite(concurrency) ? Math.floor(concurrency) : 4)
+  );
   const started = Date.now();
   let next = 0;
   const failures: SuiteResult[] = [];
@@ -81,7 +91,9 @@ async function main(): Promise<void> {
       const result = await runSuite(suite);
       const sec = (result.ms / 1000).toFixed(1);
       console.log(`${result.ok ? 'PASS' : 'FAIL'} ${suite} (${sec}s)`);
-      if (!result.ok) failures.push(result);
+      if (!result.ok) {
+        failures.push(result);
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, suites.length) }, worker));
@@ -95,7 +107,9 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  console.log(`E2E PASS: ${suites.length}/${suites.length} passed in ${totalSec}s [concurrency=${limit}]`);
+  console.log(
+    `E2E PASS: ${suites.length}/${suites.length} passed in ${totalSec}s [concurrency=${limit}]`
+  );
 }
 
 main();

@@ -17,7 +17,12 @@ import type { SearchIndexCoverage, TopicSummaryCoverage } from '../src/server/in
 import { Library } from '../src/server/library.js';
 import { publicResource } from '../src/server/public-resource.js';
 import { ReaderStore } from '../src/server/reader-store.js';
-import { replaceDocPages, saveTopic, setPaperCard, upsertCitationStances } from '../src/server/research-store.js';
+import {
+  replaceDocPages,
+  saveTopic,
+  setPaperCard,
+  upsertCitationStances
+} from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
 import { seedExtractionCells } from './helpers/fixtures.js';
 
@@ -32,11 +37,17 @@ function mockTrendFetch(): typeof fetch {
   return (async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const jsonRes = (body: unknown) =>
-      new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-    if (url.includes('api.openalex.org/works') && url.includes('group_by=primary_topic.id'))
-      return jsonRes({
-        group_by: [{ key: 'https://openalex.org/T1001', key_display_name: 'LLM Serving', count: 120 }]
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
       });
+    if (url.includes('api.openalex.org/works') && url.includes('group_by=primary_topic.id')) {
+      return jsonRes({
+        group_by: [
+          { key: 'https://openalex.org/T1001', key_display_name: 'LLM Serving', count: 120 }
+        ]
+      });
+    }
     if (url.includes('api.openalex.org/works') && url.includes('group_by=publication_year')) {
       const rows = url.includes('gap')
         ? [
@@ -53,15 +64,20 @@ function mockTrendFetch(): typeof fetch {
           ];
       return jsonRes({ group_by: rows });
     }
-    if (url.includes('api.openalex.org/works') && url.includes('cited_by_count'))
+    if (url.includes('api.openalex.org/works') && url.includes('cited_by_count')) {
       return jsonRes({
         results: [
           { publication_year: 2024, cited_by_count: 50 },
           { publication_year: 2025, cited_by_count: 70 }
         ]
       });
-    if (url.includes('europepmc/webservices/rest/search'))
-      return jsonRes({ hitCount: 15, resultList: { result: [{ pubYear: '2024', citedByCount: 12 }] } });
+    }
+    if (url.includes('europepmc/webservices/rest/search')) {
+      return jsonRes({
+        hitCount: 15,
+        resultList: { result: [{ pubYear: '2024', citedByCount: 12 }] }
+      });
+    }
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
 }
@@ -90,7 +106,11 @@ async function assertToolArgsError(fn: () => Promise<unknown>): Promise<void> {
   });
 }
 
-function bindTools(root: string, library: Library, fetchFn?: typeof fetch): Map<string, HostToolDefinition> {
+function bindTools(
+  root: string,
+  library: Library,
+  fetchFn?: typeof fetch
+): Map<string, HostToolDefinition> {
   const tools = new Map<string, HostToolDefinition>();
   registerPaperReaderTools(
     {
@@ -114,9 +134,14 @@ describe('DSH host read-only tools', () => {
   test('registers 4 read-only tools, returns accurate seeded data, rejects bad args, and never mutates SQLite', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-tools-'));
     try {
-      const store = new ReaderStore(root),
-        library = new Library(root, publicResource, id => store.deleteDocument(id));
-      store.updateDocTriage({ docId: 'pagedattention', status: 'reading', starred: true, tags: ['llm-serving'] });
+      const store = new ReaderStore(root);
+      const library = new Library(root, publicResource, id => store.deleteDocument(id));
+      store.updateDocTriage({
+        docId: 'pagedattention',
+        status: 'reading',
+        starred: true,
+        tags: ['llm-serving']
+      });
       store.save('note', {
         docId: 'pagedattention',
         title: 'PagedAttention',
@@ -145,10 +170,18 @@ describe('DSH host read-only tools', () => {
       store.withDb(true, db => {
         replaceDocPages(db, 'pagedattention', [
           { page: 1, text: 'PagedAttention manages KV cache memory efficiently in LLM serving.' },
-          { page: 6, text: 'The block table translates logical KV cache blocks to non-contiguous physical blocks.' }
+          {
+            page: 6,
+            text: 'The block table translates logical KV cache blocks to non-contiguous physical blocks.'
+          }
         ]);
         replaceDocPages(db, citing.id, [{ page: 1, text: citing.abstract ?? '' }]);
-        saveTopic(db, { id: 'topic-llm', name: 'LLM Serving', tag: 'llm-serving', description: 'Inference engines' });
+        saveTopic(db, {
+          id: 'topic-llm',
+          name: 'LLM Serving',
+          tag: 'llm-serving',
+          description: 'Inference engines'
+        });
         setPaperCard(db, {
           docId: 'pagedattention',
           sourceKind: 'pdf',
@@ -199,7 +232,8 @@ describe('DSH host read-only tools', () => {
             citingAuthors: ['Zheng et al.'],
             citingYear: 2024,
             section: 'Methods',
-            context: 'Building upon PagedAttention, RadixAttention shares KV prefixes via a radix tree.',
+            context:
+              'Building upon PagedAttention, RadixAttention shares KV prefixes via a radix tree.',
             stance: 'extending',
             rationale: 'Extends KV cache sharing with prefix trees.',
             isInfluential: true,
@@ -211,8 +245,8 @@ describe('DSH host read-only tools', () => {
       });
 
       const registered = new Map<string, HostToolDefinition>();
-      let disposed = 0,
-        teardown: (() => void) | undefined;
+      let disposed = 0;
+      let teardown: (() => void) | undefined;
       const registry: HostToolsRegistry = {
         register(def) {
           registered.set(def.name, def);
@@ -238,15 +272,21 @@ describe('DSH host read-only tools', () => {
         assert.equal(tool.isConcurrencySafe(), true);
       }
 
-      const dbPath = path.join(root, 'reader.sqlite'),
-        observer = new DatabaseSync(dbPath, { readOnly: true });
+      const dbPath = path.join(root, 'reader.sqlite');
+      const observer = new DatabaseSync(dbPath, { readOnly: true });
       try {
-        const beforeVersion = Number(observer.prepare('PRAGMA data_version').get()?.data_version ?? 0),
-          beforeCounts = tableCounts(observer),
-          beforeBytes = await readFile(dbPath);
+        const beforeVersion = Number(
+          observer.prepare('PRAGMA data_version').get()?.data_version ?? 0
+        );
+        const beforeCounts = tableCounts(observer);
+        const beforeBytes = await readFile(dbPath);
         const searchTool = registered.get('paper_reader_search')!;
         assert.match(searchTool.description, /indexCoverage.*complete/s);
-        const searchRes = (await searchTool.execute({ query: 'block table', topic: 'LLM Serving', limit: 5 })) as {
+        const searchRes = (await searchTool.execute({
+          query: 'block table',
+          topic: 'LLM Serving',
+          limit: 5
+        })) as {
           pageHits: { docId: string; page: number }[];
           noteHits: { docId: string }[];
           indexCoverage: SearchIndexCoverage;
@@ -262,7 +302,10 @@ describe('DSH host read-only tools', () => {
           abstractOnlyDocIds: [],
           status: 'complete'
         });
-        const markRes = (await searchTool.execute({ query: 'virtual memory paging', limit: 5 })) as {
+        const markRes = (await searchTool.execute({
+          query: 'virtual memory paging',
+          limit: 5
+        })) as {
           highlightHits: { docId: string }[];
         };
         assert.ok(markRes.highlightHits.some(h => h.docId === 'pagedattention'));
@@ -314,7 +357,10 @@ describe('DSH host read-only tools', () => {
           stanceTool.description,
           /coverage.*citingPapers.*totalStatements.*classifiedCount\/totalStatements.*NEVER.*0 supporting/s
         );
-        const stanceRes = (await stanceTool.execute({ docId: 'pagedattention', direction: 'cited_by' })) as {
+        const stanceRes = (await stanceTool.execute({
+          docId: 'pagedattention',
+          direction: 'cited_by'
+        })) as {
           sciteUrl: string;
           tallies: { extending: number; localBackCitations: number };
           coverage: CitationCoverage;
@@ -323,7 +369,9 @@ describe('DSH host read-only tools', () => {
         assert.ok(stanceRes.sciteUrl.startsWith('https://scite.ai/'));
         assert.equal(stanceRes.tallies.extending, 1);
         assert.equal(stanceRes.tallies.localBackCitations, 1);
-        assert.ok(stanceRes.statements.some(s => s.source === 'local' && s.citingDocId === citing.id));
+        assert.ok(
+          stanceRes.statements.some(s => s.source === 'local' && s.citingDocId === citing.id)
+        );
         assert.deepEqual(stanceRes.coverage, {
           citingPapers: 2,
           totalStatements: 2,
@@ -395,7 +443,10 @@ describe('DSH host read-only tools', () => {
         assert.deepEqual(gapRes.missingRequestedYears, [2023]);
         assert.equal(gapRes.ytdYear, null);
 
-        assert.equal(Number(observer.prepare('PRAGMA data_version').get()?.data_version ?? 0), beforeVersion);
+        assert.equal(
+          Number(observer.prepare('PRAGMA data_version').get()?.data_version ?? 0),
+          beforeVersion
+        );
         assert.deepEqual(tableCounts(observer), beforeCounts);
         assert.equal(Buffer.compare(beforeBytes, await readFile(dbPath)), 0);
       } finally {
@@ -427,8 +478,9 @@ describe('DSH host read-only tools', () => {
         ['paper_reader_field_trends', { query: '((()))', sources: ['europepmc'] }],
         ['paper_reader_search', Object.create({ query: 'kv' })]
       ];
-      for (const [name, badArgs] of invalidCases)
+      for (const [name, badArgs] of invalidCases) {
         await assertToolArgsError(() => registered.get(name)!.execute(badArgs));
+      }
 
       teardown?.();
       assert.equal(disposed, 4);
@@ -439,17 +491,21 @@ describe('DSH host read-only tools', () => {
   });
 
   test('creates zero files on empty root and never mutates chmod 0444 legacy v2 reader.sqlite', async () => {
-    const emptyRoot = await mkdtemp(path.join(tmpdir(), 'paper-reader-empty-')),
-      legacyRoot = await mkdtemp(path.join(tmpdir(), 'paper-reader-legacy-'));
+    const emptyRoot = await mkdtemp(path.join(tmpdir(), 'paper-reader-empty-'));
+    const legacyRoot = await mkdtemp(path.join(tmpdir(), 'paper-reader-legacy-'));
     const runAll = async (root: string) => {
       const tools = bindTools(root, new Library(root, publicResource), mockTrendFetch());
-      const search = (await tools.get('paper_reader_search')!.execute({ query: 'PagedAttention' })) as {
+      const search = (await tools
+        .get('paper_reader_search')!
+        .execute({ query: 'PagedAttention' })) as {
         metadataHits: { docId: string }[];
         noteHits: { docId: string }[];
         indexCoverage: SearchIndexCoverage;
       };
       await tools.get('paper_reader_topic_summary')!.execute({});
-      await tools.get('paper_reader_citation_stance')!.execute({ docId: 'pagedattention', direction: 'cited_by' });
+      await tools
+        .get('paper_reader_citation_stance')!
+        .execute({ docId: 'pagedattention', direction: 'cited_by' });
       await tools
         .get('paper_reader_field_trends')!
         .execute({ query: 'LLM inference', windowYears: 3, sources: ['openalex', 'europepmc'] });
@@ -486,8 +542,9 @@ describe('DSH host read-only tools', () => {
           'book_positions',
           'pdf_outlines',
           'article_captures'
-        ])
+        ]) {
           legacyDb.exec(`CREATE TABLE ${t}(id TEXT PRIMARY KEY) STRICT`);
+        }
         legacyDb
           .prepare(
             "INSERT INTO entries(id,kind,docId,page,anchor,text,label,quote,updatedAt) VALUES('n1','note','pagedattention',6,'','PagedAttention legacy note','','','2025-01-01T00:00:00Z')"
@@ -498,8 +555,8 @@ describe('DSH host read-only tools', () => {
         legacyDb.close();
       }
       await chmod(dbPath, 0o444);
-      const beforeBytes = await readFile(dbPath),
-        beforeMtime = statSync(dbPath).mtimeMs;
+      const beforeBytes = await readFile(dbPath);
+      const beforeMtime = statSync(dbPath).mtimeMs;
       const searchLegacy = await runAll(legacyRoot);
       assert.equal(searchLegacy.noteHits.length, 1);
       assert.equal(searchLegacy.indexCoverage.status, 'unindexed');
@@ -523,10 +580,10 @@ describe('DSH host read-only tools', () => {
   test('reports cold, partial, complete, and no_searchable_docs FTS coverage across read-only search and pages.index', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-index-cov-'));
     try {
-      const store = new ReaderStore(root),
-        library = new Library(root, publicResource, id => store.deleteDocument(id));
-      const act = createServices({ root, library, store }),
-        search = bindTools(root, library).get('paper_reader_search')!;
+      const store = new ReaderStore(root);
+      const library = new Library(root, publicResource, id => store.deleteDocument(id));
+      const act = createServices({ root, library, store });
+      const search = bindTools(root, library).get('paper_reader_search')!;
 
       const cold = (await search.execute({ query: 'block table' })) as {
         pageHits: { docId: string; page: number }[];
@@ -563,7 +620,9 @@ describe('DSH host read-only tools', () => {
         abstractOnlyDocIds: [],
         status: 'complete'
       });
-      const hitPages = new Set(ready.pageHits.filter(h => h.docId === 'pagedattention').map(h => h.page));
+      const hitPages = new Set(
+        ready.pageHits.filter(h => h.docId === 'pagedattention').map(h => h.page)
+      );
       assert.ok(
         hitPages.has(6) && hitPages.has(9) && hitPages.has(12),
         `expected pages 6, 9, 12 in ${[...hitPages].join(',')}`
@@ -588,7 +647,8 @@ describe('DSH host read-only tools', () => {
       });
       store.updateDocTriage({ docId: absDoc.id, tags: ['abs-only'] });
       assert.deepEqual(
-        ((await search.execute({ query: 'block table' })) as { indexCoverage: SearchIndexCoverage }).indexCoverage,
+        ((await search.execute({ query: 'block table' })) as { indexCoverage: SearchIndexCoverage })
+          .indexCoverage,
         {
           totalDocuments: 3,
           searchableDocuments: 2,
@@ -600,8 +660,11 @@ describe('DSH host read-only tools', () => {
         }
       );
       assert.deepEqual(
-        ((await search.execute({ query: 'block table', topic: 'abs-only' })) as { indexCoverage: SearchIndexCoverage })
-          .indexCoverage,
+        (
+          (await search.execute({ query: 'block table', topic: 'abs-only' })) as {
+            indexCoverage: SearchIndexCoverage;
+          }
+        ).indexCoverage,
         {
           totalDocuments: 1,
           searchableDocuments: 0,
@@ -620,17 +683,31 @@ describe('DSH host read-only tools', () => {
   test('reports explicit topic summary coverage for partial, unanalyzed, matchedBy modes, and unmatched scopes', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-topic-cov-'));
     try {
-      const store = new ReaderStore(root),
-        library = new Library(root, publicResource, id => store.deleteDocument(id));
-      const docB = await library.createAbstract({ title: 'KV Cache Compression', abstract: 'Compresses KV caches.' });
-      const docC = await library.createAbstract({ title: 'Fresh Unanalyzed Paper', abstract: 'Not yet summarized.' });
-      const docTag = await library.createAbstract({ title: 'Tag-Only Paper', abstract: 'Tagged without topic row.' });
+      const store = new ReaderStore(root);
+      const library = new Library(root, publicResource, id => store.deleteDocument(id));
+      const docB = await library.createAbstract({
+        title: 'KV Cache Compression',
+        abstract: 'Compresses KV caches.'
+      });
+      const docC = await library.createAbstract({
+        title: 'Fresh Unanalyzed Paper',
+        abstract: 'Not yet summarized.'
+      });
+      const docTag = await library.createAbstract({
+        title: 'Tag-Only Paper',
+        abstract: 'Tagged without topic row.'
+      });
       store.updateDocTriage({ docId: 'pagedattention', tags: ['kv-cache'] });
       store.updateDocTriage({ docId: docB.id, tags: ['kv-cache'] });
       store.updateDocTriage({ docId: docC.id, tags: ['fresh-topic'] });
       store.updateDocTriage({ docId: docTag.id, tags: ['ad-hoc'] });
       store.withDb(true, db => {
-        saveTopic(db, { id: 'topic-kv', name: 'KV Caching', tag: 'kv-cache', zoteroCollection: 'KV Col' });
+        saveTopic(db, {
+          id: 'topic-kv',
+          name: 'KV Caching',
+          tag: 'kv-cache',
+          zoteroCollection: 'KV Col'
+        });
         saveTopic(db, { id: 'topic-fresh', name: 'Fresh Topic', tag: 'fresh-topic' });
         setPaperCard(db, {
           docId: 'pagedattention',
@@ -708,8 +785,8 @@ describe('DSH host read-only tools', () => {
   test('paper_reader_citation_stance reports identical coverage across unclassified, partial override, and complete states', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-cit-host-'));
     try {
-      const store = new ReaderStore(root),
-        library = new Library(root, publicResource, id => store.deleteDocument(id));
+      const store = new ReaderStore(root);
+      const library = new Library(root, publicResource, id => store.deleteDocument(id));
       const act = createServices({ root, library, store });
       const targetDoc = await library.createAbstract({
         title: 'Coverage Host Target',
@@ -739,8 +816,13 @@ describe('DSH host read-only tools', () => {
       }));
       store.withDb(true, db => upsertCitationStances(db, rows));
       const stanceTool = bindTools(root, library).get('paper_reader_citation_stance')!;
-      const r0 = (await stanceTool.execute({ docId: targetDoc.id })) as { coverage: CitationCoverage };
-      assert.deepEqual(r0.coverage, (await act('citations.summary', { docId: targetDoc.id })).coverage);
+      const r0 = (await stanceTool.execute({ docId: targetDoc.id })) as {
+        coverage: CitationCoverage;
+      };
+      assert.deepEqual(
+        r0.coverage,
+        (await act('citations.summary', { docId: targetDoc.id })).coverage
+      );
       assert.deepEqual(r0.coverage, {
         citingPapers: 19,
         totalStatements: 25,
@@ -757,7 +839,9 @@ describe('DSH host read-only tools', () => {
         citingKey: 's2:p0',
         stance: 'supporting'
       });
-      const r1 = (await stanceTool.execute({ docId: targetDoc.id })) as { coverage: CitationCoverage };
+      const r1 = (await stanceTool.execute({ docId: targetDoc.id })) as {
+        coverage: CitationCoverage;
+      };
       assert.deepEqual(r1.coverage, over.coverage);
       assert.equal(r1.coverage.coverageState, 'partial');
       assert.equal(r1.coverage.classifiedCount, 1);
@@ -773,7 +857,9 @@ describe('DSH host read-only tools', () => {
       const library = new Library(root, publicResource);
       assert.doesNotThrow(() => registerPaperReaderTools(undefined, { root, library }));
       assert.doesNotThrow(() => registerPaperReaderTools({}, { root, library }));
-      assert.doesNotThrow(() => registerPaperReaderTools({ inject: (_s, setup) => setup({}) }, { root, library }));
+      assert.doesNotThrow(() =>
+        registerPaperReaderTools({ inject: (_s, setup) => setup({}) }, { root, library })
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

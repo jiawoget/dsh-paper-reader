@@ -8,17 +8,29 @@ export interface BulkImportReceiptItem {
   status: ImportItemOutcome;
   reason?: string;
   retrying?: boolean;
-  retry?: () => Promise<{ status: ImportItemOutcome; reason?: string; doc?: DocumentInfo; handled?: boolean }>;
+  retry?: () => Promise<{
+    status: ImportItemOutcome;
+    reason?: string;
+    doc?: DocumentInfo;
+    handled?: boolean;
+  }>;
 }
 
 const activeReceipts = new WeakMap<HTMLElement, readonly BulkImportReceiptItem[]>();
 
 export function summarizeImportReceipt(items: readonly BulkImportReceiptItem[]) {
-  let imported = 0,
-    duplicate = 0,
-    failed = 0;
-  for (const item of items)
-    item.status === 'imported' ? imported++ : item.status === 'duplicate' ? duplicate++ : failed++;
+  let imported = 0;
+  let duplicate = 0;
+  let failed = 0;
+  for (const item of items) {
+    if (item.status === 'imported') {
+      imported++;
+    } else if (item.status === 'duplicate') {
+      duplicate++;
+    } else {
+      failed++;
+    }
+  }
   return { imported, duplicate, failed, total: items.length };
 }
 
@@ -28,7 +40,9 @@ export async function retryImportItem(
   onUpdate?: () => void
 ): Promise<{ ok: boolean; doc?: DocumentInfo; handled?: boolean }> {
   const item = items.find(entry => entry.id === id);
-  if (!item || item.status !== 'failed' || item.retrying || !item.retry) return { ok: false };
+  if (!item || item.status !== 'failed' || item.retrying || !item.retry) {
+    return { ok: false };
+  }
   item.retrying = true;
   onUpdate?.();
   try {
@@ -40,7 +54,9 @@ export async function retryImportItem(
     item.status = res.status;
     item.reason = res.reason;
     item.retrying = false;
-    if (res.status !== 'failed') item.retry = undefined;
+    if (res.status !== 'failed') {
+      item.retry = undefined;
+    }
     onUpdate?.();
     return { ok: res.status !== 'failed', doc: res.doc };
   } catch (error) {
@@ -60,18 +76,28 @@ const badgeText = (s: ImportItemOutcome) =>
       : label('Failed', '失败');
 
 function summaryText(items: readonly BulkImportReceiptItem[]): string {
-  const { imported, duplicate, failed } = summarizeImportReceipt(items),
-    parts: string[] = [];
-  if (imported) parts.push(label(`${imported} imported`, `已导入 ${imported}`));
-  if (duplicate) parts.push(label(`${duplicate} skipped (duplicate)`, `已跳过（重复） ${duplicate}`));
-  if (failed) parts.push(label(`${failed} failed`, `失败 ${failed}`));
+  const { imported, duplicate, failed } = summarizeImportReceipt(items);
+  const parts: string[] = [];
+  if (imported) {
+    parts.push(label(`${imported} imported`, `已导入 ${imported}`));
+  }
+  if (duplicate) {
+    parts.push(label(`${duplicate} skipped (duplicate)`, `已跳过（重复） ${duplicate}`));
+  }
+  if (failed) {
+    parts.push(label(`${failed} failed`, `失败 ${failed}`));
+  }
   return parts.length ? parts.join(' · ') : label('0 imported', '已导入 0');
 }
 
 export function renderImportReceipt(
   container: HTMLElement,
   items: readonly BulkImportReceiptItem[],
-  opts?: { onDismiss?: () => void; onRetrySuccess?: (doc?: DocumentInfo) => void; isActive?: () => boolean }
+  opts?: {
+    onDismiss?: () => void;
+    onRetrySuccess?: (doc?: DocumentInfo) => void;
+    isActive?: () => boolean;
+  }
 ): void {
   if (!items.length) {
     activeReceipts.delete(container);
@@ -88,8 +114,8 @@ export function renderImportReceipt(
   container.hidden = false;
   container.setAttribute('role', 'region');
   container.ariaLabel = label('Import summary', '导入结果');
-  const head = el('div', 'library-import-head'),
-    summary = el('span', 'library-import-summary', summaryText(items));
+  const head = el('div', 'library-import-head');
+  const summary = el('span', 'library-import-summary', summaryText(items));
   summary.setAttribute('role', 'status');
   summary.setAttribute('aria-live', 'polite');
   const close = button(
@@ -107,14 +133,16 @@ export function renderImportReceipt(
   head.append(summary, close);
   const list = el('ul', 'library-import-list');
   for (const item of items) {
-    const row = el('li', 'library-import-row'),
-      meta = el('div', 'library-import-meta'),
-      name = el('span', 'library-import-name', item.label);
+    const row = el('li', 'library-import-row');
+    const meta = el('div', 'library-import-meta');
+    const name = el('span', 'library-import-name', item.label);
     row.dataset.importStatus = item.status;
     row.dataset.importId = item.id;
     name.dir = 'auto';
     meta.append(name);
-    if (item.reason) meta.append(el('span', 'library-import-reason', item.reason));
+    if (item.reason) {
+      meta.append(el('span', 'library-import-reason', item.reason));
+    }
     const right = el('div', 'library-import-right');
     right.append(el('span', 'library-import-badge', badgeText(item.status)));
     if (item.status === 'failed' && item.retry) {
@@ -122,9 +150,13 @@ export function renderImportReceipt(
         item.retrying ? label('Retrying…', '重试中…') : label('Retry', '重试'),
         async () => {
           const res = await retryImportItem(items, item.id, () => {
-            if (isCurrent()) renderImportReceipt(container, items, opts);
+            if (isCurrent()) {
+              renderImportReceipt(container, items, opts);
+            }
           });
-          if (res.ok && !res.handled && isCurrent()) opts?.onRetrySuccess?.(res.doc);
+          if (res.ok && !res.handled && isCurrent()) {
+            opts?.onRetrySuccess?.(res.doc);
+          }
         },
         'btn library-import-retry'
       );

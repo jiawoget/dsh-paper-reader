@@ -17,16 +17,23 @@ const defaults: BuildOptions = {
   legalComments: 'eof'
 };
 const browser: BuildOptions = { ...defaults, platform: 'browser', minify: true };
-const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8')) as { version: string };
+const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8')) as {
+  version: string;
+};
 const mathAssets = path.join(project, 'node_modules/katex/dist');
-const shortHash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+const shortHash = (bytes: Uint8Array | string) =>
+  createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 
 function rewriteRelativeCssUrls(css: string, rel: string): string {
   const dir = path.posix.dirname(rel);
-  if (dir === '.') return css;
+  if (dir === '.') {
+    return css;
+  }
   return css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, (match, quote: string, target: string) => {
     const trimmed = target.trim();
-    if (!trimmed || /^(?:data:|https?:|#|\/)/i.test(trimmed)) return match;
+    if (!trimmed || /^(?:data:|https?:|#|\/)/i.test(trimmed)) {
+      return match;
+    }
     const resolved = path.posix.normalize(path.posix.join(dir, trimmed));
     return `url(${quote}./${resolved}${quote})`;
   });
@@ -34,9 +41,11 @@ function rewriteRelativeCssUrls(css: string, rel: string): string {
 
 async function buildWebCssAndHtml(): Promise<void> {
   const html = await readFile(path.join(project, 'public/index.html'), 'utf8');
-  const linkRe = /^[ \t]*<link rel="stylesheet" href="\.\/([^"]+)">[ \t]*\r?\n/gm;
+  const linkRe = /^[ \t]*<link rel="stylesheet" href="\.\/([^"]+)"\s*\/?>[ \t]*\r?\n/gm;
   const sheets: string[] = [];
-  for (const match of html.matchAll(linkRe)) sheets.push(match[1]);
+  for (const match of html.matchAll(linkRe)) {
+    sheets.push(match[1]);
+  }
   const parts = await Promise.all(
     sheets.map(async rel => {
       if (rel === 'katex/katex.min.css') {
@@ -59,7 +68,9 @@ async function buildWebCssAndHtml(): Promise<void> {
   ].join('\n');
   let placed = false;
   let rewritten = html.replace(linkRe, () => {
-    if (placed) return '';
+    if (placed) {
+      return '';
+    }
     placed = true;
     return preloadTags;
   });
@@ -82,7 +93,9 @@ async function copyStatic(): Promise<void> {
     })
   ]);
   for (const entry of await readdir(webOut)) {
-    if (entry.endsWith('.css') && entry !== 'reader.bundle.css') await rm(path.join(webOut, entry), { force: true });
+    if (entry.endsWith('.css') && entry !== 'reader.bundle.css') {
+      await rm(path.join(webOut, entry), { force: true });
+    }
   }
   await rm(path.join(webOut, 'katex/katex.min.css'), { force: true });
   const manifestPath = path.join(out, 'extension/manifest.json');
@@ -134,7 +147,9 @@ const targets: BuildOptions[] = [
         name: 'web-html-manifest',
         setup(b) {
           b.onEnd(async result => {
-            if (!result.errors.length) await buildWebCssAndHtml();
+            if (!result.errors.length) {
+              await buildWebCssAndHtml();
+            }
           });
         }
       }
@@ -142,7 +157,11 @@ const targets: BuildOptions[] = [
   },
   {
     ...browser,
-    entryPoints: ['src/extension/background.ts', 'src/extension/content.ts', 'src/extension/popup.ts'],
+    entryPoints: [
+      'src/extension/background.ts',
+      'src/extension/content.ts',
+      'src/extension/popup.ts'
+    ],
     outdir: 'dist/extension',
     format: 'iife'
   }

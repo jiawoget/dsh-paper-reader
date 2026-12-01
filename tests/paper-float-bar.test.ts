@@ -8,31 +8,51 @@ import {
   type PaperFloatCallbacks,
   type PaperFloatTarget
 } from '../src/reader/research/paper-float-bar.js';
-import type { InspectTarget, ResearchOpenContext, ResearchShellContext } from '../src/reader/research/state.js';
+import type {
+  InspectTarget,
+  ResearchOpenContext,
+  ResearchShellContext
+} from '../src/reader/research/state.js';
 
 class FakeNode extends EventTarget {
   parentElement: FakeNode | null = null;
   readonly children: FakeNode[] = [];
   get isConnected(): boolean {
-    for (let cur: FakeNode | null = this; cur; cur = cur.parentElement) if (cur === fakeDoc.body) return true;
+    if ((this as FakeNode) === fakeDoc.body) {
+      return true;
+    }
+    for (let cur = this.parentElement; cur; cur = cur.parentElement) {
+      if (cur === fakeDoc.body) {
+        return true;
+      }
+    }
     return false;
   }
   contains(node: FakeNode | null): boolean {
-    for (let cur = node; cur; cur = cur.parentElement) if (cur === this) return true;
+    for (let cur = node; cur; cur = cur.parentElement) {
+      if (cur === this) {
+        return true;
+      }
+    }
     return false;
   }
   append(...nodes: (FakeNode | string)[]): void {
-    for (const n of nodes)
+    for (const n of nodes) {
       if (typeof n !== 'string') {
         n.remove();
         n.parentElement = this;
         this.children.push(n);
       }
+    }
   }
   remove(): void {
-    if (!this.parentElement) return;
+    if (!this.parentElement) {
+      return;
+    }
     const i = this.parentElement.children.indexOf(this);
-    if (i >= 0) this.parentElement.children.splice(i, 1);
+    if (i >= 0) {
+      this.parentElement.children.splice(i, 1);
+    }
     this.parentElement = null;
   }
 }
@@ -98,17 +118,28 @@ class FakeEl extends FakeNode {
           .includes(this.tagName.toLowerCase());
   }
   closest(sel: string): FakeEl | null {
-    for (let cur: FakeNode | null = this; cur; cur = cur.parentElement)
-      if (cur instanceof FakeEl && cur.matches(sel)) return cur;
+    if (this.matches(sel)) {
+      return this;
+    }
+    for (let cur = this.parentElement; cur; cur = cur.parentElement) {
+      if (cur instanceof FakeEl && cur.matches(sel)) {
+        return cur;
+      }
+    }
     return null;
   }
   querySelector(sel: string): FakeEl | null {
-    for (const c of this.children)
+    for (const c of this.children) {
       if (c instanceof FakeEl) {
-        if (c.matches(sel)) return c;
+        if (c.matches(sel)) {
+          return c;
+        }
         const h = c.querySelector(sel);
-        if (h) return h;
+        if (h) {
+          return h;
+        }
       }
+    }
     return null;
   }
 }
@@ -131,7 +162,10 @@ function installFakeDom(): () => void {
     innerHeight: (globalThis as Record<string, unknown>).innerHeight,
     navigator: globalThis.navigator
   };
-  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { language: 'en-US' },
+    configurable: true
+  });
   Object.assign(globalThis, {
     document: fakeDoc,
     window: fakeWin,
@@ -177,7 +211,9 @@ test('researchIcon uses 24x24 REicon 1.5px stroke frame and infoTip creates acce
     );
     assert.ok((svg.children[0]?.getAttribute('d') ?? '').length > 10);
     const tip = infoTip('Explains deep search', 'Deep Search');
-    Object.assign(tip, { rect: { left: 300, right: 344, top: 20, bottom: 64, width: 44, height: 44 } });
+    Object.assign(tip, {
+      rect: { left: 300, right: 344, top: 20, bottom: 64, width: 44, height: 44 }
+    });
     document.body.append(tip);
     assert.equal(tip.dataset.tip, 'Explains deep search');
     assert.match(tip.ariaLabel ?? '', /Deep Search/);
@@ -223,16 +259,20 @@ test('PaperFloatBar stays hidden at rest, reveals 5 actions for external and 4 f
       onSave: t => {
         calls.push('save:' + t.paper?.id);
         t.inLibrary = true;
-        if (t.paper) t.paper.inLibrary = true;
+        if (t.paper) {
+          t.paper.inLibrary = true;
+        }
       }
     };
-    const bar = new PaperFloatBar(host, callbacks),
-      barBtns = [...bar.root.children] as HTMLButtonElement[];
+    const bar = new PaperFloatBar(host, callbacks);
+    const barBtns = [...bar.root.children] as HTMLButtonElement[];
     assert.equal(bar.root.hidden, true);
     assert.equal(bar.root.classList.contains('is-visible'), false);
 
     const extCard = document.createElement('article');
-    Object.assign(extCard, { rect: { left: 1120, right: 1278, top: 10, bottom: 80, width: 158, height: 70 } });
+    Object.assign(extCard, {
+      rect: { left: 1120, right: 1278, top: 10, bottom: 80, width: 158, height: 70 }
+    });
     host.append(extCard);
     bar.attach(extCard, { paper: samplePaper(false) });
     assert.equal(extCard.dataset.paperFloat, '1');
@@ -253,9 +293,11 @@ test('PaperFloatBar stays hidden at rest, reveals 5 actions for external and 4 f
     assert.deepEqual(calls, ['save:W42']);
     assert.equal(saveBtn.hidden, true);
 
-    const libRow = document.createElement('div'),
-      doc: DocumentInfo = { id: 'doc-1', title: 'Attention', kind: 'pdf', defaultPage: 1 };
-    Object.assign(libRow, { rect: { left: 60, right: 440, top: 220, bottom: 330, width: 380, height: 110 } });
+    const libRow = document.createElement('div');
+    const doc: DocumentInfo = { id: 'doc-1', title: 'Attention', kind: 'pdf', defaultPage: 1 };
+    Object.assign(libRow, {
+      rect: { left: 60, right: 440, top: 220, bottom: 330, width: 380, height: 110 }
+    });
     host.append(libRow);
     bar.attach(libRow, { doc, inLibrary: true });
     bar.showFor(libRow);
@@ -306,27 +348,35 @@ test('PaperFloatBar outside placement never overlaps hovered row across wide, co
     Object.defineProperty(bar.root, 'offsetWidth', {
       get: () => (bar.root.classList.contains('is-compact') ? 150 : 320)
     });
-    const row = document.createElement('div'),
-      doc: DocumentInfo = { id: 'd1', title: 'P', kind: 'pdf', defaultPage: 1 };
+    const row = document.createElement('div');
+    const doc: DocumentInfo = { id: 'd1', title: 'P', kind: 'pdf', defaultPage: 1 };
     host.append(row);
     bar.attach(row, { doc, inLibrary: true });
     Object.assign(globalThis, { innerWidth: 1440, innerHeight: 900 });
-    Object.assign(row, { rect: { left: 387, right: 1053, top: 200, bottom: 256, width: 666, height: 56 } });
+    Object.assign(row, {
+      rect: { left: 387, right: 1053, top: 200, bottom: 256, width: 666, height: 56 }
+    });
     bar.showFor(row);
     assert.equal(bar.root.classList.contains('is-compact'), false);
     assert.equal(bar.root.style.left, '1061px');
     assert.equal(bar.root.style.top, '210px');
     Object.assign(globalThis, { innerWidth: 1024, innerHeight: 768 });
-    Object.assign(row, { rect: { left: 179, right: 845, top: 200, bottom: 256, width: 666, height: 56 } });
+    Object.assign(row, {
+      rect: { left: 179, right: 845, top: 200, bottom: 256, width: 666, height: 56 }
+    });
     bar.showFor(row);
     assert.equal(bar.root.classList.contains('is-compact'), true);
     assert.equal(bar.root.style.left, '853px');
     assert.equal(bar.root.style.top, '210px');
     Object.assign(globalThis, { innerWidth: 800, innerHeight: 768 });
-    Object.assign(row, { rect: { left: 67, right: 733, top: 200, bottom: 256, width: 666, height: 56 } });
+    Object.assign(row, {
+      rect: { left: 67, right: 733, top: 200, bottom: 256, width: 666, height: 56 }
+    });
     bar.showFor(row);
     assert.equal(bar.root.style.top, '160px');
-    Object.assign(row, { rect: { left: 67, right: 733, top: 20, bottom: 76, width: 666, height: 56 } });
+    Object.assign(row, {
+      rect: { left: 67, right: 733, top: 20, bottom: 76, width: 666, height: 56 }
+    });
     bar.showFor(row);
     assert.equal(bar.root.style.top, '80px');
     bar.destroy();
@@ -350,27 +400,40 @@ test('PaperFloatBar isolates busy target on mid-save hover and hides after busy 
         new Promise<void>(r => {
           resolveSave = () => {
             t.inLibrary = true;
-            if (t.paper) t.paper.inLibrary = true;
+            if (t.paper) {
+              t.paper.inLibrary = true;
+            }
             r();
           };
         })
     });
-    const cardA = document.createElement('article'),
-      cardB = document.createElement('article');
-    Object.assign(cardA, { rect: { left: 40, right: 640, top: 80, bottom: 200, width: 600, height: 120 } });
-    Object.assign(cardB, { rect: { left: 40, right: 640, top: 220, bottom: 340, width: 600, height: 120 } });
+    const cardA = document.createElement('article');
+    const cardB = document.createElement('article');
+    Object.assign(cardA, {
+      rect: { left: 40, right: 640, top: 80, bottom: 200, width: 600, height: 120 }
+    });
+    Object.assign(cardB, {
+      rect: { left: 40, right: 640, top: 220, bottom: 340, width: 600, height: 120 }
+    });
     host.append(cardA, cardB);
     bar.attach(cardA, { paper: samplePaper(false) });
-    bar.attach(cardB, { doc: { id: 'doc-b', title: 'B', kind: 'pdf', defaultPage: 1 }, inLibrary: true });
+    bar.attach(cardB, {
+      doc: { id: 'doc-b', title: 'B', kind: 'pdf', defaultPage: 1 },
+      inLibrary: true
+    });
     bar.showFor(cardA);
     assert.equal(bar.root.style.top, '160px');
-    const saveBtn = ([...bar.root.children] as HTMLButtonElement[]).find(b => b.dataset.action === 'save')!;
+    const saveBtn = ([...bar.root.children] as HTMLButtonElement[]).find(
+      b => b.dataset.action === 'save'
+    )!;
     saveBtn.dispatchEvent(new Event('click'));
     assert.equal(saveBtn.disabled, true);
     bar.showFor(cardB);
     assert.equal(bar.root.style.top, '160px');
     assert.equal(saveBtn.hidden, false);
-    host.dispatchEvent(Object.assign(new Event('pointerout'), { relatedTarget: cardB, pointerType: 'mouse' }));
+    host.dispatchEvent(
+      Object.assign(new Event('pointerout'), { relatedTarget: cardB, pointerType: 'mouse' })
+    );
     await new Promise(r => setTimeout(r, 220));
     assert.equal(bar.root.hidden, false);
     resolveSave();
@@ -383,8 +446,8 @@ test('PaperFloatBar isolates busy target on mid-save hover and hides after busy 
 });
 
 test('createWorkspaceFloatCallbacks routes Read, Ask AI, Citations, and Citation Map targets cleanly', async () => {
-  const inspected: InspectTarget[] = [],
-    opened: { view: string; ctx?: ResearchOpenContext }[] = [];
+  const inspected: InspectTarget[] = [];
+  const opened: { view: string; ctx?: ResearchOpenContext }[] = [];
   const shell: ResearchShellContext = {
     activeDocId: () => 'doc-1',
     activeTopic: () => '',
@@ -418,7 +481,12 @@ test('createWorkspaceFloatCallbacks routes Read, Ask AI, Citations, and Citation
     { view: 'citations', ctx: { docId: 'doc-1' } },
     {
       view: 'citations',
-      ctx: { docId: undefined, doi: '10.48550/arXiv.2205.14135', arxivId: undefined, query: 'FlashAttention' }
+      ctx: {
+        docId: undefined,
+        doi: '10.48550/arXiv.2205.14135',
+        arxivId: undefined,
+        query: 'FlashAttention'
+      }
     },
     { view: 'citation-map', ctx: { seedDocId: 'doc-1' } },
     { view: 'citation-map', ctx: { query: 'W42' } }

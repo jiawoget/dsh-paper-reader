@@ -2,7 +2,12 @@ import type { SourceRecord } from '../shared/types.js';
 import { chapterPassageLabel } from '../shared/notebook-structure.js';
 import { formatReadingPackMarkdown, readingPackFilename } from '../shared/reading-pack.js';
 import { readSelectionRange, readTranslatedLocator } from '../shared/source-link.js';
-import { currentNotebookMarkdown, flushNotebook, loadedNotebook, loadNotebook } from './notebook-loader.js';
+import {
+  currentNotebookMarkdown,
+  flushNotebook,
+  loadedNotebook,
+  loadNotebook
+} from './notebook-loader.js';
 import { infoTip } from './research/icons.js';
 import { settingsDialog } from './settings-dialog.js';
 import { buildSourceLinkHref } from './shell-a11y.js';
@@ -22,10 +27,14 @@ import {
 
 export function sourceChip(
   app: ReaderPort,
-  source: Pick<SourceRecord, 'docId' | 'page' | 'anchor' | 'label'> & { sourceUrl?: string; context?: string },
+  source: Pick<SourceRecord, 'docId' | 'page' | 'anchor' | 'label'> & {
+    sourceUrl?: string;
+    context?: string;
+  },
   quote = ''
 ): HTMLAnchorElement {
-  const url = source.sourceUrl && URL.canParse(source.sourceUrl) ? new URL(source.sourceUrl) : undefined;
+  const url =
+    source.sourceUrl && URL.canParse(source.sourceUrl) ? new URL(source.sourceUrl) : undefined;
   const savedTarget = url && readTranslatedLocator(url);
   const legacyTarget =
     source.context && source.context !== quote && /\p{Script=Han}/u.test(source.context)
@@ -38,28 +47,42 @@ export function sourceChip(
   const section = app.doc.id === source.docId && app.doc.book?.sections[source.page - 1];
   const location = section
     ? chapterPassageLabel(section.title, source.label)
-    : (app.doc.kind === 'web' ? label('Article', '文章') : label('p. ' + source.page, '第 ' + source.page + ' 页')) +
+    : (app.doc.kind === 'web'
+        ? label('Article', '文章')
+        : label('p. ' + source.page, '第 ' + source.page + ' 页')) +
       (source.label ? ' · ' + source.label : '');
   const chip = el('a', 'source-chip');
   chip.href = buildSourceLinkHref(window.location.href, source, quote, target);
   chip.append(location, icon('arrow', 10));
   chip.addEventListener('click', event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) {
+      return;
+    }
     event.preventDefault();
     void Promise.resolve()
       .then(() =>
         url?.searchParams.has('reply')
           ? app.openNotebookSource(url)
-          : app.navigate(source.docId, source.page, source.anchor, quote, target, url && readSelectionRange(url))
+          : app.navigate(
+              source.docId,
+              source.page,
+              source.anchor,
+              quote,
+              target,
+              url && readSelectionRange(url)
+            )
       )
       .catch(error => toast(message(error)));
   });
   chip.onmouseenter = () => {
-    if (app.doc.id === source.docId && app.page === source.page)
+    if (app.doc.id === source.docId && app.page === source.page) {
       app.view?.highlight(source.anchor, true, quote, target);
+    }
   };
   chip.onmouseleave = () => {
-    if (app.doc.id === source.docId && app.page === source.page) app.view?.highlight(source.anchor, false);
+    if (app.doc.id === source.docId && app.page === source.page) {
+      app.view?.highlight(source.anchor, false);
+    }
   };
   return chip;
 }
@@ -79,7 +102,11 @@ function guide(app: ReaderPort, parent: HTMLElement): void {
         '顺着请求查看逻辑块如何映射到物理 KV 缓存。通过这种映射，序列无需预先占用连续显存即可动态增长。'
       )
     ),
-    el('blockquote', 'quote', '“the mapping between logical and physical KV blocks of each request”'),
+    el(
+      'blockquote',
+      'quote',
+      '“the mapping between logical and physical KV blocks of each request”'
+    ),
     link('block-tables', label('Left column', '左栏'), 'block tables')
   );
   const two = el('section', 'sample-section');
@@ -95,13 +122,18 @@ function guide(app: ReaderPort, parent: HTMLElement): void {
     )
   );
   const image = app.page === 6 ? app.view?.figureImage?.('figure-6') : undefined;
-  if (image) figureCache.set('figure-6', image);
+  if (image) {
+    figureCache.set('figure-6', image);
+  }
   const src = figureCache.get('figure-6');
   if (src) {
-    const thumb = button('', () => app.navigate('pagedattention', 6, 'figure-6'), 'thumb'),
-      img = el('img');
+    const thumb = button('', () => app.navigate('pagedattention', 6, 'figure-6'), 'thumb');
+    const img = el('img');
     img.src = src;
-    img.alt = label('Figure 6. Block table translation in vLLM.', '图 6：vLLM 中的块表映射示意图。');
+    img.alt = label(
+      'Figure 6. Block table translation in vLLM.',
+      '图 6：vLLM 中的块表映射示意图。'
+    );
     img.width = 490;
     img.height = 200;
     img.loading = 'lazy';
@@ -111,11 +143,12 @@ function guide(app: ReaderPort, parent: HTMLElement): void {
     two.append(thumb);
   }
   two.append(link('figure-6', label('Figure 6', '图 6')));
-  const three = el('section', 'sample-section'),
-    check = el('input');
+  const three = el('section', 'sample-section');
+  const check = el('input');
   check.type = 'checkbox';
   check.checked = localStorage.getItem('reader.reviewed-figure-6') === 'yes';
-  check.onchange = () => localStorage.setItem('reader.reviewed-figure-6', check.checked ? 'yes' : 'no');
+  check.onchange = () =>
+    localStorage.setItem('reader.reviewed-figure-6', check.checked ? 'yes' : 'no');
   const checkLabel = el('label', 'check-row');
   checkLabel.append(check, label('Revisit the mapping in Figure 6.', '回看图 6 中的块表映射。'));
   three.append(el('h3', '', label('To revisit', '待回顾')), checkLabel);
@@ -128,14 +161,22 @@ const packBars = new WeakMap<
 >();
 
 async function fetchLinkedZotero(app: ReaderPort, docId: string) {
-  if (app.state.settings.zoteroMode !== 'desktop' && !app.state.settings.zoteroLibraryId) return null;
+  if (app.state.settings.zoteroMode !== 'desktop' && !app.state.settings.zoteroLibraryId) {
+    return null;
+  }
   const lookup = async () => {
     const status = await api('zotero.status', {});
-    if (!status.connected) return null;
+    if (!status.connected) {
+      return null;
+    }
     const { item } = await api('zotero.get', { docId });
-    if (!item) return null;
+    if (!item) {
+      return null;
+    }
     const link =
-      status.mode === 'desktop' ? 'zotero://select/library/items/' + encodeURIComponent(item.key) : item.webUrl;
+      status.mode === 'desktop'
+        ? 'zotero://select/library/items/' + encodeURIComponent(item.key)
+        : item.webUrl;
     return link ? { ...item, link } : item;
   };
   return Promise.race([
@@ -144,14 +185,19 @@ async function fetchLinkedZotero(app: ReaderPort, docId: string) {
   ]);
 }
 
-async function buildReadingPack(app: ReaderPort): Promise<{ content: string; filename: string } | undefined> {
-  const doc = app.doc,
-    markdown = currentNotebookMarkdown(app);
-  const notes = markdown !== undefined ? markdown : app.state.notes.filter(note => note.docId === doc.id);
-  const marks = app.documentMarks(),
-    vocabulary = app.state.vocabulary.filter(word => word.docId === doc.id);
+async function buildReadingPack(
+  app: ReaderPort
+): Promise<{ content: string; filename: string } | undefined> {
+  const doc = app.doc;
+  const markdown = currentNotebookMarkdown(app);
+  const notes =
+    markdown !== undefined ? markdown : app.state.notes.filter(note => note.docId === doc.id);
+  const marks = app.documentMarks();
+  const vocabulary = app.state.vocabulary.filter(word => word.docId === doc.id);
   const zotero = await fetchLinkedZotero(app, doc.id);
-  if (app.doc.id !== doc.id) return undefined;
+  if (app.doc.id !== doc.id) {
+    return undefined;
+  }
   return {
     content: formatReadingPackMarkdown(doc, notes, marks, vocabulary, zotero),
     filename: readingPackFilename(doc, zotero)
@@ -173,11 +219,16 @@ export function readingPackBar(app: ReaderPort, slot: 'notes' | 'marks'): HTMLEl
       label('Copy Markdown', '复制 Markdown'),
       async () => {
         const pack = await buildReadingPack(app);
-        if (!pack) return;
+        if (!pack) {
+          return;
+        }
         toast(
           (await copyText(pack.content))
             ? label('Markdown copied to clipboard.', 'Markdown 已复制到剪贴板。')
-            : label('Clipboard access was blocked. Use Download instead.', '剪贴板权限受限，请改用下载按钮。')
+            : label(
+                'Clipboard access was blocked. Use Download instead.',
+                '剪贴板权限受限，请改用下载按钮。'
+              )
         );
       },
       'btn reading-pack-btn'
@@ -190,7 +241,9 @@ export function readingPackBar(app: ReaderPort, slot: 'notes' | 'marks'): HTMLEl
       label('Download .md', '下载 .md'),
       async () => {
         const pack = await buildReadingPack(app);
-        if (!pack) return;
+        if (!pack) {
+          return;
+        }
         downloadFile(pack.filename, pack.content, 'text/markdown;charset=utf-8');
         toast(label(`Downloaded ${pack.filename}.`, `已下载 ${pack.filename}。`));
       },
@@ -212,18 +265,24 @@ export function readingPackBar(app: ReaderPort, slot: 'notes' | 'marks'): HTMLEl
       label('Export to Obsidian', '导出到 Obsidian'),
       async () => {
         await flushNotebook(app, async (draft, chapterId) => {
-          if (app.notebookError) throw Error(app.notebookError);
+          if (app.notebookError) {
+            throw Error(app.notebookError);
+          }
           const current =
-            app.notebook?.docId === app.doc.id && app.notebook.chapterId === chapterId ? app.notebook : undefined;
-          if (current?.markdown !== draft.text)
+            app.notebook?.docId === app.doc.id && app.notebook.chapterId === chapterId
+              ? app.notebook
+              : undefined;
+          if (current?.markdown !== draft.text) {
             app.notebook = await api('notebook.write', {
               docId: app.doc.id,
               title: app.doc.title,
               page: app.page,
               sourceUrl: sourceUrl(app.doc.id, app.page),
               markdown: draft.text,
-              expectedRevision: current?.markdown === draft.original ? current.revision : draft.revision
+              expectedRevision:
+                current?.markdown === draft.original ? current.revision : draft.revision
             });
+          }
         });
         await api('obsidian.export', {
           docId: app.doc.id,
@@ -258,13 +317,21 @@ export function notesPanel(app: ReaderPort, parent: HTMLElement, loadEditor = tr
   const editor = paperNotebook(app);
   const bar = readingPackBar(app, 'notes');
   if (editor) {
-    editor.attach(parent, app.doc.id === 'pagedattention' ? node => guide(app, node) : undefined, bar);
+    editor.attach(
+      parent,
+      app.doc.id === 'pagedattention' ? node => guide(app, node) : undefined,
+      bar
+    );
     return;
   }
   const hint = el('p', 'hint', app.notebookError || label('Opening notes…', '正在打开笔记…'));
   parent.replaceChildren(
     hint,
-    button(label('Obsidian vault settings', 'Obsidian 笔记库设置'), () => settingsDialog(app, true), 'text-btn'),
+    button(
+      label('Obsidian vault settings', 'Obsidian 笔记库设置'),
+      () => settingsDialog(app, true),
+      'text-btn'
+    ),
     bar
   );
   if (loadEditor && !loadedNotebook() && !app.notebookError) {
@@ -282,7 +349,10 @@ export function notesPanel(app: ReaderPort, parent: HTMLElement, loadEditor = tr
       })
       .catch(err => {
         delete parent.dataset.notesPending;
-        const text = err instanceof Error ? err.message : label('Could not load notes editor.', '无法加载笔记编辑器。');
+        const text =
+          err instanceof Error
+            ? err.message
+            : label('Could not load notes editor.', '无法加载笔记编辑器。');
         hint.textContent = text;
         toast(text);
       });

@@ -6,7 +6,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { NotebookSnapshot } from '../../src/shared/types.js';
 import { withNativeNotebook } from './native-notebook.js';
 import { markdownLinks, vaultSource, visibleMarkdown } from './vault-links.js';
-import { chromium, type BrowserContext, type FrameLocator, type Locator, type Page, type Route } from 'playwright-core';
+import {
+  chromium,
+  type BrowserContext,
+  type FrameLocator,
+  type Locator,
+  type Page,
+  type Route
+} from 'playwright-core';
 import { openReader, withHost, type HostFixture } from './host.js';
 import { modelFixture, zoteroFixture } from './integration-fixtures.js';
 
@@ -16,7 +23,10 @@ interface ReaderSession {
   page: Page;
   pane: FrameLocator;
 }
-async function reader(host: HostFixture, run: (session: ReaderSession) => Promise<void>): Promise<void> {
+async function reader(
+  host: HostFixture,
+  run: (session: ReaderSession) => Promise<void>
+): Promise<void> {
   const browser = await chromium.launch({
     headless: process.env.PAPER_READER_HEADED !== '1',
     executablePath: host.executable
@@ -54,13 +64,18 @@ async function reader(host: HostFixture, run: (session: ReaderSession) => Promis
 }
 
 async function reloadReader({ page, pane }: ReaderSession): Promise<void> {
-  const frame = page.frames().find(value => value.url().includes('/api/paper-reader/app/index.html'));
+  const frame = page
+    .frames()
+    .find(value => value.url().includes('/api/paper-reader/app/index.html'));
   assert.ok(frame);
   await frame.goto(frame.url(), { waitUntil: 'domcontentloaded' });
   await pane.locator('#original [data-pdf-side="source"]').first().waitFor();
 }
 
-async function connections(session: ReaderSession, fixture: Awaited<ReturnType<typeof modelFixture>>): Promise<void> {
+async function connections(
+  session: ReaderSession,
+  fixture: Awaited<ReturnType<typeof modelFixture>>
+): Promise<void> {
   const { host, page, pane } = session;
   await openConnections(pane);
   await pane.getByLabel('API base URL').fill(fixture.origin + '/v1');
@@ -94,7 +109,10 @@ async function connections(session: ReaderSession, fixture: Awaited<ReturnType<t
   );
 }
 
-async function zotero(session: ReaderSession, fixture: Awaited<ReturnType<typeof zoteroFixture>>): Promise<void> {
+async function zotero(
+  session: ReaderSession,
+  fixture: Awaited<ReturnType<typeof zoteroFixture>>
+): Promise<void> {
   const { host, page, pane } = session;
   const vault = path.join(host.scratch, 'Zotero-linked reading');
   await mkdir(vault);
@@ -114,7 +132,10 @@ async function zotero(session: ReaderSession, fixture: Awaited<ReturnType<typeof
   await pane.getByRole('searchbox', { name: 'Search Zotero' }).fill('PagedAttention');
   await pane.getByRole('button', { name: 'Find item' }).click();
   await pane.getByRole('button', { name: fixture.title }).click();
-  assert.ok(fixture.counts().searches > 0, 'A test save requires an observed loopback search first.');
+  assert.ok(
+    fixture.counts().searches > 0,
+    'A test save requires an observed loopback search first.'
+  );
   assert.ok(await pane.getByLabel('Systems papers').isChecked());
   assert.ok(await pane.getByLabel('Systems papers').isDisabled());
   await pane.getByLabel('Attention mechanisms').check();
@@ -127,7 +148,10 @@ async function zotero(session: ReaderSession, fixture: Awaited<ReturnType<typeof
   await reopen.click();
   assert.ok(await pane.getByLabel('Attention mechanisms').isChecked());
   assert.ok(await pane.getByLabel('Systems papers').isChecked());
-  assert.equal(await pane.getByRole('link', { name: 'Open in Zotero' }).getAttribute('href'), fixture.alternate);
+  assert.equal(
+    await pane.getByRole('link', { name: 'Open in Zotero' }).getAttribute('href'),
+    fixture.alternate
+  );
   await pane.getByRole('button', { name: 'Update Zotero item' }).click();
   await reopen.click();
   await pane.getByLabel('Distributed inference').waitFor();
@@ -156,7 +180,9 @@ async function zotero(session: ReaderSession, fixture: Awaited<ReturnType<typeof
     }
   });
   assert.ok(note.ok());
-  const exported = await session.context.request.post(endpoint, { data: { op: 'obsidian.export', payload: notebook } });
+  const exported = await session.context.request.post(endpoint, {
+    data: { op: 'obsidian.export', payload: notebook }
+  });
   assert.ok(exported.ok());
   const file: string = (await exported.json()).path;
   assert.equal(path.dirname(file), path.join(vault, 'Paper Reader'));
@@ -221,9 +247,17 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
     title: 'PagedAttention.pdf',
     sourceUrl: host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6'
   };
-  const source = { ...args, page: 6, label: 'Left column', anchor: 'block-tables', quote: 'block tables' };
+  const source = {
+    ...args,
+    page: 6,
+    label: 'Left column',
+    anchor: 'block-tables',
+    quote: 'block tables'
+  };
   const notebook = async () => {
-    const res = await context.request.post(endpoint, { data: { op: 'notebook.get', payload: args } });
+    const res = await context.request.post(endpoint, {
+      data: { op: 'notebook.get', payload: args }
+    });
     assert.ok(res.ok());
     return (await res.json()) as NotebookSnapshot;
   };
@@ -236,7 +270,9 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
     ids.push((await res.json()).note.id);
   }
   const close = pane.getByRole('button', { name: 'Close selection', exact: true });
-  if (await close.isVisible()) await close.click();
+  if (await close.isVisible()) {
+    await close.click();
+  }
   await pane.getByRole('button', { name: 'Refresh notes' }).click();
   const editor = pane.getByRole('textbox', { name: 'Notes Markdown', exact: true });
   const lines = editor.locator('.cm-line');
@@ -287,16 +323,24 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
   );
   assert.ok(local.markdown.includes('## Reading journal'));
   assert.ok(
-    local.markdown.indexOf('Track block reuse') > local.markdown.indexOf('paper-reader:end ' + ids[0]) &&
-      local.markdown.indexOf('Track block reuse') < local.markdown.indexOf('paper-reader:note ' + ids[1]),
+    local.markdown.indexOf('Track block reuse') >
+      local.markdown.indexOf('paper-reader:end ' + ids[0]) &&
+      local.markdown.indexOf('Track block reuse') <
+        local.markdown.indexOf('paper-reader:note ' + ids[1]),
     'Free prose stays between the selected notes.'
   );
-  assert.equal(await pane.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(), false);
+  assert.equal(
+    await pane.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(),
+    false
+  );
   await pane.getByRole('button', { name: 'Connect Obsidian' }).click();
   await pane.getByLabel('Obsidian vault folder').fill(vault);
   await saveConnections(pane);
   await pane.getByText('Saved to vault', { exact: true }).waitFor();
-  assert.equal(await pane.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(), true);
+  assert.equal(
+    await pane.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(),
+    true
+  );
   const liveMark = await context.request.post(endpoint, {
     data: {
       op: 'annotation.save',
@@ -328,15 +372,23 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
   assert.ok(
     (
       await context.request.post(endpoint, {
-        data: { op: 'annotation.delete', payload: { docId, id: deadMark.id, expectedUpdatedAt: deadMark.updatedAt } }
+        data: {
+          op: 'annotation.delete',
+          payload: { docId, id: deadMark.id, expectedUpdatedAt: deadMark.updatedAt }
+        }
       })
     ).ok()
   );
   const exportResPromise = page.waitForResponse(
-    res => res.url().endsWith('/api/paper-reader/action') && res.request().postDataJSON()?.op === 'obsidian.export'
+    res =>
+      res.url().endsWith('/api/paper-reader/action') &&
+      res.request().postDataJSON()?.op === 'obsidian.export'
   );
   await pane.getByRole('button', { name: 'Export to Obsidian', exact: true }).click();
-  const exportJson = (await (await exportResPromise).json()) as { path: string; annotations: number };
+  const exportJson = (await (await exportResPromise).json()) as {
+    path: string;
+    annotations: number;
+  };
   await pane.locator('#toast').getByText('Exported to Obsidian.', { exact: true }).waitFor();
   assert.equal(exportJson.annotations, 1);
   const packDisk = await readFile(exportJson.path, 'utf8');
@@ -392,9 +444,14 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
   const nativeText = 'Record throughput alongside memory use.';
   const browserText = 'Compare peak allocation.';
   await withNativeNotebook(host.scratch, vault, file, async native => {
-    const nativeEditor = native?.locator('.workspace-leaf.mod-active .markdown-source-view .cm-content');
-    if (nativeEditor)
-      await nativeEditor.getByText('Compare paging with contiguous allocation.', { exact: true }).waitFor();
+    const nativeEditor = native?.locator(
+      '.workspace-leaf.mod-active .markdown-source-view .cm-content'
+    );
+    if (nativeEditor) {
+      await nativeEditor
+        .getByText('Compare paging with contiguous allocation.', { exact: true })
+        .waitFor();
+    }
     const release = Promise.withResolvers<void>();
     const intercepted = Promise.withResolvers<void>();
     const passed = Promise.withResolvers<void>();
@@ -423,7 +480,9 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
         await native.keyboard.press('Enter');
         await native.keyboard.insertText(nativeText);
         await nativeEditor.press('Control+s');
-      } else await appendFile(file, '\n\n' + nativeText + '\n');
+      } else {
+        await appendFile(file, '\n\n' + nativeText + '\n');
+      }
       await waitForTextOnDisk(file, nativeText);
     } finally {
       release.resolve();
@@ -437,7 +496,10 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
       .or(pane.locator('.notebook-latest').filter({ hasText: nativeText }))
       .first()
       .waitFor();
-    assert.ok((await editor.innerText()).includes(browserText), 'The browser draft must survive a competing write.');
+    assert.ok(
+      (await editor.innerText()).includes(browserText),
+      'The browser draft must survive a competing write.'
+    );
     assert.ok(
       !(await readFile(file, 'utf8')).includes(browserText),
       'The stale browser request must leave the external file intact.'
@@ -471,10 +533,11 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
       ids.slice(0, 2)
     );
     await writeFile(path.join(reviews, 'vault-roundtrip.md'), disk);
-    if (native)
+    if (native) {
       console.log(
         'PASS actual Obsidian: the isolated installed app read Chrome edits, wrote a competing edit and received the resolved notebook.'
       );
+    }
   });
   const reopened = await context.newPage();
   await reopened.goto(link.href);
@@ -522,7 +585,9 @@ async function waitForTextOnDisk(file: string, text: string): Promise<string> {
   let value = '';
   while (Date.now() < deadline) {
     value = await readFile(file, 'utf8');
-    if (value.includes(text)) return value;
+    if (value.includes(text)) {
+      return value;
+    }
     await delay(120);
   }
   throw new Error('The notebook editor did not write the expected text to disk: ' + text);
@@ -548,10 +613,10 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
     '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
       '<p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Deck Slides</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
   );
-  const entryName = Buffer.from('ppt/slides/slide1.xml'),
-    lfh = Buffer.alloc(30),
-    cd = Buffer.alloc(46),
-    eocd = Buffer.alloc(22);
+  const entryName = Buffer.from('ppt/slides/slide1.xml');
+  const lfh = Buffer.alloc(30);
+  const cd = Buffer.alloc(46);
+  const eocd = Buffer.alloc(22);
   lfh.writeUInt32LE(0x04034b50, 0);
   lfh.writeUInt16LE(20, 4);
   lfh.writeUInt32LE(slideXml.length, 18);
@@ -568,9 +633,12 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
   eocd.writeUInt16LE(1, 10);
   eocd.writeUInt32LE(cd.length + entryName.length, 12);
   eocd.writeUInt32LE(lfh.length + entryName.length + slideXml.length, 16);
-  const pptxRes = await context.request.post(host.origin + '/api/paper-reader/import-file?filename=deck.pptx', {
-    data: Buffer.concat([lfh, entryName, slideXml, cd, entryName, eocd])
-  });
+  const pptxRes = await context.request.post(
+    host.origin + '/api/paper-reader/import-file?filename=deck.pptx',
+    {
+      data: Buffer.concat([lfh, entryName, slideXml, cd, entryName, eocd])
+    }
+  );
   assert.ok(pptxRes.ok());
   const companion = (await pptxRes.json()).doc as { id: string; title: string };
   assert.equal(companion.title, 'Deck Slides');
@@ -578,7 +646,9 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
 
   await pane.getByRole('button', { name: 'Open library' }).click();
   await pane.getByRole('tab', { name: 'On this device' }).click();
-  const paperRow = pane.getByRole('dialog').locator('.library-device-item', { hasText: paper.title });
+  const paperRow = pane
+    .getByRole('dialog')
+    .locator('.library-device-item', { hasText: paper.title });
   await paperRow.locator('.library-res-dot').waitFor({ state: 'visible' });
   await paperRow.getByRole('link', { name: /KV Study/ }).click();
   await pane.getByRole('tab', { name: 'Reference' }).click();
@@ -612,11 +682,21 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
   await panel.locator('.doc-res-doc-sel').selectOption(companion.id);
   assert.equal(await panel.locator('.doc-res-kind').inputValue(), 'slides');
   await panel.getByRole('button', { name: 'Link', exact: true }).click();
-  const localChip = panel.locator(`.doc-res-chip[data-target-doc-id="${companion.id}"] button.doc-res-chip-main`);
+  const localChip = panel.locator(
+    `.doc-res-chip[data-target-doc-id="${companion.id}"] button.doc-res-chip-main`
+  );
   await localChip.waitFor({ state: 'visible' });
 
-  await panel.locator('.doc-res-sug-row').first().getByRole('button', { name: 'Accept', exact: true }).click();
-  await panel.locator('.doc-res-sug-row').first().getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await panel
+    .locator('.doc-res-sug-row')
+    .first()
+    .getByRole('button', { name: 'Accept', exact: true })
+    .click();
+  await panel
+    .locator('.doc-res-sug-row')
+    .first()
+    .getByRole('button', { name: 'Dismiss', exact: true })
+    .click();
   await panel.locator('.doc-res-dot').waitFor({ state: 'hidden' });
   assert.equal(await panel.locator('.doc-res-sug-row').count(), 0);
   assert.equal(await panel.locator('.doc-res-chip').count(), 3);
@@ -656,8 +736,8 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
   ]);
   await pane.locator('.rw-collapse-btn').click();
   await pane.locator('#library').click();
-  const dlg = pane.getByRole('dialog'),
-    libChecks = dlg.locator('.library-device-item .library-check');
+  const dlg = pane.getByRole('dialog');
+  const libChecks = dlg.locator('.library-device-item .library-check');
   await dlg.getByRole('tab', { name: 'On this device', exact: true }).click();
   await dlg.locator('.library-show-more').waitFor({ state: 'visible' });
   assert.equal(await dlg.locator('.library-device-item').count(), 50);
@@ -693,13 +773,29 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
   await pane.getByRole('button', { name: 'Research', exact: true }).click();
   await pane.locator('.rw-nav-btn[data-view="library-chat"]').click();
   await pane.locator('.lc-cat-toggle[data-section-id="topics"]').waitFor({ state: 'visible' });
-  assert.equal(await pane.locator('.lc-cat-toggle').first().getAttribute('data-section-id'), 'topics');
-  for (const sec of ['tags', 'completeness', 'status'])
-    assert.equal(await pane.locator(`.lc-cat-toggle[data-section-id="${sec}"]`).getAttribute('aria-expanded'), 'false');
+  assert.equal(
+    await pane.locator('.lc-cat-toggle').first().getAttribute('data-section-id'),
+    'topics'
+  );
+  for (const sec of ['tags', 'completeness', 'status']) {
+    assert.equal(
+      await pane.locator(`.lc-cat-toggle[data-section-id="${sec}"]`).getAttribute('aria-expanded'),
+      'false'
+    );
+  }
   await pane.locator('.lc-cat-toggle[data-section-id="tags"]').click();
-  await pane.locator('.lc-group:has(input[data-group-id="tag:__untagged__"]) .lc-group-fold').click();
-  await pane.locator('.lc-group-more[data-group-id="tag:__untagged__"]').waitFor({ state: 'visible' });
-  assert.equal(await pane.locator('.lc-group:has(input[data-group-id="tag:__untagged__"]) .lc-doc-row').count(), 30);
+  await pane
+    .locator('.lc-group:has(input[data-group-id="tag:__untagged__"]) .lc-group-fold')
+    .click();
+  await pane
+    .locator('.lc-group-more[data-group-id="tag:__untagged__"]')
+    .waitFor({ state: 'visible' });
+  assert.equal(
+    await pane
+      .locator('.lc-group:has(input[data-group-id="tag:__untagged__"]) .lc-doc-row')
+      .count(),
+    30
+  );
   await pane.locator('.lc-scope-search').fill('scale systems paper');
   assert.ok((await pane.locator('.lc-doc-row').count()) > 0);
   await pane.locator('.lc-smart-btn[data-smart="top-matching"]').click();
@@ -712,7 +808,9 @@ async function linkedResources({ context, host, pane }: ReaderSession): Promise<
 }
 
 const selected = process.argv.slice(2);
-if (!selected.length || selected.includes('06')) await withHost(host => reader(host, obsidian));
+if (!selected.length || selected.includes('06')) {
+  await withHost(host => reader(host, obsidian));
+}
 if (!selected.length || selected.includes('07')) {
   const fixture = await zoteroFixture();
   try {
@@ -733,4 +831,6 @@ if (!selected.length || selected.includes('09')) {
     await fixture.close();
   }
 }
-if (!selected.length || selected.includes('10')) await withHost(host => reader(host, linkedResources));
+if (!selected.length || selected.includes('10')) {
+  await withHost(host => reader(host, linkedResources));
+}

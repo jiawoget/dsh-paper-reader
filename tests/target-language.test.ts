@@ -175,7 +175,16 @@ test('settings.save persists preset/custom targetLanguage, rejects invalid value
   assert.equal((await act('state')).settings.targetLanguage, maxLen);
 
   // Invalid values throw HTTP 400 and leave prior persisted targetLanguage intact.
-  for (const invalid of ['', '   ', '   \t ', null, 'A'.repeat(65), 'Japanese\n', 'Japanese\0', 'Ja\rpanese']) {
+  for (const invalid of [
+    '',
+    '   ',
+    '   \t ',
+    null,
+    'A'.repeat(65),
+    'Japanese\n',
+    'Japanese\0',
+    'Ja\rpanese'
+  ]) {
     await assert.rejects(act('settings.save', { targetLanguage: invalid }), { status: 400 });
     assert.equal((await act('state')).settings.targetLanguage, maxLen);
   }
@@ -204,7 +213,10 @@ test('settings.save persists preset/custom targetLanguage, rejects invalid value
 test('Library partitions translation caches per target language, preserves legacy Simplified Chinese layout, and deletes all languages', async t => {
   const root = await temporary(t);
   const library = new Library(root);
-  const doc = await library.importPdf('Multilingual.pdf', Buffer.from('%PDF-1.7\nmultilingual cache isolation'));
+  const doc = await library.importPdf(
+    'Multilingual.pdf',
+    Buffer.from('%PDF-1.7\nmultilingual cache isolation')
+  );
   const pageBlocks = [{ id: 'p1', text: 'The system allocates memory blocks dynamically.' }];
 
   let calls = 0;
@@ -293,12 +305,21 @@ test('Library partitions translation caches per target language, preserves legac
     async () => ({ 'p-1': 'Les blocs mémoire montent en charge efficacement.' }),
     'French'
   );
-  await library.translate(web.id, 1, webBlocks, async () => ({ 'p-1': '内存块可以高效扩展。' }), 'Simplified Chinese');
+  await library.translate(
+    web.id,
+    1,
+    webBlocks,
+    async () => ({ 'p-1': '内存块可以高效扩展。' }),
+    'Simplified Chinese'
+  );
   assert.equal(
     (await library.translations(web.id, 1, 'French'))['p-1'],
     'Les blocs mémoire montent en charge efficacement.'
   );
-  assert.equal((await library.translations(web.id, 1, 'Simplified Chinese'))['p-1'], '内存块可以高效扩展。');
+  assert.equal(
+    (await library.translations(web.id, 1, 'Simplified Chinese'))['p-1'],
+    '内存块可以高效扩展。'
+  );
 
   // Deleting a document removes legacy and all language-partitioned cache files.
   const removed = await library.delete(doc.id);
@@ -309,7 +330,10 @@ test('Library partitions translation caches per target language, preserves legac
 test('Chinese quality checks and local OPUS-MT fallback are strictly gated on Simplified Chinese', async t => {
   const root = await temporary(t);
   const library = new Library(root);
-  const doc = await library.importPdf('QualityGate.pdf', Buffer.from('%PDF-1.7\nquality gate test'));
+  const doc = await library.importPdf(
+    'QualityGate.pdf',
+    Buffer.from('%PDF-1.7\nquality gate test')
+  );
   const englishSentence = 'The library has forty-seven books on the blue shelf.';
   const blocks = [{ id: 'prose', text: englishSentence }];
 
@@ -326,7 +350,13 @@ test('Chinese quality checks and local OPUS-MT fallback are strictly gated on Si
 
   // Simplified Chinese still rejects English echo and decoder loops.
   await assert.rejects(
-    library.translate(doc.id, 1, blocks, async () => ({ prose: englishSentence }), 'Simplified Chinese'),
+    library.translate(
+      doc.id,
+      1,
+      blocks,
+      async () => ({ prose: englishSentence }),
+      'Simplified Chinese'
+    ),
     { status: 502 }
   );
   await assert.rejects(
@@ -347,24 +377,36 @@ test('Chinese quality checks and local OPUS-MT fallback are strictly gated on Si
     fetchImpl: async () =>
       Response.json({
         choices: [
-          { message: { content: JSON.stringify({ translations: { prose: modelReply } }) }, finish_reason: 'stop' }
+          {
+            message: { content: JSON.stringify({ translations: { prose: modelReply } }) },
+            finish_reason: 'stop'
+          }
         ]
       })
   });
-  await act('settings.save', { baseUrl: 'http://127.0.0.1:8123/v1', model: 'fixture', targetLanguage: 'English' });
+  await act('settings.save', {
+    baseUrl: 'http://127.0.0.1:8123/v1',
+    model: 'fixture',
+    targetLanguage: 'English'
+  });
   const enResult = await act('ai.blocks', { blocks, documentKind: 'pdf' });
   assert.equal(enResult.translations.prose, englishSentence);
 
   await act('settings.save', { targetLanguage: 'Simplified Chinese' });
   await assert.rejects(act('ai.blocks', { blocks, documentKind: 'pdf' }), { status: 502 });
   modelReply = '蓝色书架上有四十七本书。';
-  assert.equal((await act('ai.blocks', { blocks, documentKind: 'pdf' })).translations.prose, modelReply);
+  assert.equal(
+    (await act('ai.blocks', { blocks, documentKind: 'pdf' })).translations.prose,
+    modelReply
+  );
 
   // Unconfigured LLM with non-Simplified-Chinese targetLanguage throws 503 without falling back to local OPUS-MT.
   const unconfigured = createServices({ root: await temporary(t) });
   for (const lang of ['Japanese', 'Traditional Chinese', 'French']) {
     await unconfigured('settings.save', { targetLanguage: lang });
-    await assert.rejects(unconfigured('ai.blocks', { blocks, documentKind: 'pdf' }), { status: 503 });
+    await assert.rejects(unconfigured('ai.blocks', { blocks, documentKind: 'pdf' }), {
+      status: 503
+    });
   }
 });
 
@@ -374,7 +416,9 @@ test('ReaderModel propagates settings.targetLanguage into passage and block prom
   const act = createServices({
     root,
     fetchImpl: async (_url, init) => {
-      const payload = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] };
+      const payload = JSON.parse(String(init?.body)) as {
+        messages: { role: string; content: string }[];
+      };
       const system = payload.messages.find(m => m.role === 'system')?.content ?? '';
       prompts.push(system);
       const isBlocks = system.includes('Return only JSON shaped as');
@@ -384,7 +428,11 @@ test('ReaderModel propagates settings.targetLanguage into passage and block prom
       return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
     }
   });
-  await act('settings.save', { baseUrl: 'http://127.0.0.1:8124/v1', model: 'fixture', targetLanguage: 'German' });
+  await act('settings.save', {
+    baseUrl: 'http://127.0.0.1:8124/v1',
+    model: 'fixture',
+    targetLanguage: 'German'
+  });
 
   await act('ai', { mode: 'translate', text: 'KV cache', context: 'KV cache blocks.' });
   assert.match(prompts.at(-1)!, /Translate into German\./);
@@ -392,11 +440,21 @@ test('ReaderModel propagates settings.targetLanguage into passage and block prom
   await act('ai', { mode: 'explain', text: 'KV cache', context: 'KV cache blocks.' });
   assert.match(prompts.at(-1)!, /Use German by default/);
 
-  await act('ai', { mode: 'followup', text: 'KV cache', context: 'KV cache blocks.', question: 'How does it scale?' });
+  await act('ai', {
+    mode: 'followup',
+    text: 'KV cache',
+    context: 'KV cache blocks.',
+    question: 'How does it scale?'
+  });
   assert.match(prompts.at(-1)!, /Use German by default/);
 
   // Explicit per-request override beats settings.targetLanguage.
-  await act('ai', { mode: 'translate', text: 'KV-Cache', context: 'KV-Cache', targetLanguage: 'English' });
+  await act('ai', {
+    mode: 'translate',
+    text: 'KV-Cache',
+    context: 'KV-Cache',
+    targetLanguage: 'English'
+  });
   assert.match(prompts.at(-1)!, /Translate into English\./);
 
   // ai.blocks uses settings.targetLanguage when request omits targetLanguage.
@@ -416,7 +474,9 @@ test('Settings.glossary persists, validates, injects matched terms into prompts,
   const act = createServices({
     root,
     fetchImpl: async (_url, init) => {
-      const payload = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] };
+      const payload = JSON.parse(String(init?.body)) as {
+        messages: { role: string; content: string }[];
+      };
       const system = payload.messages.find(m => m.role === 'system')?.content ?? '';
       prompts.push(system);
       const isBlocks = system.includes('Return only JSON shaped as');
@@ -431,13 +491,20 @@ test('Settings.glossary persists, validates, injects matched terms into prompts,
     model: 'fixture',
     glossary: 'KV cache = 键值缓存\r\nPagedAttention\r\nUnused = 不出现'
   });
-  assert.equal((await act('state')).settings.glossary, 'KV cache = 键值缓存\nPagedAttention\nUnused = 不出现');
+  assert.equal(
+    (await act('state')).settings.glossary,
+    'KV cache = 键值缓存\nPagedAttention\nUnused = 不出现'
+  );
   await assert.rejects(act('settings.save', { glossary: 'a'.repeat(8001) }), { status: 400 });
   await assert.rejects(act('settings.save', { glossary: 'bad\u0007term' }), { status: 400 });
 
-  await act('ai.blocks', { blocks: [{ id: 'p1', text: 'PagedAttention optimizes KV cache.' }], documentKind: 'pdf' });
+  await act('ai.blocks', {
+    blocks: [{ id: 'p1', text: 'PagedAttention optimizes KV cache.' }],
+    documentKind: 'pdf'
+  });
   assert.ok(
-    prompts.at(-1)!.includes('KV cache => 键值缓存') && prompts.at(-1)!.includes('PagedAttention (keep unchanged)')
+    prompts.at(-1)!.includes('KV cache => 键值缓存') &&
+      prompts.at(-1)!.includes('PagedAttention (keep unchanged)')
   );
   assert.ok(!prompts.at(-1)!.includes('Unused'));
 
@@ -448,7 +515,10 @@ test('Settings.glossary persists, validates, injects matched terms into prompts,
 
   incomplete = true;
   await assert.rejects(
-    act('ai.blocks', { blocks: [{ id: 'p1', text: 'PagedAttention optimizes KV cache.' }], documentKind: 'pdf' }),
+    act('ai.blocks', {
+      blocks: [{ id: 'p1', text: 'PagedAttention optimizes KV cache.' }],
+      documentKind: 'pdf'
+    }),
     (error: unknown) =>
       error instanceof Error &&
       (error as Error & { status?: number }).status === 502 &&

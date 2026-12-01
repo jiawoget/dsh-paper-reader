@@ -17,14 +17,20 @@ const passage = {
   page: 6,
   anchor: 'p6:11',
   title: 'Attention',
-  sourceUrl: 'http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=attention&page=6&anchor=p6%3A11'
+  sourceUrl:
+    'http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=attention&page=6&anchor=p6%3A11'
 };
 
 if (process.argv[2] === '--concurrent-note-writer') {
   const [, , , root, label] = process.argv;
   const act = createServices({ root });
   for (let n = 0; n < 8; n++) {
-    await act('note.save', { docId: 'paper', page: 1, anchor: 'word', text: '    note ' + label + '-' + n + '\n' });
+    await act('note.save', {
+      docId: 'paper',
+      page: 1,
+      anchor: 'word',
+      text: '    note ' + label + '-' + n + '\n'
+    });
   }
   process.exit(0);
 }
@@ -37,10 +43,20 @@ async function setup(t: TestContext, options: Omit<ServiceOptions, 'root'> = {})
 
 test('different passages retain independent notes, vocabulary and history across database reopen', async t => {
   const { act, root } = await setup(t);
-  const { note } = await act('note.save', { ...passage, label: 'Method', quote: 'Physical pages', text: 'Draft' });
+  const { note } = await act('note.save', {
+    ...passage,
+    label: 'Method',
+    quote: 'Physical pages',
+    text: 'Draft'
+  });
   const second = createServices({ root });
   await second('note.save', { id: note.id, text: 'Blocks are non-contiguous' });
-  const word = { ...passage, text: 'paging', meaning: 'paged memory allocation', context: 'cache paging' };
+  const word = {
+    ...passage,
+    text: 'paging',
+    meaning: 'paged memory allocation',
+    context: 'cache paging'
+  };
   const { word: first } = await act('vocab.save', word);
   const { word: duplicate } = await second('vocab.save', { ...word, text: 'Paging' });
   assert.equal(first.id, duplicate.id);
@@ -67,20 +83,32 @@ test('different passages retain independent notes, vocabulary and history across
 test('private settings are revision-safe, allow key removal and prevent a key from crossing origins', async t => {
   const { act } = await setup(t);
   const secrets = { apiKey: 'TEST-CREDENTIAL-01', zoteroApiKey: 'TEST-CREDENTIAL-02' };
-  await act('settings.save', { ...secrets, baseUrl: 'https://model.example/v1', zoteroLibraryId: '88' });
+  await act('settings.save', {
+    ...secrets,
+    baseUrl: 'https://model.example/v1',
+    zoteroLibraryId: '88'
+  });
   await act('settings.save', { apiKey: '', zoteroApiKey: '', model: 'actual-model' });
   const state = await act('state');
   assert.equal(state.settings.hasApiKey, true);
   assert.equal(state.settings.hasZoteroKey, true);
   assert.doesNotMatch(JSON.stringify(state), /TEST-CREDENTIAL/);
   await assert.rejects(act('settings.save', { apiKey: 'line1\nline2' }), { status: 400 });
-  await assert.rejects(act('settings.save', { baseUrl: 'https://other:password@host.example/' }), { status: 400 });
+  await assert.rejects(act('settings.save', { baseUrl: 'https://other:password@host.example/' }), {
+    status: 400
+  });
   await assert.rejects(act('settings.save', { vaultPath: 'relative/path' }), { status: 400 });
-  const changed = await act('settings.save', { baseUrl: 'https://another.example/v1', clearZoteroKey: true });
+  const changed = await act('settings.save', {
+    baseUrl: 'https://another.example/v1',
+    clearZoteroKey: true
+  });
   assert.equal(changed.settings.hasApiKey, false);
   assert.equal(changed.settings.hasZoteroKey, false);
   await assert.rejects(act('ai', { mode: 'translate', text: 'no key' }), { status: 503 });
-  assert.equal((await act('settings.save', { zoteroLibraryId: '' })).settings.zoteroMode, 'desktop');
+  assert.equal(
+    (await act('settings.save', { zoteroLibraryId: '' })).settings.zoteroMode,
+    'desktop'
+  );
   assert.equal((await act('zotero.status', { zoteroMode: 'web' })).connected, false);
 });
 
@@ -103,7 +131,11 @@ test('Markdown export preserves journal edits and reconnects to each saved passa
   const vaultPath = path.join(root, 'Notes');
   await mkdir(vaultPath);
   await act('settings.save', { vaultPath });
-  const { note } = await act('note.save', { ...passage, quote: 'Cache pages', text: 'Review this argument' });
+  const { note } = await act('note.save', {
+    ...passage,
+    quote: 'Cache pages',
+    text: 'Review this argument'
+  });
   await act('vocab.save', { ...passage, text: 'cache', meaning: 'cached data' });
   const exported = await act('obsidian.export', { ...passage, title: '../../Attention' });
   assert.equal(path.dirname(exported.path), path.join(vaultPath, 'Paper Reader'));
@@ -111,17 +143,28 @@ test('Markdown export preserves journal edits and reconnects to each saved passa
   assert.doesNotMatch(markdown, /127\.0\.0\.1|Open in Paper Reader/);
   assert.match(markdown, /Page 6/);
   assert.match(markdown, /cached data/);
-  await writeFile(exported.path, markdown.replace('Review this argument', 'Comparison with another paper'));
+  await writeFile(
+    exported.path,
+    markdown.replace('Review this argument', 'Comparison with another paper')
+  );
   await appendFile(exported.path, '\n### Journal\nA handwritten thought.\n');
   await act('note.save', { id: note.id, text: 'Revised in the reader' });
   const saved = await act('obsidian.export', { ...passage, title: 'Attention revised' });
   assert.equal(saved.path, exported.path);
   const merged = await readFile(saved.path, 'utf8');
-  for (const content of ['A handwritten thought.', 'Comparison with another paper', 'Revised in the reader'])
+  for (const content of [
+    'A handwritten thought.',
+    'Comparison with another paper',
+    'Revised in the reader'
+  ]) {
     assert.ok(merged.includes(content));
+  }
   await act('obsidian.export', { ...passage, title: 'Attention revised' });
   assert.equal(await readFile(saved.path, 'utf8'), merged);
-  const published = await act('obsidian.export', { ...passage, sourceUrl: 'https://journal.example/paper' });
+  const published = await act('obsidian.export', {
+    ...passage,
+    sourceUrl: 'https://journal.example/paper'
+  });
   const linked = await readFile(published.path, 'utf8');
   assert.ok(linked.includes('https://journal.example/paper'));
   assert.doesNotMatch(linked, /journal\.example\/api\/paper-reader/);
@@ -159,7 +202,13 @@ test('exported web citations use a publisher text fragment and a portable copy w
   assert.equal(decodeURIComponent(link.hash), '#:~:text=' + quote);
   assert.match(md, /\[Library copy\]/);
   const longQuote = 'block tables '.repeat(1000);
-  await act('note.save', { ...request, page: 6, anchor: 'p-1', quote: longQuote, text: 'Another passage' });
+  await act('note.save', {
+    ...request,
+    page: 6,
+    anchor: 'p-1',
+    quote: longQuote,
+    text: 'Another passage'
+  });
   await act('obsidian.export', request);
   const all = [...(await readFile(file.path, 'utf8')).matchAll(/\[Page 6\]\(<([^>]+)>\)/g)].map(
     match => new URL(match[1])
@@ -168,7 +217,10 @@ test('exported web citations use a publisher text fragment and a portable copy w
     .map(url => decodeURIComponent(url.hash).slice('#:~:text='.length))
     .find(value => value.startsWith('block tables block tables'));
   assert.ok(excerpt && excerpt.length <= 320 && longQuote.startsWith(excerpt));
-  assert.equal((await act('state')).notes.find(n => n.text === 'Another passage')?.quote, longQuote);
+  assert.equal(
+    (await act('state')).notes.find(n => n.text === 'Another passage')?.quote,
+    longQuote
+  );
 });
 
 test('OpenAI-compatible requests include selection and prior conversation, exact block IDs are checked', async t => {
@@ -179,10 +231,16 @@ test('OpenAI-compatible requests include selection and prior conversation, exact
       assert.equal(String(input), 'https://model.example/v1/chat/completions');
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer TEST-KEY');
       bodies.push(String(init?.body));
-      return Response.json({ choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }] });
+      return Response.json({
+        choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }]
+      });
     }
   });
-  await act('settings.save', { baseUrl: 'https://model.example/v1', apiKey: 'TEST-KEY', model: 'paper-model' });
+  await act('settings.save', {
+    baseUrl: 'https://model.example/v1',
+    apiKey: 'TEST-KEY',
+    model: 'paper-model'
+  });
   assert.deepEqual(
     await act('ai', {
       mode: 'followup',
@@ -194,15 +252,18 @@ test('OpenAI-compatible requests include selection and prior conversation, exact
     }),
     { text: 'cached data' }
   );
-  for (const text of ['paper-model', 'cache', 'its pages', 'Why?', 'First reply.'])
+  for (const text of ['paper-model', 'cache', 'its pages', 'Why?', 'First reply.']) {
     assert.ok(bodies[0]?.includes(text));
+  }
   assert.equal(JSON.parse(JSON.parse(bodies[0]!).messages[1].content).answerQuote, 'some pages');
   const blocks = [
     { id: 'a', text: 'A' },
     { id: 'b', text: 'B' }
   ];
   reply = '{"translations":{"b":"second","a":"first"}}';
-  assert.deepEqual(await act('ai.blocks', { blocks }), { translations: { a: 'first', b: 'second' } });
+  assert.deepEqual(await act('ai.blocks', { blocks }), {
+    translations: { a: 'first', b: 'second' }
+  });
   reply = '{"translations":{"a":"first"}}';
   await assert.rejects(act('ai.blocks', { blocks }), { status: 502 });
 });
@@ -213,10 +274,17 @@ test('a loopback model works through HTTP with no invented bearer token', async 
     assert.equal(req.headers.authorization, undefined);
     req.resume();
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: 'Local answer' }, finish_reason: 'stop' }] }));
+    res.end(
+      JSON.stringify({ choices: [{ message: { content: 'Local answer' }, finish_reason: 'stop' }] })
+    );
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve()))));
+  t.after(
+    () =>
+      new Promise<void>((resolve, reject) =>
+        server.close(error => (error ? reject(error) : resolve()))
+      )
+  );
   const host = server.address();
   assert.ok(host && typeof host === 'object');
   const { act } = await setup(t);
@@ -226,7 +294,10 @@ test('a loopback model works through HTTP with no invented bearer token', async 
   });
   assert.equal(settings.aiMode, 'api');
   assert.equal(settings.hasApiKey, false);
-  assert.equal((await act('ai', { mode: 'translate', text: 'A test sentence' })).text, 'Local answer');
+  assert.equal(
+    (await act('ai', { mode: 'translate', text: 'A test sentence' })).text,
+    'Local answer'
+  );
 });
 
 test('DSH one-shot requests consume final text and report missing native credentials', async t => {
@@ -291,7 +362,9 @@ test('Zotero collection paging, metadata search, additive writes and optimistic 
         return Response.json([item]);
       }
       assert.ok(url.pathname.endsWith('/items/ITEM2345'));
-      if (init?.method !== 'PATCH') return Response.json(item);
+      if (init?.method !== 'PATCH') {
+        return Response.json(item);
+      }
       assert.equal(headers.get('If-Unmodified-Since-Version'), String(version));
       const body: unknown = JSON.parse(String(init.body));
       assert.deepEqual(body, { collections: [...prior, 'READINGS'] });
@@ -299,13 +372,21 @@ test('Zotero collection paging, metadata search, additive writes and optimistic 
       return new Response(null, { status: version++ === 7 ? 412 : 204 });
     }
   });
-  await act('settings.save', { zoteroApiKey: 'TEST-ZOTERO', zoteroLibraryId: '88', zoteroLibraryType: 'group' });
+  await act('settings.save', {
+    zoteroApiKey: 'TEST-ZOTERO',
+    zoteroLibraryId: '88',
+    zoteroLibraryType: 'group'
+  });
   assert.deepEqual(
     (await act('zotero.collections')).collections.map(row => row.name),
     ['Personal', 'Reading']
   );
   assert.equal((await act('zotero.search', { query: 'Cache' })).items[0]?.title, 'Cache');
-  const saved = await act('zotero.save', { docId: 'paper', key: 'ITEM2345', collections: ['READINGS'] });
+  const saved = await act('zotero.save', {
+    docId: 'paper',
+    key: 'ITEM2345',
+    collections: ['READINGS']
+  });
   assert.deepEqual(saved.collections, ['EXISTING', 'THIRDPAR', 'READINGS']);
   assert.equal(writes.length, 2);
   const linked = await act('zotero.get', { docId: 'paper' });
@@ -319,13 +400,17 @@ test('an interrupted Zotero creation is retried using its reserved key without a
   const { act } = await setup(t, {
     fetchImpl: async (input, init) => {
       const url = new URL(String(input));
-      if (url.pathname.endsWith('/items/top')) return Response.json([]);
+      if (url.pathname.endsWith('/items/top')) {
+        return Response.json([]);
+      }
       if (init?.method === 'POST') {
         attempts++;
         const body: unknown = JSON.parse(String(init.body));
         assert.ok(Array.isArray(body));
         const first: unknown = body[0];
-        assert.ok(first && typeof first === 'object' && 'key' in first && typeof first.key === 'string');
+        assert.ok(
+          first && typeof first === 'object' && 'key' in first && typeof first.key === 'string'
+        );
         assert.ok('DOI' in first && first.DOI === '10.1000/cache');
         issued = first.key;
         throw new Error('connection interrupted after upstream saved the item');
@@ -358,19 +443,32 @@ test('a Zotero save only succeeds after its per-item response confirms the reque
   const { act } = await setup(t, {
     fetchImpl: async (input, init) => {
       const url = new URL(String(input));
-      if (url.pathname.endsWith('/items/top')) return Response.json([]);
-      if (init?.method !== 'POST') return new Response(null, { status: 404 });
+      if (url.pathname.endsWith('/items/top')) {
+        return Response.json([]);
+      }
+      if (init?.method !== 'POST') {
+        return new Response(null, { status: 404 });
+      }
       const packet: unknown = JSON.parse(String(init.body));
       assert.ok(Array.isArray(packet));
       const proposed: unknown = packet[0];
-      assert.ok(proposed && typeof proposed === 'object' && 'key' in proposed && typeof proposed.key === 'string');
+      assert.ok(
+        proposed &&
+          typeof proposed === 'object' &&
+          'key' in proposed &&
+          typeof proposed.key === 'string'
+      );
       objectKey = proposed.key;
-      if (!allow)
+      if (!allow) {
         return Response.json({
           successful: {},
           failed: { '0': { code: 403, message: 'sensitive upstream diagnostic' } }
         });
-      return Response.json({ successful: { '0': { key: objectKey, data: proposed, version: 3 } }, failed: {} });
+      }
+      return Response.json({
+        successful: { '0': { key: objectKey, data: proposed, version: 3 } },
+        failed: {}
+      });
     }
   });
   await act('settings.save', { zoteroApiKey: 'SAMPLE', zoteroLibraryId: '77' });
@@ -381,30 +479,44 @@ test('a Zotero save only succeeds after its per-item response confirms the reque
     return true;
   });
   allow = true;
-  assert.deepEqual(await act('zotero.save', paper), { created: true, key: objectKey, collections: [] });
+  assert.deepEqual(await act('zotero.save', paper), {
+    created: true,
+    key: objectKey,
+    collections: []
+  });
 });
 
 test('chat.delete validates docId, requestId, and thread inputs', async t => {
   const { act } = await setup(t);
   await assert.rejects(act('chat.delete', { thread: 'paper' }), { status: 400 });
   await assert.rejects(act('chat.delete', { docId: 'doc1' }), { status: 400 });
-  await assert.rejects(act('chat.delete', { docId: 'doc1', requestId: 'not-a-uuid' }), { status: 400 });
-  await assert.rejects(act('chat.delete', { docId: 'doc1', thread: 'invalid-thread' }), { status: 400 });
-  assert.deepEqual(await act('chat.delete', { docId: 'doc1', requestId: '11111111-1111-4111-8111-111111111111' }), {
-    deleted: 0
+  await assert.rejects(act('chat.delete', { docId: 'doc1', requestId: 'not-a-uuid' }), {
+    status: 400
   });
+  await assert.rejects(act('chat.delete', { docId: 'doc1', thread: 'invalid-thread' }), {
+    status: 400
+  });
+  assert.deepEqual(
+    await act('chat.delete', { docId: 'doc1', requestId: '11111111-1111-4111-8111-111111111111' }),
+    {
+      deleted: 0
+    }
+  );
 });
 
 test('unified createServices wires web.open, library.updateMeta, and library.delete SQLite cascade', async t => {
   const { act } = await setup(t, {
     readResource: async raw => {
       const url = new URL(String(raw));
-      if (url.pathname.endsWith('.pdf'))
+      if (url.pathname.endsWith('.pdf')) {
         return { url, type: 'application/pdf', bytes: Buffer.from('%PDF-1.7\nservice-arxiv') };
+      }
       return {
         url,
         type: 'text/html',
-        bytes: Buffer.from('<meta name="citation_title" content="Unified Paper"><article><p>Body.</p></article>')
+        bytes: Buffer.from(
+          '<meta name="citation_title" content="Unified Paper"><article><p>Body.</p></article>'
+        )
       };
     }
   });
@@ -415,7 +527,11 @@ test('unified createServices wires web.open, library.updateMeta, and library.del
   assert.equal(openedPdf.doc.kind, 'pdf');
   assert.equal(openedPdf.doc.paperTitle, 'Unified Paper');
   await act('library.delete', { id: openedPdf.doc.id });
-  const updated = await act('library.updateMeta', { id: opened.doc.id, authors: 'Ada Lovelace', year: '2024' });
+  const updated = await act('library.updateMeta', {
+    id: opened.doc.id,
+    authors: 'Ada Lovelace',
+    year: '2024'
+  });
   assert.equal(updated.doc.authors, 'Ada Lovelace');
   assert.equal(updated.doc.year, '2024');
   await act('note.save', {
@@ -442,8 +558,8 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
   await act('state');
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
   db.exec('DROP TABLE doc_meta');
-  const legacyNoteId = '11111111-1111-4111-8111-111111111111',
-    now = new Date().toISOString();
+  const legacyNoteId = '11111111-1111-4111-8111-111111111111';
+  const now = new Date().toISOString();
   db.prepare('INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     legacyNoteId,
     'note',
@@ -462,7 +578,10 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
     now
   );
   db.close();
-  assert.equal((await act('library.list')).docs.find(d => d.id === 'pagedattention')?.meta, undefined);
+  assert.equal(
+    (await act('library.list')).docs.find(d => d.id === 'pagedattention')?.meta,
+    undefined
+  );
   assert.equal(
     (await act('state')).notes.some(n => n.id === legacyNoteId),
     true
@@ -490,16 +609,25 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
     tags: ['Systems', ' systems ', '', 'KV\u0007Cache']
   });
   assert.deepEqual(t1.meta.tags, ['Systems', 'KV Cache']);
-  assert.equal((await act('library.progress.save', { docId: 'pagedattention', lastPage: 5 })).meta.status, 'done');
+  assert.equal(
+    (await act('library.progress.save', { docId: 'pagedattention', lastPage: 5 })).meta.status,
+    'done'
+  );
   assert.equal((await act('library.get', { id: 'pagedattention' })).doc.meta?.starred, true);
   assert.equal((await act('library.list')).docs.find(d => d.id === web.doc.id)?.meta, undefined);
-  for (const bad of [{ status: 'archived' }, { starred: 'yes' }, { tags: [123] }])
-    await assert.rejects(act('library.triage', { docId: 'pagedattention', ...bad }), { status: 400 });
-  await assert.rejects(act('library.progress.save', { docId: 'pagedattention', scrollFraction: Number.NaN }), {
-    status: 400
-  });
-  const liveId = '22222222-2222-4222-8222-222222222222',
-    deadId = '33333333-3333-4333-8333-333333333333';
+  for (const bad of [{ status: 'archived' }, { starred: 'yes' }, { tags: [123] }]) {
+    await assert.rejects(act('library.triage', { docId: 'pagedattention', ...bad }), {
+      status: 400
+    });
+  }
+  await assert.rejects(
+    act('library.progress.save', { docId: 'pagedattention', scrollFraction: Number.NaN }),
+    {
+      status: 400
+    }
+  );
+  const liveId = '22222222-2222-4222-8222-222222222222';
+  const deadId = '33333333-3333-4333-8333-333333333333';
   await act('annotation.save', {
     id: liveId,
     docId: web.doc.id,
@@ -526,7 +654,11 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
     quote: 'tombstone-secret',
     text: 'gone'
   });
-  await act('annotation.delete', { docId: web.doc.id, id: deadId, expectedUpdatedAt: dead.annotation.updatedAt });
+  await act('annotation.delete', {
+    docId: web.doc.id,
+    id: deadId,
+    expectedUpdatedAt: dead.annotation.updatedAt
+  });
   assert.equal(
     (await act('library.search', { query: 'kv cache' })).hits.some(
       h => h.kind === 'doc' && h.docId === 'pagedattention'
@@ -534,11 +666,15 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
     true
   );
   assert.equal(
-    (await act('library.search', { query: '100%_note \\' })).hits.some(h => h.kind === 'note' && h.id === legacyNoteId),
+    (await act('library.search', { query: '100%_note \\' })).hits.some(
+      h => h.kind === 'note' && h.id === legacyNoteId
+    ),
     true
   );
   assert.equal(
-    (await act('library.search', { query: 'über' })).hits.some(h => h.kind === 'note' && h.id === legacyNoteId),
+    (await act('library.search', { query: 'über' })).hits.some(
+      h => h.kind === 'note' && h.id === legacyNoteId
+    ),
     true
   );
   assert.equal(
@@ -548,11 +684,12 @@ test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and c
     true
   );
   assert.equal((await act('library.search', { query: 'tombstone-secret' })).hits.length, 0);
-  for (const jsonKey of ['yellow', 'quote'])
+  for (const jsonKey of ['yellow', 'quote']) {
     assert.equal(
       (await act('library.search', { query: jsonKey })).hits.some(h => h.kind === 'mark'),
       false
     );
+  }
 });
 
 test('library.abstract resolves metadata, extracts PagedAttention and web abstracts, persists metadata, and returns none when absent', async t => {
@@ -569,11 +706,15 @@ test('library.abstract resolves metadata, extracts PagedAttention and web abstra
     '本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。'
   );
   assert.equal(
-    extractAbstractFromText('摘要\n本文研究了大模型长上下文推理的显存调度问题并给出分页算法。\n1 引言\n正文内容。'),
+    extractAbstractFromText(
+      '摘要\n本文研究了大模型长上下文推理的显存调度问题并给出分页算法。\n1 引言\n正文内容。'
+    ),
     '本文研究了大模型长上下文推理的显存调度问题并给出分页算法。'
   );
   assert.equal(
-    extractAbstractFromText('摘 要\n本研究针对键值缓存碎片化提出轻量级页表管理方案。\n一、绪论\n背景介绍。'),
+    extractAbstractFromText(
+      '摘 要\n本研究针对键值缓存碎片化提出轻量级页表管理方案。\n一、绪论\n背景介绍。'
+    ),
     '本研究针对键值缓存碎片化提出轻量级页表管理方案。'
   );
   assert.equal(
@@ -582,15 +723,23 @@ test('library.abstract resolves metadata, extracts PagedAttention and web abstra
     ),
     'Real abstract paragraph after a table of contents header.'
   );
-  assert.equal(extractAbstractFromText('Abstract algebra studies groups, rings, and fields in mathematics.'), null);
+  assert.equal(
+    extractAbstractFromText('Abstract algebra studies groups, rings, and fields in mathematics.'),
+    null
+  );
 
   const { act } = await setup(t);
-  assert.equal((await act('library.list')).docs.find(d => d.id === 'pagedattention')?.abstract, undefined);
+  assert.equal(
+    (await act('library.list')).docs.find(d => d.id === 'pagedattention')?.abstract,
+    undefined
+  );
 
   const sampleAbs = await act('library.abstract', { docId: 'pagedattention' });
   assert.equal(sampleAbs.docId, 'pagedattention');
   assert.equal(sampleAbs.source, 'page_text');
-  assert.ok(sampleAbs.abstract?.startsWith('High throughput serving of large language models (LLMs)'));
+  assert.ok(
+    sampleAbs.abstract?.startsWith('High throughput serving of large language models (LLMs)')
+  );
   assert.ok(
     sampleAbs.abstract?.includes('PagedAttention') &&
       sampleAbs.abstract?.includes('vLLM') &&
@@ -606,7 +755,10 @@ test('library.abstract resolves metadata, extracts PagedAttention and web abstra
       abstract: 'Authoritative abstract saved directly in metadata.'
     })
   ).doc;
-  assert.equal((await act('library.list')).docs.find(d => d.id === metaDoc.id)?.abstract, undefined);
+  assert.equal(
+    (await act('library.list')).docs.find(d => d.id === metaDoc.id)?.abstract,
+    undefined
+  );
   assert.deepEqual(await act('library.abstract', { docId: metaDoc.id }), {
     docId: metaDoc.id,
     abstract: 'Authoritative abstract saved directly in metadata.',
@@ -629,15 +781,16 @@ test('library.abstract resolves metadata, extracts PagedAttention and web abstra
   const firstWeb = await act('library.abstract', { docId: webWithAbs.id });
   assert.deepEqual(firstWeb, {
     docId: webWithAbs.id,
-    abstract: 'We present a unified benchmark for retrieval augmented generation across long papers.',
+    abstract:
+      'We present a unified benchmark for retrieval augmented generation across long papers.',
     source: 'page_text'
   });
   assert.equal((await act('library.abstract', { docId: webWithAbs.id })).source, 'metadata');
   assert.equal((await act('library.get', { id: webWithAbs.id })).doc.abstract, firstWeb.abstract);
   assert.ok(
-    (await act('library.exportRefs', { docIds: [webWithAbs.id], format: 'bibtex' })).content.includes(
-      'unified benchmark for retrieval augmented generation'
-    )
+    (
+      await act('library.exportRefs', { docIds: [webWithAbs.id], format: 'bibtex' })
+    ).content.includes('unified benchmark for retrieval augmented generation')
   );
 
   const plainWeb = (
@@ -660,5 +813,7 @@ test('library.abstract resolves metadata, extracts PagedAttention and web abstra
   });
 
   await assert.rejects(act('library.abstract', { docId: '' }), { status: 400 });
-  await assert.rejects(act('library.abstract', { docId: 'pdf-' + '0'.repeat(64) }), { status: 404 });
+  await assert.rejects(act('library.abstract', { docId: 'pdf-' + '0'.repeat(64) }), {
+    status: 404
+  });
 });

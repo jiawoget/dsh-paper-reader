@@ -46,18 +46,28 @@ function readPages(input: Input): SourcePage[] {
       ) {
         throw new ServiceError(400, 'A PDF excerpt has an invalid position or format.');
       }
-      const text = stringValue(line.text, 'PDF excerpt', maxOutlineLineLength, true).replace(/\s+/gu, ' ');
-      return { id: `p${number}-l${offset + 1}`, text, top: line.top, ...(line.prominent ? { prominent: true } : {}) };
+      const text = stringValue(line.text, 'PDF excerpt', maxOutlineLineLength, true).replace(
+        /\s+/gu,
+        ' '
+      );
+      return {
+        id: `p${number}-l${offset + 1}`,
+        text,
+        top: line.top,
+        ...(line.prominent ? { prominent: true } : {})
+      };
     });
     return { page: number, lines };
   });
 }
 
 function* batches(pages: SourcePage[]): Generator<SourcePage[]> {
-  let batch: SourcePage[] = [],
-    bytes = 0;
+  let batch: SourcePage[] = [];
+  let bytes = 0;
   for (const page of pages) {
-    if (!page.lines.length) continue;
+    if (!page.lines.length) {
+      continue;
+    }
     const size = Buffer.byteLength(JSON.stringify(page)) + 1;
     if (batch.length && (bytes + size > batchBytes || batch.length === batchPages)) {
       yield batch;
@@ -67,20 +77,30 @@ function* batches(pages: SourcePage[]): Generator<SourcePage[]> {
     batch.push(page);
     bytes += size;
   }
-  if (batch.length) yield batch;
+  if (batch.length) {
+    yield batch;
+  }
 }
 
 function selectedEntries(raw: string, batch: SourcePage[]): PdfOutlineEntry[] {
   const invalid = () =>
-    new ServiceError(502, 'The model returned invalid PDF contents. Try generating the contents again.');
+    new ServiceError(
+      502,
+      'The model returned invalid PDF contents. Try generating the contents again.'
+    );
   let value: unknown;
   try {
     value = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi, ''));
   } catch {
     throw invalid();
   }
-  if (!isObject(value) || !Array.isArray(value.entries) || value.entries.length > batch.length * maxOutlineLinesPerPage)
+  if (
+    !isObject(value) ||
+    !Array.isArray(value.entries) ||
+    value.entries.length > batch.length * maxOutlineLinesPerPage
+  ) {
     throw invalid();
+  }
   const picks = new Map<string, { level: number; title?: string }>();
   for (const pick of value.entries) {
     if (
@@ -91,8 +111,9 @@ function selectedEntries(raw: string, batch: SourcePage[]): PdfOutlineEntry[] {
       !Number.isInteger(pick.level) ||
       pick.level < 1 ||
       pick.level > 6
-    )
+    ) {
       throw invalid();
+    }
     const { title } = pick;
     if (
       title !== undefined &&
@@ -100,8 +121,9 @@ function selectedEntries(raw: string, batch: SourcePage[]): PdfOutlineEntry[] {
         !title.trim() ||
         title.length > maxOutlineLineLength ||
         /[\u0000-\u001f\u007f]/u.test(title))
-    )
+    ) {
       throw invalid();
+    }
     picks.set(pick.id, { level: pick.level, title: title?.trim() });
   }
   // Traverse the original reading order, including pages with multiple columns. Coordinates always come from the PDF.
@@ -109,13 +131,17 @@ function selectedEntries(raw: string, batch: SourcePage[]): PdfOutlineEntry[] {
   for (const { page, lines } of batch) {
     for (const line of lines) {
       const pick = picks.get(line.id);
-      if (!pick) continue;
+      if (!pick) {
+        continue;
+      }
       const title = line.prominent ? line.text : (pick.title ?? line.text);
       entries.push({ page, top: line.top, title, level: pick.level });
       picks.delete(line.id);
     }
   }
-  if (picks.size) throw invalid();
+  if (picks.size) {
+    throw invalid();
+  }
   return entries;
 }
 
@@ -129,7 +155,9 @@ export class PdfOutlines {
 
   private async pdf(id: unknown): Promise<DocumentInfo> {
     const doc = await this.documents.get(id);
-    if (doc.kind !== 'pdf') throw new ServiceError(415, 'AI contents are available for PDF documents.');
+    if (doc.kind !== 'pdf') {
+      throw new ServiceError(415, 'AI contents are available for PDF documents.');
+    }
     return doc;
   }
   async get(input: Input): Promise<OutlineResult> {
@@ -139,9 +167,13 @@ export class PdfOutlines {
   async generate(input: Input): Promise<OutlineResult> {
     const doc = await this.pdf(input.docId);
     const entries = this.store.pdfOutline(doc.id);
-    if (entries.length) return { entries };
+    if (entries.length) {
+      return { entries };
+    }
     const pending = this.pending.get(doc.id);
-    if (pending) return pending;
+    if (pending) {
+      return pending;
+    }
     const job = this.create(doc, input).finally(() => this.pending.delete(doc.id));
     this.pending.set(doc.id, job);
     return job;
@@ -168,11 +200,12 @@ export class PdfOutlines {
         entries.push(entry);
       }
     }
-    if (!entries.length)
+    if (!entries.length) {
       throw new ServiceError(
         502,
         'The model could not identify any sections in this PDF. Try generating the contents again.'
       );
+    }
     return { entries: this.store.pdfOutline(doc.id, entries) };
   }
 }

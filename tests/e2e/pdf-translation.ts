@@ -25,7 +25,9 @@ async function ready(reader: Reader, number: number): Promise<void> {
 async function turn(reader: Reader, current: number, wanted: number): Promise<void> {
   const direction = Math.sign(wanted - current);
   for (let number = current; number !== wanted; number += direction) {
-    await reader.getByRole('button', { name: direction < 0 ? 'Previous page' : 'Next page' }).click();
+    await reader
+      .getByRole('button', { name: direction < 0 ? 'Previous page' : 'Next page' })
+      .click();
     await ready(reader, number + direction);
   }
 }
@@ -48,7 +50,11 @@ async function verifyBundledPage(reader: Reader, number: number): Promise<number
   const characters = han(text);
   assert.ok(
     characters >= (number === 16 ? 35 : 110),
-    'Page ' + number + ' must paint its Chinese translation when opened. Found ' + characters + ' Chinese characters.'
+    'Page ' +
+      number +
+      ' must paint its Chinese translation when opened. Found ' +
+      characters +
+      ' Chinese characters.'
   );
   for (const alternatives of pageTopics[number - 1]) {
     assert.ok(
@@ -57,34 +63,58 @@ async function verifyBundledPage(reader: Reader, number: number): Promise<number
     );
   }
   const readIds = (nodes: Element[]) =>
-    Array.from(new Set(nodes.map(node => (node as HTMLElement).dataset.blockId).filter(Boolean))).sort();
+    Array.from(
+      new Set(nodes.map(node => (node as HTMLElement).dataset.blockId).filter(Boolean))
+    ).sort();
   const sourceIds = await sheet(reader, 'source', number)
     .locator('.pdf-native-text [data-block-id]')
     .evaluateAll(readIds);
-  const targetIds = await target.locator('[lang="zh-CN"][data-block-id]:visible').evaluateAll(readIds);
+  const targetIds = await target
+    .locator('[lang="zh-CN"][data-block-id]:visible')
+    .evaluateAll(readIds);
   assert.deepEqual(
     targetIds,
     sourceIds,
-    'Every annotated source passage on page ' + number + ' needs a matching, visible translated region.'
+    'Every annotated source passage on page ' +
+      number +
+      ' needs a matching, visible translated region.'
   );
   const missing = await target
     .locator('[lang="zh-CN"][data-block-id]')
     .evaluateAll(nodes =>
       nodes
-        .filter(node => !(node instanceof HTMLElement) || !node.innerText.trim() || node.getClientRects().length === 0)
+        .filter(
+          node =>
+            !(node instanceof HTMLElement) ||
+            !node.innerText.trim() ||
+            node.getClientRects().length === 0
+        )
         .map(node => (node as HTMLElement).dataset.blockId)
     );
-  assert.deepEqual(missing, [], 'Every translated region on page ' + number + ' must be visible and populated.');
+  assert.deepEqual(
+    missing,
+    [],
+    'Every translated region on page ' + number + ' must be visible and populated.'
+  );
   const clipped = await target
     .locator('[lang="zh-CN"][data-block-id]:visible')
     .evaluateAll(nodes =>
       nodes
-        .filter(node => node.scrollHeight > node.clientHeight + 2 || node.scrollWidth > node.clientWidth + 2)
+        .filter(
+          node =>
+            node.scrollHeight > node.clientHeight + 2 || node.scrollWidth > node.clientWidth + 2
+        )
         .map(node => (node as HTMLElement).dataset.blockId)
     );
-  assert.deepEqual(clipped, [], 'The bilingual edition must fit each complete passage on page ' + number + '.');
+  assert.deepEqual(
+    clipped,
+    [],
+    'The bilingual edition must fit each complete passage on page ' + number + '.'
+  );
   if (number === 4) {
-    for (const value of ['800', '1.6', '20.4']) assert.ok(text.includes(value), 'Page 4 must preserve ' + value + '.');
+    for (const value of ['800', '1.6', '20.4']) {
+      assert.ok(text.includes(value), 'Page 4 must preserve ' + value + '.');
+    }
   }
   return characters;
 }
@@ -105,10 +135,10 @@ async function verifyFigureAndTextPixels(page: Page, reader: Reader): Promise<vo
           return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         })
       );
-      let sourceFigure = 0,
-        sharedFigure = 0,
-        marked = 0,
-        different = 0;
+      let sourceFigure = 0;
+      let sharedFigure = 0;
+      let marked = 0;
+      let different = 0;
       for (let y = 25; y < 587; y++) {
         for (let x = 20; x < 480; x++) {
           const offset = (y * 500 + x) * 4;
@@ -117,12 +147,16 @@ async function verifyFigureAndTextPixels(page: Page, reader: Reader): Promise<vo
             const translatedRgb = target.subarray(offset, offset + 3);
             if (Math.max(...originalRgb) - Math.min(...originalRgb) > 28) {
               sourceFigure++;
-              if (Math.max(...translatedRgb) - Math.min(...translatedRgb) > 28) sharedFigure++;
+              if (Math.max(...translatedRgb) - Math.min(...translatedRgb) > 28) {
+                sharedFigure++;
+              }
             }
           } else if (y > 184) {
             if (source[offset] < 185 || target[offset] < 185) {
               marked++;
-              if (Math.abs(source[offset] - target[offset]) > 38) different++;
+              if (Math.abs(source[offset] - target[offset]) > 38) {
+                different++;
+              }
             }
           }
         }
@@ -144,8 +178,12 @@ async function verifyFigureAndTextPixels(page: Page, reader: Reader): Promise<vo
 const translationFixture = () =>
   startBlockTranslationFixture('paper-reader-zh-fixture', text => {
     const count = /\b(\d+)\b/.exec(text)?.[1];
-    if (/library|table/i.test(text)) return `图书馆有 ${count ?? ''} 本书。蓝色盒子在桌子上。`;
-    if (/cat|chair|water/i.test(text)) return '猫正在椅子上睡觉。水在零度结冰。';
+    if (/library|table/i.test(text)) {
+      return `图书馆有 ${count ?? ''} 本书。蓝色盒子在桌子上。`;
+    }
+    if (/cat|chair|water/i.test(text)) {
+      return '猫正在椅子上睡觉。水在零度结冰。';
+    }
     return '中文译文：' + text;
   });
 
@@ -180,8 +218,9 @@ async function importedPdf(browserPage: Page, reader: Reader, scratch: string): 
         req.method() === 'POST' &&
         new URL(req.url()).pathname.endsWith('/paper-reader/action') &&
         req.postDataJSON()?.op === 'translation.page'
-      )
+      ) {
         requests.push('translation.page');
+      }
     });
     await reader.getByRole('button', { name: 'Open library' }).click();
     const [chooser] = await Promise.all([
@@ -218,12 +257,17 @@ async function importedPdf(browserPage: Page, reader: Reader, scratch: string): 
       'The second page must translate water and chair.'
     );
     assert.match(await prov.innerText(), /Live · 2\/2/);
-    assert.ok(requests.length >= 2, 'Newly imported pages must go through the translation service.');
+    assert.ok(
+      requests.length >= 2,
+      'Newly imported pages must go through the translation service.'
+    );
     const before = requests.length;
     await turn(reader, 2, 1);
     assert.equal(await targetText(reader, 1), firstText);
     assert.match(await prov.innerText(), /Cached · 2\/2/);
-    const sourceUrl = await reader.locator('body').evaluate(body => body.ownerDocument.location.href);
+    const sourceUrl = await reader
+      .locator('body')
+      .evaluate(body => body.ownerDocument.location.href);
     const reopened = await browserPage.context().newPage();
     let repeated = 0;
     reopened.on('request', req => {
@@ -231,8 +275,9 @@ async function importedPdf(browserPage: Page, reader: Reader, scratch: string): 
         req.method() === 'POST' &&
         new URL(req.url()).pathname.endsWith('/paper-reader/action') &&
         req.postDataJSON()?.op === 'translation.page'
-      )
+      ) {
         repeated++;
+      }
     });
     await reopened.goto(sourceUrl);
     await ready(reopened, 1);
@@ -240,7 +285,11 @@ async function importedPdf(browserPage: Page, reader: Reader, scratch: string): 
     await reopened.locator('#translationProvenance').waitFor({ state: 'visible' });
     assert.match(await reopened.locator('#translationProvenance').innerText(), /Cached · 2\/2/);
     assert.equal(requests.length, before);
-    assert.equal(repeated, 0, 'Reopening a translated PDF must read its saved page without another inference request.');
+    assert.equal(
+      repeated,
+      0,
+      'Reopening a translated PDF must read its saved page without another inference request.'
+    );
     await reopened.close();
     console.log(
       'PASS imported PDF: two new pages translated through ' +
@@ -270,8 +319,15 @@ await withHost(async host => {
     await reader.getByRole('button', { name: 'Bilingual', exact: true }).click();
     await ready(reader, 6);
     await reader.locator('#translationProvenance').waitFor({ state: 'visible' });
-    assert.equal((await reader.locator('#translationProvenance').innerText()).trim(), 'Bundled · 16/16');
-    assert.ok(await reader.locator('#translationProvenance').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.equal(
+      (await reader.locator('#translationProvenance').innerText()).trim(),
+      'Bundled · 16/16'
+    );
+    assert.ok(
+      await reader
+        .locator('#translationProvenance')
+        .evaluate(el => el.scrollWidth <= el.clientWidth + 1)
+    );
     await page.keyboard.press('Control+f');
     await reader.locator('#docSearch .doc-search-input').fill('块表');
     const cov = reader.locator('#docSearch .doc-search-coverage');
@@ -289,13 +345,17 @@ await withHost(async host => {
     await turn(reader, 4, 1);
     const counts: number[] = [];
     for (let number = 1; number <= 16; number++) {
-      if (number > 1) await turn(reader, number - 1, number);
+      if (number > 1) {
+        await turn(reader, number - 1, number);
+      }
       counts.push(await verifyBundledPage(reader, number));
     }
     await turn(reader, 16, 4);
     await verifyBundledPage(reader, 4);
     const reopened = await page.context().newPage();
-    await reopened.goto(await reader.locator('body').evaluate(body => body.ownerDocument.location.href));
+    await reopened.goto(
+      await reader.locator('body').evaluate(body => body.ownerDocument.location.href)
+    );
     await reopened.reload();
     await ready(reopened, 4);
     await verifyBundledPage(reopened, 4);
@@ -316,7 +376,10 @@ await withHost(async host => {
     await page.screenshot({
       path: path.join(host.artifacts, '05-pdf-reader.png'),
       animations: 'disabled',
-      clip: { ...readingArea, height: Math.min(readingArea.height, Math.round(readingArea.width * 0.46)) }
+      clip: {
+        ...readingArea,
+        height: Math.min(readingArea.height, Math.round(readingArea.width * 0.46))
+      }
     });
     console.log(
       'PASS bundled PDF: 16/16 pages painted Chinese, page 4 retained its diagram and distinct Chinese text after navigation and reload. Chinese characters by page: ' +

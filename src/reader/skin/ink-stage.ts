@@ -10,9 +10,19 @@ export function pictureOf(
   styledLike: HTMLElement,
   dropped?: () => void
 ): HTMLElement | undefined {
-  if (!snapshot) return;
+  if (!snapshot) {
+    return;
+  }
   const { raster, boxWidth, boxHeight, plane, stage } = snapshot;
-  if (raster.width <= 1 || !(boxWidth > 0) || !(boxHeight > 0) || !(plane.width > 0) || !(plane.height > 0)) return;
+  if (
+    raster.width <= 1 ||
+    !(boxWidth > 0) ||
+    !(boxHeight > 0) ||
+    !(plane.width > 0) ||
+    !(plane.height > 0)
+  ) {
+    return;
+  }
   const picture = document.createElement('div');
   const print = document.createElement('canvas');
   picture.className = 'ink-leaf';
@@ -41,8 +51,9 @@ export function pictureOf(
       return;
     }
     const ctx = print.getContext('bitmaprenderer');
-    if (ctx) ctx.transferFromImageBitmap(bitmap);
-    else {
+    if (ctx) {
+      ctx.transferFromImageBitmap(bitmap);
+    } else {
       bitmap.close();
       drop();
     }
@@ -52,7 +63,9 @@ export function pictureOf(
 
 export function onStage(picture: HTMLElement, at: DOMRect): HTMLElement | undefined {
   const paper = document.getElementById('paperScroll');
-  if (!paper) return;
+  if (!paper) {
+    return;
+  }
   let stage = document.querySelector<HTMLElement>('.ink-stage');
   if (!stage) {
     stage = document.createElement('div');
@@ -88,20 +101,31 @@ export function runInkFlip(
 ): void {
   const before = hosts().map(host => {
     const sheet = host?.querySelector<HTMLElement>(':scope > .pdf-sheet');
-    return host && sheet?.getClientRects().length ? { host, sheet, from: sheet.getBoundingClientRect() } : undefined;
+    return host && sheet?.getClientRects().length
+      ? { host, sheet, from: sheet.getBoundingClientRect() }
+      : undefined;
   });
   update();
   for (const entry of before) {
-    if (!entry) continue;
+    if (!entry) {
+      continue;
+    }
     const { host, sheet, from } = entry;
     const to = sheet.getBoundingClientRect();
     const still =
-      Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1 && Math.abs(from.width - to.width) < 1;
-    if (!to.width || still) continue;
+      Math.abs(from.left - to.left) < 1 &&
+      Math.abs(from.top - to.top) < 1 &&
+      Math.abs(from.width - to.width) < 1;
+    if (!to.width || still) {
+      continue;
+    }
     let hidden: Animation | undefined;
     const picture = pictureOf(snapshotOf(sheet), sheet, () => hidden?.cancel());
     if (!picture) {
-      const fade = host.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+      const fade = host.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 320,
+        easing: 'ease-out'
+      });
       trackAnimation?.(fade);
       continue;
     }
@@ -120,7 +144,9 @@ export function runInkFlip(
 }
 
 export function runInkWash(apply: () => void, signal?: AbortSignal): void {
-  if (signal?.aborted) return;
+  if (signal?.aborted) {
+    return;
+  }
   const wash = document.createElement('div');
   wash.className = 'ink-wash';
   wash.setAttribute('aria-hidden', 'true');
@@ -150,6 +176,10 @@ export function runInkWash(apply: () => void, signal?: AbortSignal): void {
     current = wash.animate(ebb, { duration: 560, easing: INK_EASE, fill: 'forwards' });
     current.finished.then(clear, clear);
   };
-  current = wash.animate(flood, { duration: 380, easing: 'cubic-bezier(.5, 0, .75, .5)', fill: 'forwards' });
+  current = wash.animate(flood, {
+    duration: 380,
+    easing: 'cubic-bezier(.5, 0, .75, .5)',
+    fill: 'forwards'
+  });
   current.finished.then(recede, clear);
 }

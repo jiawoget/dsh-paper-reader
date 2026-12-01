@@ -19,7 +19,9 @@ export interface HostFixture {
 
 function installed(description: string, candidates: (string | undefined)[]): string {
   const target = candidates.find((file): file is string => Boolean(file && existsSync(file)));
-  if (!target) throw new Error(description);
+  if (!target) {
+    throw new Error(description);
+  }
   return target;
 }
 
@@ -67,14 +69,25 @@ function cachedPlaywrightChromium(): string[] {
       .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
     for (const entry of entries) {
       const base = path.join(root, entry);
-      if (process.platform === 'win32')
-        binaries.push(path.join(base, 'chrome-win64/chrome.exe'), path.join(base, 'chrome-win/chrome.exe'));
-      else if (process.platform === 'darwin')
+      if (process.platform === 'win32') {
         binaries.push(
-          path.join(base, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'),
+          path.join(base, 'chrome-win64/chrome.exe'),
+          path.join(base, 'chrome-win/chrome.exe')
+        );
+      } else if (process.platform === 'darwin') {
+        binaries.push(
+          path.join(
+            base,
+            'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
+          ),
           path.join(base, 'chrome-mac/Chromium.app/Contents/MacOS/Chromium')
         );
-      else binaries.push(path.join(base, 'chrome-linux64/chrome'), path.join(base, 'chrome-linux/chrome'));
+      } else {
+        binaries.push(
+          path.join(base, 'chrome-linux64/chrome'),
+          path.join(base, 'chrome-linux/chrome')
+        );
+      }
     }
   }
   return binaries;
@@ -84,7 +97,8 @@ export function findBrowserExecutable(): string | undefined {
   return [
     process.env.PAPER_READER_TEST_BROWSER,
     process.env.CHROME_PATH,
-    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
+    process.env.PROGRAMFILES &&
+      path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/google-chrome',
@@ -97,7 +111,9 @@ export function findBrowserExecutable(): string | undefined {
 
 export function browserExecutable(): string {
   const target = findBrowserExecutable();
-  if (!target) throw new Error('Set CHROME_PATH to the installed Chromium executable.');
+  if (!target) {
+    throw new Error('Set CHROME_PATH to the installed Chromium executable.');
+  }
   return target;
 }
 
@@ -122,19 +138,28 @@ export async function withHost<T>(
     ...environment,
     PAPER_READER_HOME: path.join(scratch, 'reader')
   };
-  if (!options.installedModelProfile) processEnv.DSH_HOME = path.join(scratch, 'dsh');
+  if (!options.installedModelProfile) {
+    processEnv.DSH_HOME = path.join(scratch, 'dsh');
+  }
   const overlays = ['--patch', path.join(project, 'paper-reader.patch.yml')];
   if (options.modelFixture) {
     const patch = path.join(scratch, 'model-fixture.yml');
     const plugin = path.join(project, 'tests/e2e/question-model-fixture.mjs');
-    await writeFile(patch, JSON.stringify([{ insert: [{ id: 'reader-model-fixture', name: plugin }] }]));
+    await writeFile(
+      patch,
+      JSON.stringify([{ insert: [{ id: 'reader-model-fixture', name: plugin }] }])
+    );
     overlays.push('--patch', patch);
   }
-  const child = spawn(process.execPath, [dsh, 'web', ...overlays, '--host', '127.0.0.1', '--port', '0', '--no-open'], {
-    cwd: project,
-    env: processEnv,
-    windowsHide: true
-  });
+  const child = spawn(
+    process.execPath,
+    [dsh, 'web', ...overlays, '--host', '127.0.0.1', '--port', '0', '--no-open'],
+    {
+      cwd: project,
+      env: processEnv,
+      windowsHide: true
+    }
+  );
   try {
     const authenticatedUrl = await ready(child);
     return await callback({
@@ -195,7 +220,9 @@ export async function openReader(page: Page, authenticatedUrl: string): Promise<
           () => true,
           () => false
         );
-      if (usable) return pane;
+      if (usable) {
+        return pane;
+      }
     } else if (await sidebar.isVisible()) {
       const opened = await sidebar.click({ timeout: 550 }).then(
         () => true,
@@ -214,6 +241,7 @@ export async function openReader(page: Page, authenticatedUrl: string): Promise<
   }
   const labels = await page.getByRole('button').allTextContents();
   throw new Error(
-    'The DSH onboarding screens did not reach the reader. Visible controls: ' + labels.join(' | ').slice(0, 480)
+    'The DSH onboarding screens did not reach the reader. Visible controls: ' +
+      labels.join(' | ').slice(0, 480)
   );
 }

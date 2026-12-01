@@ -59,7 +59,12 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
   assert.equal(dup.doc.id, expectedId);
   assert.equal(dup.doc.publisher, 'Massachusetts Medical Society');
 
-  await act('library.triage', { docId: expectedId, status: 'reading', starred: true, tags: ['glp-1', 'clinical'] });
+  await act('library.triage', {
+    docId: expectedId,
+    status: 'reading',
+    starred: true,
+    tags: ['glp-1', 'clinical']
+  });
   const savedNote = await act('note.save', {
     docId: expectedId,
     title: input.title,
@@ -73,7 +78,8 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
 
   await assert.rejects(
     library.attachPdf(expectedId, Buffer.from('%PDF-1.7\ncorrupt non-pdf body')),
-    (err: unknown) => err instanceof Error && 'status' in err && (err as { status: number }).status === 400
+    (err: unknown) =>
+      err instanceof Error && 'status' in err && (err as { status: number }).status === 400
   );
   assert.equal((await library.get(expectedId)).kind, 'abstract');
   assert.equal(existsSync(path.join(root, 'documents', expectedId + '.pdf')), false);
@@ -84,12 +90,17 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
     library.attachPdf(expectedId, pdfBytes)
   ]);
   const fulfilled = race.filter(
-    (r): r is PromiseFulfilledResult<Awaited<ReturnType<Library['attachPdf']>>> => r.status === 'fulfilled'
+    (r): r is PromiseFulfilledResult<Awaited<ReturnType<Library['attachPdf']>>> =>
+      r.status === 'fulfilled'
   );
   const rejected = race.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
   assert.equal(fulfilled.length, 1);
   assert.equal(rejected.length, 1);
-  assert.ok(rejected[0].reason instanceof Error && 'status' in rejected[0].reason && rejected[0].reason.status === 400);
+  assert.ok(
+    rejected[0].reason instanceof Error &&
+      'status' in rejected[0].reason &&
+      rejected[0].reason.status === 400
+  );
   const attached = fulfilled[0].value;
   store.withDb(true, db => replaceDocPages(db, attached.doc.id, attached.pages));
   assert.equal(attached.doc.id, expectedId);
@@ -97,7 +108,10 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
   assert.equal(attached.doc.doi, '10.1056/NEJMoa2032183');
   assert.equal(attached.pages.length, 16);
   assert.equal(existsSync(path.join(root, 'documents', expectedId + '.pdf')), true);
-  assert.equal((await act('library.createAbstract', { title: input.title, doi: input.doi })).doc.kind, 'pdf');
+  assert.equal(
+    (await act('library.createAbstract', { title: input.title, doi: input.doi })).doc.kind,
+    'pdf'
+  );
 
   const afterGet = await act('library.get', { id: expectedId });
   assert.equal(afterGet.doc.kind, 'pdf');
@@ -109,14 +123,18 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
     true
   );
 
-  const hits: DocPageHit[] = (await act('pages.search', { query: '"block table"', docIds: [expectedId] })).hits;
+  const hits: DocPageHit[] = (
+    await act('pages.search', { query: '"block table"', docIds: [expectedId] })
+  ).hits;
   assert.ok(hits.some(h => h.docId === expectedId && h.page === 6 && h.docKind === 'pdf'));
 
   await act('library.delete', { id: expectedId });
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
   for (const table of ['doc_pages', 'doc_pages_fts', 'doc_meta', 'entries']) {
-    const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE docId=?`).get(expectedId) as { n: number };
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE docId=?`).get(expectedId) as {
+      n: number;
+    };
     assert.equal(Number(row.n), 0, `${table} should have 0 orphan rows`);
   }
 });
@@ -133,10 +151,14 @@ test('server-side PagedAttention extraction and bilingual FTS5 search handle EN,
   assert.deepEqual(indexed, { indexed: 1, pages: 16 });
   assert.equal(store.withDb(false, db => getDocPages(db, 'pagedattention')).length, 16);
   assert.ok(
-    (await act('pages.search', { query: '"block table"' })).hits.some(h => h.docId === 'pagedattention' && h.page === 6)
+    (await act('pages.search', { query: '"block table"' })).hits.some(
+      h => h.docId === 'pagedattention' && h.page === 6
+    )
   );
   assert.ok(
-    (await act('pages.search', { query: 'KV cache' })).hits.some(h => h.docId === 'pagedattention' && h.page === 1)
+    (await act('pages.search', { query: 'KV cache' })).hits.some(
+      h => h.docId === 'pagedattention' && h.page === 1
+    )
   );
 
   const web = await act('web.import', {
@@ -154,7 +176,11 @@ test('server-side PagedAttention extraction and bilingual FTS5 search handle EN,
     );
   }
   assert.equal(buildFtsQuery('*** ??? ---'), '');
-  assert.ok(Array.isArray(store.withDb(false, db => searchDocPagesFts(db, 'NOT (KV:cache) "unclosed * ^ GLP-1'))));
+  assert.ok(
+    Array.isArray(
+      store.withDb(false, db => searchDocPagesFts(db, 'NOT (KV:cache) "unclosed * ^ GLP-1'))
+    )
+  );
 });
 
 test('topics CRUD supports list, create, update, and delete', async t => {
@@ -191,7 +217,10 @@ test('topics CRUD supports list, create, update, and delete', async t => {
   ).topic;
   assert.equal(longTopic.tag, 'Large Language Model Serving and KV Cach');
   await act('topics.delete', { id: longTopic.id });
-  assert.deepEqual(await act('topics.delete', { id: created.id }), { id: created.id, deleted: true });
+  assert.deepEqual(await act('topics.delete', { id: created.id }), {
+    id: created.id,
+    deleted: true
+  });
   assert.deepEqual(
     store.withDb(true, db => deleteTopic(db, created.id)),
     { id: created.id, deleted: false }
@@ -204,8 +233,11 @@ test('HTTP attach-pdf and import-pdf routes validate inputs, upgrade stubs, and 
   const prevHome = process.env.PAPER_READER_HOME;
   process.env.PAPER_READER_HOME = root;
   t.after(async () => {
-    if (prevHome === undefined) delete process.env.PAPER_READER_HOME;
-    else process.env.PAPER_READER_HOME = prevHome;
+    if (prevHome === undefined) {
+      delete process.env.PAPER_READER_HOME;
+    } else {
+      process.env.PAPER_READER_HOME = prevHome;
+    }
     await rm(root, { recursive: true, force: true });
   });
   const routes = new Map<string, (req: Request) => Promise<Response>>();
@@ -214,7 +246,7 @@ test('HTTP attach-pdf and import-pdf routes validate inputs, upgrade stubs, and 
     inject: () => () => {}
   });
   const call = (p: string, init: RequestInit) =>
-    routes.get(p)!(new Request('http://dsh.internal' + p + (init.method === 'POST' ? '' : ''), init));
+    routes.get(p)!(new Request('http://dsh.internal' + p, init));
   const action = (op: string, payload: Record<string, unknown>) =>
     routes.get('/api/paper-reader/action')!(
       new Request('http://dsh.internal/api/paper-reader/action', {
@@ -224,14 +256,24 @@ test('HTTP attach-pdf and import-pdf routes validate inputs, upgrade stubs, and 
       })
     );
   const created = (await (
-    await action('library.createAbstract', { title: 'Paywalled Trial', doi: '10.1056/NEJMoa2032183' })
+    await action('library.createAbstract', {
+      title: 'Paywalled Trial',
+      doi: '10.1056/NEJMoa2032183'
+    })
   ).json()) as { doc: { id: string } };
   const attachUrl = `http://dsh.internal/api/paper-reader/attach-pdf?id=${created.doc.id}`;
   const attach = routes.get('/api/paper-reader/attach-pdf')!;
 
   assert.equal(
-    (await attach(new Request(attachUrl, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'bad' })))
-      .status,
+    (
+      await attach(
+        new Request(attachUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'text/plain' },
+          body: 'bad'
+        })
+      )
+    ).status,
     415
   );
   assert.equal(
@@ -249,7 +291,11 @@ test('HTTP attach-pdf and import-pdf routes validate inputs, upgrade stubs, and 
 
   const pdfBytes = await readFile(samplePdfPath);
   const ok = await attach(
-    new Request(attachUrl, { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: pdfBytes })
+    new Request(attachUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/pdf' },
+      body: pdfBytes
+    })
   );
   assert.equal(ok.status, 200);
   const body = (await ok.json()) as { doc: { id: string; kind: string }; pages: number };

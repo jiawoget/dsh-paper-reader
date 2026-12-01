@@ -4,11 +4,15 @@ import { createServer } from 'node:http';
 export async function startModel() {
   const server = createServer(async (req, res) => {
     const pieces: Buffer[] = [];
-    for await (const piece of req) pieces.push(Buffer.from(piece));
-    const envelope = JSON.parse(Buffer.concat(pieces).toString()),
-      data = JSON.parse(envelope.messages[1].content);
+    for await (const piece of req) {
+      pieces.push(Buffer.from(piece));
+    }
+    const envelope = JSON.parse(Buffer.concat(pieces).toString());
+    const data = JSON.parse(envelope.messages[1].content);
     let answer = '';
-    if (!data.paper && data.text?.toLowerCase() === 'residual') answer = 'A residual is the difference a block learns.';
+    if (!data.paper && data.text?.toLowerCase() === 'residual') {
+      answer = 'A residual is the difference a block learns.';
+    }
     if (
       data.paper?.pageCount === 12 &&
       data.paper.excerpts.some(
@@ -36,9 +40,12 @@ export async function startModel() {
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (!address || typeof address === 'string') throw Error('Model listener unavailable.');
+  if (!address || typeof address === 'string') {
+    throw Error('Model listener unavailable.');
+  }
   return {
     origin: 'http://127.0.0.1:' + address.port,
-    close: () => new Promise<void>((done, fail) => server.close(error => (error ? fail(error) : done())))
+    close: () =>
+      new Promise<void>((done, fail) => server.close(error => (error ? fail(error) : done())))
   };
 }

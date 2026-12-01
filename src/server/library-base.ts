@@ -4,7 +4,8 @@ import type { OpenStaxLocation } from '../shared/openstax.js';
 import type { DocMetadata, DocumentInfo, OpenDocument } from '../shared/types.js';
 
 export const PDF_LIMIT = 80 * 1024 * 1024;
-export const hash = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');
+export const hash = (bytes: string | Buffer): string =>
+  createHash('sha256').update(bytes).digest('hex');
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -25,7 +26,9 @@ export async function writeOnce(file: string, bytes: Buffer | string): Promise<v
     try {
       await link(temporary, file);
     } catch (error) {
-      if (!isFsError(error, 'EEXIST')) throw error;
+      if (!isFsError(error, 'EEXIST')) {
+        throw error;
+      }
     }
   } finally {
     await rm(temporary, { force: true });

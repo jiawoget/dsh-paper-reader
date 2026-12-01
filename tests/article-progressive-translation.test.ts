@@ -40,7 +40,12 @@ test('selectTranslationBatch prioritizes visible viewport blocks outward, enforc
   const positions = new Map<string, BlockPosition>(
     blocks.map((b, i) => [b.id, { id: b.id, top: i * 100, bottom: i * 100 + 80 }])
   );
-  const midBatch = selectTranslationBatch(blocks, positions, { top: 800, bottom: 1180 }, { maxBlocks: 5 });
+  const midBatch = selectTranslationBatch(
+    blocks,
+    positions,
+    { top: 800, bottom: 1180 },
+    { maxBlocks: 5 }
+  );
   assert.deepEqual(
     midBatch.map(b => b.id),
     ['p-9', 'p-10', 'p-11', 'p-12', 'p-13']
@@ -84,22 +89,42 @@ test('selectTranslationBatch prioritizes visible viewport blocks outward, enforc
   );
   blocks[8].translation = '已有译文';
   assert.deepEqual(
-    selectTranslationBatch(blocks.slice(8, 11), positions, { top: 800, bottom: 1180 }).map(b => b.id),
+    selectTranslationBatch(blocks.slice(8, 11), positions, { top: 800, bottom: 1180 }).map(
+      b => b.id
+    ),
     ['p-10', 'p-11']
   );
   assert.deepEqual(
-    selectTranslationBatch(blocks.slice(8, 11), positions, { top: 800, bottom: 1180 }, { force: true }).map(b => b.id),
+    selectTranslationBatch(
+      blocks.slice(8, 11),
+      positions,
+      { top: 800, bottom: 1180 },
+      { force: true }
+    ).map(b => b.id),
     ['p-9', 'p-10', 'p-11']
   );
   assert.deepEqual(translationBatchBudget(0), { maxBlocks: 4, maxChars: 1100 });
   assert.deepEqual(translationBatchBudget(4), { maxBlocks: 8, maxChars: 1800 });
-  assert.equal(selectTranslationBatch(blocks, positions, { top: 0, bottom: 800 }, translationBatchBudget(0)).length, 4);
+  assert.equal(
+    selectTranslationBatch(blocks, positions, { top: 0, bottom: 800 }, translationBatchBudget(0))
+      .length,
+    4
+  );
 });
 
 test('canTranslateDocument honors configured LLM and local Simplified Chinese across non-PDF documents', () => {
   assert.equal(canTranslateDocument(baseSettings, 'Simplified Chinese'), false);
-  assert.equal(canTranslateDocument({ ...baseSettings, localTranslationAvailable: true }, 'Simplified Chinese'), true);
-  assert.equal(canTranslateDocument({ ...baseSettings, localTranslationAvailable: true }, 'Japanese'), false);
+  assert.equal(
+    canTranslateDocument(
+      { ...baseSettings, localTranslationAvailable: true },
+      'Simplified Chinese'
+    ),
+    true
+  );
+  assert.equal(
+    canTranslateDocument({ ...baseSettings, localTranslationAvailable: true }, 'Japanese'),
+    false
+  );
   assert.equal(canTranslateDocument({ ...baseSettings, aiMode: 'api' }, 'Japanese'), true);
   assert.equal(canTranslateDocument({ ...baseSettings, aiMode: 'dsh' }, 'French'), true);
 });
@@ -114,7 +139,8 @@ test('translation.page merges partial batches incrementally into disk cache and 
     fetchImpl: async (_input, init) => {
       callCount++;
       const parsed = JSON.parse(
-        (JSON.parse(String(init?.body ?? '{}')) as { messages: { content: string }[] }).messages[1].content
+        (JSON.parse(String(init?.body ?? '{}')) as { messages: { content: string }[] }).messages[1]
+          .content
       ) as { blocks: ReaderBlock[] };
       if (parsed.blocks.some(b => b.id === 'p-15')) {
         midAbort.abort();
@@ -142,13 +168,23 @@ test('translation.page merges partial batches incrementally into disk cache and 
     paragraphs
   });
   assert.deepEqual(
-    (await act('translation.page', { docId: doc.id, page: 1, blocks: [{ id: 'p-3', text: paragraphs[2] }] }))
-      .translations,
+    (
+      await act('translation.page', {
+        docId: doc.id,
+        page: 1,
+        blocks: [{ id: 'p-3', text: paragraphs[2] }]
+      })
+    ).translations,
     { 'p-3': '译文:p-3' }
   );
   assert.deepEqual(
-    (await act('translation.page', { docId: doc.id, page: 1, blocks: [{ id: 'p-1', text: paragraphs[0] }] }))
-      .translations,
+    (
+      await act('translation.page', {
+        docId: doc.id,
+        page: 1,
+        blocks: [{ id: 'p-1', text: paragraphs[0] }]
+      })
+    ).translations,
     { 'p-3': '译文:p-3', 'p-1': '译文:p-1' }
   );
   await assert.rejects(
@@ -167,11 +203,16 @@ test('translation.page merges partial batches incrementally into disk cache and 
 });
 
 const mkBlocks = (n: number, len = 60): ReaderBlock[] =>
-  Array.from({ length: n }, (_, i) => ({ id: `p-${i + 1}`, text: `P${i + 1} ` + 'x'.repeat(Math.max(1, len - 5)) }));
+  Array.from({ length: n }, (_, i) => ({
+    id: `p-${i + 1}`,
+    text: `P${i + 1} ` + 'x'.repeat(Math.max(1, len - 5))
+  }));
 const mkPositions = (blocks: readonly ReaderBlock[], step = 100): Map<string, BlockPosition> =>
   new Map(blocks.map((b, i) => [b.id, { id: b.id, top: i * step, bottom: i * step + 80 }]));
 const flush = async () => {
-  for (let i = 0; i < 6; i++) await Promise.resolve();
+  for (let i = 0; i < 6; i++) {
+    await Promise.resolve();
+  }
 };
 
 test('isLongTranslationScope and selectViewportBatch enforce thresholds, viewport bounds, caps, and anchor priority', () => {
@@ -185,22 +226,31 @@ test('isLongTranslationScope and selectViewportBatch enforce thresholds, viewpor
     ],
     [24, 8000, 160, 12, 3500]
   );
-  const exact24 = Array.from({ length: 24 }, (_, i) => ({ id: `b-${i}`, text: 'a'.repeat(i < 8 ? 334 : 333) }));
+  const exact24 = Array.from({ length: 24 }, (_, i) => ({
+    id: `b-${i}`,
+    text: 'a'.repeat(i < 8 ? 334 : 333)
+  }));
   assert.equal(isLongTranslationScope([...exact24, { id: 'blank', text: '   ' }]), false);
   assert.equal(isLongTranslationScope([...exact24, { id: 'b-24', text: 'z' }]), true);
   assert.equal(isLongTranslationScope([{ id: 'huge', text: 'a'.repeat(8001) }]), true);
-  const blocks = mkBlocks(30, 80),
-    pos = mkPositions(blocks, 100);
+  const blocks = mkBlocks(30, 80);
+  const pos = mkPositions(blocks, 100);
   assert.deepEqual(
     selectViewportBatch(blocks, pos, { top: 0, bottom: 500 }).map(b => b.id),
     ['p-1', 'p-2', 'p-3', 'p-4', 'p-5', 'p-6', 'p-7']
   );
   assert.equal(
-    selectViewportBatch(mkBlocks(20, 40), mkPositions(mkBlocks(20, 40), 30), { top: 0, bottom: 900 }).length,
+    selectViewportBatch(mkBlocks(20, 40), mkPositions(mkBlocks(20, 40), 30), {
+      top: 0,
+      bottom: 900
+    }).length,
     12
   );
   assert.equal(
-    selectViewportBatch(mkBlocks(10, 1000), mkPositions(mkBlocks(10, 1000), 50), { top: 0, bottom: 900 }).length,
+    selectViewportBatch(mkBlocks(10, 1000), mkPositions(mkBlocks(10, 1000), 50), {
+      top: 0,
+      bottom: 900
+    }).length,
     3
   );
   assert.deepEqual(
@@ -217,18 +267,25 @@ test('isLongTranslationScope and selectViewportBatch enforce thresholds, viewpor
     ).map(b => b.id),
     ['big']
   );
-  assert.equal(selectViewportBatch(blocks, pos, { top: 0, bottom: 300 }, { anchorId: 'p-25' })[0].id, 'p-25');
+  assert.equal(
+    selectViewportBatch(blocks, pos, { top: 0, bottom: 300 }, { anchorId: 'p-25' })[0].id,
+    'p-25'
+  );
   assert.deepEqual(selectViewportBatch(blocks, pos, { top: 5000, bottom: 5500 }), []);
 });
 
 test('ArticleTranslationController gates long sections, runs single viewport bursts, honors scroll toggle, skips non-prose, and supports Translate all with Stop/Resume', async () => {
-  const mkHarness = (blocks: ReaderBlock[], layout?: DocumentInfo['articleLayout'], docId = 'doc-1') => {
-    let vpTop = 0,
-      vpBottom = 420,
-      currentDoc: DocumentInfo = { id: docId, title: 'T', kind: 'web', articleLayout: layout };
-    const positions = mkPositions(blocks, 100),
-      calls: string[][] = [],
-      states: { state: string; done: number; total: number; visibleMissing: number }[] = [];
+  const mkHarness = (
+    blocks: ReaderBlock[],
+    layout?: DocumentInfo['articleLayout'],
+    docId = 'doc-1'
+  ) => {
+    let vpTop = 0;
+    let vpBottom = 420;
+    let currentDoc: DocumentInfo = { id: docId, title: 'T', kind: 'web', articleLayout: layout };
+    const positions = mkPositions(blocks, 100);
+    const calls: string[][] = [];
+    const states: { state: string; done: number; total: number; visibleMissing: number }[] = [];
     const view: PageView = {
       blocks,
       setPendingBlocks() {},
@@ -240,11 +297,14 @@ test('ArticleTranslationController gates long sections, runs single viewport bur
       setTranslations: (vals, overwrite) => {
         for (const b of blocks) {
           const v = vals[b.id]?.trim();
-          if (v) b.translation = overwrite ? v : b.translation || v;
+          if (v) {
+            b.translation = overwrite ? v : b.translation || v;
+          }
         }
       }
     };
-    let onCall: ((ids: string[], signal: AbortSignal) => Promise<Record<string, string>>) | undefined;
+    let onCall:
+      ((ids: string[], signal: AbortSignal) => Promise<Record<string, string>>) | undefined;
     const ctrl = new ArticleTranslationController({
       doc: () => currentDoc,
       page: () => 1,
@@ -263,7 +323,12 @@ test('ArticleTranslationController gates long sections, runs single viewport bur
       },
       cancelFrame() {},
       onStateChange: s =>
-        states.push({ state: s.state, done: s.done, total: s.total, visibleMissing: s.visibleMissing }),
+        states.push({
+          state: s.state,
+          done: s.done,
+          total: s.total,
+          visibleMissing: s.visibleMissing
+        }),
       translatePage: async (req, signal) => {
         const ids = req.blocks.map(b => b.id);
         calls.push(ids);
@@ -302,7 +367,9 @@ test('ArticleTranslationController gates long sections, runs single viewport bur
     ],
     {
       ...skipLayout,
-      ...Object.fromEntries(Array.from({ length: 22 }, (_, i) => [`x-${i}`, { kind: 'pre' as const }]))
+      ...Object.fromEntries(
+        Array.from({ length: 22 }, (_, i) => [`x-${i}`, { kind: 'pre' as const }])
+      )
     },
     'short'
   );
@@ -311,7 +378,10 @@ test('ArticleTranslationController gates long sections, runs single viewport bur
   assert.deepEqual(shortH.calls.flat(), ['p-1', 'p-2', 'p-3', 'p-4', 'p-5', 'p-6']);
   assert.equal(shortH.states.at(-1)?.state, 'hidden');
 
-  const longBlocks: ReaderBlock[] = [...mkBlocks(30, 60), ...skipIds.map(id => ({ id, text: 'skip' }))];
+  const longBlocks: ReaderBlock[] = [
+    ...mkBlocks(30, 60),
+    ...skipIds.map(id => ({ id, text: 'skip' }))
+  ];
   const h = mkHarness(longBlocks, skipLayout, 'long-1');
   h.ctrl.sync();
   await flush();

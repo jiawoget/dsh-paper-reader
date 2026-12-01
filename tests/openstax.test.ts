@@ -131,14 +131,17 @@ test('OpenStax sections retain source anchors, wrapped figures, footnotes, autho
     attribution?.spans?.map(span => span.value),
     [rootUrl + entry, license.url]
   );
-  assert.throws(() => parseOpenStaxPage(sectionHtml(far), slug, near, false), /requested book section/);
+  assert.throws(
+    () => parseOpenStaxPage(sectionHtml(far), slug, near, false),
+    /requested book section/
+  );
 });
 
 test('a root resolves the published first section once; a reopened root and book listing need only metadata', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'dsh-openstax-root-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const calls: string[] = [],
-    library = new Library(root, publisher(calls));
+  const calls: string[] = [];
+  const library = new Library(root, publisher(calls));
   const [opened, details] = await Promise.all([
     openWebArticle(library, rootUrl),
     openWebArticle(library, 'https://openstax.org/details/books/' + slug)
@@ -168,8 +171,8 @@ test('a root resolves the published first section once; a reopened root and book
 test('deep links download only their section and pin bookmarks, translations and images to that section across restarts', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'dsh-openstax-pages-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const calls: string[] = [],
-    library = new Library(root, publisher(calls));
+  const calls: string[] = [];
+  const library = new Library(root, publisher(calls));
   const opened = await openWebArticle(library, rootUrl + near + '?utm_source=test#fig-00001');
   assert.match(opened.doc.id, /^book-[a-f\d]{64}$/);
   assert.equal(opened.doc.title, 'Principles of Finance');
@@ -200,8 +203,13 @@ test('deep links download only their section and pin bookmarks, translations and
   const image = async (url: string) => ({ type: 'image/png', bytes: Buffer.from(url) });
   for (const page of [3, 4]) {
     const picture = await library.articleImage(id, 'p-4', image, page);
-    assert.equal(picture.bytes.toString(), 'https://openstax.org/resources/' + (page === 3 ? near : far) + '.png');
-    await library.translate(id, page, [{ id: 'p-3', text: 'Source' }], async () => ({ 'p-3': 'Translation ' + page }));
+    assert.equal(
+      picture.bytes.toString(),
+      'https://openstax.org/resources/' + (page === 3 ? near : far) + '.png'
+    );
+    await library.translate(id, page, [{ id: 'p-3', text: 'Source' }], async () => ({
+      'p-3': 'Translation ' + page
+    }));
   }
   const offline = new Library(root, async () => {
     throw Error('offline');
@@ -233,7 +241,9 @@ test('failed book import leaves no library entry and a failed section load can b
   let available = false;
   const source = publisher([]);
   const library = new Library(root, async (url, kind) => {
-    if (!available) throw Error('publisher offline');
+    if (!available) {
+      throw Error('publisher offline');
+    }
     return source(url, kind);
   });
   await assert.rejects(openWebArticle(library, rootUrl + near), /publisher offline/);

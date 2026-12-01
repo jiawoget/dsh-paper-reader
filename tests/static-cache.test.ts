@@ -3,7 +3,12 @@ import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createStaticAssetHandler, etagMatches, pdfBytesResponse, shortDigest } from '../src/server/static-cache.js';
+import {
+  createStaticAssetHandler,
+  etagMatches,
+  pdfBytesResponse,
+  shortDigest
+} from '../src/server/static-cache.js';
 import {
   currentNotebookMarkdown,
   discardNotebook,
@@ -44,22 +49,42 @@ test('createStaticAssetHandler returns ETag, 304 on match, immutable for version
     assert.equal(notModified.status, 304);
     assert.equal(await notModified.text(), '');
 
-    const versioned = await handler(new Request(`http://127.0.0.1/api/paper-reader/app/app.js?v=${expectedHash}`));
+    const versioned = await handler(
+      new Request(`http://127.0.0.1/api/paper-reader/app/app.js?v=${expectedHash}`)
+    );
     assert.equal(versioned.status, 200);
     assert.equal(versioned.headers.get('cache-control'), 'private, max-age=31536000, immutable');
 
-    const mismatchedVersion = await handler(new Request('http://127.0.0.1/api/paper-reader/app/app.js?v=stale0000000'));
+    const mismatchedVersion = await handler(
+      new Request('http://127.0.0.1/api/paper-reader/app/app.js?v=stale0000000')
+    );
     assert.equal(mismatchedVersion.headers.get('cache-control'), 'private, no-cache');
 
-    const chunkHandler = createStaticAssetHandler('app/chunks/pdf-view-ABC.js', file, 'text/javascript; charset=utf-8');
-    const chunkRes = await chunkHandler(new Request('http://127.0.0.1/api/paper-reader/app/chunks/pdf-view-ABC.js'));
+    const chunkHandler = createStaticAssetHandler(
+      'app/chunks/pdf-view-ABC.js',
+      file,
+      'text/javascript; charset=utf-8'
+    );
+    const chunkRes = await chunkHandler(
+      new Request('http://127.0.0.1/api/paper-reader/app/chunks/pdf-view-ABC.js')
+    );
     assert.equal(chunkRes.headers.get('cache-control'), 'private, max-age=31536000, immutable');
 
-    const vendorHandler = createStaticAssetHandler('vendor/pdf.mjs', file, 'text/javascript; charset=utf-8');
-    const vendorRes = await vendorHandler(new Request('http://127.0.0.1/api/paper-reader/vendor/pdf.mjs'));
+    const vendorHandler = createStaticAssetHandler(
+      'vendor/pdf.mjs',
+      file,
+      'text/javascript; charset=utf-8'
+    );
+    const vendorRes = await vendorHandler(
+      new Request('http://127.0.0.1/api/paper-reader/vendor/pdf.mjs')
+    );
     assert.equal(vendorRes.headers.get('cache-control'), 'private, max-age=86400');
 
-    const fontHandler = createStaticAssetHandler('app/assets/fonts/Geist-Variable.woff2', file, 'font/woff2');
+    const fontHandler = createStaticAssetHandler(
+      'app/assets/fonts/Geist-Variable.woff2',
+      file,
+      'font/woff2'
+    );
     const fontRes = await fontHandler(
       new Request('http://127.0.0.1/api/paper-reader/app/assets/fonts/Geist-Variable.woff2')
     );
@@ -83,7 +108,10 @@ test('createStaticAssetHandler returns ETag, 304 on match, immutable for version
 
 test('pdfBytesResponse emits ETag and returns 304 when If-None-Match matches', async () => {
   const bytes = Buffer.from('%PDF-1.7 sample');
-  const first = pdfBytesResponse(new Request('http://127.0.0.1/api/paper-reader/pdf?id=doc1'), bytes);
+  const first = pdfBytesResponse(
+    new Request('http://127.0.0.1/api/paper-reader/pdf?id=doc1'),
+    bytes
+  );
   assert.equal(first.status, 200);
   const etag = first.headers.get('etag');
   assert.ok(etag);
@@ -121,7 +149,10 @@ test('notebook-loader preserves stored drafts, markdown fallback, flush, and dis
       notebookDraftKey('doc-1'),
       JSON.stringify({ revision: 'r1', original: '# Saved prose', text: '# Edited draft' })
     );
-    store.set(notebookDraftKey('doc-1/ch2'), JSON.stringify({ revision: 'r1', original: 'a', text: 'b' }));
+    store.set(
+      notebookDraftKey('doc-1/ch2'),
+      JSON.stringify({ revision: 'r1', original: 'a', text: 'b' })
+    );
     assert.equal(currentNotebookMarkdown(app), '# Edited draft');
 
     const saved: string[] = [];
@@ -131,7 +162,10 @@ test('notebook-loader preserves stored drafts, markdown fallback, flush, and dis
     assert.deepEqual(saved, ['# Edited draft']);
     assert.equal(store.has(notebookDraftKey('doc-1')), false);
 
-    store.set(notebookDraftKey('doc-1'), JSON.stringify({ revision: 'r2', original: 'x', text: 'y' }));
+    store.set(
+      notebookDraftKey('doc-1'),
+      JSON.stringify({ revision: 'r2', original: 'x', text: 'y' })
+    );
     discardNotebook(app, 'doc-1');
     assert.equal(store.size, 0);
   });

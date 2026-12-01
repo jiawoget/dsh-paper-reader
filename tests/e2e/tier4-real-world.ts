@@ -58,10 +58,13 @@ async function importPdf(
   twoColumn = false
 ): Promise<DocumentInfo> {
   const bytes = await makePdf(ctx, title, paragraphs, twoColumn);
-  const res = await ctx.request.post(`${origin}/api/paper-reader/import-pdf?title=${encodeURIComponent(file)}`, {
-    headers: { 'content-type': 'application/pdf' },
-    data: bytes
-  });
+  const res = await ctx.request.post(
+    `${origin}/api/paper-reader/import-pdf?title=${encodeURIComponent(file)}`,
+    {
+      headers: { 'content-type': 'application/pdf' },
+      data: bytes
+    }
+  );
   assert.equal(res.status(), 200);
   return ((await res.json()) as { doc: DocumentInfo }).doc;
 }
@@ -151,7 +154,11 @@ try {
               targetLanguage: 'Korean',
               blocks: [{ id: 'p1', text: 'Paged attention avoids fragmentation.' }]
             });
-            assert.equal(gatedRpc.status, 503, 'Local OPUS-MT must be gated OFF for Korean when LLM is unconfigured');
+            assert.equal(
+              gatedRpc.status,
+              503,
+              'Local OPUS-MT must be gated OFF for Korean when LLM is unconfigured'
+            );
 
             await saveTargetLanguage(iframe, 'Korean', {
               zh: true,
@@ -168,7 +175,9 @@ try {
                 .click();
               const errState = iframe.locator('.pdf-translation-state[data-state="error"]');
               await errState.waitFor({ state: 'visible', timeout: 15_000 });
-              await errState.getByRole('button', { name: '重试翻译', exact: true }).waitFor({ state: 'visible' });
+              await errState
+                .getByRole('button', { name: '重试翻译', exact: true })
+                .waitFor({ state: 'visible' });
             } finally {
               scope.allowExpected502 = false;
             }
@@ -181,9 +190,14 @@ try {
               .first()
               .waitFor({ timeout: 15_000 });
             const koText = (
-              await iframe.locator('#translated .pdf-translated-text[lang="ko"]:visible').allInnerTexts()
+              await iframe
+                .locator('#translated .pdf-translated-text[lang="ko"]:visible')
+                .allInnerTexts()
             ).join('\n');
-            assert.ok(koText.includes('한국어 번역:'), 'Expected Korean translation after retry: ' + koText);
+            assert.ok(
+              koText.includes('한국어 번역:'),
+              'Expected Korean translation after retry: ' + koText
+            );
 
             await iframe.locator('#mobileRail').click();
             await iframe.locator('#refsTab').click();
@@ -200,7 +214,9 @@ try {
             ]);
             const risFile = await readDownload(risDl);
             assert.equal(risFile.filename, 'kwon2023efficient.ris');
-            assert.ok(risFile.text.startsWith('TY  - CONF\n') && risFile.text.trimEnd().endsWith('ER  -'));
+            assert.ok(
+              risFile.text.startsWith('TY  - CONF\n') && risFile.text.trimEnd().endsWith('ER  -')
+            );
 
             await restoreClipboard(iframe);
 
@@ -208,7 +224,10 @@ try {
             await iframe.locator('.paper-chat-toggle').click();
             await iframe.locator('.paper-chat-input textarea').waitFor({ state: 'visible' });
             await iframe.locator('#more').click();
-            await iframe.locator('#menu').getByRole('button', { name: '连接设置', exact: true }).click();
+            await iframe
+              .locator('#menu')
+              .getByRole('button', { name: '连接设置', exact: true })
+              .click();
             const settingsDlg = iframe.locator('#dialog');
             await settingsDlg.waitFor({ state: 'visible' });
 
@@ -219,8 +238,11 @@ try {
               }));
             for (const dark of [true, false, true]) {
               await shellPage.evaluate(enable => {
-                if (enable) document.body.setAttribute('data-ds-dark-theme', '');
-                else document.body.removeAttribute('data-ds-dark-theme');
+                if (enable) {
+                  document.body.setAttribute('data-ds-dark-theme', '');
+                } else {
+                  document.body.removeAttribute('data-ds-dark-theme');
+                }
               }, dark);
               await until(
                 async () => (await readIframeTheme()).theme === (dark ? 'dark' : 'light'),
@@ -295,23 +317,38 @@ try {
               true
             );
 
-            await page.goto(host.origin + appPath + `?doc=${encodeURIComponent(arxivDoc.id)}&page=1`, {
-              waitUntil: 'domcontentloaded'
-            });
+            await page.goto(
+              host.origin + appPath + `?doc=${encodeURIComponent(arxivDoc.id)}&page=1`,
+              {
+                waitUntil: 'domcontentloaded'
+              }
+            );
             await page.locator('#loading').waitFor({ state: 'hidden' });
 
             // Press 'b' for bilingual -> Simplified Chinese -> Japanese -> back to Simplified Chinese (0 extra calls)
             await page.locator('#paperScroll').focus();
             await page.keyboard.press('b');
-            assert.equal(await page.locator('#reader').getAttribute('data-reading-mode'), 'bilingual');
-            await page.locator('#translated .pdf-translated-text[lang="zh-CN"]:visible').first().waitFor();
+            assert.equal(
+              await page.locator('#reader').getAttribute('data-reading-mode'),
+              'bilingual'
+            );
+            await page
+              .locator('#translated .pdf-translated-text[lang="zh-CN"]:visible')
+              .first()
+              .waitFor();
 
             await saveTargetLanguage(page, 'Japanese', { zh: true });
-            await page.locator('#translated .pdf-translated-text[lang="ja"]:visible').first().waitFor();
+            await page
+              .locator('#translated .pdf-translated-text[lang="ja"]:visible')
+              .first()
+              .waitFor();
 
             const callsBeforeZhReturn = llm.calls.length;
             await saveTargetLanguage(page, 'Simplified Chinese', { zh: true });
-            await page.locator('#translated .pdf-translated-text[lang="zh-CN"]:visible').first().waitFor();
+            await page
+              .locator('#translated .pdf-translated-text[lang="zh-CN"]:visible')
+              .first()
+              .waitFor();
             assert.equal(
               llm.calls.length,
               callsBeforeZhReturn,
@@ -340,7 +377,10 @@ try {
             await page.locator('#card').getByRole('button', { name: '高亮', exact: true }).click();
             const sheetBox = (await page.locator('#original .pdf-sheet').boundingBox())!;
             await page.locator('#placePin').click();
-            await page.mouse.click(sheetBox.x + sheetBox.width * 0.25, sheetBox.y + sheetBox.height * 0.35);
+            await page.mouse.click(
+              sheetBox.x + sheetBox.width * 0.25,
+              sheetBox.y + sheetBox.height * 0.35
+            );
             const popover = page.locator('.annotation-popover');
             await popover.waitFor({ state: 'visible' });
             await popover.getByRole('textbox', { name: '备注' }).fill('页边关键结论');
@@ -359,15 +399,27 @@ try {
             await chatBox.fill('这篇论文的核心内存调度机制是什么？');
             await chatBox.press('Enter');
             await page.locator('.paper-answer').first().waitFor({ state: 'visible' });
-            await page.locator('.paper-chat').getByRole('button', { name: '记入笔记', exact: true }).click();
-            await page.locator('.paper-chat').getByRole('button', { name: '查看', exact: true }).click();
+            await page
+              .locator('.paper-chat')
+              .getByRole('button', { name: '记入笔记', exact: true })
+              .click();
+            await page
+              .locator('.paper-chat')
+              .getByRole('button', { name: '查看', exact: true })
+              .click();
             assert.equal(await page.locator('#notesTab').getAttribute('aria-selected'), 'true');
-            await page.locator('#rail').getByRole('link', { name: '全文问答', exact: true }).waitFor();
+            await page
+              .locator('#rail')
+              .getByRole('link', { name: '全文问答', exact: true })
+              .waitFor();
 
             // 文献 -> Copy & Download .bib / .ris
             await page.locator('#refsTab').click();
             await page.getByRole('button', { name: '复制 BibTeX', exact: true }).click();
-            await page.locator('.citation-export-status').filter({ hasText: 'BibTeX 已复制到剪贴板。' }).waitFor();
+            await page
+              .locator('.citation-export-status')
+              .filter({ hasText: 'BibTeX 已复制到剪贴板。' })
+              .waitFor();
             const bibClip = await page.evaluate(() => navigator.clipboard.readText());
             assert.ok(bibClip.startsWith('@'), bibClip);
             const [bibDl] = await Promise.all([
@@ -376,7 +428,10 @@ try {
             ]);
             assert.match((await readDownload(bibDl)).filename, /^[a-z0-9]+\.bib$/);
             await page.getByRole('button', { name: '复制 RIS', exact: true }).click();
-            await page.locator('.citation-export-status').filter({ hasText: 'RIS 已复制到剪贴板。' }).waitFor();
+            await page
+              .locator('.citation-export-status')
+              .filter({ hasText: 'RIS 已复制到剪贴板。' })
+              .waitFor();
             const [risDl] = await Promise.all([
               page.waitForEvent('download'),
               page.getByRole('button', { name: '下载 .ris', exact: true }).click()
@@ -388,19 +443,26 @@ try {
             await page.reload({ waitUntil: 'domcontentloaded' });
             await page.locator('#loading').waitFor({ state: 'hidden' });
             assert.equal(
-              (await rpc<ReaderState>(ctx.request, host.origin, 'state')).body.settings.targetLanguage,
+              (await rpc<ReaderState>(ctx.request, host.origin, 'state')).body.settings
+                .targetLanguage,
               'Simplified Chinese'
             );
-            if (!(await page.locator('#rail').isVisible())) await page.locator('#mobileRail').click();
+            if (!(await page.locator('#rail').isVisible())) {
+              await page.locator('#mobileRail').click();
+            }
             await page.locator('#annotationsTab').click();
             await until(
               async () => (await page.locator('.annotation-entry').count()) >= 2,
               'Reloaded 标记 must retain 2 marks'
             );
             await page.locator('#notesTab').click();
-            await page.locator('#rail').getByRole('link', { name: '全文问答', exact: true }).waitFor();
-            if (!(await page.locator('.paper-answer').first().isVisible()))
+            await page
+              .locator('#rail')
+              .getByRole('link', { name: '全文问答', exact: true })
+              .waitFor();
+            if (!(await page.locator('.paper-answer').first().isVisible())) {
               await page.locator('.paper-chat-toggle').click();
+            }
             await page.locator('.paper-answer').first().waitFor({ state: 'visible' });
             assertNoZhEnglishLeaks(
               await collectChromeStrings(page, '.citation-export-status'),
@@ -455,17 +517,29 @@ try {
               ]
             );
 
-            const page = await openReaderPage(ctx, host, `?doc=${encodeURIComponent(scholarDoc.id)}&page=1`, {
-              tag: 'T4-02',
-              scope,
-              pageErrors,
-              consoleErrors
-            });
+            const page = await openReaderPage(
+              ctx,
+              host,
+              `?doc=${encodeURIComponent(scholarDoc.id)}&page=1`,
+              {
+                tag: 'T4-02',
+                scope,
+                pageErrors,
+                consoleErrors
+              }
+            );
             await page.locator('#parallel').click();
             await page.getByRole('group', { name: 'French, page 1', exact: true }).waitFor();
-            await page.locator('#translated .pdf-translated-text[lang="fr"]:visible').first().waitFor();
+            await page
+              .locator('#translated .pdf-translated-text[lang="fr"]:visible')
+              .first()
+              .waitFor();
             assert.ok(
-              (await page.locator('#translated .pdf-translated-text[lang="fr"]:visible').allInnerTexts())
+              (
+                await page
+                  .locator('#translated .pdf-translated-text[lang="fr"]:visible')
+                  .allInnerTexts()
+              )
                 .join('\n')
                 .includes('Traduction française :')
             );
@@ -476,15 +550,24 @@ try {
             await page.locator('#refsTab').click();
             await page.locator('#railBody input[aria-label="Search Zotero"]').fill('Analytical');
             await page.getByRole('button', { name: 'Find item', exact: true }).click();
-            await page.getByRole('button', { name: zotero.richItem.data.title, exact: true }).click();
+            await page
+              .getByRole('button', { name: zotero.richItem.data.title, exact: true })
+              .click();
             await page.getByRole('button', { name: 'Link this item', exact: true }).click();
-            await page.locator('#railBody').getByText('Linked reference', { exact: true }).waitFor();
+            await page
+              .locator('#railBody')
+              .getByText('Linked reference', { exact: true })
+              .waitFor();
 
             await page.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
-            await page.locator('.citation-export-status').filter({ hasText: 'BibTeX copied to clipboard.' }).waitFor();
+            await page
+              .locator('.citation-export-status')
+              .filter({ hasText: 'BibTeX copied to clipboard.' })
+              .waitFor();
             const bib = await page.evaluate(() => navigator.clipboard.readText());
             assert.ok(
-              bib.startsWith('@article{lovelace2024analytical,\n') && bib.includes('10.1000/zotero.2024.42'),
+              bib.startsWith('@article{lovelace2024analytical,\n') &&
+                bib.includes('10.1000/zotero.2024.42'),
               bib
             );
             const [risDl] = await Promise.all([
@@ -492,10 +575,18 @@ try {
               page.getByRole('button', { name: 'Download .ris', exact: true }).click()
             ]);
             const ris = await readDownload(risDl);
-            assert.ok(ris.text.includes('AU  - Ada Lovelace\n') && ris.text.includes('DO  - 10.1000/zotero.2024.42\n'));
+            assert.ok(
+              ris.text.includes('AU  - Ada Lovelace\n') &&
+                ris.text.includes('DO  - 10.1000/zotero.2024.42\n')
+            );
 
             // Save passage note + export portable Obsidian Markdown & verify via vault-links.ts
-            const noteCtx = { docId: scholarDoc.id, title: scholarDoc.title, page: 1, sourceUrl: page.url() };
+            const noteCtx = {
+              docId: scholarDoc.id,
+              title: scholarDoc.title,
+              page: 1,
+              sourceUrl: page.url()
+            };
             assert.equal(
               (
                 await rpc(ctx.request, host.origin, 'note.save', {
@@ -509,24 +600,41 @@ try {
               ).status,
               200
             );
-            const exp = await rpc<{ path: string }>(ctx.request, host.origin, 'obsidian.export', noteCtx);
+            const exp = await rpc<{ path: string }>(
+              ctx.request,
+              host.origin,
+              'obsidian.export',
+              noteCtx
+            );
             assert.equal(exp.status, 200);
             assert.equal(path.dirname(exp.body.path), path.join(vault, 'Paper Reader'));
             const md = visibleMarkdown(await readFile(exp.body.path, 'utf8'));
             assert.ok(md.includes('Key observation for multilingual synthesis.'));
             const links = markdownLinks(md);
             const pdfLink = links.find(l => l.target.includes('.pdf'));
-            assert.ok(pdfLink, 'Expected portable PDF link in Obsidian note: ' + JSON.stringify(links));
+            assert.ok(
+              pdfLink,
+              'Expected portable PDF link in Obsidian note: ' + JSON.stringify(links)
+            );
             const copied = vaultSource(vault, exp.body.path, pdfLink.target);
             assert.equal(copied.fragment, 'page=1');
             assert.ok((await readFile(copied.file)).subarray(0, 5).equals(Buffer.from('%PDF-')));
-            assert.ok(links.some(l => l.label === 'Zotero' && l.target === zotero.richItem.links.alternate.href));
+            assert.ok(
+              links.some(
+                l => l.label === 'Zotero' && l.target === zotero.richItem.links.alternate.href
+              )
+            );
 
             // Switch to custom "Brazilian Portuguese" -> then back to French (0 extra LLM calls)
             await saveTargetLanguage(page, 'Brazilian Portuguese', { custom: true });
-            await page.getByRole('group', { name: 'Brazilian Portuguese, page 1', exact: true }).waitFor();
+            await page
+              .getByRole('group', { name: 'Brazilian Portuguese, page 1', exact: true })
+              .waitFor();
             await page.locator('#translated .pdf-translated-text:visible').first().waitFor();
-            const ptLang = await page.locator('#translated .pdf-translated-text:visible').first().getAttribute('lang');
+            const ptLang = await page
+              .locator('#translated .pdf-translated-text:visible')
+              .first()
+              .getAttribute('lang');
             assert.ok(
               ptLang === null || ptLang === 'und',
               'Custom Brazilian Portuguese must omit lang or use und, got: ' + String(ptLang)
@@ -541,7 +649,10 @@ try {
             const callsBeforeFrReturn = llm.calls.length;
             await saveTargetLanguage(page, 'French');
             await page.getByRole('group', { name: 'French, page 1', exact: true }).waitFor();
-            await page.locator('#translated .pdf-translated-text[lang="fr"]:visible').first().waitFor();
+            await page
+              .locator('#translated .pdf-translated-text[lang="fr"]:visible')
+              .first()
+              .waitFor();
             assert.equal(
               llm.calls.length,
               callsBeforeFrReturn,
@@ -587,10 +698,17 @@ try {
             const titleBox = await page.locator('#docTitle').boundingBox();
             assert.ok(titleBox && titleBox.width >= 64);
             assert.equal(
-              await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+              await page.evaluate(
+                () => document.documentElement.scrollWidth <= window.innerWidth + 1
+              ),
               true
             );
-            await assertDarkAndContrast(page.locator('.topbar #docTitle'), 'T4-04 mobile topbar', 0.08, 4.5);
+            await assertDarkAndContrast(
+              page.locator('.topbar #docTitle'),
+              'T4-04 mobile topbar',
+              0.08,
+              4.5
+            );
 
             await page.locator('#mobileRail').click();
             await page.locator('#rail').waitFor({ state: 'visible' });
@@ -611,47 +729,84 @@ try {
             const rect = (await fig.boundingBox())!;
             await dragBox(
               page,
-              { x: Math.round(rect.x + rect.width * 0.12), y: Math.round(rect.y + rect.height * 0.12) },
-              { x: Math.round(rect.x + rect.width * 0.78), y: Math.round(rect.y + rect.height * 0.62) },
+              {
+                x: Math.round(rect.x + rect.width * 0.12),
+                y: Math.round(rect.y + rect.height * 0.12)
+              },
+              {
+                x: Math.round(rect.x + rect.width * 0.78),
+                y: Math.round(rect.y + rect.height * 0.62)
+              },
               true
             );
-            await page.locator('.pdf-capture-actions').getByRole('button', { name: '提问', exact: true }).tap();
+            await page
+              .locator('.pdf-capture-actions')
+              .getByRole('button', { name: '提问', exact: true })
+              .tap();
             const composer = page.locator('#card .selection-chat textarea');
             await composer.waitFor({ state: 'visible' });
             await composer.fill('图中物理块如何分配？');
-            await page.locator('#card .selection-chat').getByRole('button', { name: '发送', exact: true }).click();
-            await page.locator('#card .selection-answer').getByText('截图解析：块表将逻辑块映射到物理显存块').waitFor();
+            await page
+              .locator('#card .selection-chat')
+              .getByRole('button', { name: '发送', exact: true })
+              .click();
+            await page
+              .locator('#card .selection-answer')
+              .getByText('截图解析：块表将逻辑块映射到物理显存块')
+              .waitFor();
             const visionCall = llm.calls.at(-1);
-            assert.ok(visionCall?.hasValidPng, 'Mobile region Q&A must deliver valid sharp-decoded PNG bytes');
+            assert.ok(
+              visionCall?.hasValidPng,
+              'Mobile region Q&A must deliver valid sharp-decoded PNG bytes'
+            );
             const natW = await page
               .locator('#card img')
               .first()
               .evaluate(img => (img as HTMLImageElement).naturalWidth);
             assert.ok(natW > 0, 'Mobile cropped preview image must load');
 
-            await page.locator('#card').getByRole('button', { name: '记入笔记', exact: true }).click();
+            await page
+              .locator('#card')
+              .getByRole('button', { name: '记入笔记', exact: true })
+              .click();
             await page.locator('#card').getByText('已记入', { exact: true }).waitFor();
-            await page.locator('#card').getByRole('button', { name: '收起讨论', exact: true }).click();
+            await page
+              .locator('#card')
+              .getByRole('button', { name: '收起讨论', exact: true })
+              .click();
             await page.locator('#card').waitFor({ state: 'hidden' });
 
             // Verify saved excerpt in 笔记 & copy BibTeX/RIS in 文献
             await page.locator('#mobileRail').click();
             await page.locator('#notesTab').click();
-            await page.locator('#rail .cm-content').filter({ hasText: '块表将逻辑块映射到物理显存块' }).waitFor();
+            await page
+              .locator('#rail .cm-content')
+              .filter({ hasText: '块表将逻辑块映射到物理显存块' })
+              .waitFor();
             await page.locator('#refsTab').click();
             await page.getByRole('button', { name: '复制 BibTeX', exact: true }).click();
-            await page.locator('.citation-export-status').filter({ hasText: 'BibTeX 已复制到剪贴板。' }).waitFor();
+            await page
+              .locator('.citation-export-status')
+              .filter({ hasText: 'BibTeX 已复制到剪贴板。' })
+              .waitFor();
             assert.ok(
               (await page.evaluate(() => navigator.clipboard.readText())).startsWith(
                 '@inproceedings{kwon2023efficient,\n'
               )
             );
             await page.getByRole('button', { name: '复制 RIS', exact: true }).click();
-            await page.locator('.citation-export-status').filter({ hasText: 'RIS 已复制到剪贴板。' }).waitFor();
-            assert.ok((await page.evaluate(() => navigator.clipboard.readText())).startsWith('TY  - CONF\n'));
+            await page
+              .locator('.citation-export-status')
+              .filter({ hasText: 'RIS 已复制到剪贴板。' })
+              .waitFor();
+            assert.ok(
+              (await page.evaluate(() => navigator.clipboard.readText())).startsWith('TY  - CONF\n')
+            );
 
             await resetSettings(ctx.request, host.origin);
-            console.log('PASS T4-04: Mobile 390x844 dark zh-CN touch screenshot Q&A + Notes + BibTeX/RIS export.');
+            console.log(
+              'PASS T4-04: Mobile 390x844 dark zh-CN touch screenshot Q&A + Notes + BibTeX/RIS export.'
+            );
           } finally {
             await ctx.close();
           }
@@ -680,19 +835,36 @@ try {
             assert.equal(opened.status, 200);
             const bookId = opened.body.doc.id;
 
-            const page = await openReaderPage(ctx, host, `?doc=${encodeURIComponent(bookId)}&page=1`, {
-              tag: 'T4-05',
-              scope,
-              pageErrors,
-              consoleErrors
-            });
+            const page = await openReaderPage(
+              ctx,
+              host,
+              `?doc=${encodeURIComponent(bookId)}&page=1`,
+              {
+                tag: 'T4-05',
+                scope,
+                pageErrors,
+                consoleErrors
+              }
+            );
             const sheet = page.locator('.web-reading-sheet[data-side="source"]');
             await sheet.waitFor({ state: 'visible' });
-            await assertDarkAndContrast(sheet.locator('h1, h2').first(), 'T4-05 OpenStax dark heading', 0.12, 4.5);
-            await assertDarkAndContrast(sheet.locator('p').first(), 'T4-05 OpenStax dark paragraph', 0.12, 4.5);
+            await assertDarkAndContrast(
+              sheet.locator('h1, h2').first(),
+              'T4-05 OpenStax dark heading',
+              0.12,
+              4.5
+            );
+            await assertDarkAndContrast(
+              sheet.locator('p').first(),
+              'T4-05 OpenStax dark paragraph',
+              0.12,
+              4.5
+            );
 
             assert.equal(
-              await page.evaluate(() => getComputedStyle(document.getElementById('paperScroll')!).scrollBehavior),
+              await page.evaluate(
+                () => getComputedStyle(document.getElementById('paperScroll')!).scrollBehavior
+              ),
               'auto'
             );
 
@@ -723,7 +895,10 @@ try {
             await page.locator('#mobileRail').click();
             await page.locator('#contentsTab').click();
             const section2Title = opened.body.doc.book!.sections[1].title;
-            await page.locator('#contentsPanel [aria-current="location"]').filter({ hasText: section2Title }).waitFor();
+            await page
+              .locator('#contentsPanel [aria-current="location"]')
+              .filter({ hasText: section2Title })
+              .waitFor();
 
             await page.locator('#notesTab').click();
             const notesBox = page.getByRole('textbox', { name: 'Notes Markdown', exact: true });
@@ -787,9 +962,15 @@ try {
               apiKey: llm.key,
               targetLanguage: 'Simplified Chinese'
             });
-            const pdf1 = await importPdf(ctx, host.origin, 't4-07-pdf1.pdf', 'Synthesis Target PDF One', [
-              'Selective deletion must remove only target document rows while keeping sibling records intact.'
-            ]);
+            const pdf1 = await importPdf(
+              ctx,
+              host.origin,
+              't4-07-pdf1.pdf',
+              'Synthesis Target PDF One',
+              [
+                'Selective deletion must remove only target document rows while keeping sibling records intact.'
+              ]
+            );
 
             const web2Res = await rpc<{ doc: DocumentInfo }>(ctx.request, host.origin, 'web.open', {
               url: T4_07_WEB_URL
@@ -872,7 +1053,10 @@ try {
               if (!(await page.locator('.paper-chat-input textarea').isVisible())) {
                 await page.locator('.paper-chat-toggle').click();
               }
-              const chatInput = page.getByRole('textbox', { name: 'Message about this paper', exact: true });
+              const chatInput = page.getByRole('textbox', {
+                name: 'Message about this paper',
+                exact: true
+              });
               await chatInput.fill('Question for ' + d.term);
               await chatInput.press('Enter');
               await page.locator('.paper-answer').last().waitFor({ state: 'visible' });
@@ -906,7 +1090,10 @@ try {
 
             // Navigate via collectionsDialog keyboard arrows -> jump to PDF #1
             await page.locator('#more').click();
-            await page.locator('#menu').getByRole('button', { name: 'Vocabulary and history', exact: true }).click();
+            await page
+              .locator('#menu')
+              .getByRole('button', { name: 'Vocabulary and history', exact: true })
+              .click();
             const colDlg = page.locator('#dialog');
             await colDlg.waitFor({ state: 'visible' });
             const vTab = colDlg.getByRole('tab', { name: 'Vocabulary', exact: true });
@@ -920,17 +1107,24 @@ try {
             await page.waitForURL(u => u.searchParams.get('doc') === pdf1.id);
 
             // Export BibTeX on PDF #1 & RIS on Web #2
-            if (!(await page.locator('#rail').isVisible())) await page.locator('#mobileRail').click();
+            if (!(await page.locator('#rail').isVisible())) {
+              await page.locator('#mobileRail').click();
+            }
             await page.locator('#refsTab').click();
             await page.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
-            await page.locator('.citation-export-status').filter({ hasText: 'BibTeX copied to clipboard.' }).waitFor();
+            await page
+              .locator('.citation-export-status')
+              .filter({ hasText: 'BibTeX copied to clipboard.' })
+              .waitFor();
             assert.ok((await page.evaluate(() => navigator.clipboard.readText())).startsWith('@'));
 
             await page.goto(host.origin + appPath + `?doc=${encodeURIComponent(web2.id)}&page=1`, {
               waitUntil: 'domcontentloaded'
             });
             await page.locator('#loading').waitFor({ state: 'hidden' });
-            if (!(await page.locator('#rail').isVisible())) await page.locator('#mobileRail').click();
+            if (!(await page.locator('#rail').isVisible())) {
+              await page.locator('#mobileRail').click();
+            }
             await page.locator('#refsTab').click();
             const [web2RisDl] = await Promise.all([
               page.waitForEvent('download'),
@@ -938,7 +1132,8 @@ try {
             ]);
             const web2Ris = await readDownload(web2RisDl);
             assert.ok(
-              web2Ris.text.includes('AU  - Patel, Priya\n') && web2Ris.text.includes('DO  - 10.1000/prs.2025.19\n')
+              web2Ris.text.includes('AU  - Patel, Priya\n') &&
+                web2Ris.text.includes('DO  - 10.1000/prs.2025.19\n')
             );
 
             await deleteDocInLibrary(page, pdf1.title);
@@ -969,7 +1164,10 @@ try {
               { delId: pdf1.id, keepA: 'pagedattention', keepB: web2.id }
             );
             assert.deepEqual(lsAudit.del, [], 'PDF #1 localStorage keys must be purged');
-            assert.ok(lsAudit.keepA.length >= 3, 'pagedattention localStorage keys must remain intact');
+            assert.ok(
+              lsAudit.keepA.length >= 3,
+              'pagedattention localStorage keys must remain intact'
+            );
             assert.ok(lsAudit.keepB.length >= 3, 'Web #2 localStorage keys must remain intact');
 
             await rpc(ctx.request, host.origin, 'library.delete', { id: web2.id });
@@ -1047,8 +1245,13 @@ try {
           const popup = await openToolbar(articlePage, extId);
           const rawPopup = (await popup.evaluate(() => {
             const layers: string[] = [];
-            for (let cur: Element | null = document.body; cur && cur.nodeType === 1; cur = cur.parentElement)
+            for (
+              let cur: Element | null = document.body;
+              cur && cur.nodeType === 1;
+              cur = cur.parentElement
+            ) {
               layers.push(getComputedStyle(cur).backgroundColor);
+            }
             const style = getComputedStyle(document.body);
             const darkRoot =
               document.documentElement.dataset.theme === 'dark' ||
@@ -1072,17 +1275,26 @@ try {
             document.querySelector('form')!.requestSubmit();
           }, host.origin);
           await until(
-            () => popup.evaluate(() => /地址已保存/.test(document.querySelector('#message')?.textContent ?? ''), null),
+            () =>
+              popup.evaluate(
+                () => /地址已保存/.test(document.querySelector('#message')?.textContent ?? ''),
+                null
+              ),
             'T4-03 popup origin save failed'
           );
           await popup.click('#toggle');
           await popup.detach();
 
           await articlePage.locator('#term').dblclick();
-          await until(async () => Boolean(await cardElement(articlePage, '.card')), 'T4-03 shadow card did not open');
+          await until(
+            async () => Boolean(await cardElement(articlePage, '.card')),
+            'T4-03 shadow card did not open'
+          );
           const cardMetrics = await inspectShadowCardMetrics(articlePage, '.card');
           const headingMetrics = await inspectShadowCardMetrics(articlePage, 'h2');
-          assert.ok(cardMetrics && cardMetrics.lang === 'zh-CN' && cardMetrics.colorScheme === 'dark');
+          assert.ok(
+            cardMetrics && cardMetrics.lang === 'zh-CN' && cardMetrics.colorScheme === 'dark'
+          );
           assert.ok(cardMetrics.bgLum <= 0.08 && headingMetrics && headingMetrics.ratio >= 4.5);
           assert.equal(cardMetrics.translate, '翻译');
           assert.equal(cardMetrics.note, '记入笔记');
@@ -1096,7 +1308,10 @@ try {
           await readerTab.locator('#loading').waitFor({ state: 'hidden', timeout: 25_000 });
           const articleId = new URL(readerTab.url()).searchParams.get('doc')!;
           assert.ok(articleId && articleId !== 'pagedattention');
-          assert.equal(await readerTab.evaluate(() => document.documentElement.dataset.theme), 'dark');
+          assert.equal(
+            await readerTab.evaluate(() => document.documentElement.dataset.theme),
+            'dark'
+          );
           await assertDarkAndContrast(
             readerTab.locator('.web-reading-sheet[data-side="source"] h1'),
             'T4-03 dark web sheet',
@@ -1128,20 +1343,31 @@ try {
           await chatBox.fill('总结这篇文章的网页抓取流程。');
           await chatBox.press('Enter');
           await readerTab.locator('.paper-answer').first().waitFor({ state: 'visible' });
-          await readerTab.locator('.paper-chat').getByRole('button', { name: '记入笔记', exact: true }).click();
+          await readerTab
+            .locator('.paper-chat')
+            .getByRole('button', { name: '记入笔记', exact: true })
+            .click();
           await readerTab.locator('.paper-chat').getByText('已记入', { exact: true }).waitFor();
 
           await readerTab.evaluate(id => {
             localStorage.setItem('reader.page.' + id, '1');
             localStorage.setItem('reader.tab.' + id, 'notes');
-            sessionStorage.setItem('reader.selection-note-draft.' + JSON.stringify([id, 1, 'p-1', 'q']), 'draft');
+            sessionStorage.setItem(
+              'reader.selection-note-draft.' + JSON.stringify([id, 1, 'p-1', 'q']),
+              'draft'
+            );
           }, articleId);
 
           // Export BibTeX & RIS from <meta citation_*>
-          if (!(await readerTab.locator('#rail').isVisible())) await readerTab.locator('#mobileRail').click();
+          if (!(await readerTab.locator('#rail').isVisible())) {
+            await readerTab.locator('#mobileRail').click();
+          }
           await readerTab.locator('#refsTab').click();
           await readerTab.getByRole('button', { name: '复制 BibTeX', exact: true }).click();
-          await readerTab.locator('.citation-export-status').filter({ hasText: 'BibTeX 已复制到剪贴板。' }).waitFor();
+          await readerTab
+            .locator('.citation-export-status')
+            .filter({ hasText: 'BibTeX 已复制到剪贴板。' })
+            .waitFor();
           const extBib = await readerTab.evaluate(() => navigator.clipboard.readText());
           assert.ok(extBib.includes('Wang, Mei') && extBib.includes('10.1000/jwa.2025.77'), extBib);
           const [risDl] = await Promise.all([
@@ -1149,7 +1375,10 @@ try {
             readerTab.getByRole('button', { name: '下载 .ris', exact: true }).click()
           ]);
           const extRis = await readDownload(risDl);
-          assert.ok(extRis.text.startsWith('TY  - JOUR\n') && extRis.text.includes('DO  - 10.1000/jwa.2025.77\n'));
+          assert.ok(
+            extRis.text.startsWith('TY  - JOUR\n') &&
+              extRis.text.includes('DO  - 10.1000/jwa.2025.77\n')
+          );
 
           // Rename active article -> verify #docTitle -> Delete active article -> verify fallback + 0 SQLite/storage
           await readerTab.locator('#library').click();
@@ -1163,9 +1392,14 @@ try {
           const titleInput = dlg.getByRole('textbox', { name: '文档标题', exact: true });
           await titleInput.fill('重命名后的深度研究文章');
           await dlg.getByRole('button', { name: '保存', exact: true }).click();
-          await readerTab.locator('#docTitle').filter({ hasText: '重命名后的深度研究文章' }).waitFor();
+          await readerTab
+            .locator('#docTitle')
+            .filter({ hasText: '重命名后的深度研究文章' })
+            .waitFor();
 
-          const renamedRow = dlg.locator('.library-device-item').filter({ hasText: '重命名后的深度研究文章' });
+          const renamedRow = dlg
+            .locator('.library-device-item')
+            .filter({ hasText: '重命名后的深度研究文章' });
           await renamedRow.getByRole('button', { name: '删除文档', exact: true }).click();
           await renamedRow.getByRole('button', { name: '移入回收站', exact: true }).click();
           await readerTab.locator('#toast').filter({ hasText: '已移入回收站。' }).waitFor();
@@ -1180,8 +1414,16 @@ try {
             }),
             articleId
           );
-          assert.deepEqual(remaining.local, [], 'Deleted extension article localStorage keys must be purged');
-          assert.deepEqual(remaining.session, [], 'Deleted extension article sessionStorage keys must be purged');
+          assert.deepEqual(
+            remaining.local,
+            [],
+            'Deleted extension article localStorage keys must be purged'
+          );
+          assert.deepEqual(
+            remaining.session,
+            [],
+            'Deleted extension article sessionStorage keys must be purged'
+          );
           console.log(
             'PASS T4-03: Extension dark zh-CN capture -> study -> citation export -> rename -> full delete cascade.'
           );
@@ -1193,11 +1435,19 @@ try {
       }
 
       assert.deepEqual(pageErrors, [], 'Unexpected pageerror events:\n' + pageErrors.join('\n'));
-      assert.deepEqual(consoleErrors, [], 'Unexpected console.error events:\n' + consoleErrors.join('\n'));
+      assert.deepEqual(
+        consoleErrors,
+        [],
+        'Unexpected console.error events:\n' + consoleErrors.join('\n')
+      );
       console.log('PASS Tier 4 (T4-01..T4-07): All 7 real-world researcher journeys passed.');
     },
     {
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + zoteroPreload, '--import=' + publisherPreload]
+      NODE_OPTIONS: [
+        process.env.NODE_OPTIONS,
+        '--import=' + zoteroPreload,
+        '--import=' + publisherPreload
+      ]
         .filter(Boolean)
         .join(' '),
       READER_TEST_ZOTERO_ORIGIN: zotero.origin,
@@ -1206,5 +1456,7 @@ try {
     }
   );
 } finally {
-  for (const close of cleanups.reverse()) await close();
+  for (const close of cleanups.reverse()) {
+    await close();
+  }
 }

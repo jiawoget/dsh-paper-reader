@@ -51,7 +51,11 @@ const SORTS: readonly [TrendPaperSort, () => string][] = [
 ];
 const clipAbstract = (text?: string) => {
   const c = (text ?? '').replace(/\s+/g, ' ').trim();
-  return !c ? t('No abstract available.', '暂无摘要。') : c.length > 220 ? c.slice(0, 219) + '…' : c;
+  return !c
+    ? t('No abstract available.', '暂无摘要。')
+    : c.length > 220
+      ? c.slice(0, 219) + '…'
+      : c;
 };
 const normalizePaper = (p: TrendPaper): TrendPaper => {
   const docId = p.docId || p.localDocId;
@@ -64,12 +68,18 @@ function topicLinkTag(topicId: string, topicName: string): string {
     .replace(/\s*\(Europe PMC \/ PubMed\)$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!clean) return topicId.slice(0, MAX_TAG_LEN);
-  if (clean.length <= MAX_TAG_LEN) return clean;
+  if (!clean) {
+    return topicId.slice(0, MAX_TAG_LEN);
+  }
+  if (clean.length <= MAX_TAG_LEN) {
+    return clean;
+  }
   let out = '';
   for (const w of clean.split(' ')) {
     const next = out ? `${out} ${w}` : w;
-    if (next.length > MAX_TAG_LEN) break;
+    if (next.length > MAX_TAG_LEN) {
+      break;
+    }
     out = next;
   }
   return out || topicId.slice(0, MAX_TAG_LEN);
@@ -107,9 +117,9 @@ export class FieldTrendsDrilldown {
     this.backdrop.addEventListener('click', () => this.close());
     this.root.hidden = true;
     this.root.setAttribute('aria-label', t('Topic papers drilldown', '方向代表作下钻'));
-    const head = el('div', 'ft-drill-head'),
-      headText = el('div', 'ft-drill-head-text'),
-      closeBtn = el('button', 'icon-btn ft-drill-close');
+    const head = el('div', 'ft-drill-head');
+    const headText = el('div', 'ft-drill-head-text');
+    const closeBtn = el('button', 'icon-btn ft-drill-close');
     closeBtn.type = 'button';
     closeBtn.ariaLabel = closeBtn.title = t('Close panel', '关闭面板');
     closeBtn.append(researchIcon('close', 16));
@@ -130,8 +140,8 @@ export class FieldTrendsDrilldown {
       this.sortBtns.set(key, b);
       tabsEl.append(b);
     }
-    const ctxEl = el('div', 'ft-drill-ctx'),
-      ctxRow = el('div', 'ft-drill-ctx-row');
+    const ctxEl = el('div', 'ft-drill-ctx');
+    const ctxRow = el('div', 'ft-drill-ctx-row');
     this.linkBtn = mkBtn('btn ft-link-local-btn', researchText.linkLocalPaper(), () => {
       void this.toggleLinkPicker();
     });
@@ -148,7 +158,9 @@ export class FieldTrendsDrilldown {
     this.statusEl.setAttribute('role', 'status');
     const foot = el('div', 'ft-drill-foot');
     foot.append(
-      mkBtn('btn primary ft-deep-btn', t('Deep Search this direction', '对此方向深搜'), () => this.triggerDeepSearch())
+      mkBtn('btn primary ft-deep-btn', t('Deep Search this direction', '对此方向深搜'), () =>
+        this.triggerDeepSearch()
+      )
     );
     this.root.append(head, tabsEl, ctxEl, this.statusEl, this.listEl, foot);
   }
@@ -173,7 +185,9 @@ export class FieldTrendsDrilldown {
     void this.load();
   }
   close(): void {
-    if (!this.target && this.root.hidden) return;
+    if (!this.target && this.root.hidden) {
+      return;
+    }
     this.abortPending();
     this.closeLinkPicker();
     this.target = null;
@@ -221,12 +235,18 @@ export class FieldTrendsDrilldown {
     this.listEl.scrollTop = saved.scrollTop ?? 0;
   }
   syncPaper(paperId: string, inLib: boolean, docId?: string): void {
-    for (const p of this.papers) if (p.id === paperId) this.applyPaper(p, inLib, docId);
+    for (const p of this.papers) {
+      if (p.id === paperId) {
+        this.applyPaper(p, inLib, docId);
+      }
+    }
   }
   reconcileMissing(isMissing: (docId: string, paperId: string) => boolean): void {
     for (const p of this.papers) {
       const id = p.docId || p.localDocId;
-      if (id && isMissing(id, p.id)) this.applyPaper(p, false);
+      if (id && isMissing(id, p.id)) {
+        this.applyPaper(p, false);
+      }
     }
   }
 
@@ -234,7 +254,9 @@ export class FieldTrendsDrilldown {
     p.inLibrary = inLib;
     p.docId = p.localDocId = inLib ? docId : undefined;
     const s = this.slots.get(p.id);
-    if (this.mounted && s) this.renderSlot(s, p);
+    if (this.mounted && s) {
+      this.renderSlot(s, p);
+    }
   }
 
   private abortPending(): void {
@@ -243,10 +265,14 @@ export class FieldTrendsDrilldown {
     this.ctrl = null;
   }
   private syncTabs(): void {
-    for (const [k, b] of this.sortBtns) b.setAttribute('aria-pressed', String(k === this.sort));
+    for (const [k, b] of this.sortBtns) {
+      b.setAttribute('aria-pressed', String(k === this.sort));
+    }
   }
   private renderHeader(): void {
-    if (!this.target) return;
+    if (!this.target) {
+      return;
+    }
     this.titleEl.textContent = this.target.topicName;
     const yr = this.target.isYtd ? `${this.target.year}* YTD` : String(this.target.year);
     this.subEl.textContent =
@@ -271,7 +297,9 @@ export class FieldTrendsDrilldown {
     this.linkListEl.replaceChildren();
   }
   private async toggleLinkPicker(): Promise<void> {
-    if (!this.target) return;
+    if (!this.target) {
+      return;
+    }
     if (this.linkOpen) {
       this.closeLinkPicker();
       return;
@@ -279,22 +307,28 @@ export class FieldTrendsDrilldown {
     this.linkOpen = true;
     this.linkPanelEl.hidden = false;
     this.linkBtn.setAttribute('aria-expanded', 'true');
-    this.linkListEl.replaceChildren(el('div', 'ft-link-empty', t('Loading library…', '正在读取本地文库…')));
+    this.linkListEl.replaceChildren(
+      el('div', 'ft-link-empty', t('Loading library…', '正在读取本地文库…'))
+    );
     try {
       const { docs } = await api('library.list', {});
-      if (!this.mounted || !this.linkOpen) return;
+      if (!this.mounted || !this.linkOpen) {
+        return;
+      }
       this.libDocs = docs;
       this.renderLinkList();
       this.linkInput.focus();
     } catch (err) {
-      if (this.mounted && this.linkOpen) this.linkListEl.replaceChildren(el('div', 'ft-link-empty', message(err)));
+      if (this.mounted && this.linkOpen) {
+        this.linkListEl.replaceChildren(el('div', 'ft-link-empty', message(err)));
+      }
     }
   }
   private renderLinkList(): void {
     this.linkListEl.replaceChildren();
-    const linked = new Set(this.target?.localDocIds ?? []),
-      candidates = this.libDocs.filter(d => !linked.has(d.id)),
-      { items } = filterLibraryPapers(candidates, this.linkInput.value, 20);
+    const linked = new Set(this.target?.localDocIds ?? []);
+    const candidates = this.libDocs.filter(d => !linked.has(d.id));
+    const { items } = filterLibraryPapers(candidates, this.linkInput.value, 20);
     if (!items.length) {
       this.linkListEl.append(
         el(
@@ -329,18 +363,27 @@ export class FieldTrendsDrilldown {
   }
   private async linkLocalDoc(doc: DocumentInfo): Promise<void> {
     const tgt = this.target;
-    if (!tgt || this.linkingDocId) return;
+    if (!tgt || this.linkingDocId) {
+      return;
+    }
     this.linkingDocId = doc.id;
     this.renderLinkList();
     try {
-      await api('library.triage', { docId: doc.id, addTags: [topicLinkTag(tgt.topicId, tgt.topicName)] });
-      if (!this.mounted || this.target !== tgt) return;
+      await api('library.triage', {
+        docId: doc.id,
+        addTags: [topicLinkTag(tgt.topicId, tgt.topicName)]
+      });
+      if (!this.mounted || this.target !== tgt) {
+        return;
+      }
       tgt.localDocIds = [...new Set([...(tgt.localDocIds ?? []), doc.id])];
       tgt.localCount = Math.max((tgt.localCount ?? 0) + 1, tgt.localDocIds.length);
       this.cb.onLinkedLocalDoc(tgt.topicId, doc.id);
       toast(researchText.linkedLocalToast(doc.paperTitle || doc.title, tgt.topicName));
       this.closeLinkPicker();
-      if (this.sort === 'library') void this.load();
+      if (this.sort === 'library') {
+        void this.load();
+      }
     } catch (err) {
       if (this.mounted) {
         this.linkingDocId = '';
@@ -351,7 +394,9 @@ export class FieldTrendsDrilldown {
   }
   private async load(): Promise<void> {
     const tgt = this.target;
-    if (!tgt) return;
+    if (!tgt) {
+      return;
+    }
     this.abortPending();
     const seq = this.reqSeq;
     this.ctrl = new AbortController();
@@ -375,10 +420,14 @@ export class FieldTrendsDrilldown {
         false,
         this.ctrl.signal
       );
-      if (!this.mounted || seq !== this.reqSeq) return;
+      if (!this.mounted || seq !== this.reqSeq) {
+        return;
+      }
       this.papers = res.papers.map(p => {
         const n = normalizePaper(p);
-        if (this.cb.savingIds.has(n.id)) n.inLibrary = true;
+        if (this.cb.savingIds.has(n.id)) {
+          n.inLibrary = true;
+        }
         return n;
       });
       this.degraded = res.degraded;
@@ -399,12 +448,17 @@ export class FieldTrendsDrilldown {
       this.degraded.length ? formatDegradedSources(this.degraded) : '',
       this.fromCache ? formatCachedAt(this.cachedAt) : ''
     ].filter(Boolean);
-    const status = notes.map((s, i) => (i < notes.length - 1 ? s.replace(/[.。]\s*$/, '') : s)).join(' · ');
+    const status = notes
+      .map((s, i) => (i < notes.length - 1 ? s.replace(/[.。]\s*$/, '') : s))
+      .join(' · ');
     if (!this.papers.length) {
       this.statusEl.textContent =
         status ||
         (this.sort === 'library'
-          ? t('No matching papers in your library for this subtopic yet.', '本地库中暂无该子方向的匹配文献。')
+          ? t(
+              'No matching papers in your library for this subtopic yet.',
+              '本地库中暂无该子方向的匹配文献。'
+            )
           : t('No papers returned for this topic and year.', '该子方向该年份暂未返回论文。'));
       return;
     }
@@ -413,26 +467,37 @@ export class FieldTrendsDrilldown {
     for (const p of this.papers) {
       const card = el('article', 'ft-paper-card');
       card.dataset.paperId = p.id;
-      const authors = p.authors.length > 4 ? `${p.authors.slice(0, 4).join(', ')} et al.` : p.authors.join(', ');
+      const authors =
+        p.authors.length > 4 ? `${p.authors.slice(0, 4).join(', ')} et al.` : p.authors.join(', ');
       const meta = [
         authors,
         p.year ? String(p.year) : '',
         p.venue ?? '',
-        p.citationCount !== undefined ? t(`${p.citationCount} citations`, `${p.citationCount} 次被引`) : ''
+        p.citationCount !== undefined
+          ? t(`${p.citationCount} citations`, `${p.citationCount} 次被引`)
+          : ''
       ]
         .filter(Boolean)
         .join(' · ');
-      const href = safeWeb(p.url) ?? (p.doi ? safeWeb('https://doi.org/' + encodeURIComponent(p.doi)) : undefined);
+      const href =
+        safeWeb(p.url) ??
+        (p.doi ? safeWeb('https://doi.org/' + encodeURIComponent(p.doi)) : undefined);
       if (href) {
         const a = el('a', 'ft-paper-title', p.title);
         a.href = href;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
         card.append(a);
-      } else card.append(el('h3', 'ft-paper-title', p.title));
+      } else {
+        card.append(el('h3', 'ft-paper-title', p.title));
+      }
       const act = el('div', 'ft-paper-actions');
       this.renderSlot(act, p);
-      card.append(el('p', 'ft-paper-meta', meta), el('p', 'ft-paper-abs', clipAbstract(p.abstract)), act);
+      card.append(
+        el('p', 'ft-paper-meta', meta),
+        el('p', 'ft-paper-abs', clipAbstract(p.abstract)),
+        act
+      );
       this.listEl.append(card);
       this.slots.set(p.id, act);
       let wasInLib = Boolean(p.inLibrary);
@@ -471,10 +536,12 @@ export class FieldTrendsDrilldown {
     });
   }
   private async saveInPlace(paper: TrendPaper, arxivFormat?: ArxivFormat): Promise<void> {
-    if (this.cb.savingIds.has(paper.id) || !this.target) return;
-    const topicId = this.target.topicId,
-      prevInLib = Boolean(paper.inLibrary),
-      prevDocId = paper.docId;
+    if (this.cb.savingIds.has(paper.id) || !this.target) {
+      return;
+    }
+    const topicId = this.target.topicId;
+    const prevInLib = Boolean(paper.inLibrary);
+    const prevDocId = paper.docId;
     const apply = (inLib: boolean, docId?: string) => {
       paper.inLibrary = inLib;
       paper.docId = paper.localDocId = inLib ? docId : undefined;
@@ -482,7 +549,9 @@ export class FieldTrendsDrilldown {
     };
     this.cb.savingIds.add(paper.id);
     apply(true, prevDocId);
-    if (!prevInLib) this.cb.onCoverageDelta(topicId, 1);
+    if (!prevInLib) {
+      this.cb.onCoverageDelta(topicId, 1);
+    }
     try {
       const doc = await saveGraphPaper(paper, { mode: 'auto', arxivFormat }, this.cb.shell());
       this.cb.savingIds.delete(paper.id);
@@ -491,17 +560,23 @@ export class FieldTrendsDrilldown {
     } catch (err) {
       this.cb.savingIds.delete(paper.id);
       apply(prevInLib, prevDocId);
-      if (!prevInLib) this.cb.onCoverageDelta(topicId, -1);
+      if (!prevInLib) {
+        this.cb.onCoverageDelta(topicId, -1);
+      }
       toast(message(err));
     }
   }
   private triggerDeepSearch(): void {
-    const tgt = this.target,
-      shell = this.cb.shell();
-    if (!tgt || !shell) return;
+    const tgt = this.target;
+    const shell = this.cb.shell();
+    if (!tgt || !shell) {
+      return;
+    }
     const name = tgt.topicName.replace(/\s*\(Europe PMC \/ PubMed\)$/i, '').trim();
     shell.openView('deep-search', {
-      query: name.toLowerCase().includes(tgt.query.toLowerCase()) ? name : `${name} ${tgt.query}`.trim()
+      query: name.toLowerCase().includes(tgt.query.toLowerCase())
+        ? name
+        : `${name} ${tgt.query}`.trim()
     });
   }
 }

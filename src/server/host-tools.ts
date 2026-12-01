@@ -15,7 +15,13 @@ import {
 } from './index-coverage.js';
 import { sample, type Library } from './library.js';
 import { listPaperCards, listTopics, searchDocPagesFts } from './research-store.js';
-import { initialSettings, isObject, mergeSettings, ServiceError, type PrivateSettings } from './service-types.js';
+import {
+  initialSettings,
+  isObject,
+  mergeSettings,
+  ServiceError,
+  type PrivateSettings
+} from './service-types.js';
 
 type JsonRecord = Record<string, unknown>;
 type Row = Record<string, SQLOutputValue>;
@@ -36,7 +42,10 @@ export interface HostToolDefinition {
   name: string;
   description: string;
   parameters: JsonRecord;
-  output: { schema: JsonRecord; render: (args: unknown, value: unknown) => { type: 'text'; text: string }[] };
+  output: {
+    schema: JsonRecord;
+    render: (args: unknown, value: unknown) => { type: 'text'; text: string }[];
+  };
   isConcurrencySafe: () => boolean;
   presentCall: (args: unknown) => { card: 'generic'; kind: 'read'; title: string };
   execute: (args: unknown, exec?: { signal?: AbortSignal }) => Promise<JsonRecord>;
@@ -51,7 +60,10 @@ interface HostToolsDeps {
   nowYear?: number;
 }
 interface ToolsHostLike {
-  inject?: (services: ['tools'], setup: (child: { tools?: HostToolsRegistry }) => () => void) => unknown;
+  inject?: (
+    services: ['tools'],
+    setup: (child: { tools?: HostToolsRegistry }) => () => void
+  ) => unknown;
 }
 
 const OUTPUT_SPEC = {
@@ -60,36 +72,65 @@ const OUTPUT_SPEC = {
     { type: 'text', text: JSON.stringify(value, null, 2) }
   ]
 };
-const toJsonObject = (value: unknown): JsonRecord => JSON.parse(JSON.stringify(value)) as JsonRecord;
-const own = (obj: JsonRecord, key: string): unknown => (Object.hasOwn(obj, key) ? obj[key] : undefined);
+const toJsonObject = (value: unknown): JsonRecord =>
+  JSON.parse(JSON.stringify(value)) as JsonRecord;
+const own = (obj: JsonRecord, key: string): unknown =>
+  Object.hasOwn(obj, key) ? obj[key] : undefined;
 const expectObject = (raw: unknown, allowedKeys: readonly string[]): JsonRecord => {
-  if (!isObject(raw)) throw new ToolArgsError('arguments must be a JSON object');
-  const allowed = new Set(allowedKeys),
-    extra = Object.keys(raw).filter(k => !allowed.has(k));
-  if (extra.length)
-    throw new ToolArgsError(extra.map(k => `"${k}" is not a declared property (additionalProperties: false)`));
+  if (!isObject(raw)) {
+    throw new ToolArgsError('arguments must be a JSON object');
+  }
+  const allowed = new Set(allowedKeys);
+  const extra = Object.keys(raw).filter(k => !allowed.has(k));
+  if (extra.length) {
+    throw new ToolArgsError(
+      extra.map(k => `"${k}" is not a declared property (additionalProperties: false)`)
+    );
+  }
   return raw;
 };
-const readString = (obj: JsonRecord, key: string, maxLen: number, required: boolean): string | undefined => {
+const readString = (
+  obj: JsonRecord,
+  key: string,
+  maxLen: number,
+  required: boolean
+): string | undefined => {
   const val = own(obj, key);
   if (val === undefined) {
-    if (required) throw new ToolArgsError(`missing required property "${key}"`);
+    if (required) {
+      throw new ToolArgsError(`missing required property "${key}"`);
+    }
     return undefined;
   }
-  if (typeof val !== 'string') throw new ToolArgsError(`"${key}" must be a string`);
+  if (typeof val !== 'string') {
+    throw new ToolArgsError(`"${key}" must be a string`);
+  }
   const trimmed = val
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!trimmed) throw new ToolArgsError(`"${key}" must be a non-empty string`);
-  if (trimmed.length > maxLen) throw new ToolArgsError(`"${key}" exceeds maximum length ${maxLen}`);
+  if (!trimmed) {
+    throw new ToolArgsError(`"${key}" must be a non-empty string`);
+  }
+  if (trimmed.length > maxLen) {
+    throw new ToolArgsError(`"${key}" exceeds maximum length ${maxLen}`);
+  }
   return trimmed;
 };
-const readIntRange = (obj: JsonRecord, key: string, min: number, max: number, fallback: number): number => {
+const readIntRange = (
+  obj: JsonRecord,
+  key: string,
+  min: number,
+  max: number,
+  fallback: number
+): number => {
   const val = own(obj, key);
-  if (val === undefined) return fallback;
-  if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < min || val > max)
+  if (val === undefined) {
+    return fallback;
+  }
+  if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < min || val > max) {
     throw new ToolArgsError(`"${key}" must be an integer between ${min} and ${max}`);
+  }
   return val;
 };
 const readEnumValue = <T extends string | number>(
@@ -99,21 +140,35 @@ const readEnumValue = <T extends string | number>(
   fallback: T
 ): T => {
   const val = own(obj, key);
-  if (val === undefined) return fallback;
+  if (val === undefined) {
+    return fallback;
+  }
   const hit = allowed.find(item => item === val);
-  if (hit === undefined) throw new ToolArgsError(`"${key}" must be one of ${JSON.stringify(allowed)}`);
+  if (hit === undefined) {
+    throw new ToolArgsError(`"${key}" must be one of ${JSON.stringify(allowed)}`);
+  }
   return hit;
 };
 const readTrendSources = (raw: unknown): TrendSource => {
-  if (raw === undefined) return 'openalex';
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 2 || raw.some(x => x !== 'openalex' && x !== 'europepmc'))
+  if (raw === undefined) {
+    return 'openalex';
+  }
+  if (
+    !Array.isArray(raw) ||
+    raw.length === 0 ||
+    raw.length > 2 ||
+    raw.some(x => x !== 'openalex' && x !== 'europepmc')
+  ) {
     throw new ToolArgsError('"sources" must be a non-empty array of ["openalex" | "europepmc"]');
+  }
   const picked = new Set(raw as ('openalex' | 'europepmc')[]);
   return picked.size === 2 ? 'all' : picked.has('europepmc') ? 'europepmc' : 'openalex';
 };
 
 function parseJsonArray<T>(raw: SQLOutputValue | undefined): T[] {
-  if (typeof raw !== 'string') return [];
+  if (typeof raw !== 'string') {
+    return [];
+  }
   try {
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as T[]) : [];
@@ -124,7 +179,9 @@ function parseJsonArray<T>(raw: SQLOutputValue | undefined): T[] {
 
 function withReadOnlyDb<T>(root: string, run: (db?: DatabaseSync) => T): T {
   const dbPath = path.join(root, 'reader.sqlite');
-  if (!existsSync(dbPath)) return run(undefined);
+  if (!existsSync(dbPath)) {
+    return run(undefined);
+  }
   const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 5000 });
   try {
     return run(db);
@@ -135,11 +192,17 @@ function withReadOnlyDb<T>(root: string, run: (db?: DatabaseSync) => T): T {
 
 function readSettingsReadOnly(root: string): PrivateSettings {
   return withReadOnlyDb(root, db => {
-    const row = hasSqliteTable(db, 'prefs') ? db.prepare('SELECT data FROM prefs WHERE id=1').get() : undefined;
-    if (!row || typeof row.data !== 'string') return { ...initialSettings };
+    const row = hasSqliteTable(db, 'prefs')
+      ? db.prepare('SELECT data FROM prefs WHERE id=1').get()
+      : undefined;
+    if (!row || typeof row.data !== 'string') {
+      return { ...initialSettings };
+    }
     try {
       const parsed: unknown = JSON.parse(row.data);
-      return isObject(parsed) ? mergeSettings({ ...initialSettings }, parsed) : { ...initialSettings };
+      return isObject(parsed)
+        ? mergeSettings({ ...initialSettings }, parsed)
+        : { ...initialSettings };
     } catch {
       return { ...initialSettings };
     }
@@ -148,7 +211,9 @@ function readSettingsReadOnly(root: string): PrivateSettings {
 
 async function listDocsWithMeta(root: string, library: Library): Promise<DocumentInfo[]> {
   const docs = existsSync(path.join(root, 'documents')) ? await library.list() : [sample];
-  const metas = withReadOnlyDb(root, db => (hasSqliteTable(db, 'doc_meta') ? listDocMeta(db) : new Map()));
+  const metas = withReadOnlyDb(root, db =>
+    hasSqliteTable(db, 'doc_meta') ? listDocMeta(db) : new Map()
+  );
   return docs.map(doc => {
     const meta = metas.get(doc.id);
     return meta ? { ...doc, meta } : doc;
@@ -157,12 +222,16 @@ async function listDocsWithMeta(root: string, library: Library): Promise<Documen
 
 function readExtractionData(db: DatabaseSync, docIds: readonly string[]) {
   const tables = db
-    .prepare('SELECT id, name, preset, columns_json FROM extraction_tables ORDER BY updated_at DESC, id ASC')
+    .prepare(
+      'SELECT id, name, preset, columns_json FROM extraction_tables ORDER BY updated_at DESC, id ASC'
+    )
     .all() as Row[];
   const docSet = new Set(docIds);
   return tables.map(tableRow => {
     const id = String(tableRow.id ?? '');
-    const columns = parseJsonArray<{ id?: string; name?: string; type?: string }>(tableRow.columns_json)
+    const columns = parseJsonArray<{ id?: string; name?: string; type?: string }>(
+      tableRow.columns_json
+    )
       .filter(c => typeof c.id === 'string' && typeof c.name === 'string')
       .map(c => ({ id: c.id!, name: c.name!, type: typeof c.type === 'string' ? c.type : 'text' }));
     const cellRows = docIds.length
@@ -174,12 +243,23 @@ function readExtractionData(db: DatabaseSync, docIds: readonly string[]) {
       : [];
     const byDoc = new Map<
       string,
-      Record<string, { value: string; quote: string; page: number | null; verified: boolean; manualOverride: boolean }>
+      Record<
+        string,
+        {
+          value: string;
+          quote: string;
+          page: number | null;
+          verified: boolean;
+          manualOverride: boolean;
+        }
+      >
     >();
     for (const r of cellRows) {
-      const docId = String(r.doc_id ?? ''),
-        colId = String(r.col_id ?? '');
-      if (!docId || !colId || !docSet.has(docId)) continue;
+      const docId = String(r.doc_id ?? '');
+      const colId = String(r.col_id ?? '');
+      if (!docId || !colId || !docSet.has(docId)) {
+        continue;
+      }
       const bucket = byDoc.get(docId) ?? {};
       bucket[colId] = {
         value: String(r.value ?? ''),
@@ -219,9 +299,13 @@ const readTool = (
 function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
   const { root, library, fetchFn, nowYear } = deps;
   const trendWithDb = <T>(writer: boolean, run: (db: DatabaseSync) => T): T => {
-    if (writer) throw new Error('Read-only Paper Reader host tool attempted a SQLite write.');
+    if (writer) {
+      throw new Error('Read-only Paper Reader host tool attempted a SQLite write.');
+    }
     return withReadOnlyDb(root, db => {
-      if (!db) throw new Error('Database absent');
+      if (!db) {
+        throw new Error('Database absent');
+      }
       return run(db);
     });
   };
@@ -234,17 +318,23 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Search query text.' },
-          topic: { type: 'string', description: 'Optional topic name, topic ID, tag, or Zotero collection filter.' },
-          limit: { type: 'integer', description: 'Maximum hits per category (1 to 50, default 20).' }
+          topic: {
+            type: 'string',
+            description: 'Optional topic name, topic ID, tag, or Zotero collection filter.'
+          },
+          limit: {
+            type: 'integer',
+            description: 'Maximum hits per category (1 to 50, default 20).'
+          }
         },
         required: ['query'],
         additionalProperties: false
       },
       async rawArgs => {
         const obj = expectObject(rawArgs, ['query', 'topic', 'limit']);
-        const query = readString(obj, 'query', 500, true)!,
-          topic = readString(obj, 'topic', 120, false),
-          limit = readIntRange(obj, 'limit', 1, 50, 20);
+        const query = readString(obj, 'query', 500, true)!;
+        const topic = readString(obj, 'topic', 120, false);
+        const limit = readIntRange(obj, 'limit', 1, 50, 20);
         const allDocs = await listDocsWithMeta(root, library);
         return toJsonObject(
           withReadOnlyDb(root, db => {
@@ -253,11 +343,13 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
               hasSqliteTable(db, 'topics') ? listTopics(db) : [],
               topic
             );
-            const docMap = new Map(scopedDocs.map(d => [d.id, d])),
-              docIds = scopedDocs.map(d => d.id);
+            const docMap = new Map(scopedDocs.map(d => [d.id, d]));
+            const docIds = scopedDocs.map(d => d.id);
             const indexCoverage = readSearchIndexCoverage(db, scopedDocs);
             const ftsHits =
-              docIds.length && hasSqliteTable(db, 'doc_pages_fts') && hasSqliteTable(db, 'doc_pages')
+              docIds.length &&
+              hasSqliteTable(db, 'doc_pages_fts') &&
+              hasSqliteTable(db, 'doc_pages')
                 ? searchDocPagesFts(db, query, { docIds, limit })
                 : [];
             const libHits =
@@ -268,8 +360,8 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
                 ? searchLibrary(db, query, scopedDocs)
                 : scopedDocs
                     .filter(d =>
-                      [d.title, d.paperTitle, d.authors, d.venue, d.year, d.doi, d.url, d.id].some(f =>
-                        f?.toLocaleLowerCase().includes(query.toLocaleLowerCase())
+                      [d.title, d.paperTitle, d.authors, d.venue, d.year, d.doi, d.url, d.id].some(
+                        f => f?.toLocaleLowerCase().includes(query.toLocaleLowerCase())
                       )
                     )
                     .map(d => ({
@@ -312,26 +404,38 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       {
         type: 'object',
         properties: {
-          topic: { type: 'string', description: 'Optional topic name, topic ID, tag, or Zotero collection.' }
+          topic: {
+            type: 'string',
+            description: 'Optional topic name, topic ID, tag, or Zotero collection.'
+          }
         },
         additionalProperties: false
       },
       async rawArgs => {
         const obj = expectObject(rawArgs === undefined ? {} : rawArgs, ['topic']);
-        const topic = readString(obj, 'topic', 120, false),
-          allDocs = await listDocsWithMeta(root, library);
+        const topic = readString(obj, 'topic', 120, false);
+        const allDocs = await listDocsWithMeta(root, library);
         return toJsonObject(
           withReadOnlyDb(root, db => {
-            const topics = hasSqliteTable(db, 'topics') ? listTopics(db) : [],
-              { docs: scopedDocs, matchedTopic, matchedBy } = matchTopicScope(allDocs, topics, topic);
-            const docIds = scopedDocs.map(d => d.id),
-              titleOf = new Map(scopedDocs.map(d => [d.id, d.paperTitle || d.title]));
+            const topics = hasSqliteTable(db, 'topics') ? listTopics(db) : [];
+            const {
+              docs: scopedDocs,
+              matchedTopic,
+              matchedBy
+            } = matchTopicScope(allDocs, topics, topic);
+            const docIds = scopedDocs.map(d => d.id);
+            const titleOf = new Map(scopedDocs.map(d => [d.id, d.paperTitle || d.title]));
             const paperCards = hasSqliteTable(db, 'paper_cards') ? listPaperCards(db, docIds) : [];
             const extractionTables =
               hasSqliteTable(db, 'extraction_tables') && hasSqliteTable(db, 'extraction_cells')
                 ? readExtractionData(db, docIds)
                 : [];
-            const coverage = buildTopicSummaryCoverage(matchedBy, scopedDocs, paperCards, extractionTables);
+            const coverage = buildTopicSummaryCoverage(
+              matchedBy,
+              scopedDocs,
+              paperCards,
+              extractionTables
+            );
             return {
               scope: topic ? 'topic' : 'library',
               ...(topic ? { topic, matchedTopic: matchedTopic ?? null } : {}),
@@ -354,10 +458,18 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
               extractionTables,
               limitations: paperCards
                 .filter(c => c.limitations.trim())
-                .map(c => ({ docId: c.docId, title: titleOf.get(c.docId) ?? c.docId, limitations: c.limitations })),
+                .map(c => ({
+                  docId: c.docId,
+                  title: titleOf.get(c.docId) ?? c.docId,
+                  limitations: c.limitations
+                })),
               openProblems: paperCards
                 .filter(c => c.futureWork.trim())
-                .map(c => ({ docId: c.docId, title: titleOf.get(c.docId) ?? c.docId, futureWork: c.futureWork }))
+                .map(c => ({
+                  docId: c.docId,
+                  title: titleOf.get(c.docId) ?? c.docId,
+                  futureWork: c.futureWork
+                }))
             };
           })
         );
@@ -384,13 +496,19 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       },
       async rawArgs => {
         const obj = expectObject(rawArgs, ['docId', 'doi', 'arxivId', 'query', 'direction']);
-        const docId = readString(obj, 'docId', 512, false),
-          doi = readString(obj, 'doi', 250, false),
-          arxivId = readString(obj, 'arxivId', 64, false),
-          query = readString(obj, 'query', 500, false);
-        const direction = readEnumValue<CitationDirection>(obj, 'direction', ['cited_by', 'references'], 'cited_by');
-        if (!docId && !doi && !arxivId && !query)
+        const docId = readString(obj, 'docId', 512, false);
+        const doi = readString(obj, 'doi', 250, false);
+        const arxivId = readString(obj, 'arxivId', 64, false);
+        const query = readString(obj, 'query', 500, false);
+        const direction = readEnumValue<CitationDirection>(
+          obj,
+          'direction',
+          ['cited_by', 'references'],
+          'cited_by'
+        );
+        if (!docId && !doi && !arxivId && !query) {
           throw new ToolArgsError('provide at least one of "docId", "doi", "arxivId", or "query"');
+        }
         const docs = await listDocsWithMeta(root, library);
         return toJsonObject(
           await readCachedCitations(
@@ -439,24 +557,46 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
         additionalProperties: false
       },
       async (rawArgs, exec) => {
-        const obj = expectObject(rawArgs, ['query', 'windowYears', 'startYear', 'endYear', 'metric', 'sources']);
-        const query = readString(obj, 'query', 250, true)!,
-          windowYears = readEnumValue<TrendWindow>(obj, 'windowYears', [3, 5, 8], 5);
-        const rawStart = own(obj, 'startYear'),
-          rawEnd = own(obj, 'endYear');
-        const metric = readEnumValue<TrendMetric>(obj, 'metric', ['volume', 'growth', 'citations'], 'volume'),
-          source = readTrendSources(own(obj, 'sources'));
-        if (!/[\p{L}\p{N}]/u.test(query)) throw new ToolArgsError('"query" must contain searchable terms');
+        const obj = expectObject(rawArgs, [
+          'query',
+          'windowYears',
+          'startYear',
+          'endYear',
+          'metric',
+          'sources'
+        ]);
+        const query = readString(obj, 'query', 250, true)!;
+        const windowYears = readEnumValue<TrendWindow>(obj, 'windowYears', [3, 5, 8], 5);
+        const rawStart = own(obj, 'startYear');
+        const rawEnd = own(obj, 'endYear');
+        const metric = readEnumValue<TrendMetric>(
+          obj,
+          'metric',
+          ['volume', 'growth', 'citations'],
+          'volume'
+        );
+        const source = readTrendSources(own(obj, 'sources'));
+        if (!/[\p{L}\p{N}]/u.test(query)) {
+          throw new ToolArgsError('"query" must contain searchable terms');
+        }
         let resolved: ReturnType<typeof resolveTrendYearWindow>;
         try {
-          resolved = resolveTrendYearWindow({ windowYears, startYear: rawStart, endYear: rawEnd }, nowYear);
+          resolved = resolveTrendYearWindow(
+            { windowYears, startYear: rawStart, endYear: rawEnd },
+            nowYear
+          );
         } catch (err) {
-          if (err instanceof ServiceError && err.status === 400) throw new ToolArgsError(err.message);
+          if (err instanceof ServiceError && err.status === 400) {
+            throw new ToolArgsError(err.message);
+          }
           throw err;
         }
         const docs = await listDocsWithMeta(root, library);
         const rangeArgs = resolved.explicit
-          ? { startYear: resolved.requestedWindow.startYear, endYear: resolved.requestedWindow.endYear }
+          ? {
+              startYear: resolved.requestedWindow.startYear,
+              endYear: resolved.requestedWindow.endYear
+            }
           : { windowYears };
         try {
           return toJsonObject(
@@ -474,7 +614,9 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
             )
           );
         } catch (err) {
-          if (err instanceof ServiceError && err.status === 400) throw new ToolArgsError(err.message);
+          if (err instanceof ServiceError && err.status === 400) {
+            throw new ToolArgsError(err.message);
+          }
           throw err;
         }
       }
@@ -482,14 +624,25 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
   ];
 }
 
-export function registerPaperReaderTools(ctx: ToolsHostLike | undefined, deps: HostToolsDeps): void {
-  if (!ctx || typeof ctx.inject !== 'function') return;
+export function registerPaperReaderTools(
+  ctx: ToolsHostLike | undefined,
+  deps: HostToolsDeps
+): void {
+  if (!ctx || typeof ctx.inject !== 'function') {
+    return;
+  }
   ctx.inject(['tools'], child => {
     const registry = child?.tools;
-    if (!registry || typeof registry.register !== 'function') return () => {};
+    if (!registry || typeof registry.register !== 'function') {
+      return () => {};
+    }
     const disposers = buildPaperReaderTools(deps).map(tool => registry.register(tool));
     return () => {
-      for (const dispose of disposers) if (typeof dispose === 'function') dispose();
+      for (const dispose of disposers) {
+        if (typeof dispose === 'function') {
+          dispose();
+        }
+      }
     };
   });
 }

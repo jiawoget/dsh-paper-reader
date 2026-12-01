@@ -27,12 +27,20 @@ async function fixtures() {
     await readFile(path.join(project, 'public/assets/pagedattention-page-6.zh-CN.json'), 'utf8')
   );
   const sentences = (key: string) =>
-    Array.from(new Intl.Segmenter('zh-Hans', { granularity: 'sentence' }).segment(sample[key]), part =>
-      part.segment.trim()
+    Array.from(
+      new Intl.Segmenter('zh-Hans', { granularity: 'sentence' }).segment(sample[key]),
+      part => part.segment.trim()
     );
   const table = sentences('block-tables');
   const allocation = sentences('two-requests');
-  const answers = [sample['section-4-3'], table[2], table[0] + table[1], allocation[0], allocation[1], allocation[2]];
+  const answers = [
+    sample['section-4-3'],
+    table[2],
+    table[0] + table[1],
+    allocation[0],
+    allocation[1],
+    allocation[2]
+  ];
   const translation = new Map([title, ...passages].map((text, i) => [text, answers[i]]));
   const requests: {
     text?: string;
@@ -60,9 +68,15 @@ async function fixtures() {
         return;
       }
       const parts: Buffer[] = [];
-      for await (const chunk of req) parts.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(parts).toString()) as { messages: { role: string; content: string }[] };
-      const input: (typeof requests)[number] = JSON.parse(body.messages.find(m => m.role === 'user')!.content);
+      for await (const chunk of req) {
+        parts.push(Buffer.from(chunk));
+      }
+      const body = JSON.parse(Buffer.concat(parts).toString()) as {
+        messages: { role: string; content: string }[];
+      };
+      const input: (typeof requests)[number] = JSON.parse(
+        body.messages.find(m => m.role === 'user')!.content
+      );
       requests.push(input);
       let content: string;
       if (input.blocks) {
@@ -77,7 +91,9 @@ async function fixtures() {
         assert.equal(input.question, question);
         assert.equal(input.text, passages[2]);
         assert.ok(input.context?.includes(passages[2]));
-        assert.ok(input.history?.some(turn => turn.role === 'assistant' && turn.content === answers[3]));
+        assert.ok(
+          input.history?.some(turn => turn.role === 'assistant' && turn.content === answers[3])
+        );
         content = allocation[1] + allocation[2];
       } else {
         const text = input.text === 'mapping' ? table[2] : translation.get(input.text || '');
@@ -85,7 +101,11 @@ async function fixtures() {
         content = text;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }] }));
+      res.end(
+        JSON.stringify({
+          choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }]
+        })
+      );
     } catch (error) {
       res.writeHead(422, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: String(error) }));
@@ -117,7 +137,11 @@ async function selectSentence(browserPage: Page): Promise<void> {
   const range = await browserPage.locator('#sentence').evaluate(el => {
     const range = new Range();
     range.selectNodeContents(el);
-    return Array.from(range.getClientRects(), r => ({ left: r.left, right: r.right, y: r.top + r.height / 2 }));
+    return Array.from(range.getClientRects(), r => ({
+      left: r.left,
+      right: r.right,
+      y: r.top + r.height / 2
+    }));
   });
   await browserPage.mouse.move(range[0].left + 0.1, range[0].y);
   await browserPage.mouse.down();
@@ -137,27 +161,36 @@ async function saveArticleCard(page: Page, filename: string): Promise<void> {
   assert.ok(article && card);
   const x = Math.max(0, Math.floor(Math.min(article.x, card.x) - 12));
   const y = Math.max(0, Math.floor(Math.min(article.y, card.y) - 10));
-  const right = Math.min(viewport.width, Math.ceil(Math.max(article.x + article.width, card.x + card.width) + 12));
-  const bottom = Math.min(viewport.height, Math.ceil(Math.max(article.y + article.height, card.y + card.height) + 18));
+  const right = Math.min(
+    viewport.width,
+    Math.ceil(Math.max(article.x + article.width, card.x + card.width) + 12)
+  );
+  const bottom = Math.min(
+    viewport.height,
+    Math.ceil(Math.max(article.y + article.height, card.y + card.height) + 18)
+  );
   await page.screenshot({ path: filename, clip: { x, y, width: right - x, height: bottom - y } });
 }
 
 await withHost(async host => {
   const fixture = await fixtures();
   try {
-    const context = await chromium.launchPersistentContext(path.join(host.scratch, 'browser-profile'), {
-      executablePath: host.executable,
-      headless: process.env.PAPER_READER_HEADED !== '1',
-      viewport: { width: 1512, height: 940 },
-      deviceScaleFactor: 1,
-      locale: 'en-US',
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        '--enable-unsafe-extension-debugging',
-        '--no-proxy-server',
-        '--host-resolver-rules=MAP reading-notes.test 127.0.0.1'
-      ]
-    });
+    const context = await chromium.launchPersistentContext(
+      path.join(host.scratch, 'browser-profile'),
+      {
+        executablePath: host.executable,
+        headless: process.env.PAPER_READER_HEADED !== '1',
+        viewport: { width: 1512, height: 940 },
+        deviceScaleFactor: 1,
+        locale: 'en-US',
+        ignoreDefaultArgs: ['--disable-extensions'],
+        args: [
+          '--enable-unsafe-extension-debugging',
+          '--no-proxy-server',
+          '--host-resolver-rules=MAP reading-notes.test 127.0.0.1'
+        ]
+      }
+    );
     try {
       const shell = context.pages()[0];
       const pane = await openReader(shell, host.authenticatedUrl);
@@ -168,7 +201,9 @@ await withHost(async host => {
       await pane.getByRole('button', { name: 'Save connections' }).click();
       await pane.getByRole('dialog').waitFor({ state: 'hidden' });
       const browser = await context.browser()!.newBrowserCDPSession();
-      const { id } = await browser.send('Extensions.loadUnpacked', { path: path.join(project, 'dist/extension') });
+      const { id } = await browser.send('Extensions.loadUnpacked', {
+        path: path.join(project, 'dist/extension')
+      });
       const page = await context.newPage();
       await page.goto(fixture.article);
       const menu = await openToolbar(page, id);
@@ -182,7 +217,8 @@ await withHost(async host => {
       await until(
         () =>
           menu.evaluate(
-            () => /address was saved|地址已保存/.test(document.querySelector('#message')!.textContent!),
+            () =>
+              /address was saved|地址已保存/.test(document.querySelector('#message')!.textContent!),
             null
           ),
         'The toolbar did not save its DSH address'
@@ -277,7 +313,9 @@ await withHost(async host => {
       assert.deepEqual(await translated.allTextContents(), fixture.answers);
       await reader.setViewportSize({ width: 1360, height: 760 });
       await reader.locator('.source-chip').click();
-      await reader.locator('#original .web-reading-row.is-highlighted[data-anchor="p-4"]').waitFor();
+      await reader
+        .locator('#original .web-reading-row.is-highlighted[data-anchor="p-4"]')
+        .waitFor();
       await reader.mouse.move(8, 8);
       await reader.screenshot({ path: path.join(host.artifacts, '04-web-article.png') });
       console.log(

@@ -15,15 +15,20 @@ const pdfBytes = Buffer.concat([
   Buffer.from('\n%ext-journey\n')
 ]);
 const paragraph = 'A repeated paragraph about blocks.';
-let revised = false,
-  rejectModel = true;
+let revised = false;
+let rejectModel = true;
 const fixture = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
-    for await (const _ of req) {
+    for await (const chunk of req) {
+      void chunk;
     }
     res.writeHead(rejectModel ? 403 : 200, { 'content-type': 'application/json' });
     res.end(
-      JSON.stringify(rejectModel ? { error: 'Invalid test key' } : { choices: [{ message: { content: '内存块' } }] })
+      JSON.stringify(
+        rejectModel
+          ? { error: 'Invalid test key' }
+          : { choices: [{ message: { content: '内存块' } }] }
+      )
     );
     return;
   }
@@ -62,28 +67,33 @@ await writeFile(logFile, '', { flag: 'wx' });
 await new Promise<void>(resolve => fixture.listen(0, '127.0.0.1', resolve));
 const address = fixture.address();
 assert.ok(address && typeof address !== 'string');
-const article = 'http://reading-notes.test:' + address.port,
-  model = 'http://127.0.0.1:' + address.port + '/v1';
+const article = 'http://reading-notes.test:' + address.port;
+const model = 'http://127.0.0.1:' + address.port + '/v1';
 
 try {
   await withHost(
     async host => {
-      const ctx = await chromium.launchPersistentContext(path.join(host.scratch, 'extension-journeys'), {
-        executablePath: host.executable,
-        headless: true,
-        locale: 'en-US',
-        ignoreDefaultArgs: ['--disable-extensions'],
-        args: [
-          '--enable-unsafe-extension-debugging',
-          '--no-proxy-server',
-          '--host-resolver-rules=MAP reading-notes.test 127.0.0.1, MAP arxiv.org 127.0.0.1'
-        ]
-      });
+      const ctx = await chromium.launchPersistentContext(
+        path.join(host.scratch, 'extension-journeys'),
+        {
+          executablePath: host.executable,
+          headless: true,
+          locale: 'en-US',
+          ignoreDefaultArgs: ['--disable-extensions'],
+          args: [
+            '--enable-unsafe-extension-debugging',
+            '--no-proxy-server',
+            '--host-resolver-rules=MAP reading-notes.test 127.0.0.1, MAP arxiv.org 127.0.0.1'
+          ]
+        }
+      );
       try {
         const cdp = await ctx.browser()!.newBrowserCDPSession();
-        const { id } = await cdp.send('Extensions.loadUnpacked', { path: path.resolve('dist/extension') });
-        const one = ctx.pages()[0],
-          two = await ctx.newPage();
+        const { id } = await cdp.send('Extensions.loadUnpacked', {
+          path: path.resolve('dist/extension')
+        });
+        const one = ctx.pages()[0];
+        const two = await ctx.newPage();
         await one.goto(article + '/paper');
         await two.goto(article + '/other');
         const menu = (tab: Page) => openToolbar(tab, id);
@@ -96,7 +106,10 @@ try {
           await until(
             () =>
               popup.evaluate(
-                () => /address was saved|地址已保存/.test(document.querySelector('#message')!.textContent!),
+                () =>
+                  /address was saved|地址已保存/.test(
+                    document.querySelector('#message')!.textContent!
+                  ),
                 null
               ),
             'Could not set the test DSH address.'
@@ -106,7 +119,10 @@ try {
         async function lookup(expected: RegExp): Promise<void> {
           await one.bringToFront();
           await one.locator('#pick').dblclick();
-          await until(async () => (await cardElement(one, 'h2'))?.text === 'blocks', 'The lookup card did not open.');
+          await until(
+            async () => (await cardElement(one, 'h2'))?.text === 'blocks',
+            'The lookup card did not open.'
+          );
           await clickCard(one, '[data-do="translate"]');
           await until(
             async () => expected.test((await cardElement(one, '.answer'))?.text ?? ''),
@@ -139,14 +155,21 @@ try {
 
         popup = await menu(two);
         assert.equal(
-          await popup.evaluate(() => document.querySelector('#toggle')!.getAttribute('aria-pressed'), null),
+          await popup.evaluate(
+            () => document.querySelector('#toggle')!.getAttribute('aria-pressed'),
+            null
+          ),
           'false'
         );
         await popup.detach();
         popup = await menu(one);
         await popup.click('#toggle');
         await until(
-          () => popup.evaluate(() => /are off|划词已关闭/.test(document.querySelector('#message')!.textContent!), null),
+          () =>
+            popup.evaluate(
+              () => /are off|划词已关闭/.test(document.querySelector('#message')!.textContent!),
+              null
+            ),
           'Selection cards should turn off.'
         );
         await popup.detach();
@@ -156,7 +179,10 @@ try {
         await popup.click('#toggle');
         await popup.detach();
         await one.locator('#pick').dblclick();
-        await until(async () => !!(await cardElement(one, 'h2')), 'The re-enabled selection must open.');
+        await until(
+          async () => !!(await cardElement(one, 'h2')),
+          'The re-enabled selection must open.'
+        );
         await clickCard(one, '[data-do="note"]');
         await clickCard(one, '[data-do="submit"]');
         await until(
@@ -171,15 +197,26 @@ try {
         const state = await ctx.request.post(host.origin + '/api/paper-reader/action', {
           data: { op: 'state', payload: {} }
         });
-        const notes = (await state.json()).notes as { docId: string; anchor: string; text: string }[];
-        assert.ok(notes.some(note => note.docId === first && note.anchor === 'p-3' && note.text === 'blocks'));
+        const notes = (await state.json()).notes as {
+          docId: string;
+          anchor: string;
+          text: string;
+        }[];
+        assert.ok(
+          notes.some(
+            note => note.docId === first && note.anchor === 'p-3' && note.text === 'blocks'
+          )
+        );
         console.log(
           'PASS enabling one tab, disabling it, ordinary text selection, and saving a blank note on the second identical paragraph.'
         );
 
         await one.bringToFront();
         await one.locator('#pick').dblclick();
-        await until(async () => !!(await cardElement(one, 'h2')), 'The article lookup should reopen.');
+        await until(
+          async () => !!(await cardElement(one, 'h2')),
+          'The article lookup should reopen.'
+        );
         await clickCard(one, '[data-do="followup"]');
         await clickCard(one, 'textarea');
         const unfinished = 'An unfinished question on the original website';
@@ -188,15 +225,25 @@ try {
         await one.locator('h1').click();
         const dismissed = (await one.locator('[data-dsh-paper-reader]').count()) === 0;
         await one.locator('#pick').dblclick();
-        await until(async () => !!(await cardElement(one, 'h2')), 'The same article word should still be selectable.');
+        await until(
+          async () => !!(await cardElement(one, 'h2')),
+          'The same article word should still be selectable.'
+        );
         await clickCard(one, '[data-do="followup"]');
         const restored = (await cardElement(one, 'textarea'))?.text === unfinished;
         console.log(
           'External webpage quick card:',
           JSON.stringify({ outsideClickDismissed: dismissed, sameSelectionRestoredDraft: restored })
         );
-        assert.ok(restored, 'Reopening the same article selection should restore its unfinished question.');
-        assert.equal(dismissed, false, 'An ordinary reading click should preserve the active draft.');
+        assert.ok(
+          restored,
+          'Reopening the same article selection should restore its unfinished question.'
+        );
+        assert.equal(
+          dismissed,
+          false,
+          'An ordinary reading click should preserve the active draft.'
+        );
         await one.locator('#other-pick').dblclick();
         const otherSelection = await one.evaluate(() => getSelection()?.toString().trim());
         assert.ok(otherSelection && otherSelection !== 'blocks');
@@ -219,8 +266,8 @@ try {
         );
 
         async function capture(): Promise<string> {
-          const popup = await menu(one),
-            opened = ctx.waitForEvent('page');
+          const popup = await menu(one);
+          const opened = ctx.waitForEvent('page');
           await popup.click('#read');
           await popup.detach();
           const tab = await opened;
@@ -240,7 +287,8 @@ try {
         await until(
           () =>
             popup.evaluate(
-              () => /No visible article text/.test(document.querySelector('#message')!.textContent!),
+              () =>
+                /No visible article text/.test(document.querySelector('#message')!.textContent!),
               null
             ),
           'Empty articles should explain the failure.'
@@ -251,16 +299,20 @@ try {
         popup = await menu(restricted);
         await popup.click('#read');
         await until(
-          () => popup.evaluate(() => /regular webpage/.test(document.querySelector('#message')!.textContent!), null),
+          () =>
+            popup.evaluate(
+              () => /regular webpage/.test(document.querySelector('#message')!.textContent!),
+              null
+            ),
           'Restricted pages should explain the failure.'
         );
         await popup.detach();
         const silentTab = await ctx.newPage();
         await silentTab.goto(article + '/silent');
         await silentTab.evaluate(() => window.scrollTo(0, 320));
-        const scrollBefore = await silentTab.evaluate(() => window.scrollY),
-          tabsBeforeSilent = ctx.pages().length,
-          receiptHost = '[data-dsh-capture-receipt]';
+        const scrollBefore = await silentTab.evaluate(() => window.scrollY);
+        const tabsBeforeSilent = ctx.pages().length;
+        const receiptHost = '[data-dsh-capture-receipt]';
         const assertUnmoved = async () =>
           assert.deepEqual(
             [ctx.pages().length, await silentTab.evaluate(() => window.scrollY)],
@@ -273,7 +325,8 @@ try {
           () =>
             popup.evaluate(
               () =>
-                document.querySelector('#receipt')?.getAttribute('data-status') === 'retryable_error' &&
+                document.querySelector('#receipt')?.getAttribute('data-status') ===
+                  'retryable_error' &&
                 /host offline/i.test(document.querySelector('#receipt-status')!.textContent!) &&
                 document.querySelector<HTMLElement>('#message')!.hidden === true,
               null
@@ -283,7 +336,10 @@ try {
         await assertUnmoved();
         await popup.detach();
         await until(
-          async () => /host offline/i.test((await cardElement(silentTab, '.status', receiptHost))?.text ?? ''),
+          async () =>
+            /host offline/i.test(
+              (await cardElement(silentTab, '.status', receiptHost))?.text ?? ''
+            ),
           'In-page receipt must report host offline.'
         );
         assert.deepEqual(
@@ -315,7 +371,9 @@ try {
             popup.evaluate(
               () =>
                 document.querySelector('#receipt')?.getAttribute('data-status') === 'duplicate' &&
-                /Already in library/.test(document.querySelector('#receipt-status')!.textContent!) &&
+                /Already in library/.test(
+                  document.querySelector('#receipt-status')!.textContent!
+                ) &&
                 document.querySelector<HTMLElement>('#message')!.hidden === true,
               null
             ),
@@ -324,7 +382,8 @@ try {
         await assertUnmoved();
         await popup.detach();
         await until(
-          async () => (await cardElement(silentTab, '.status', receiptHost))?.text === 'Already in library',
+          async () =>
+            (await cardElement(silentTab, '.status', receiptHost))?.text === 'Already in library',
           'In-page receipt must update to Already in library on duplicate.'
         );
         const openedFromToast = ctx.waitForEvent('page');
@@ -355,9 +414,15 @@ try {
         const libRes = await ctx.request.post(host.origin + '/api/paper-reader/action', {
           data: { op: 'library.list', payload: {} }
         });
-        const libDocs = (await libRes.json()).docs as { title: string; kind: string; paperTitle?: string }[];
+        const libDocs = (await libRes.json()).docs as {
+          title: string;
+          kind: string;
+          paperTitle?: string;
+        }[];
         assert.ok(libDocs.some(d => d.title === 'Silent Saved Article'));
-        assert.ok(libDocs.some(d => d.kind === 'pdf' && d.paperTitle === 'Direct ArXiv PDF Capture'));
+        assert.ok(
+          libDocs.some(d => d.kind === 'pdf' && d.paperTitle === 'Direct ArXiv PDF Capture')
+        );
         console.log(
           'PASS unchanged capture, silent save without tab switch, direct arXiv PDF capture, and empty/restricted error handling.'
         );

@@ -85,7 +85,11 @@ Third overview body.`;
     blocks.filter(b => /^h[1-6]$/.test(b.kind)).flatMap(b => b.ids ?? []),
     ['overview', 'overview-1', 'overview-2']
   );
-  assert.ok(blocks.some(b => b.kind === 'p' && b.spans?.some(s => s.kind === 'math' && s.value === 'a^2 + b^2 = c^2')));
+  assert.ok(
+    blocks.some(
+      b => b.kind === 'p' && b.spans?.some(s => s.kind === 'math' && s.value === 'a^2 + b^2 = c^2')
+    )
+  );
   const equations = blocks.filter(b => b.kind === 'equation');
   assert.deepEqual(
     equations.map(e => e.spans?.[0]?.value),
@@ -97,7 +101,10 @@ Third overview body.`;
   }
   assert.equal(unchangedArticleBlock('p'), false);
   assert.ok(blocks.some(b => b.kind === 'quote') && blocks.some(b => b.kind === 'list'));
-  assert.equal((await act('pages.search', { query: 'SRAM tiling', docIds: [doc.id] })).hits[0]?.page, 1);
+  assert.equal(
+    (await act('pages.search', { query: 'SRAM tiling', docIds: [doc.id] })).hits[0]?.page,
+    1
+  );
 
   assert.equal(
     parseMarkdownArticle('# First Heading Title\n\nBody.', 'fallback_stem.markdown').title,
@@ -124,18 +131,35 @@ test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anc
     'MD_EARLY_TOKEN See [Jump to Target](#target-section).',
     ''
   ];
-  for (let i = 1; i <= 55; i++)
+  for (let i = 1; i <= 55; i++) {
     lines.push(`Intro paragraph ${i} discussing consensus logs and quorum replication.`, '');
-  lines.push('## Target Section', '', 'MD_TARGET_TOKEN Raft leader election and log compaction invariants.', '');
-  for (let i = 1; i <= 55; i++) lines.push(`Target paragraph ${i} explaining snapshot transfer and term safety.`, '');
-  lines.push('# Chapter 2 Storage Engine', '', 'MD_TAIL_TOKEN Log-structured merge trees with Bloom filters.', '');
-  for (let i = 1; i <= 45; i++) lines.push(`Storage paragraph ${i} detailing compaction throughput.`, '');
+  }
+  lines.push(
+    '## Target Section',
+    '',
+    'MD_TARGET_TOKEN Raft leader election and log compaction invariants.',
+    ''
+  );
+  for (let i = 1; i <= 55; i++) {
+    lines.push(`Target paragraph ${i} explaining snapshot transfer and term safety.`, '');
+  }
+  lines.push(
+    '# Chapter 2 Storage Engine',
+    '',
+    'MD_TAIL_TOKEN Log-structured merge trees with Bloom filters.',
+    ''
+  );
+  for (let i = 1; i <= 45; i++) {
+    lines.push(`Storage paragraph ${i} detailing compaction throughput.`, '');
+  }
 
   const { doc } = await importLocalFile(
     { library, store },
     { filename: 'guide.markdown', bytes: Buffer.from(lines.join('\n'), 'utf8') }
   );
-  assert.ok(doc.id.startsWith('book-') && doc.book && doc.book.sections.length >= 3 && doc.url === undefined);
+  assert.ok(
+    doc.id.startsWith('book-') && doc.book && doc.book.sections.length >= 3 && doc.url === undefined
+  );
   assert.equal(doc.title, 'Distributed Systems Field Guide');
 
   const targetPage = doc.book.anchorPages?.['target-section'];
@@ -153,8 +177,14 @@ test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anc
         sec.paragraphs.reduce((n, s) => n + s.length, 0) <= 80_000
     );
   }
-  assert.equal((await act('pages.search', { query: 'MD_EARLY_TOKEN', docIds: [doc.id] })).hits[0]?.page, 1);
-  assert.equal((await act('pages.search', { query: 'MD_TARGET_TOKEN', docIds: [doc.id] })).hits[0]?.page, targetPage);
+  assert.equal(
+    (await act('pages.search', { query: 'MD_EARLY_TOKEN', docIds: [doc.id] })).hits[0]?.page,
+    1
+  );
+  assert.equal(
+    (await act('pages.search', { query: 'MD_TARGET_TOKEN', docIds: [doc.id] })).hits[0]?.page,
+    targetPage
+  );
   assert.equal(
     (await act('pages.search', { query: 'MD_TAIL_TOKEN', docIds: [doc.id] })).hits[0]?.page,
     doc.book.sections.length
@@ -165,7 +195,10 @@ test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anc
   assert.equal(existsSync(secDir), true);
   assert.equal((await act('library.delete', { id: doc.id })).deleted, true);
   assert.equal(existsSync(secDir), false);
-  assert.equal((await act('pages.search', { query: 'MD_TARGET_TOKEN', docIds: [doc.id] })).hits.length, 0);
+  assert.equal(
+    (await act('pages.search', { query: 'MD_TARGET_TOKEN', docIds: [doc.id] })).hits.length,
+    0
+  );
 });
 
 test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, and HTTP import-file enforces 413/415', async t => {
@@ -173,7 +206,10 @@ test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, a
   t.after(() => rm(root, { recursive: true, force: true }));
   const { library, store, act } = makeLocalDeps(root);
 
-  const filler = 'Streaming multiprocessor warp scheduling coalesced transactions shared memory banks. '.repeat(55);
+  const filler =
+    'Streaming multiprocessor warp scheduling coalesced transactions shared memory banks. '.repeat(
+      55
+    );
   const chunks = [
     '<!doctype html><html><head><meta charset="utf-8"><title>Offline GPU Manual</title></head><body>',
     '<div class="sphinxsidebar">LOCAL_CHROME_LEAK</div><nav class="wy-nav-side">LOCAL_NAV_LEAK</nav><script>window.__bad=1;</script><main>'
@@ -185,40 +221,63 @@ test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, a
         '<p>LOCAL_HTML_MID_TOKEN Cooperative launch notes.</p><pre><code>__global__ void scale(float *a) { a[threadIdx.x] *= 2.0f; }</code></pre><table><tr><th>Arch</th><th>SM</th></tr><tr><td>Hopper</td><td>9.0</td></tr></table>'
       );
     }
-    for (let p = 1; p <= 240; p++) chunks.push(`<p>Ch${c}P${p}: ${filler}</p>`);
+    for (let p = 1; p <= 240; p++) {
+      chunks.push(`<p>Ch${c}P${p}: ${filler}</p>`);
+    }
     chunks.push('</section>');
   }
   chunks.push('</main><footer>LOCAL_FOOTER_LEAK</footer></body></html>');
   const htmlBytes = Buffer.from(chunks.join('\n'), 'utf8');
   assert.ok(htmlBytes.length > 6 * 1024 * 1024);
 
-  const { doc } = await importLocalFile({ library, store }, { filename: 'gpu-manual.htm', bytes: htmlBytes });
-  assert.ok(doc.id.startsWith('book-') && doc.book && doc.book.sections.length >= 6 && doc.url === undefined);
-  const midHit = (await act('pages.search', { query: 'LOCAL_HTML_MID_TOKEN', docIds: [doc.id] })).hits[0];
+  const { doc } = await importLocalFile(
+    { library, store },
+    { filename: 'gpu-manual.htm', bytes: htmlBytes }
+  );
+  assert.ok(
+    doc.id.startsWith('book-') && doc.book && doc.book.sections.length >= 6 && doc.url === undefined
+  );
+  const midHit = (await act('pages.search', { query: 'LOCAL_HTML_MID_TOKEN', docIds: [doc.id] }))
+    .hits[0];
   assert.ok(midHit && midHit.page > 1);
-  assert.equal((await act('pages.search', { query: 'LOCAL_CHROME_LEAK', docIds: [doc.id] })).hits.length, 0);
+  assert.equal(
+    (await act('pages.search', { query: 'LOCAL_CHROME_LEAK', docIds: [doc.id] })).hits.length,
+    0
+  );
   const midKinds = new Set(
     Object.values(library.cachedSection(doc, midHit.page)?.articleLayout ?? {}).map(b => b.kind)
   );
   assert.equal(midKinds.has('pre') && midKinds.has('table'), true);
 
   await assert.rejects(
-    importLocalFile({ library, store }, { filename: 'huge.md', bytes: Buffer.alloc(HTML_LIMIT + 1, 65) }),
+    importLocalFile(
+      { library, store },
+      { filename: 'huge.md', bytes: Buffer.alloc(HTML_LIMIT + 1, 65) }
+    ),
     { status: 413 }
   );
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'malware.exe', bytes: Buffer.from('MZ') }), {
-    status: 415
-  });
-  await assert.rejects(importLocalFile({ library, store }, { filename: 'bin.md', bytes: Buffer.from([0, 1, 2, 3]) }), {
-    status: 415
-  });
+  await assert.rejects(
+    importLocalFile({ library, store }, { filename: 'malware.exe', bytes: Buffer.from('MZ') }),
+    {
+      status: 415
+    }
+  );
+  await assert.rejects(
+    importLocalFile({ library, store }, { filename: 'bin.md', bytes: Buffer.from([0, 1, 2, 3]) }),
+    {
+      status: 415
+    }
+  );
 
   const routes = mountPluginRoutes(t, root);
   const importRoute = routes.get('/api/paper-reader/import-file')!;
   const mdResp = await importRoute(
     new Request('http://dsh.internal/api/paper-reader/import-file', {
       method: 'POST',
-      headers: { 'x-filename': encodeURIComponent('Quick Note.md'), 'content-type': 'text/markdown' },
+      headers: {
+        'x-filename': encodeURIComponent('Quick Note.md'),
+        'content-type': 'text/markdown'
+      },
       body: '# Quick Note\n\nHTTP route markdown body.'
     })
   );
@@ -227,7 +286,10 @@ test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, a
   assert.equal(
     (
       await importRoute(
-        new Request('http://dsh.internal/api/paper-reader/import-file?filename=bad.exe', { method: 'POST', body: 'x' })
+        new Request('http://dsh.internal/api/paper-reader/import-file?filename=bad.exe', {
+          method: 'POST',
+          body: 'x'
+        })
       )
     ).status,
     415
@@ -304,7 +366,10 @@ test('local Markdown and HTML preserve external http(s) links/images, local #anc
   );
 
   await assert.rejects(
-    importLocalFile({ library, store }, { filename: 'fake.md', bytes: Buffer.from('%PDF-1.4\n1 0 obj\n', 'utf8') }),
+    importLocalFile(
+      { library, store },
+      { filename: 'fake.md', bytes: Buffer.from('%PDF-1.4\n1 0 obj\n', 'utf8') }
+    ),
     { status: 415 }
   );
   await assert.rejects(
@@ -320,7 +385,10 @@ test('local Markdown and HTML preserve external http(s) links/images, local #anc
   await assert.rejects(
     importLocalFile(
       { library, store },
-      { filename: 'empty-body.md', bytes: Buffer.from('---\ntitle: Only Frontmatter\n---\n   \n', 'utf8') }
+      {
+        filename: 'empty-body.md',
+        bytes: Buffer.from('---\ntitle: Only Frontmatter\n---\n   \n', 'utf8')
+      }
     ),
     /No readable text was found in this document\./
   );

@@ -20,7 +20,9 @@ let loaded: NotebookModule | undefined;
 let pending: Promise<NotebookModule> | undefined;
 
 export function loadNotebook(): Promise<NotebookModule> {
-  if (loaded) return Promise.resolve(loaded);
+  if (loaded) {
+    return Promise.resolve(loaded);
+  }
   return (pending ??= import('./notebook.js').then(
     mod => {
       loaded = mod;
@@ -38,12 +40,21 @@ export function loadedNotebook(): NotebookModule | undefined {
 }
 
 export function discardNotebook(app: NotebookDraftHost, docId: string): void {
-  if (loaded) loaded.discardNotebook(app, docId);
-  else clearStoredNotebookDrafts(docId);
+  if (loaded) {
+    loaded.discardNotebook(app, docId);
+  } else {
+    clearStoredNotebookDrafts(docId);
+  }
 }
 
-export async function leaveNotebook(app: ReaderPort, docId: string, chapterId?: string): Promise<void> {
-  if (loaded) await loaded.leaveNotebook(app, docId, chapterId);
+export async function leaveNotebook(
+  app: ReaderPort,
+  docId: string,
+  chapterId?: string
+): Promise<void> {
+  if (loaded) {
+    await loaded.leaveNotebook(app, docId, chapterId);
+  }
 }
 
 export async function goToNoteChapter(
@@ -54,7 +65,11 @@ export async function goToNoteChapter(
   return mod.goToNoteChapter(app, source);
 }
 
-export async function insertNotebookPassage(app: ReaderPort, source: SourceRecord, selected: string): Promise<void> {
+export async function insertNotebookPassage(
+  app: ReaderPort,
+  source: SourceRecord,
+  selected: string
+): Promise<void> {
   const mod = await loadNotebook();
   return mod.insertNotebookPassage(app, source, selected);
 }
@@ -64,11 +79,15 @@ export function refreshNotebookHighlights(app: ReaderPort): void {
 }
 
 export function currentNotebookMarkdown(app: NotebookDraftHost): string | undefined {
-  if (loaded) return loaded.currentNotebookMarkdown(app);
+  if (loaded) {
+    return loaded.currentNotebookMarkdown(app);
+  }
   const chapterId = notebookChapter(app);
   return (
     readStoredNotebookDraft(notebookDraftId(app, chapterId))?.text ??
-    (app.notebook?.docId === app.doc.id && app.notebook.chapterId === chapterId ? app.notebook.markdown : undefined)
+    (app.notebook?.docId === app.doc.id && app.notebook.chapterId === chapterId
+      ? app.notebook.markdown
+      : undefined)
   );
 }
 
@@ -80,9 +99,9 @@ export async function flushNotebook(
     await loaded.flushNotebook(app, saveDraft);
     return;
   }
-  const chapterId = notebookChapter(app),
-    id = notebookDraftId(app, chapterId),
-    draft = readStoredNotebookDraft(id);
+  const chapterId = notebookChapter(app);
+  const id = notebookDraftId(app, chapterId);
+  const draft = readStoredNotebookDraft(id);
   if (draft && draft.text !== draft.original) {
     await saveDraft(draft, chapterId);
     try {

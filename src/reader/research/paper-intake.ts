@@ -13,14 +13,16 @@ const SRC_NAME: Record<string, string> = {
 };
 export const formatSourceName = (source: string): string => SRC_NAME[source] ?? source;
 export const isAbortError = (err: unknown): boolean =>
-  err instanceof DOMException ? err.name === 'AbortError' : err instanceof Error && /abort|cancel/i.test(err.message);
+  err instanceof DOMException
+    ? err.name === 'AbortError'
+    : err instanceof Error && /abort|cancel/i.test(err.message);
 export function createRequestGuard(): {
   begin: () => { seq: number; signal: AbortSignal };
   abort: () => void;
   isCurrent: (seq: number) => boolean;
 } {
-  let seq = 0,
-    ctrl: AbortController | null = null;
+  let seq = 0;
+  let ctrl: AbortController | null = null;
   const abort = () => {
     ++seq;
     ctrl?.abort();
@@ -60,18 +62,24 @@ const boundDegradedDocs = new WeakSet<object>();
 export const dismissDegradedPopover = (refocus = true): boolean => {
   const cur = activeDegraded;
   activeDegraded = null;
-  if (!cur?.wrap.isConnected) return false;
+  if (!cur?.wrap.isConnected) {
+    return false;
+  }
   cur.close(refocus);
   return true;
 };
 
-export function createDegradedInfoButton(sources: readonly string[], onOpenAcademicSettings?: () => void): HTMLElement {
+export function createDegradedInfoButton(
+  sources: readonly string[],
+  onOpenAcademicSettings?: () => void
+): HTMLElement {
   const uniq = [...new Set(sources)];
   if (typeof document !== 'undefined' && !boundDegradedDocs.has(document)) {
     boundDegradedDocs.add(document);
     document.addEventListener('pointerdown', e => {
-      if (activeDegraded && !(e.target instanceof Node && activeDegraded.wrap.contains(e.target)))
+      if (activeDegraded && !(e.target instanceof Node && activeDegraded.wrap.contains(e.target))) {
         activeDegraded.close();
+      }
     });
   }
   const wrap = el('span', 'ds-degraded-wrap');
@@ -84,8 +92,8 @@ export function createDegradedInfoButton(sources: readonly string[], onOpenAcade
   const pop = el('div', 'ds-degraded-pop');
   pop.setAttribute('role', 'dialog');
   pop.hidden = true;
-  const hasS2 = uniq.includes('s2'),
-    others = uniq.filter(s => s !== 's2').map(s => SRC_NAME[s] ?? s);
+  const hasS2 = uniq.includes('s2');
+  const others = uniq.filter(s => s !== 's2').map(s => SRC_NAME[s] ?? s);
   const note = hasS2
     ? t(
         `Semantic Scholar's keyless public pool hit a 429 rate limit; fallback sources are active.${others.length ? ` Also degraded: ${others.join(', ')}.` : ''} Add a free personal API key for higher limits.`,
@@ -98,16 +106,24 @@ export function createDegradedInfoButton(sources: readonly string[], onOpenAcade
     pinned = false;
     pop.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
-    if (activeDegraded?.wrap === wrap) activeDegraded = null;
-    if (refocus && btn.isConnected) btn.focus({ preventScroll: true });
+    if (activeDegraded?.wrap === wrap) {
+      activeDegraded = null;
+    }
+    if (refocus && btn.isConnected) {
+      btn.focus({ preventScroll: true });
+    }
   };
   const open = (pin = false) => {
-    if (activeDegraded && activeDegraded.wrap !== wrap) activeDegraded.close();
-    if (pin) pinned = true;
-    const r = btn.getBoundingClientRect(),
-      vw = typeof innerWidth === 'number' && innerWidth > 0 ? innerWidth : 1024;
-    const popW = Math.min(300, vw - 24),
-      overflow = r.left + popW - (vw - 12);
+    if (activeDegraded && activeDegraded.wrap !== wrap) {
+      activeDegraded.close();
+    }
+    if (pin) {
+      pinned = true;
+    }
+    const r = btn.getBoundingClientRect();
+    const vw = typeof innerWidth === 'number' && innerWidth > 0 ? innerWidth : 1024;
+    const popW = Math.min(300, vw - 24);
+    const overflow = r.left + popW - (vw - 12);
     pop.style.setProperty(
       '--pop-shift',
       overflow > 0 ? `${Math.round(-Math.min(overflow, Math.max(0, r.left - 12)))}px` : '0px'
@@ -118,28 +134,43 @@ export function createDegradedInfoButton(sources: readonly string[], onOpenAcade
   };
   if (onOpenAcademicSettings) {
     pop.append(
-      mkBtn('btn ds-degraded-settings', t('Settings → Academic APIs', '设置 → 学术图谱 API'), () => {
-        close();
-        onOpenAcademicSettings();
-      })
+      mkBtn(
+        'btn ds-degraded-settings',
+        t('Settings → Academic APIs', '设置 → 学术图谱 API'),
+        () => {
+          close();
+          onOpenAcademicSettings();
+        }
+      )
     );
   }
   btn.addEventListener('click', e => {
     e.stopPropagation();
-    if (pinned && !pop.hidden) close();
-    else open(true);
+    if (pinned && !pop.hidden) {
+      close();
+    } else {
+      open(true);
+    }
   });
   wrap.addEventListener('pointerenter', () => {
-    if (!pinned) open(false);
+    if (!pinned) {
+      open(false);
+    }
   });
   wrap.addEventListener('pointerleave', () => {
-    if (!pinned) close();
+    if (!pinned) {
+      close();
+    }
   });
   wrap.addEventListener('focusin', () => {
-    if (pop.hidden) open(false);
+    if (pop.hidden) {
+      open(false);
+    }
   });
   wrap.addEventListener('focusout', e => {
-    if (!pinned && (!(e.relatedTarget instanceof Node) || !wrap.contains(e.relatedTarget))) close();
+    if (!pinned && (!(e.relatedTarget instanceof Node) || !wrap.contains(e.relatedTarget))) {
+      close();
+    }
   });
   wrap.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !pop.hidden) {
@@ -172,7 +203,9 @@ export function createArxivFormatToggle(
     pdf: el('button', 'arxiv-fmt-btn', 'PDF')
   };
   const sync = () => {
-    for (const k of ['html', 'pdf'] as const) btns[k].setAttribute('aria-pressed', String(cur === k));
+    for (const k of ['html', 'pdf'] as const) {
+      btns[k].setAttribute('aria-pressed', String(cur === k));
+    }
   };
   for (const k of ['html', 'pdf'] as const) {
     btns[k].type = 'button';
@@ -212,22 +245,34 @@ export function renderPaperActions(
   slot.replaceChildren();
   if (paper.inLibrary) {
     const openBtn = mkBtn(`btn ${opts.prefix}-open-btn`, opts.openLabel, () => {
-      if (paper.docId) opts.onOpen(paper.docId);
+      if (paper.docId) {
+        opts.onOpen(paper.docId);
+      }
     });
     openBtn.disabled = opts.busy || !paper.docId;
     slot.append(el('span', `${opts.prefix}-lib-badge`, t('✓ In Library', '✓ 已在库')), openBtn);
     if (paper.docId && abstractOnlyDocIds.has(paper.docId)) {
-      const attachBtn = mkBtn(`btn ${opts.prefix}-attach-btn`, researchText.attachPdfAction(), () => {
-        if (paper.docId) opts.onOpen(paper.docId);
-      });
+      const attachBtn = mkBtn(
+        `btn ${opts.prefix}-attach-btn`,
+        researchText.attachPdfAction(),
+        () => {
+          if (paper.docId) {
+            opts.onOpen(paper.docId);
+          }
+        }
+      );
       attachBtn.disabled = opts.busy;
       slot.append(attachBtn);
     }
     return;
   }
-  const toggle = isArxivPaper(paper) ? createArxivFormatToggle(opts.arxivFormat ?? 'html') : undefined;
+  const toggle = isArxivPaper(paper)
+    ? createArxivFormatToggle(opts.arxivFormat ?? 'html')
+    : undefined;
   if (toggle) {
-    for (const b of toggle.root.querySelectorAll<HTMLButtonElement>('button')) b.disabled = opts.busy;
+    for (const b of toggle.root.querySelectorAll<HTMLButtonElement>('button')) {
+      b.disabled = opts.busy;
+    }
     slot.append(toggle.root);
   }
   const importBtn = mkBtn(`btn primary ${opts.prefix}-import-btn`, researchText.importPaper(), () =>
@@ -242,28 +287,40 @@ export async function saveGraphPaper(
   opts?: { mode?: SavePaperMode; arxivFormat?: ArxivFormat },
   shell?: ResearchShellContext
 ): Promise<DocumentInfo> {
-  const topic = shell?.activeTopic(),
-    mode = opts?.mode ?? 'auto';
-  const arxivFormat = opts?.arxivFormat ?? (isArxivPaper(paper) ? shell?.arxivFormat?.() : undefined);
+  const topic = shell?.activeTopic();
+  const mode = opts?.mode ?? 'auto';
+  const arxivFormat =
+    opts?.arxivFormat ?? (isArxivPaper(paper) ? shell?.arxivFormat?.() : undefined);
   const res = await api('graph.savePaper', {
     paper,
     mode,
     ...(arxivFormat ? { arxivFormat } : {}),
     ...(topic ? { topicTag: topic } : {})
   });
-  if (res.doc.kind === 'abstract') abstractOnlyDocIds.add(res.doc.id);
-  else abstractOnlyDocIds.delete(res.doc.id);
+  if (res.doc.kind === 'abstract') {
+    abstractOnlyDocIds.add(res.doc.id);
+  } else {
+    abstractOnlyDocIds.delete(res.doc.id);
+  }
   shell?.notifyDocumentMutated(res.doc.id, false);
-  if (res.arxivFallback === 'html-to-pdf') toast(researchText.arxivHtmlFallback());
-  else if (res.attachPdfSuggested)
+  if (res.arxivFallback === 'html-to-pdf') {
+    toast(researchText.arxivHtmlFallback());
+  } else if (res.attachPdfSuggested) {
     toast(
       researchText.savedAbstractFallback(),
       shell
-        ? { label: researchText.attachPdfAction(), run: () => shell.inspectInReader({ docId: res.doc.id, page: 1 }) }
+        ? {
+            label: researchText.attachPdfAction(),
+            run: () => shell.inspectInReader({ docId: res.doc.id, page: 1 })
+          }
         : undefined
     );
-  else if (res.mode === 'oa-html') toast(researchText.importedHtml());
-  else if (res.mode === 'oa-pdf') toast(researchText.importedPdf());
-  else toast(researchText.savedAbstract());
+  } else if (res.mode === 'oa-html') {
+    toast(researchText.importedHtml());
+  } else if (res.mode === 'oa-pdf') {
+    toast(researchText.importedPdf());
+  } else {
+    toast(researchText.savedAbstract());
+  }
   return res.doc;
 }

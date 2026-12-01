@@ -56,8 +56,8 @@ interface SavedCitationsState {
   listScrollTop: number;
 }
 
-const SECTIONS = ['Introduction', 'Methods', 'Results', 'Discussion', 'Unknown'] as const,
-  SNIPPET_CAP = 220;
+const SECTIONS = ['Introduction', 'Methods', 'Results', 'Discussion', 'Unknown'] as const;
+const SNIPPET_CAP = 220;
 const STANCE_PRIO: Record<CitationStance, number> = {
   contrasting: 0,
   extending: 1,
@@ -72,7 +72,8 @@ const SOURCE_LABEL: Record<CitationStatement['source'], () => string> = {
   openalex: () => 'OpenAlex'
 };
 const isStance = (v?: string): v is CitationStance => STANCE_ITEMS.some(x => x.key === v);
-const formatAuthors = (a: readonly string[]) => (a.length > 4 ? `${a.slice(0, 4).join(', ')} et al.` : a.join(', '));
+const formatAuthors = (a: readonly string[]) =>
+  a.length > 4 ? `${a.slice(0, 4).join(', ')} et al.` : a.join(', ');
 const emptyTallies = () => ({
   citingPapers: 0,
   citationStatements: 0,
@@ -97,56 +98,60 @@ const mkSelect = (
   onChange: (v: string) => void
 ): HTMLSelectElement => {
   const s = el('select', cls);
-  for (const [v, txt] of opts) s.append(new Option(txt, v));
+  for (const [v, txt] of opts) {
+    s.append(new Option(txt, v));
+  }
   s.addEventListener('change', () => onChange(s.value));
   return s;
 };
 
 export function createCitationsView(): ResearchViewModule {
-  let mounted = false,
-    restored = false,
-    shell: ResearchShellContext | undefined;
+  let mounted = false;
+  let restored = false;
+  let shell: ResearchShellContext | undefined;
   const req = createRequestGuard();
-  let docs: DocumentInfo[] = [],
-    report: CitationReport | null = null,
-    otherCount: number | null = null,
-    preselectedStance: CitationStance | null = null;
-  let direction: CitationDirection = 'cited_by',
-    mobileFiltersOpen = false,
-    targetTitleHint = '';
-  let target: CitationsTarget = emptyCitationTarget(),
-    filters: CitFilters = defaultFilters();
-  const stanceFilter = new Set<CitationStance>(),
-    expandedKeys = new Set<string>(),
-    savedMap = new Map<string, string>(),
-    savingKeys = new Set<string>();
-  const tallyBtns = new Map<CitationStance, { btn: HTMLButtonElement; count: HTMLElement }>(),
-    facetChecks = new Map<CitationStance, { input: HTMLInputElement; count: HTMLElement }>();
-  let viewEl: HTMLElement | undefined,
-    titleEl: HTMLElement | undefined,
-    bylineEl: HTMLElement | undefined,
-    workbench: CitationsWorkbench | undefined;
-  let refreshBtn: HTMLButtonElement | undefined,
-    sciteLink: HTMLAnchorElement | undefined,
-    mobileFiltersBtn: HTMLButtonElement | undefined;
-  let papersUnitEl: HTMLElement | undefined,
-    stmtsUnitEl: HTMLElement | undefined,
-    citedByBtn: HTMLButtonElement | undefined,
-    refsBtn: HTMLButtonElement | undefined;
-  let bannerEl: HTMLElement | undefined,
-    coverageEl: HTMLElement | undefined,
-    coverageSummaryEl: HTMLElement | undefined,
-    coverageNoteEl: HTMLElement | undefined,
-    distBarEl: HTMLElement | undefined,
-    facetsBackdrop: HTMLElement | undefined;
-  let sectionSelect: HTMLSelectElement | undefined,
-    sourceSelect: HTMLSelectElement | undefined,
-    selfCheck: HTMLInputElement | undefined,
-    yearSelect: HTMLSelectElement | undefined;
-  let clearBtn: HTMLButtonElement | undefined,
-    searchInput: HTMLInputElement | undefined,
-    sortSelect: HTMLSelectElement | undefined;
-  let matchCountEl: HTMLElement | undefined, statusEl: HTMLElement | undefined, listEl: HTMLElement | undefined;
+  let docs: DocumentInfo[] = [];
+  let report: CitationReport | null = null;
+  let otherCount: number | null = null;
+  let preselectedStance: CitationStance | null = null;
+  let direction: CitationDirection = 'cited_by';
+  let mobileFiltersOpen = false;
+  let targetTitleHint = '';
+  let target: CitationsTarget = emptyCitationTarget();
+  let filters: CitFilters = defaultFilters();
+  const stanceFilter = new Set<CitationStance>();
+  const expandedKeys = new Set<string>();
+  const savedMap = new Map<string, string>();
+  const savingKeys = new Set<string>();
+  const tallyBtns = new Map<CitationStance, { btn: HTMLButtonElement; count: HTMLElement }>();
+  const facetChecks = new Map<CitationStance, { input: HTMLInputElement; count: HTMLElement }>();
+  let viewEl: HTMLElement | undefined;
+  let titleEl: HTMLElement | undefined;
+  let bylineEl: HTMLElement | undefined;
+  let workbench: CitationsWorkbench | undefined;
+  let refreshBtn: HTMLButtonElement | undefined;
+  let sciteLink: HTMLAnchorElement | undefined;
+  let mobileFiltersBtn: HTMLButtonElement | undefined;
+  let papersUnitEl: HTMLElement | undefined;
+  let stmtsUnitEl: HTMLElement | undefined;
+  let citedByBtn: HTMLButtonElement | undefined;
+  let refsBtn: HTMLButtonElement | undefined;
+  let bannerEl: HTMLElement | undefined;
+  let coverageEl: HTMLElement | undefined;
+  let coverageSummaryEl: HTMLElement | undefined;
+  let coverageNoteEl: HTMLElement | undefined;
+  let distBarEl: HTMLElement | undefined;
+  let facetsBackdrop: HTMLElement | undefined;
+  let sectionSelect: HTMLSelectElement | undefined;
+  let sourceSelect: HTMLSelectElement | undefined;
+  let selfCheck: HTMLInputElement | undefined;
+  let yearSelect: HTMLSelectElement | undefined;
+  let clearBtn: HTMLButtonElement | undefined;
+  let searchInput: HTMLInputElement | undefined;
+  let sortSelect: HTMLSelectElement | undefined;
+  let matchCountEl: HTMLElement | undefined;
+  let statusEl: HTMLElement | undefined;
+  let listEl: HTMLElement | undefined;
 
   const activeFacetCount = () =>
     stanceFilter.size +
@@ -157,39 +162,63 @@ export function createCitationsView(): ResearchViewModule {
   const hasFilters = () => activeFacetCount() > 0 || Boolean(filters.search.trim());
   const toGraphPaper = (s: CitationStatement) => statementToGraphPaper(s, docs, savedMap);
   const matchesFilters = (s: CitationStatement): boolean => {
-    if ((stanceFilter.size > 0 && !stanceFilter.has(s.stance)) || (filters.section && s.section !== filters.section))
+    if (
+      (stanceFilter.size > 0 && !stanceFilter.has(s.stance)) ||
+      (filters.section && s.section !== filters.section)
+    ) {
       return false;
+    }
     if (
       (filters.source === 'local' && s.source !== 'local') ||
       (filters.source === 'external' && s.source === 'local') ||
       (filters.excludeSelf && s.isSelfCitation)
-    )
+    ) {
       return false;
+    }
     const nowY = new Date().getFullYear();
     if (
       (filters.yearRange === '2y' && (!s.citingYear || s.citingYear < nowY - 1)) ||
       (filters.yearRange === '5y' && (!s.citingYear || s.citingYear < nowY - 4))
-    )
+    ) {
       return false;
+    }
     const q = filters.search.trim().toLowerCase();
-    return !q || `${s.citingTitle} ${s.citingAuthors.join(' ')} ${s.context} ${s.rationale}`.toLowerCase().includes(q);
+    return (
+      !q ||
+      `${s.citingTitle} ${s.citingAuthors.join(' ')} ${s.context} ${s.rationale}`
+        .toLowerCase()
+        .includes(q)
+    );
   };
   const sortStatements = (items: CitationStatement[]): CitationStatement[] =>
     [...items].sort((a, b) => {
-      const loc = (a.source === 'local' ? 0 : 1) - (b.source === 'local' ? 0 : 1),
-        yr = (b.citingYear ?? 0) - (a.citingYear ?? 0);
-      if (filters.sort === 'newest') return yr || loc;
-      if (filters.sort === 'influential') return (b.isInfluential ? 1 : 0) - (a.isInfluential ? 1 : 0) || yr;
-      if (filters.sort === 'contrasting') return STANCE_PRIO[a.stance] - STANCE_PRIO[b.stance] || yr;
+      const loc = (a.source === 'local' ? 0 : 1) - (b.source === 'local' ? 0 : 1);
+      const yr = (b.citingYear ?? 0) - (a.citingYear ?? 0);
+      if (filters.sort === 'newest') {
+        return yr || loc;
+      }
+      if (filters.sort === 'influential') {
+        return (b.isInfluential ? 1 : 0) - (a.isInfluential ? 1 : 0) || yr;
+      }
+      if (filters.sort === 'contrasting') {
+        return STANCE_PRIO[a.stance] - STANCE_PRIO[b.stance] || yr;
+      }
       return loc || yr;
     });
 
   const syncMobileFilters = () => {
-    if (viewEl) viewEl.dataset.filtersOpen = String(mobileFiltersOpen);
-    if (facetsBackdrop) facetsBackdrop.hidden = !mobileFiltersOpen;
-    if (!mobileFiltersBtn) return;
+    if (viewEl) {
+      viewEl.dataset.filtersOpen = String(mobileFiltersOpen);
+    }
+    if (facetsBackdrop) {
+      facetsBackdrop.hidden = !mobileFiltersOpen;
+    }
+    if (!mobileFiltersBtn) {
+      return;
+    }
     const n = activeFacetCount();
-    mobileFiltersBtn.textContent = n > 0 ? t(`Filters (${n})`, `筛选 (${n})`) : t('Filters', '筛选');
+    mobileFiltersBtn.textContent =
+      n > 0 ? t(`Filters (${n})`, `筛选 (${n})`) : t('Filters', '筛选');
     mobileFiltersBtn.setAttribute('aria-expanded', String(mobileFiltersOpen));
   };
   const syncFilterControls = () => {
@@ -197,20 +226,34 @@ export function createCitationsView(): ResearchViewModule {
       const on = stanceFilter.has(item.key);
       tallyBtns.get(item.key)?.btn.setAttribute('aria-pressed', String(on));
       const fc = facetChecks.get(item.key);
-      if (fc) fc.input.checked = on;
+      if (fc) {
+        fc.input.checked = on;
+      }
     }
-    if (sectionSelect) sectionSelect.value = filters.section;
-    if (sourceSelect) sourceSelect.value = filters.source;
-    if (selfCheck) selfCheck.checked = filters.excludeSelf;
-    if (yearSelect) yearSelect.value = filters.yearRange;
-    if (clearBtn) clearBtn.hidden = !hasFilters();
+    if (sectionSelect) {
+      sectionSelect.value = filters.section;
+    }
+    if (sourceSelect) {
+      sourceSelect.value = filters.source;
+    }
+    if (selfCheck) {
+      selfCheck.checked = filters.excludeSelf;
+    }
+    if (yearSelect) {
+      yearSelect.value = filters.yearRange;
+    }
+    if (clearBtn) {
+      clearBtn.hidden = !hasFilters();
+    }
     syncMobileFilters();
   };
   const currentTargetTitle = () => citationTargetTitle(target, report, docs, targetTitleHint);
   const syncHeader = () => {
-    const tgt = report?.target,
-      doc = target.docId ? docs.find(d => d.id === target.docId) : undefined;
-    if (titleEl) titleEl.textContent = currentTargetTitle() || researchViewName('citations');
+    const tgt = report?.target;
+    const doc = target.docId ? docs.find(d => d.id === target.docId) : undefined;
+    if (titleEl) {
+      titleEl.textContent = currentTargetTitle() || researchViewName('citations');
+    }
     const meta = [
       tgt?.authors.length ? formatAuthors(tgt.authors) : (doc?.authors ?? ''),
       tgt?.year ? String(tgt.year) : (doc?.year ?? ''),
@@ -225,10 +268,14 @@ export function createCitationsView(): ResearchViewModule {
     if (sciteLink) {
       const href = safeWeb(report?.sciteUrl);
       sciteLink.hidden = !href;
-      if (href) sciteLink.href = href;
+      if (href) {
+        sciteLink.href = href;
+      }
     }
     workbench?.sync();
-    if (!bannerEl) return;
+    if (!bannerEl) {
+      return;
+    }
     const llmMsg = report?.degraded.includes('llm')
       ? t(
           'AI stance classification unavailable; showing existing stances and raw contexts.',
@@ -250,38 +297,48 @@ export function createCitationsView(): ResearchViewModule {
       return;
     }
     const msg = report?.degraded.length
-      ? [formatDegradedSources(report.degraded.filter(d => d !== 'llm')), llmMsg].filter(Boolean).join(' ')
+      ? [formatDegradedSources(report.degraded.filter(d => d !== 'llm')), llmMsg]
+          .filter(Boolean)
+          .join(' ')
       : '';
     bannerEl.hidden = !msg;
     bannerEl.dataset.kind = msg ? 'degraded' : '';
     bannerEl.textContent = msg;
   };
   const syncTallies = () => {
-    const tl = report?.tallies ?? emptyTallies(),
-      cov = report
-        ? (report.coverage ??
-          computeCitationCoverage(report.statements, { offline: report.offline, fromCache: report.fromCache }))
-        : coverageFromTallies(emptyTallies(), false),
-      zh = isZhLocale();
-    if (papersUnitEl)
+    const tl = report?.tallies ?? emptyTallies();
+    const cov = report
+      ? (report.coverage ??
+        computeCitationCoverage(report.statements, {
+          offline: report.offline,
+          fromCache: report.fromCache
+        }))
+      : coverageFromTallies(emptyTallies(), false);
+    const zh = isZhLocale();
+    if (papersUnitEl) {
       papersUnitEl.textContent =
         direction === 'references'
           ? t(`Referenced Papers (${tl.citingPapers})`, `引文文献 (${tl.citingPapers})`)
           : t(`Citing Papers (${tl.citingPapers})`, `施引论文 (${tl.citingPapers})`);
-    if (stmtsUnitEl)
+    }
+    if (stmtsUnitEl) {
       stmtsUnitEl.textContent = t(
         `Citation Statements (${tl.citationStatements})`,
         `引文语句 (${tl.citationStatements})`
       );
-    const citedN = direction === 'cited_by' ? (report ? tl.citationStatements : null) : otherCount,
-      refN = direction === 'references' ? (report ? tl.citationStatements : null) : otherCount;
+    }
+    const citedN = direction === 'cited_by' ? (report ? tl.citationStatements : null) : otherCount;
+    const refN = direction === 'references' ? (report ? tl.citationStatements : null) : otherCount;
     if (citedByBtn) {
-      citedByBtn.textContent = citedN !== null ? t(`Cited by (${citedN})`, `被引 (${citedN})`) : t('Cited by', '被引');
+      citedByBtn.textContent =
+        citedN !== null ? t(`Cited by (${citedN})`, `被引 (${citedN})`) : t('Cited by', '被引');
       citedByBtn.setAttribute('aria-pressed', String(direction === 'cited_by'));
     }
     if (refsBtn) {
       refsBtn.textContent =
-        refN !== null ? t(`References (${refN})`, `参考文献 (${refN})`) : t('References', '参考文献');
+        refN !== null
+          ? t(`References (${refN})`, `参考文献 (${refN})`)
+          : t('References', '参考文献');
       refsBtn.setAttribute('aria-pressed', String(direction === 'references'));
     }
     if (coverageEl && coverageSummaryEl && coverageNoteEl) {
@@ -294,10 +351,10 @@ export function createCitationsView(): ResearchViewModule {
       coverageNoteEl.hidden = !note;
     }
     for (const item of STANCE_ITEMS) {
-      const disp = formatStanceCount(item.key, tl[item.key], cov, zh),
-        label = `${stanceText(item.key)}: ${disp.detail}`,
-        tb = tallyBtns.get(item.key),
-        fc = facetChecks.get(item.key);
+      const disp = formatStanceCount(item.key, tl[item.key], cov, zh);
+      const label = `${stanceText(item.key)}: ${disp.detail}`;
+      const tb = tallyBtns.get(item.key);
+      const fc = facetChecks.get(item.key);
       if (tb) {
         tb.count.textContent = disp.text;
         tb.btn.dataset.pending = String(disp.pending);
@@ -310,7 +367,9 @@ export function createCitationsView(): ResearchViewModule {
         fc.count.title = label;
       }
     }
-    if (!distBarEl) return;
+    if (!distBarEl) {
+      return;
+    }
     distBarEl.replaceChildren();
     distBarEl.setAttribute(
       'aria-label',
@@ -321,7 +380,9 @@ export function createCitationsView(): ResearchViewModule {
     );
     for (const item of STANCE_ITEMS) {
       const n = tl[item.key];
-      if (!n || !tl.citationStatements) continue;
+      if (!n || !tl.citationStatements) {
+        continue;
+      }
       const seg = el('span', 'cit-dist-seg');
       seg.dataset.stance = item.key;
       seg.style.flex = `${n} 0 0`;
@@ -340,14 +401,18 @@ export function createCitationsView(): ResearchViewModule {
         void shell?.inspectInReader({ docId, page: 1 }).catch(e => toast(message(e)));
       },
       onSave: arxivFormat => {
-        if (savingKeys.has(stmt.citingKey)) return;
+        if (savingKeys.has(stmt.citingKey)) {
+          return;
+        }
         savingKeys.add(stmt.citingKey);
         renderExternalActions(slot, stmt);
         void saveGraphPaper(paper, { mode: 'auto', arxivFormat }, shell)
           .then(doc => {
             savingKeys.delete(stmt.citingKey);
             savedMap.set(stmt.citingKey, doc.id);
-            if (!docs.some(d => d.id === doc.id)) docs = [doc, ...docs];
+            if (!docs.some(d => d.id === doc.id)) {
+              docs = [doc, ...docs];
+            }
             if (mounted) {
               workbench?.refresh();
               syncExternalSlots();
@@ -355,7 +420,9 @@ export function createCitationsView(): ResearchViewModule {
           })
           .catch(err => {
             savingKeys.delete(stmt.citingKey);
-            if (mounted) syncExternalSlots();
+            if (mounted) {
+              syncExternalSlots();
+            }
             toast(message(err));
           });
       }
@@ -366,7 +433,9 @@ export function createCitationsView(): ResearchViewModule {
       paper: toGraphPaper(stmt),
       onSaved: doc => {
         savedMap.set(stmt.citingKey, doc.id);
-        if (!docs.some(d => d.id === doc.id)) docs = [doc, ...docs];
+        if (!docs.some(d => d.id === doc.id)) {
+          docs = [doc, ...docs];
+        }
         if (mounted) {
           workbench?.refresh();
           syncExternalSlots();
@@ -374,13 +443,19 @@ export function createCitationsView(): ResearchViewModule {
       }
     });
   const syncExternalSlots = () => {
-    if (!listEl || !report) return;
+    if (!listEl || !report) {
+      return;
+    }
     for (const card of listEl.querySelectorAll<HTMLElement>('.cit-card')) {
       const s = report.statements.find(x => x.citingKey === card.dataset.citingKey);
-      if (!s) continue;
+      if (!s) {
+        continue;
+      }
       attachFloatCard(card, s);
       const slot = card.querySelector<HTMLElement>('.cit-save-slot');
-      if (slot) renderExternalActions(slot, s);
+      if (slot) {
+        renderExternalActions(slot, s);
+      }
     }
   };
   const buildCard = (stmt: CitationStatement): HTMLElement => {
@@ -388,32 +463,47 @@ export function createCitationsView(): ResearchViewModule {
     card.dataset.citingKey = stmt.citingKey;
     card.dataset.stance = stmt.stance;
     card.dataset.source = stmt.source;
-    const head = el('div', 'cit-card-head'),
-      meta = el('div', 'cit-card-meta'),
-      by = [formatAuthors(stmt.citingAuthors), stmt.citingYear ? String(stmt.citingYear) : '']
-        .filter(Boolean)
-        .join(' · ');
-    if (by) meta.append(el('span', 'cit-meta-text', by));
-    meta.append(el('span', `cit-pill${stmt.source === 'local' ? ' is-local' : ''}`, SOURCE_LABEL[stmt.source]()));
-    if (stmt.section !== 'Unknown') meta.append(el('span', 'cit-pill is-sec', stmt.section));
-    if (stmt.isSelfCitation) meta.append(el('span', 'cit-pill is-self', t('Self-citation', '自引')));
-    if (stmt.isInfluential) meta.append(el('span', 'cit-pill is-infl', t('Influential', '高影响')));
+    const head = el('div', 'cit-card-head');
+    const meta = el('div', 'cit-card-meta');
+    const by = [formatAuthors(stmt.citingAuthors), stmt.citingYear ? String(stmt.citingYear) : '']
+      .filter(Boolean)
+      .join(' · ');
+    if (by) {
+      meta.append(el('span', 'cit-meta-text', by));
+    }
+    meta.append(
+      el(
+        'span',
+        `cit-pill${stmt.source === 'local' ? ' is-local' : ''}`,
+        SOURCE_LABEL[stmt.source]()
+      )
+    );
+    if (stmt.section !== 'Unknown') {
+      meta.append(el('span', 'cit-pill is-sec', stmt.section));
+    }
+    if (stmt.isSelfCitation) {
+      meta.append(el('span', 'cit-pill is-self', t('Self-citation', '自引')));
+    }
+    if (stmt.isInfluential) {
+      meta.append(el('span', 'cit-pill is-infl', t('Influential', '高影响')));
+    }
     head.append(el('h3', 'cit-card-title', stmt.citingTitle), meta);
-    const stanceRow = el('div', 'cit-card-stance'),
-      badge = el('span', 'cit-stance-badge', stanceBadge(stmt.stance));
+    const stanceRow = el('div', 'cit-card-stance');
+    const badge = el('span', 'cit-stance-badge', stanceBadge(stmt.stance));
     badge.dataset.stance = stmt.stance;
-    const manualTag = el('span', 'cit-manual-tag', t('✎ Manual', '✎ 已人工确认')),
-      rationale = el('span', 'cit-rationale', stmt.rationale);
+    const manualTag = el('span', 'cit-manual-tag', t('✎ Manual', '✎ 已人工确认'));
+    const rationale = el('span', 'cit-rationale', stmt.rationale);
     manualTag.hidden = !stmt.manualOverride;
     rationale.hidden = !stmt.rationale;
     stanceRow.append(badge, manualTag, rationale);
-    const ctxBox = el('div', 'cit-card-ctx'),
-      cleanCtx = stmt.context.trim();
-    if (!cleanCtx) ctxBox.append(el('p', 'cit-no-ctx', t('Context unavailable', '上游未提供引文语境')));
-    else {
-      const long = cleanCtx.length > SNIPPET_CAP,
-        isExp = expandedKeys.has(stmt.citingKey),
-        clip = () => cleanCtx.slice(0, SNIPPET_CAP).trimEnd() + '…';
+    const ctxBox = el('div', 'cit-card-ctx');
+    const cleanCtx = stmt.context.trim();
+    if (!cleanCtx) {
+      ctxBox.append(el('p', 'cit-no-ctx', t('Context unavailable', '上游未提供引文语境')));
+    } else {
+      const long = cleanCtx.length > SNIPPET_CAP;
+      const isExp = expandedKeys.has(stmt.citingKey);
+      const clip = () => cleanCtx.slice(0, SNIPPET_CAP).trimEnd() + '…';
       const ctxP = el('p', 'cit-ctx-text', long && !isExp ? clip() : cleanCtx);
       ctxBox.append(ctxP);
       if (long) {
@@ -422,10 +512,15 @@ export function createCitationsView(): ResearchViewModule {
           isExp ? t('Show less', '收起上下文') : t('Show more context', '展开更多上下文'),
           () => {
             const next = !expandedKeys.has(stmt.citingKey);
-            if (next) expandedKeys.add(stmt.citingKey);
-            else expandedKeys.delete(stmt.citingKey);
+            if (next) {
+              expandedKeys.add(stmt.citingKey);
+            } else {
+              expandedKeys.delete(stmt.citingKey);
+            }
             ctxP.textContent = next ? cleanCtx : clip();
-            expBtn.textContent = next ? t('Show less', '收起上下文') : t('Show more context', '展开更多上下文');
+            expBtn.textContent = next
+              ? t('Show less', '收起上下文')
+              : t('Show more context', '展开更多上下文');
             expBtn.setAttribute('aria-expanded', String(next));
           }
         );
@@ -433,33 +528,40 @@ export function createCitationsView(): ResearchViewModule {
         ctxBox.append(expBtn);
       }
     }
-    const actions = el('div', 'cit-card-actions'),
-      jumpDocId =
-        stmt.source === 'local'
-          ? stmt.direction === 'references'
-            ? stmt.docId || report?.target.docId
-            : stmt.citingDocId
-          : undefined;
-    if (jumpDocId && stmt.citingPage)
+    const actions = el('div', 'cit-card-actions');
+    const jumpDocId =
+      stmt.source === 'local'
+        ? stmt.direction === 'references'
+          ? stmt.docId || report?.target.docId
+          : stmt.citingDocId
+        : undefined;
+    if (jumpDocId && stmt.citingPage) {
       actions.append(
         mkBtn(
           'btn primary cit-jump-btn',
           t(`Jump to p. ${stmt.citingPage} ↗`, `跳转至第 ${stmt.citingPage} 页 ↗`),
           () => {
             void shell
-              ?.inspectInReader({ docId: jumpDocId, page: stmt.citingPage!, quote: cleanCtx.slice(0, 120) })
+              ?.inspectInReader({
+                docId: jumpDocId,
+                page: stmt.citingPage!,
+                quote: cleanCtx.slice(0, 120)
+              })
               .catch(err => toast(message(err)));
           }
         )
       );
+    }
     const reclass = mkSelect(
       'cit-reclass-select',
       STANCE_ITEMS.map(i => [i.key, `${i.icon} ${t(i.en, i.zh)}`] as const),
       async nextVal => {
-        const prev = stmt.stance,
-          next = nextVal as CitationStance,
-          snap = report;
-        if (next === prev) return;
+        const prev = stmt.stance;
+        const next = nextVal as CitationStance;
+        const snap = report;
+        if (next === prev) {
+          return;
+        }
         let removed = false;
         reclass.disabled = true;
         try {
@@ -469,25 +571,38 @@ export function createCitationsView(): ResearchViewModule {
             citingKey: stmt.citingKey,
             stance: next
           });
-          if (!mounted || !report || report.target.targetKey !== stmt.targetKey || report.direction !== stmt.direction)
+          if (
+            !mounted ||
+            !report ||
+            report.target.targetKey !== stmt.targetKey ||
+            report.direction !== stmt.direction
+          ) {
             return;
+          }
           if (report !== snap || !card.isConnected) {
             void loadReport(false);
             return;
           }
           const idx = report.statements.findIndex(x => x.citingKey === stmt.citingKey);
-          if (idx >= 0) report.statements[idx] = res.statement;
+          if (idx >= 0) {
+            report.statements[idx] = res.statement;
+          }
           stmt = res.statement;
           report.tallies = res.tallies;
           report.coverage = res.coverage
             ? { ...res.coverage, scope: report.coverage?.scope ?? res.coverage.scope }
-            : computeCitationCoverage(report.statements, { offline: report.offline, fromCache: report.fromCache });
+            : computeCitationCoverage(report.statements, {
+                offline: report.offline,
+                fromCache: report.fromCache
+              });
           syncTallies();
           if (!matchesFilters(stmt)) {
             removed = true;
             const scroll = listEl?.scrollTop ?? 0;
             renderList();
-            if (listEl) listEl.scrollTop = scroll;
+            if (listEl) {
+              listEl.scrollTop = scroll;
+            }
           } else {
             card.dataset.stance = badge.dataset.stance = stmt.stance;
             badge.textContent = stanceBadge(stmt.stance);
@@ -496,18 +611,23 @@ export function createCitationsView(): ResearchViewModule {
             rationale.hidden = !stmt.rationale;
           }
         } catch (err) {
-          if (!mounted || report !== snap) return;
+          if (!mounted || report !== snap) {
+            return;
+          }
           reclass.value = prev;
           toast(message(err));
         } finally {
           reclass.disabled = false;
-          if (!mounted) return;
-          if (reclass.isConnected) reclass.focus({ preventScroll: true });
-          else if (removed && report === snap)
-            (
-              listEl?.querySelector<HTMLElement>('.cit-reclass-select') ??
-              (clearBtn && !clearBtn.hidden && clearBtn.offsetParent ? clearBtn : searchInput)
-            )?.focus({ preventScroll: true });
+          if (mounted) {
+            if (reclass.isConnected) {
+              reclass.focus({ preventScroll: true });
+            } else if (removed && report === snap) {
+              (
+                listEl?.querySelector<HTMLElement>('.cit-reclass-select') ??
+                (clearBtn && !clearBtn.hidden && clearBtn.offsetParent ? clearBtn : searchInput)
+              )?.focus({ preventScroll: true });
+            }
+          }
         }
       }
     );
@@ -532,7 +652,9 @@ export function createCitationsView(): ResearchViewModule {
     return card;
   };
   const renderList = () => {
-    if (!listEl || !matchCountEl) return;
+    if (!listEl || !matchCountEl) {
+      return;
+    }
     listEl.replaceChildren();
     if (!report) {
       matchCountEl.textContent = '';
@@ -550,7 +672,10 @@ export function createCitationsView(): ResearchViewModule {
           'p',
           '',
           report.statements.length
-            ? t('No citation statements match the active filters.', '没有符合当前筛选条件的引用语句。')
+            ? t(
+                'No citation statements match the active filters.',
+                '没有符合当前筛选条件的引用语句。'
+              )
             : t('No citations found for this paper yet.', '暂未找到该文献的引用记录。')
         ),
         ...(report.statements.length && hasFilters()
@@ -560,7 +685,9 @@ export function createCitationsView(): ResearchViewModule {
       listEl.append(box);
       return;
     }
-    for (const s of filtered) listEl.append(buildCard(s));
+    for (const s of filtered) {
+      listEl.append(buildCard(s));
+    }
   };
   const renderAll = () => {
     syncHeader();
@@ -572,18 +699,25 @@ export function createCitationsView(): ResearchViewModule {
     stanceFilter.clear();
     preselectedStance = null;
     filters = { ...defaultFilters(), sort: filters.sort };
-    if (searchInput) searchInput.value = '';
+    if (searchInput) {
+      searchInput.value = '';
+    }
   };
   const resetFilters = () => {
     clearFiltersOnly();
-    if (statusEl) statusEl.textContent = '';
+    if (statusEl) {
+      statusEl.textContent = '';
+    }
     syncFilterControls();
     renderList();
   };
   const toggleStance = (s: CitationStance) => {
     preselectedStance = null;
-    if (stanceFilter.has(s)) stanceFilter.delete(s);
-    else stanceFilter.add(s);
+    if (stanceFilter.has(s)) {
+      stanceFilter.delete(s);
+    } else {
+      stanceFilter.add(s);
+    }
     syncFilterControls();
     renderList();
   };
@@ -602,26 +736,38 @@ export function createCitationsView(): ResearchViewModule {
   const loadReport = async (forceRefresh = false) => {
     const payload = citationAnalyzePayload(target, direction, forceRefresh);
     if (!hasCitationTarget(target)) {
-      if (statusEl) statusEl.textContent = researchText.citationsPromptSelect();
+      if (statusEl) {
+        statusEl.textContent = researchText.citationsPromptSelect();
+      }
       return;
     }
     const { seq, signal } = req.begin();
-    if (refreshBtn) refreshBtn.disabled = true;
-    if (statusEl) statusEl.textContent = t('Analyzing citations…', '正在分析引用立场…');
+    if (refreshBtn) {
+      refreshBtn.disabled = true;
+    }
+    if (statusEl) {
+      statusEl.textContent = t('Analyzing citations…', '正在分析引用立场…');
+    }
     try {
       const res = await api('citations.analyze', payload, false, signal);
-      if (!mounted || !req.isCurrent(seq)) return;
+      if (!mounted || !req.isCurrent(seq)) {
+        return;
+      }
       report = res;
       targetTitleHint = '';
-      const docId = target.docId || res.target.docId || '',
-        doi = target.doi || res.target.doi || '',
-        arxivId = target.arxivId || res.target.arxivId || '';
+      const docId = target.docId || res.target.docId || '';
+      const doi = target.doi || res.target.doi || '';
+      const arxivId = target.arxivId || res.target.arxivId || '';
       target = {
         docId,
         doi,
         arxivId,
         query:
-          docId || doi || arxivId ? '' : res.target.pmid ? `PMID:${res.target.pmid}` : res.target.title || target.query
+          docId || doi || arxivId
+            ? ''
+            : res.target.pmid
+              ? `PMID:${res.target.pmid}`
+              : res.target.title || target.query
       };
       let notice = '';
       if (preselectedStance && res.statements.length > 0 && !res.statements.some(matchesFilters)) {
@@ -633,16 +779,22 @@ export function createCitationsView(): ResearchViewModule {
         );
       }
       preselectedStance = null;
-      if (statusEl) statusEl.textContent = notice;
+      if (statusEl) {
+        statusEl.textContent = notice;
+      }
       workbench?.recordAnalyzed(res.target);
       renderAll();
     } catch (err) {
       if (mounted && req.isCurrent(seq) && !isAbortError(err)) {
-        if (statusEl) statusEl.textContent = message(err);
+        if (statusEl) {
+          statusEl.textContent = message(err);
+        }
         toast(message(err));
       }
     } finally {
-      if (mounted && req.isCurrent(seq) && refreshBtn) refreshBtn.disabled = false;
+      if (mounted && req.isCurrent(seq) && refreshBtn) {
+        refreshBtn.disabled = false;
+      }
     }
   };
 
@@ -674,14 +826,16 @@ export function createCitationsView(): ResearchViewModule {
         expandedKeys.clear();
         otherCount = null;
         report = null;
-      } else if (!hasCitationTarget(target)) target.docId = ctx.activeDocId();
+      } else if (!hasCitationTarget(target)) {
+        target.docId = ctx.activeDocId();
+      }
 
       viewEl = el('section', 'cit-view');
       viewEl.setAttribute('aria-label', researchViewName('citations'));
-      const topEl = el('header', 'cit-top'),
-        headRow = el('div', 'cit-head'),
-        titleWrap = el('div', 'cit-title-wrap'),
-        controls = el('div', 'cit-head-controls');
+      const topEl = el('header', 'cit-top');
+      const headRow = el('div', 'cit-head');
+      const titleWrap = el('div', 'cit-title-wrap');
+      const controls = el('div', 'cit-head-controls');
       titleEl = el('h1', 'cit-title', researchViewName('citations'));
       bylineEl = el('p', 'cit-byline');
       bylineEl.hidden = true;
@@ -716,16 +870,18 @@ export function createCitationsView(): ResearchViewModule {
       });
       controls.append(workbench.pickerWrap, refreshBtn, sciteLink, mobileFiltersBtn);
       headRow.append(titleWrap, controls);
-      const subRow = el('div', 'cit-subbar'),
-        unitsEl = el('div', 'cit-units'),
-        dirTabs = el('div', 'cit-dir-tabs');
+      const subRow = el('div', 'cit-subbar');
+      const unitsEl = el('div', 'cit-units');
+      const dirTabs = el('div', 'cit-dir-tabs');
       papersUnitEl = el('span', 'cit-unit');
       papersUnitEl.dataset.unit = 'papers';
       stmtsUnitEl = el('span', 'cit-unit');
       stmtsUnitEl.dataset.unit = 'statements';
       unitsEl.append(papersUnitEl, stmtsUnitEl);
       const switchDir = (next: CitationDirection) => {
-        if (direction === next) return;
+        if (direction === next) {
+          return;
+        }
         otherCount = report ? report.tallies.citationStatements : null;
         direction = next;
         report = null;
@@ -736,7 +892,9 @@ export function createCitationsView(): ResearchViewModule {
       };
       citedByBtn = mkBtn('btn cit-dir-btn', t('Cited by', '被引'), () => switchDir('cited_by'));
       citedByBtn.dataset.dir = 'cited_by';
-      refsBtn = mkBtn('btn cit-dir-btn', t('References', '参考文献'), () => switchDir('references'));
+      refsBtn = mkBtn('btn cit-dir-btn', t('References', '参考文献'), () =>
+        switchDir('references')
+      );
       refsBtn.dataset.dir = 'references';
       dirTabs.append(citedByBtn, refsBtn);
       subRow.append(unitsEl, dirTabs);
@@ -745,9 +903,9 @@ export function createCitationsView(): ResearchViewModule {
       bannerEl.hidden = true;
       topEl.append(headRow);
 
-      const bodyEl = el('div', 'cit-body'),
-        talliesWrap = el('div', 'cit-tallies-wrap'),
-        talliesRow = el('div', 'cit-tallies');
+      const bodyEl = el('div', 'cit-body');
+      const talliesWrap = el('div', 'cit-tallies-wrap');
+      const talliesRow = el('div', 'cit-tallies');
       coverageEl = el('div', 'cit-coverage');
       coverageEl.hidden = true;
       coverageSummaryEl = el('span', 'cit-coverage-summary');
@@ -755,10 +913,14 @@ export function createCitationsView(): ResearchViewModule {
       coverageNoteEl.hidden = true;
       coverageEl.append(coverageSummaryEl, coverageNoteEl);
       for (const item of STANCE_ITEMS) {
-        const btn = mkBtn('cit-tally-btn', '', () => toggleStance(item.key)),
-          cnt = el('strong', 'cit-tally-count', '0');
+        const btn = mkBtn('cit-tally-btn', '', () => toggleStance(item.key));
+        const cnt = el('strong', 'cit-tally-count', '0');
         btn.dataset.stance = item.key;
-        btn.append(el('span', 'cit-tally-ico', item.icon), el('span', 'cit-tally-name', t(item.en, item.zh)), cnt);
+        btn.append(
+          el('span', 'cit-tally-ico', item.icon),
+          el('span', 'cit-tally-name', t(item.en, item.zh)),
+          cnt
+        );
         tallyBtns.set(item.key, { btn, count: cnt });
         talliesRow.append(btn);
       }
@@ -766,8 +928,8 @@ export function createCitationsView(): ResearchViewModule {
       distBarEl.setAttribute('role', 'img');
       talliesWrap.append(coverageEl, talliesRow, distBarEl);
 
-      const splitEl = el('div', 'cit-split'),
-        facetsEl = el('aside', 'cit-facets');
+      const splitEl = el('div', 'cit-split');
+      const facetsEl = el('aside', 'cit-facets');
       const closeMobile = () => {
         mobileFiltersOpen = false;
         syncMobileFilters();
@@ -784,16 +946,16 @@ export function createCitationsView(): ResearchViewModule {
           mobileFiltersBtn?.focus({ preventScroll: true });
         }
       });
-      const fHead = el('div', 'cit-facets-head'),
-        fClose = mkBtn('icon-btn cit-facets-close', '×', closeMobile);
+      const fHead = el('div', 'cit-facets-head');
+      const fClose = mkBtn('icon-btn cit-facets-close', '×', closeMobile);
       fClose.ariaLabel = t('Close filters', '关闭筛选');
       fHead.append(el('strong', '', t('Filters', '筛选条件')), fClose);
       const typeGroup = el('div', 'cit-facet-group');
       typeGroup.append(el('div', 'cit-facet-title', t('Citation Type', '引用立场')));
       for (const item of STANCE_ITEMS) {
-        const row = el('label', 'cit-check-row'),
-          cb = el('input', 'cit-check'),
-          cnt = el('span', 'cit-facet-count', '0');
+        const row = el('label', 'cit-check-row');
+        const cb = el('input', 'cit-check');
+        const cnt = el('span', 'cit-facet-count', '0');
         cb.type = 'checkbox';
         cb.dataset.stance = item.key;
         cb.addEventListener('change', () => toggleStance(item.key));
@@ -807,12 +969,12 @@ export function createCitationsView(): ResearchViewModule {
         opts: readonly (readonly [string, string])[],
         onChange: (v: string) => void
       ) => {
-        const grp = el('label', 'cit-facet-group'),
-          sel = mkSelect('cit-facet-select', opts, v => {
-            onChange(v);
-            syncFilterControls();
-            renderList();
-          });
+        const grp = el('label', 'cit-facet-group');
+        const sel = mkSelect('cit-facet-select', opts, v => {
+          onChange(v);
+          syncFilterControls();
+          renderList();
+        });
         sel.dataset.facet = facet;
         grp.append(el('span', 'cit-facet-title', labelText), sel);
         return { grp, sel };
@@ -820,7 +982,10 @@ export function createCitationsView(): ResearchViewModule {
       const secF = mkFacet(
         t('Section', '章节'),
         'section',
-        [['', researchText.all()], ...SECTIONS.map(s => [s, s === 'Unknown' ? t('Unknown', '未知') : s] as const)],
+        [
+          ['', researchText.all()],
+          ...SECTIONS.map(s => [s, s === 'Unknown' ? t('Unknown', '未知') : s] as const)
+        ],
         v => {
           filters.section = v;
         }
@@ -846,7 +1011,10 @@ export function createCitationsView(): ResearchViewModule {
         syncFilterControls();
         renderList();
       });
-      selfRow.append(selfCheck, el('span', 'cit-check-label', t('Exclude self-citations', '排除自引')));
+      selfRow.append(
+        selfCheck,
+        el('span', 'cit-check-label', t('Exclude self-citations', '排除自引'))
+      );
       const yrF = mkFacet(
         t('Year', '年份'),
         'year',
@@ -866,8 +1034,8 @@ export function createCitationsView(): ResearchViewModule {
       clearBtn.hidden = true;
       facetsEl.append(fHead, typeGroup, secF.grp, srcF.grp, selfRow, yrF.grp, clearBtn);
 
-      const feedPane = el('div', 'cit-feed-pane'),
-        toolbar = el('div', 'cit-toolbar');
+      const feedPane = el('div', 'cit-feed-pane');
+      const toolbar = el('div', 'cit-toolbar');
       searchInput = el('input', 'search cit-search-input');
       searchInput.type = 'search';
       searchInput.value = filters.search;
@@ -908,7 +1076,9 @@ export function createCitationsView(): ResearchViewModule {
       void Promise.resolve()
         .then(() => Promise.resolve())
         .then(() => {
-          if (mounted && !restored && !report) void loadReport(false);
+          if (mounted && !restored && !report) {
+            void loadReport(false);
+          }
         });
     },
     unmount() {
@@ -930,7 +1100,9 @@ export function createCitationsView(): ResearchViewModule {
       listScrollTop: listEl?.scrollTop ?? 0
     }),
     restoreState(raw) {
-      if (!raw || typeof raw !== 'object') return;
+      if (!raw || typeof raw !== 'object') {
+        return;
+      }
       const s = raw as SavedCitationsState;
       restored = true;
       req.abort();
@@ -940,21 +1112,35 @@ export function createCitationsView(): ResearchViewModule {
       target = { ...emptyCitationTarget(), ...(s.target ?? {}) };
       filters = { ...defaultFilters(), ...(s.filters ?? {}) };
       stanceFilter.clear();
-      for (const st of s.stances ?? []) if (isStance(st)) stanceFilter.add(st);
+      for (const st of s.stances ?? []) {
+        if (isStance(st)) {
+          stanceFilter.add(st);
+        }
+      }
       expandedKeys.clear();
-      for (const k of s.expanded ?? []) expandedKeys.add(k);
-      if (searchInput) searchInput.value = filters.search;
-      if (sortSelect) sortSelect.value = filters.sort;
+      for (const k of s.expanded ?? []) {
+        expandedKeys.add(k);
+      }
+      if (searchInput) {
+        searchInput.value = filters.search;
+      }
+      if (sortSelect) {
+        sortSelect.value = filters.sort;
+      }
       workbench?.sync();
       renderAll();
-      if (listEl) listEl.scrollTop = s.listScrollTop ?? 0;
+      if (listEl) {
+        listEl.scrollTop = s.listScrollTop ?? 0;
+      }
     },
     handleEscape() {
       if (workbench?.isOpen()) {
         workbench.close(true);
         return true;
       }
-      if (!mobileFiltersOpen || window.innerWidth > 700) return false;
+      if (!mobileFiltersOpen || window.innerWidth > 700) {
+        return false;
+      }
       mobileFiltersOpen = false;
       syncMobileFilters();
       mobileFiltersBtn?.focus({ preventScroll: true });
@@ -966,7 +1152,11 @@ export function createCitationsView(): ResearchViewModule {
         return;
       }
       docs = docs.filter(d => d.id !== docId);
-      for (const [k, id] of savedMap) if (id === docId) savedMap.delete(k);
+      for (const [k, id] of savedMap) {
+        if (id === docId) {
+          savedMap.delete(k);
+        }
+      }
       if (target.docId === docId) {
         target = emptyCitationTarget(docs[0]?.id ?? '');
         targetTitleHint = '';
@@ -975,7 +1165,9 @@ export function createCitationsView(): ResearchViewModule {
         otherCount = null;
       }
       workbench?.onDocDeleted(docId);
-      if (mounted) renderAll();
+      if (mounted) {
+        renderAll();
+      }
     }
   };
 }

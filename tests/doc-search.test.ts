@@ -4,7 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { DocPageHit, DocumentInfo, LibrarySearchHit, Settings } from '../src/shared/types.js';
-import { buildSearchSources, extractTranslatedBlocks, searchDocument } from '../src/reader/doc-search-index.js';
+import {
+  buildSearchSources,
+  extractTranslatedBlocks,
+  searchDocument
+} from '../src/reader/doc-search-index.js';
 import {
   buildPageProvenance,
   formatTranslatedSearchCoverage,
@@ -85,7 +89,9 @@ test('readPaper caches PDF scans in WeakMap, evicts rejected scans for retry, an
   assert.equal((await readPaper(doc, flaky.pdf))[0].text, 'Recovered page');
   assert.deepEqual(flaky.calls, [1, 1]);
   assert.equal(
-    (await readPaper({ id: 'w1', title: 'Article', kind: 'web', paragraphs: ['First paragraph'] }))[0].text,
+    (
+      await readPaper({ id: 'w1', title: 'Article', kind: 'web', paragraphs: ['First paragraph'] })
+    )[0].text,
     '[Paragraph 1] First paragraph'
   );
 });
@@ -114,8 +120,9 @@ test('searchDocument handles cross-page PDF normalization, metacharacters, hyphe
     hyphen.matches[1].snippet.slice(hyphen.matches[1].matchStart, hyphen.matches[1].matchEnd),
     'Self-attention'
   );
-  for (const q of ['kv cache', '[5]', '(p. 6)', 'O(n^2)', 'path\\to\\file'])
+  for (const q of ['kv cache', '[5]', '(p. 6)', 'O(n^2)', 'path\\to\\file']) {
     assert.equal(searchDocument(sources, q).matches.length, 1);
+  }
   const boundary = searchDocument(sources, 'in a');
   assert.equal(boundary.matches.length, 1);
   assert.equal(boundary.matches[0].page, 2);
@@ -148,24 +155,29 @@ test('buildSearchSources indexes Web/Book paragraphs without synthetic prefixes 
 });
 
 test('findTextMatches enforces whitespace boundaries and clips multi-span hits per text node', () => {
-  const single = [{ data: 'final in a box' }],
-    singleHits = findTextMatches(single, 'in a');
+  const single = [{ data: 'final in a box' }];
+  const singleHits = findTextMatches(single, 'in a');
   assert.equal(singleHits.length, 1);
   assert.equal(single[0].data.slice(singleHits[0][0].start, singleHits[0][0].end), 'in a');
-  const spans = [{ data: 'Prefix in' }, { data: 'a suffix' }],
-    splitHits = findTextMatches(spans, 'in a');
+  const spans = [{ data: 'Prefix in' }, { data: 'a suffix' }];
+  const splitHits = findTextMatches(spans, 'in a');
   assert.equal(splitHits.length, 1);
   assert.equal(splitHits[0].length, 2);
   assert.equal(spans[0].data.slice(splitHits[0][0].start, splitHits[0][0].end), 'in');
   assert.equal(spans[1].data.slice(splitHits[0][1].start, splitHits[0][1].end), 'a');
-  const ligature = [{ data: 'ﬀ' }],
-    ligHits = findTextMatches(ligature, 'f');
+  const ligature = [{ data: 'ﬀ' }];
+  const ligHits = findTextMatches(ligature, 'f');
   assert.equal(ligHits.length, 1);
   assert.deepEqual(ligHits[0], [{ node: ligature[0], start: 0, end: 1 }]);
 });
 
 test('library-search rejects stale sequences, syncs rename/delete across all hit groups, and gates empty state until settled', () => {
-  const hit = (docId: string, docTitle: string, kind: LibrarySearchHit['kind'], snippet: string): LibrarySearchHit => ({
+  const hit = (
+    docId: string,
+    docTitle: string,
+    kind: LibrarySearchHit['kind'],
+    snippet: string
+  ): LibrarySearchHit => ({
     docId,
     docTitle,
     docKind: 'pdf',
@@ -183,8 +195,8 @@ test('library-search rejects stale sequences, syncs rename/delete across all hit
   });
 
   let s = beginLibrarySearch(createLibrarySearchState(), 'kv cache');
-  const seq1 = s.seq,
-    pendingSummary = summarizeLibrarySearch(s, 0);
+  const seq1 = s.seq;
+  const pendingSummary = summarizeLibrarySearch(s, 0);
   assert.equal(pendingSummary.pending, true);
   assert.equal(pendingSummary.globalEmpty, false);
   assert.equal(formatSearchLiveSummary(pendingSummary, s.query, 'en'), '');
@@ -226,7 +238,12 @@ test('library-search rejects stale sequences, syncs rename/delete across all hit
   const renamed = renameDocInSearch(s, 'd1', 'Gamma Paper');
   assert.equal(renamed.seq, s.seq + 1);
   assert.deepEqual(
-    [renamed.docs[0].docTitle, renamed.notes[0].docTitle, renamed.pages[0].docTitle, renamed.marks[0].docTitle],
+    [
+      renamed.docs[0].docTitle,
+      renamed.notes[0].docTitle,
+      renamed.pages[0].docTitle,
+      renamed.marks[0].docTitle
+    ],
     ['Gamma Paper', 'Gamma Paper', 'Gamma Paper', 'Beta Paper']
   );
 
@@ -237,7 +254,10 @@ test('library-search rejects stale sequences, syncs rename/delete across all hit
   assert.equal(allGone.globalEmpty, true);
   assert.equal(bumpSearchSeq(afterDel).seq, afterDel.seq + 1);
   assert.equal(formatSearchLiveSummary(allGone, 'attention', 'en'), 'No matches for "attention".');
-  assert.equal(formatSearchLiveSummary(allGone, 'attention', 'zh'), '未找到与「attention」相关的文档、笔记或标记。');
+  assert.equal(
+    formatSearchLiveSummary(allGone, 'attention', 'zh'),
+    '未找到与「attention」相关的文档、笔记或标记。'
+  );
 
   const docs: DocumentInfo[] = [
     { id: 'd1', title: 'Beta', kind: 'pdf', meta: { status: 'done', starred: true, tags: ['ml'] } },
@@ -274,9 +294,18 @@ test('reading provenance and translated search coverage format EN/ZH engine, cac
   };
   assert.equal(resolveTranslationEngine(undefined, localSettings, 'Simplified Chinese'), 'local');
   assert.equal(resolveTranslationEngine(undefined, localSettings, 'Japanese'), 'online');
-  const bundled = buildPageProvenance('bundled', undefined, localSettings, 'Simplified Chinese', 16);
+  const bundled = buildPageProvenance(
+    'bundled',
+    undefined,
+    localSettings,
+    'Simplified Chinese',
+    16
+  );
   assert.deepEqual(
-    [formatTranslationProvenance(bundled, false).text, formatTranslationProvenance(bundled, true).text],
+    [
+      formatTranslationProvenance(bundled, false).text,
+      formatTranslationProvenance(bundled, true).text
+    ],
     ['Bundled · 16/16', '内置译文 · 16/16 页']
   );
   const cachedLocal = buildPageProvenance(
@@ -287,12 +316,24 @@ test('reading provenance and translated search coverage format EN/ZH engine, cac
     16
   );
   assert.deepEqual(
-    [formatTranslationProvenance(cachedLocal, false).text, formatTranslationProvenance(cachedLocal, true).text],
+    [
+      formatTranslationProvenance(cachedLocal, false).text,
+      formatTranslationProvenance(cachedLocal, true).text
+    ],
     ['Local EN→ZH · Cached · 2/16', '本地英译中 · 已缓存 · 2/16 页']
   );
-  const liveOnline = buildPageProvenance('live', { engine: 'online', cachedPages: 3 }, localSettings, 'Japanese', 8);
+  const liveOnline = buildPageProvenance(
+    'live',
+    { engine: 'online', cachedPages: 3 },
+    localSettings,
+    'Japanese',
+    8
+  );
   assert.deepEqual(
-    [formatTranslationProvenance(liveOnline, false).text, formatTranslationProvenance(liveOnline, true).text],
+    [
+      formatTranslationProvenance(liveOnline, false).text,
+      formatTranslationProvenance(liveOnline, true).text
+    ],
     ['Online model · Live · 3/8', '在线模型 · 本次翻译 · 3/8 页']
   );
   assert.equal(
@@ -343,9 +384,13 @@ test('reading provenance and translated search coverage format EN/ZH engine, cac
   try {
     assert.equal(await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese'), 0);
     await mkdir(path.join(tmp, 'translations', 'pagedattention', 'local'), { recursive: true });
-    for (const file of ['1.json', '4.json', 'note.txt'])
+    for (const file of ['1.json', '4.json', 'note.txt']) {
       await writeFile(path.join(tmp, 'translations', 'pagedattention', 'local', file), '{}');
-    assert.equal(await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese', 'local'), 2);
+    }
+    assert.equal(
+      await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese', 'local'),
+      2
+    );
     assert.equal(await cachedTranslationPages(tmp, '../bad', 'Simplified Chinese'), 0);
   } finally {
     await rm(tmp, { recursive: true, force: true });

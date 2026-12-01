@@ -23,7 +23,9 @@ const prefix = (docId: string) => 'reader.question-draft.' + encodeURIComponent(
 function readQuestions(docId: string, thread: string): SavedQuestions | undefined {
   try {
     const raw = sessionStorage.getItem(prefix(docId) + thread);
-    if (!raw) return;
+    if (!raw) {
+      return;
+    }
     const saved = JSON.parse(raw) as SavedQuestions;
     if (
       saved?.thread !== thread ||
@@ -44,30 +46,43 @@ function readQuestions(docId: string, thread: string): SavedQuestions | undefine
         saved.source.title
       ].some(s => typeof s !== 'string') ||
       !URL.canParse(saved.source.sourceUrl)
-    )
+    ) {
       return;
+    }
     if (
       saved.drafts.every(
         pair =>
           Array.isArray(pair) &&
           typeof pair[0] === 'string' &&
           typeof pair[1]?.text === 'string' &&
-          (!pair[1].quote || (Number.isInteger(pair[1].quote.turn) && typeof pair[1].quote.text === 'string'))
+          (!pair[1].quote ||
+            (Number.isInteger(pair[1].quote.turn) && typeof pair[1].quote.text === 'string'))
       )
-    )
+    ) {
       return saved;
+    }
   } catch {
     /* A live conversation also keeps its drafts in memory. */
   }
+  return undefined;
 }
 
-export function saveQuestions(ref: DiscussionRef, active: string, drafts: Map<string, MessageDraft>): void {
+export function saveQuestions(
+  ref: DiscussionRef,
+  active: string,
+  drafts: Map<string, MessageDraft>
+): void {
   try {
     const key = prefix(ref.source.docId) + ref.thread;
     const pending = [...drafts].filter(([, draft]) => draft.text.trim());
-    if (pending.length)
-      sessionStorage.setItem(key, JSON.stringify({ ...ref, active, drafts: pending, updated: Date.now() }));
-    else sessionStorage.removeItem(key);
+    if (pending.length) {
+      sessionStorage.setItem(
+        key,
+        JSON.stringify({ ...ref, active, drafts: pending, updated: Date.now() })
+      );
+    } else {
+      sessionStorage.removeItem(key);
+    }
     window.dispatchEvent(new CustomEvent('reader-question-drafts', { detail: ref.source.docId }));
   } catch {
     /* Storage can be unavailable. The current session still works. */
@@ -81,23 +96,35 @@ export function hydrateSavedDrafts(
   draftEdited = false
 ): boolean {
   // INVARIANT: Only hydrate stored drafts when the composer is untouched and idle so user edits are never clobbered.
-  if (draftEdited || state.pending || [...state.drafts.values()].some(draft => draft.text)) return false;
+  if (draftEdited || state.pending || [...state.drafts.values()].some(draft => draft.text)) {
+    return false;
+  }
   const saved = readQuestions(docId, thread);
-  if (!saved) return false;
-  for (const [key, draft] of saved.drafts) state.drafts.set(key, draft);
-  state.activeDraft = saved.drafts.some(([key]) => key === saved.active) ? saved.active : saved.drafts[0][0];
+  if (!saved) {
+    return false;
+  }
+  for (const [key, draft] of saved.drafts) {
+    state.drafts.set(key, draft);
+  }
+  state.activeDraft = saved.drafts.some(([key]) => key === saved.active)
+    ? saved.active
+    : saved.drafts[0][0];
   return true;
 }
 
 export function paperQuestions(docId: string): SavedQuestions[] {
-  const found: SavedQuestions[] = [],
-    start = prefix(docId);
+  const found: SavedQuestions[] = [];
+  const start = prefix(docId);
   try {
     for (let i = 0; i < sessionStorage.length; i++) {
       const key = sessionStorage.key(i);
-      if (!key?.startsWith(start)) continue;
+      if (!key?.startsWith(start)) {
+        continue;
+      }
       const saved = readQuestions(docId, key.slice(start.length));
-      if (saved?.drafts.length) found.push(saved);
+      if (saved?.drafts.length) {
+        found.push(saved);
+      }
     }
   } catch {
     /* No stored drafts in this tab. */

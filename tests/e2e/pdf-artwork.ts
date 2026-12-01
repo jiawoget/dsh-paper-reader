@@ -7,7 +7,9 @@ import { openReader, withHost } from './host.js';
 
 // Supply the original 12-page arXiv PDF (1512.03385) as a command-line argument.
 const filename = process.argv[2];
-if (!filename) throw new Error('Pass the path to Deep Residual Learning for Image Recognition.pdf.');
+if (!filename) {
+  throw new Error('Pass the path to Deep Residual Learning for Image Recognition.pdf.');
+}
 const bytes = await readFile(filename);
 const docId = 'pdf-' + createHash('sha256').update(bytes).digest('hex');
 type Reader = FrameLocator | Page;
@@ -52,11 +54,15 @@ async function checkArtwork(reader: Reader, number: number): Promise<void> {
               Math.round((height * canvas.height) / 792)
             ).data
       );
-      let ink = 0,
-        changed = 0;
+      let ink = 0;
+      let changed = 0;
       for (let i = 0; i < a.length; i += 4) {
-        if (a[i] < 180) ink++;
-        if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) changed++;
+        if (a[i] < 180) {
+          ink++;
+        }
+        if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) {
+          changed++;
+        }
       }
       const overlaps = overlay
         .filter(el => {
@@ -77,7 +83,9 @@ async function checkArtwork(reader: Reader, number: number): Promise<void> {
     assert.equal(changed, 0, name + ' must retain every source pixel');
     assert.deepEqual(overlaps, [], name + ' must remain visible above the paper');
   }
-  console.log('Page ' + number + ': ' + readings.map(p => p.name + ' (' + p.ink + ' ink pixels)').join(', '));
+  console.log(
+    'Page ' + number + ': ' + readings.map(p => p.name + ' (' + p.ink + ' ink pixels)').join(', ')
+  );
 }
 
 async function ready(reader: Reader, number: number): Promise<void> {
@@ -86,13 +94,24 @@ async function ready(reader: Reader, number: number): Promise<void> {
 }
 
 async function translated(reader: Reader, number: number): Promise<string> {
-  const target = reader.getByRole('group', { name: 'Simplified Chinese, page ' + number, exact: true });
-  await target.locator('.pdf-translated-text[data-role="paragraph"]:visible').first().waitFor({ timeout: 450_000 });
+  const target = reader.getByRole('group', {
+    name: 'Simplified Chinese, page ' + number,
+    exact: true
+  });
+  await target
+    .locator('.pdf-translated-text[data-role="paragraph"]:visible')
+    .first()
+    .waitFor({ timeout: 450_000 });
   await target.locator('.pdf-translation-state').waitFor({ state: 'hidden', timeout: 450_000 });
-  const body = await target.locator('.pdf-translated-text[data-role="paragraph"]:visible').allInnerTexts();
+  const body = await target
+    .locator('.pdf-translated-text[data-role="paragraph"]:visible')
+    .allInnerTexts();
   assert.match(body.join(' '), /\p{Script=Han}/u);
   if (number !== 3) {
-    const caption = await target.locator('.pdf-translated-text[data-role="caption"]:visible').first().innerText();
+    const caption = await target
+      .locator('.pdf-translated-text[data-role="caption"]:visible')
+      .first()
+      .innerText();
     assert.match(caption, /\p{Script=Han}/u);
   }
   return body.join('\n');
@@ -116,7 +135,9 @@ await withHost(async host => {
     await picker.setFiles(filename);
     await ready(reader, 1);
     assert.equal(await reader.locator('#reader').getAttribute('data-reading-mode'), 'source');
-    const link = new URL(await reader.locator('body').evaluate(body => body.ownerDocument.location.href));
+    const link = new URL(
+      await reader.locator('body').evaluate(body => body.ownerDocument.location.href)
+    );
     assert.equal(link.searchParams.get('doc'), docId);
 
     // Simulate entries saved by the previous extractor. Table cells and equations
@@ -124,18 +145,32 @@ await withHost(async host => {
     const cache = path.join(host.scratch, 'reader', 'translations', docId);
     await mkdir(cache, { recursive: true });
     const obsolete = '\u65e7\u7248\u5217\u8868\u7ffb\u8bd1';
-    await writeFile(path.join(cache, '3.json'), JSON.stringify({ 'p3-b11': obsolete, 'p3-b17': obsolete }));
+    await writeFile(
+      path.join(cache, '3.json'),
+      JSON.stringify({ 'p3-b11': obsolete, 'p3-b17': obsolete })
+    );
     await writeFile(
       path.join(cache, '5.json'),
-      JSON.stringify({ 'p5-b1': obsolete, 'p5-b2': obsolete, 'p5-b3': obsolete, 'p5-b6': obsolete, 'p5-b7': obsolete })
+      JSON.stringify({
+        'p5-b1': obsolete,
+        'p5-b2': obsolete,
+        'p5-b3': obsolete,
+        'p5-b6': obsolete,
+        'p5-b7': obsolete
+      })
     );
 
     const standalone = await context.newPage();
     const requests: number[] = [];
     standalone.on('request', request => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/paper-reader/action')) {
+      if (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.endsWith('/paper-reader/action')
+      ) {
         const body = request.postDataJSON();
-        if (body.op === 'translation.page') requests.push(body.payload.page);
+        if (body.op === 'translation.page') {
+          requests.push(body.payload.page);
+        }
       }
     });
     const saved = new Map<number, string>();
@@ -150,21 +185,31 @@ await withHost(async host => {
         await parallel.click();
         await standalone.getByLabel('Translation scope').selectOption('page');
       }
-      await standalone.getByRole('group', { name: 'Simplified Chinese, page ' + number, exact: true }).waitFor();
+      await standalone
+        .getByRole('group', { name: 'Simplified Chinese, page ' + number, exact: true })
+        .waitFor();
       await checkArtwork(standalone, number);
       saved.set(number, await translated(standalone, number));
       await checkArtwork(standalone, number);
-      assert.ok(!saved.get(number)!.includes(obsolete), 'Obsolete cached text must not replace unrelated prose.');
+      assert.ok(
+        !saved.get(number)!.includes(obsolete),
+        'Obsolete cached text must not replace unrelated prose.'
+      );
     }
     assert.deepEqual(requests, [2, 3, 5]);
     for (const number of [5, 3, 2]) {
       link.searchParams.set('page', String(number));
-      if (number === 3) link.searchParams.set('anchor', 'p3-b11');
-      else link.searchParams.delete('anchor');
+      if (number === 3) {
+        link.searchParams.set('anchor', 'p3-b11');
+      } else {
+        link.searchParams.delete('anchor');
+      }
       await standalone.goto(link.href);
       await ready(standalone, number);
       assert.equal(await translated(standalone, number), saved.get(number));
-      if (number === 3) await standalone.locator('#original [data-block-id="p3-b11"].is-active').waitFor();
+      if (number === 3) {
+        await standalone.locator('#original [data-block-id="p3-b11"].is-active').waitFor();
+      }
       await checkArtwork(standalone, number);
     }
     const old = await standalone.locator('#original canvas').elementHandle();
@@ -176,7 +221,11 @@ await withHost(async host => {
     await ready(standalone, 2);
     assert.equal(await translated(standalone, 2), saved.get(2));
     await checkArtwork(standalone, 2);
-    assert.deepEqual(requests, [2, 3, 5], 'Zoom and reload must reuse the saved prose translations.');
+    assert.deepEqual(
+      requests,
+      [2, 3, 5],
+      'Zoom and reload must reuse the saved prose translations.'
+    );
 
     const workspace = await standalone.locator('.workspace').boundingBox();
     assert.ok(workspace);

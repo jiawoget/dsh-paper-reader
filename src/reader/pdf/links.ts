@@ -16,13 +16,17 @@ export function viewportBox(
   viewport: Pick<ReturnType<PDFPageProxy['getViewport']>, 'convertToViewportPoint'>,
   rect?: readonly number[]
 ): { x: number; y: number; width: number; height: number } | undefined {
-  if (!rect || rect.length < 4 || !rect.slice(0, 4).every(Number.isFinite)) return;
+  if (!rect || rect.length < 4 || !rect.slice(0, 4).every(Number.isFinite)) {
+    return;
+  }
   const [x1, y1] = viewport.convertToViewportPoint(rect[0], rect[1]);
   const [x2, y2] = viewport.convertToViewportPoint(rect[2], rect[3]);
-  const width = Math.abs(x2 - x1),
-    height = Math.abs(y2 - y1);
-  if (Number.isFinite(width) && Number.isFinite(height) && width >= 1 && height >= 1)
+  const width = Math.abs(x2 - x1);
+  const height = Math.abs(y2 - y1);
+  if (Number.isFinite(width) && Number.isFinite(height) && width >= 1 && height >= 1) {
     return { x: Math.min(x1, x2), y: Math.min(y1, y2), width, height };
+  }
+  return undefined;
 }
 
 export async function mountPdfLinks(
@@ -33,20 +37,31 @@ export async function mountPdfLinks(
   signal: AbortSignal,
   onInternal?: (dest: PdfLinkDestination) => void
 ): Promise<void> {
-  const annots = (await page.getAnnotations({ intent: 'display' }).catch(() => [])) as LinkAnnotation[];
-  if (signal.aborted || !plane.isConnected || !annots.length) return;
+  const annots = (await page
+    .getAnnotations({ intent: 'display' })
+    .catch(() => [])) as LinkAnnotation[];
+  if (signal.aborted || !plane.isConnected || !annots.length) {
+    return;
+  }
   const layer = el('div', 'pdf-link-layer');
   let down: { x: number; y: number } | undefined;
   const isDragOrSelect = (e: MouseEvent) => {
-    const moved = e.detail > 0 && down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 : false;
+    const moved =
+      e.detail > 0 && down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 : false;
     down = undefined;
     return moved || !(window.getSelection()?.isCollapsed ?? true);
   };
-  const cache = destCaches.get(pdf) ?? destCaches.set(pdf, { pages: new Map(), viewports: new Map() }).get(pdf)!;
+  const cache =
+    destCaches.get(pdf) ??
+    destCaches.set(pdf, { pages: new Map(), viewports: new Map() }).get(pdf)!;
   for (const annot of annots) {
-    if (annot.subtype !== 'Link') continue;
+    if (annot.subtype !== 'Link') {
+      continue;
+    }
     const box = viewportBox(viewport, annot.rect);
-    if (!box) continue;
+    if (!box) {
+      continue;
+    }
     const href = safeWeb(annot.url) ?? safeWeb(annot.unsafeUrl);
     let node: HTMLElement;
     if (href) {
@@ -57,22 +72,31 @@ export async function mountPdfLinks(
       link.title = href;
       link.ariaLabel = label('Open external link', '打开外部链接');
       link.addEventListener('click', e => {
-        if (isDragOrSelect(e)) e.preventDefault();
+        if (isDragOrSelect(e)) {
+          e.preventDefault();
+        }
       });
       node = link;
     } else if (annot.dest) {
-      const btn = el('button', 'pdf-link pdf-link-internal'),
-        rawDest = annot.dest;
+      const btn = el('button', 'pdf-link pdf-link-internal');
+      const rawDest = annot.dest;
       btn.type = 'button';
-      btn.dataset.linkKind = typeof rawDest === 'string' && /^cite\./i.test(rawDest) ? 'cite' : 'internal';
+      btn.dataset.linkKind =
+        typeof rawDest === 'string' && /^cite\./i.test(rawDest) ? 'cite' : 'internal';
       btn.ariaLabel = label('Jump to linked location', '跳转到链接位置');
       btn.addEventListener('click', async e => {
-        if (isDragOrSelect(e)) return;
+        if (isDragOrSelect(e)) {
+          return;
+        }
         const target = await resolvePdfDestination(pdf, rawDest, cache).catch(() => undefined);
-        if (!signal.aborted && target) onInternal?.(target);
+        if (!signal.aborted && target) {
+          onInternal?.(target);
+        }
       });
       node = btn;
-    } else continue;
+    } else {
+      continue;
+    }
     node.draggable = false;
     node.addEventListener('pointerdown', e => {
       down = { x: e.clientX, y: e.clientY };
@@ -85,7 +109,9 @@ export async function mountPdfLinks(
     });
     layer.append(node);
   }
-  if (!layer.childElementCount || signal.aborted || !plane.isConnected) return;
+  if (!layer.childElementCount || signal.aborted || !plane.isConnected) {
+    return;
+  }
   plane.append(layer);
   dedupeCitePdfLinks(plane);
 }

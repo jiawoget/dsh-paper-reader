@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pagePoint, regionAnchor, readRegion, regionBox } from '../src/reader/pdf/region-geometry.js';
+import {
+  pagePoint,
+  regionAnchor,
+  readRegion,
+  regionBox
+} from '../src/reader/pdf/region-geometry.js';
 import * as geometry from '../src/reader/pdf/region-geometry.js';
 import { serializePageRender } from '../src/reader/pdf/raster.js';
 import { sampleAreas } from '../src/reader/pdf/sample.js';
 import { pngDataUrlToBlob, regionPngFilename } from '../src/reader/region-png.js';
 
 test('a cropped detail names its figure, while a rectangle across figures keeps a neutral page label', () => {
-  assert.equal(geometry.figureAtRegion({ x: 82, y: 80, width: 95, height: 70 }, sampleAreas), 'Figure 6');
-  assert.equal(geometry.figureAtRegion({ x: 55, y: 70, width: 475, height: 115 }, sampleAreas), undefined);
-  assert.equal(geometry.figureAtRegion({ x: 82, y: 315, width: 80, height: 18 }, sampleAreas), undefined);
+  assert.equal(
+    geometry.figureAtRegion({ x: 82, y: 80, width: 95, height: 70 }, sampleAreas),
+    'Figure 6'
+  );
+  assert.equal(
+    geometry.figureAtRegion({ x: 55, y: 70, width: 475, height: 115 }, sampleAreas),
+    undefined
+  );
+  assert.equal(
+    geometry.figureAtRegion({ x: 82, y: 315, width: 80, height: 18 }, sampleAreas),
+    undefined
+  );
 });
 
 test('a screenshot citation uses only an identified figure or table number', () => {
@@ -45,7 +59,10 @@ test('a reverse drag over a zoomed and clipped page reopens on the same PDF coor
 
 test('empty, malformed and off-page saved captures cannot resolve to a different area', () => {
   assert.equal(regionAnchor({ x: 10, y: 20 }, { x: 10, y: 100 }), undefined);
-  assert.deepEqual(pagePoint(-5, 5000, { x: 0, y: 0, width: 400, height: 600 }), { x: 0, y: 10000 });
+  assert.deepEqual(pagePoint(-5, 5000, { x: 0, y: 0, width: 400, height: 600 }), {
+    x: 0,
+    y: 10000
+  });
   for (const value of [
     'region-0-0-0-30',
     'region-10-4-8-30',

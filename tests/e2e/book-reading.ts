@@ -76,7 +76,8 @@ function traceBook(filename: string) {
         .filter(
           url =>
             url.hostname === 'openstax.org' &&
-            (url.pathname.startsWith(new URL(bookRoot).pathname) || url.pathname.startsWith('/apps/cms/'))
+            (url.pathname.startsWith(new URL(bookRoot).pathname) ||
+              url.pathname.startsWith('/apps/cms/'))
         )
         .map(url => url.pathname);
       steps.push({ action, paths });
@@ -90,7 +91,11 @@ function traceBook(filename: string) {
   };
 }
 
-async function launch(host: HostFixture, profile: string, size = viewport): Promise<BrowserContext> {
+async function launch(
+  host: HostFixture,
+  profile: string,
+  size = viewport
+): Promise<BrowserContext> {
   const context = await chromium.launchPersistentContext(path.join(host.scratch, profile), {
     executablePath: host.executable,
     headless: true,
@@ -100,9 +105,11 @@ async function launch(host: HostFixture, profile: string, size = viewport): Prom
     args: ['--enable-unsafe-extension-debugging', '--no-proxy-server']
   });
   await context.route(/^https?:\/\//, route => {
-    const request = route.request(),
-      url = new URL(request.url());
-    if (url.hostname === '127.0.0.1' || (live && ['GET', 'HEAD'].includes(request.method()))) return route.continue();
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.hostname === '127.0.0.1' || (live && ['GET', 'HEAD'].includes(request.method()))) {
+      return route.continue();
+    }
     return route.abort();
   });
   return context;
@@ -126,11 +133,14 @@ const paragraph = (page: Page, text: string) =>
 const contentsPanel = (page: Page) => page.locator('#contentsPanel');
 const contentsToggle = (page: Page) => page.locator('#contentsToggle');
 const chapterTitle = (page: Page) => page.locator('.notebook-chapter');
-const openLibrary = (page: Page) => page.getByRole('button', { name: 'Open library', exact: true }).click();
+const openLibrary = (page: Page) =>
+  page.getByRole('button', { name: 'Open library', exact: true }).click();
 
 async function showContents(page: Page) {
   const contents = contentsPanel(page);
-  if (!(await contents.isVisible())) await contentsToggle(page).click();
+  if (!(await contents.isVisible())) {
+    await contentsToggle(page).click();
+  }
   await contents.waitFor();
   return contents;
 }
@@ -138,9 +148,9 @@ async function showContents(page: Page) {
 async function currentContentsEntry(page: Page, title: string) {
   await until(
     async () =>
-      (await contentsPanel(page).locator('.toc-entry[aria-current="location"]').allTextContents()).some(
-        text => text.trim() === title
-      ),
+      (
+        await contentsPanel(page).locator('.toc-entry[aria-current="location"]').allTextContents()
+      ).some(text => text.trim() === title),
     'Contents must mark the current location as ' + title + '.'
   );
 }
@@ -151,7 +161,10 @@ async function pasteAddress(page: Page, url: string) {
   await library.getByRole('button', { name: 'Open web page', exact: true }).click();
   await library.getByRole('textbox', { name: 'Web address', exact: true }).fill(url);
   await library
-    .getByRole('button', { name: url.startsWith(bookRoot) ? 'Open book' : 'Read article', exact: true })
+    .getByRole('button', {
+      name: url.startsWith(bookRoot) ? 'Open book' : 'Read article',
+      exact: true
+    })
     .click();
   await Promise.race([
     library.waitFor({ state: 'hidden', timeout: 45_000 }),
@@ -171,13 +184,18 @@ async function pasteAddress(page: Page, url: string) {
 
 async function activeSection(page: Page, section: Section) {
   await original(page).getByRole('heading', { name: section.title, exact: true }).first().waitFor();
-  const publisher = original(page).getByRole('link', { name: 'Access for free at OpenStax', exact: true });
+  const publisher = original(page).getByRole('link', {
+    name: 'Access for free at OpenStax',
+    exact: true
+  });
   assert.equal(await publisher.getAttribute('href'), bookRoot + section.slug);
   assert.equal(await page.locator('#docTitle').innerText(), bookTitle);
-  if (await contentsPanel(page).isVisible()) await currentContentsEntry(page, section.title);
+  if (await contentsPanel(page).isVisible()) {
+    await currentContentsEntry(page, section.title);
+  }
   const location = new URL(page.url());
-  const doc = location.searchParams.get('doc'),
-    number = Number(location.searchParams.get('page'));
+  const doc = location.searchParams.get('doc');
+  const number = Number(location.searchParams.get('page'));
   assert.ok(doc && Number.isInteger(number) && number > 0);
   return { doc, number };
 }
@@ -187,7 +205,10 @@ async function chooseSection(page: Page, section: Section) {
   const group = contents
     .locator('details')
     .filter({ has: page.locator('.toc-entry').filter({ hasText: section.title }) });
-  if ((await group.count()) && !(await group.evaluate((element: HTMLDetailsElement) => element.open))) {
+  if (
+    (await group.count()) &&
+    !(await group.evaluate((element: HTMLDetailsElement) => element.open))
+  ) {
     await group.locator('summary').click();
   }
   await contents.getByRole('button', { name: section.title, exact: true }).click();
@@ -206,7 +227,9 @@ async function connectVault(page: Page, folder: string) {
 
 async function hideNotebook(page: Page) {
   const close = page.locator('#closeRail');
-  if (await close.isVisible()) await close.click();
+  if (await close.isVisible()) {
+    await close.click();
+  }
 }
 
 function noteLine(page: Page, value: string) {
@@ -215,7 +238,9 @@ function noteLine(page: Page, value: string) {
 
 async function openNotebook(page: Page, value: string) {
   const show = page.getByRole('button', { name: 'Show notes', exact: true });
-  if (await show.isVisible()) await show.click();
+  if (await show.isVisible()) {
+    await show.click();
+  }
   await page.getByRole('tab', { name: 'Notes', exact: true }).click();
   await noteLine(page, value).waitFor();
 }
@@ -228,7 +253,9 @@ async function saveNote(page: Page, quote: string, value: string) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const start = node.textContent!.indexOf(text);
-      if (start < 0) continue;
+      if (start < 0) {
+        continue;
+      }
       document.getSelection()!.setBaseAndExtent(node, start, node, start + text.length);
       element.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
       return;
@@ -242,7 +269,9 @@ async function saveNote(page: Page, quote: string, value: string) {
   await card.locator('.selection-saved-note').getByText(value, { exact: true }).waitFor();
   await card.getByRole('button', { name: /^Close (?:selection|passage workspace)$/ }).click();
   const collapse = card.getByRole('button', { name: 'Close selection', exact: true });
-  if (await collapse.isVisible()) await collapse.click();
+  if (await collapse.isVisible()) {
+    await collapse.click();
+  }
   await openNotebook(page, value);
 }
 
@@ -251,16 +280,17 @@ function evidenceDir(host: HostFixture) {
 }
 
 async function screenshot(host: HostFixture, page: Page, label: string) {
-  if (evidence)
+  if (evidence) {
     await page.screenshot({
       path: path.join(evidenceDir(host), runName + '-' + label + '.png'),
       animations: 'disabled'
     });
+  }
 }
 
 async function fit(page: Page, target: Locator) {
-  const bounds = await target.boundingBox(),
-    width = page.viewportSize()?.width;
+  const bounds = await target.boundingBox();
+  const width = page.viewportSize()?.width;
   assert.ok(bounds && width && bounds.x >= -0.5 && bounds.x + bounds.width <= width + 0.5);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 }
@@ -315,7 +345,9 @@ async function verifyVault(vault: string, passages: typeof fixturePassages) {
       const publisher = new URL(destinations[i].target);
       assert.equal(publisher.origin + publisher.pathname, bookRoot + section.slug);
       assert.ok(publisher.hash, 'The publisher link must locate the cited passage.');
-      if (!live) assert.equal(publisher.hash, ['#example-6', '#example-8', '#example-6'][index]);
+      if (!live) {
+        assert.equal(publisher.hash, ['#example-6', '#example-8', '#example-6'][index]);
+      }
       const copy = destinations[i + 1];
       assert.equal(copy?.label, 'Library copy');
       const { file, fragment } = vaultSource(vault, item.file, copy.target);
@@ -328,13 +360,19 @@ async function verifyVault(vault: string, passages: typeof fixturePassages) {
       return { publisher, copy: copy.target, file };
     })
   );
-  assert.equal(new Set(links.map(link => link.file)).size, 3, 'Each section has its own captured source.');
+  assert.equal(
+    new Set(links.map(link => link.file)).size,
+    3,
+    'Each section has its own captured source.'
+  );
   return { first, second, links };
 }
 
 async function relativeTop(target: Locator) {
   return target.evaluate(
-    element => element.getBoundingClientRect().top - document.querySelector('#paperScroll')!.getBoundingClientRect().top
+    element =>
+      element.getBoundingClientRect().top -
+      document.querySelector('#paperScroll')!.getBoundingClientRect().top
   );
 }
 
@@ -384,12 +422,16 @@ async function bookJourney(
     assert.ok((await groups.count()) >= (live ? 20 : 3));
     tocSections = await contents.locator('.toc-entry').count();
     assert.ok(tocSections >= (live ? 250 : 9));
-    for (const chapter of chapters)
+    for (const chapter of chapters) {
       assert.ok(
         await groups
           .locator('summary')
-          .evaluateAll((summaries, title) => summaries.some(summary => summary.textContent?.trim() === title), chapter)
+          .evaluateAll(
+            (summaries, title) => summaries.some(summary => summary.textContent?.trim() === title),
+            chapter
+          )
       );
+    }
     await hideNotebook(page);
     await contents.waitFor({ state: 'hidden' });
     await contentsToggle(page).press('Enter');
@@ -428,7 +470,9 @@ async function bookJourney(
     assert.equal(await noteLine(page, bookNotes[0]).count(), 0);
     assert.equal(chapterTwo.doc, bookId);
     saved = await verifyVault(vault, passages);
-    const chapterUri = await page.getByRole('link', { name: 'Open in Obsidian', exact: true }).getAttribute('href');
+    const chapterUri = await page
+      .getByRole('link', { name: 'Open in Obsidian', exact: true })
+      .getAttribute('href');
     assert.ok(chapterUri);
     assert.equal(new URL(chapterUri).searchParams.get('path'), saved.second.file);
     await hideNotebook(page);
@@ -454,7 +498,9 @@ async function bookJourney(
         .count(),
       0
     );
-    const chapterOneUri = await page.getByRole('link', { name: 'Open in Obsidian', exact: true }).getAttribute('href');
+    const chapterOneUri = await page
+      .getByRole('link', { name: 'Open in Obsidian', exact: true })
+      .getAttribute('href');
     assert.ok(chapterOneUri);
     assert.equal(new URL(chapterOneUri).searchParams.get('path'), saved.first.file);
     await screenshot(host, page, 'book-chapter-desktop');
@@ -469,8 +515,15 @@ async function bookJourney(
       scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 36;
     });
     beforeTop = await relativeTop(spot);
-    assert.equal(await readingAnchor(page), bookAnchor, 'The saved paragraph must occupy the reading line.');
-    localBeforeClose = await page.evaluate(id => localStorage.getItem('reader.book-position.' + id), bookId);
+    assert.equal(
+      await readingAnchor(page),
+      bookAnchor,
+      'The saved paragraph must occupy the reading line.'
+    );
+    localBeforeClose = await page.evaluate(
+      id => localStorage.getItem('reader.book-position.' + id),
+      bookId
+    );
     await trace.expect('Return to cached section and read a paragraph', []);
   } finally {
     await context.close();
@@ -480,7 +533,10 @@ async function bookJourney(
   try {
     const page = fresh.pages()[0];
     await openApp(page, host);
-    assert.equal(await page.evaluate(id => localStorage.getItem('reader.book-position.' + id), bookId), null);
+    assert.equal(
+      await page.evaluate(id => localStorage.getItem('reader.book-position.' + id), bookId),
+      null
+    );
     const hostAfterClose = await savedProgress(page, host, bookId);
     await openLibrary(page);
     const library = page.getByRole('dialog', { name: 'Library', exact: true });
@@ -495,7 +551,9 @@ async function bookJourney(
     assert.equal(await spot.locator('..').getAttribute('data-anchor'), bookAnchor);
     try {
       await until(
-        async () => (await readingAnchor(page)) === bookAnchor && Math.abs((await relativeTop(spot)) - beforeTop) <= 40,
+        async () =>
+          (await readingAnchor(page)) === bookAnchor &&
+          Math.abs((await relativeTop(spot)) - beforeTop) <= 40,
         'A fresh Chrome profile must reopen at the same paragraph without browser-local state.'
       );
     } catch (error) {
@@ -532,7 +590,9 @@ async function bookJourney(
     await openNotebook(page, bookNotes[1]);
     const linkedNote = await noteLine(page, bookNotes[1]).getAttribute('data-note-id');
     assert.ok(linkedNote);
-    const chip = page.locator('#rail .notebook-source[data-note-id=' + JSON.stringify(linkedNote) + '] .source-chip');
+    const chip = page.locator(
+      '#rail .notebook-source[data-note-id=' + JSON.stringify(linkedNote) + '] .source-chip'
+    );
     assert.equal((await chip.innerText()).split(sections.second.title).length, 2);
     await chip.click();
     await activeSection(page, sections.second);
@@ -542,26 +602,36 @@ async function bookJourney(
     let activated = saved.links[0].publisher.href;
     let nativeVerified = false;
     await withNativeNotebook(host.scratch, vault, saved.second.file, async native => {
-      if (!native) return;
+      if (!native) {
+        return;
+      }
       const tree = native.locator('.nav-files-container');
       for (const folder of ['Paper Reader', 'principles-finance']) {
         const row = tree
           .locator('.nav-folder-title')
           .filter({ has: native.getByText(folder, { exact: true }) })
           .first();
-        const collapsed = await row.locator('..').evaluate(element => element.classList.contains('is-collapsed'));
-        if (collapsed) await row.click();
+        const collapsed = await row
+          .locator('..')
+          .evaluate(element => element.classList.contains('is-collapsed'));
+        if (collapsed) {
+          await row.click();
+        }
       }
-      await tree.locator('.nav-file-title').getByText(path.basename(saved.first.file, '.md'), { exact: true }).click();
+      await tree
+        .locator('.nav-file-title')
+        .getByText(path.basename(saved.first.file, '.md'), { exact: true })
+        .click();
       await native.bringToFront();
       const readingPane = native.locator('.workspace-split.mod-root');
       await readingPane.getByText(bookNotes[0], { exact: true }).first().waitFor();
       const preview = readingPane.locator('.markdown-preview-view');
-      if (!(await preview.isVisible()))
+      if (!(await preview.isVisible())) {
         await readingPane
           .locator('.view-actions')
           .getByLabel(/switch to reading view|切换至阅读视图/i)
           .click();
+      }
       const link = preview.locator('a[href=' + JSON.stringify(activated) + ']').first();
       await link.waitFor();
       // Observe native link activation without opening the machine's default browser or profile.
@@ -571,42 +641,60 @@ async function bookJourney(
           event => {
             event.preventDefault();
             event.stopImmediatePropagation();
-            document.documentElement.dataset.activatedPublisherLink = (element as HTMLAnchorElement).href;
+            document.documentElement.dataset.activatedPublisherLink = (
+              element as HTMLAnchorElement
+            ).href;
           },
           { capture: true, once: true }
         )
       );
       await link.click();
-      activated = (await native.locator('html').getAttribute('data-activated-publisher-link')) ?? '';
+      activated =
+        (await native.locator('html').getAttribute('data-activated-publisher-link')) ?? '';
       assert.equal(activated, saved.links[0].publisher.href);
       await screenshot(host, native, 'obsidian-chapter');
-      await link.locator('xpath=ancestor::p[1]').getByRole('link', { name: 'Library copy', exact: true }).click();
+      await link
+        .locator('xpath=ancestor::p[1]')
+        .getByRole('link', { name: 'Library copy', exact: true })
+        .click();
       const active = native.locator('.workspace-leaf.mod-active');
       await active
         .locator('.view-header-title')
         .getByText(path.basename(saved.links[0].file, '.md'), { exact: true })
         .waitFor();
-      await active.getByText(passages.first, { exact: false }).filter({ visible: true }).first().waitFor();
+      await active
+        .getByText(passages.first, { exact: false })
+        .filter({ visible: true })
+        .first()
+        .waitFor();
       nativeVerified = true;
     });
     const reopened = await fresh.newPage();
-    if (fixtureOrigin)
+    if (fixtureOrigin) {
       await reopened.route(bookRoot + '**', async route => {
-        const response = await fresh.request.get(fixtureOrigin + new URL(route.request().url()).pathname, {
-          headers: { 'x-reader-e2e-original-url': route.request().url() }
-        });
+        const response = await fresh.request.get(
+          fixtureOrigin + new URL(route.request().url()).pathname,
+          {
+            headers: { 'x-reader-e2e-original-url': route.request().url() }
+          }
+        );
         await route.fulfill({ response });
       });
+    }
     await reopened.goto(activated, { waitUntil: 'domcontentloaded' });
     const fragment = decodeURIComponent(saved.links[0].publisher.hash.slice(1));
     if (fragment.startsWith(':~:text=')) {
       assert.ok(fragment.includes(passages.first));
       await reopened.getByText(passages.first, { exact: false }).first().waitFor();
     } else {
-      assert.ok((await reopened.locator('[id=' + JSON.stringify(fragment) + ']').innerText()).includes(passages.first));
+      assert.ok(
+        (await reopened.locator('[id=' + JSON.stringify(fragment) + ']').innerText()).includes(
+          passages.first
+        )
+      );
     }
     await trace.expect('Follow vault citation directly to the original publisher paragraph', []);
-    if (evidence)
+    if (evidence) {
       await writeFile(
         path.join(evidenceDir(host), runName + '-vault-and-resume.json'),
         JSON.stringify(
@@ -625,11 +713,14 @@ async function bookJourney(
           2
         ) + '\n'
       );
+    }
     console.log(
       'PASS ' +
         runName +
         ' book: stable identity, per-section loading, fresh-profile paragraph resume, chapter files, and source backlinks.' +
-        (nativeVerified ? ' Obsidian opened the vault copy and exposed the matching publisher passage link.' : '')
+        (nativeVerified
+          ? ' Obsidian opened the vault copy and exposed the matching publisher passage link.'
+          : '')
     );
   } finally {
     await fresh.close();
@@ -643,13 +734,15 @@ async function headingInContents(page: Page, title: string) {
   await until(
     () =>
       target.evaluate(element => {
-        const box = element.getBoundingClientRect(),
-          bounds = document.querySelector('#paperScroll')!.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        const bounds = document.querySelector('#paperScroll')!.getBoundingClientRect();
         return box.bottom > bounds.top && box.top < bounds.bottom;
       }),
     'The outline must scroll to ' + title + '.'
   );
-  if (await contents.isVisible()) await currentContentsEntry(page, title);
+  if (await contents.isVisible()) {
+    await currentContentsEntry(page, title);
+  }
 }
 
 async function figure(page: Page, captionText: string) {
@@ -662,14 +755,19 @@ async function figure(page: Page, captionText: string) {
     .first();
   await photo.scrollIntoViewIfNeeded();
   await until(
-    () => photo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 1 && !!image.alt),
+    () =>
+      photo.evaluate(
+        (image: HTMLImageElement) => image.complete && image.naturalWidth > 1 && !!image.alt
+      ),
     'The real article figure must load with its own alt text and caption.'
   );
   await photo.evaluate(async (image: HTMLImageElement) => {
     await image.decode();
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await new Promise<void>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
   });
-  if (live)
+  if (live) {
     assert.ok(
       await photo.evaluate((image: HTMLImageElement) => {
         const canvas = document.createElement('canvas');
@@ -680,12 +778,15 @@ async function figure(page: Page, captionText: string) {
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
         const colors = new Set<string>();
         for (let index = 0; index < pixels.length; index += 4) {
-          if (pixels[index + 3]) colors.add(`${pixels[index]},${pixels[index + 1]},${pixels[index + 2]}`);
+          if (pixels[index + 3]) {
+            colors.add(`${pixels[index]},${pixels[index + 1]},${pixels[index + 2]}`);
+          }
         }
         return colors.size > 3;
       }),
       'Decoded publisher image must contain diagram pixels.'
     );
+  }
   return photo;
 }
 
@@ -698,14 +799,22 @@ async function checkGoogleStory(page: Page, blog: typeof fixtureBlog) {
   );
   if (live) {
     await story.getByText(/^When LLMs get facts wrong/).waitFor();
-    assert.equal(await story.locator('figure').count(), 8, 'The complete story should have eight distinct diagrams.');
+    assert.equal(
+      await story.locator('figure').count(),
+      8,
+      'The complete story should have eight distinct diagrams.'
+    );
     assert.equal(
       await story.locator('figcaption').count(),
       9,
       'The original nine caption paragraphs should be preserved.'
     );
   }
-  for (const chrome of ['Explore our many areas of focus', 'Other posts of interest', 'Privacy and Terms']) {
+  for (const chrome of [
+    'Explore our many areas of focus',
+    'Other posts of interest',
+    'Privacy and Terms'
+  ]) {
     assert.equal(
       await story.getByText(chrome, { exact: true }).count(),
       0,
@@ -726,10 +835,14 @@ async function blogJourney(host: HostFixture) {
     await openApp(page, host);
     await pasteAddress(page, googleUrl);
     await checkGoogleStory(page, blog);
-    const earlierHeading = original(page).getByRole('heading', { name: 'Introducing WikiProfile', exact: true });
+    const earlierHeading = original(page).getByRole('heading', {
+      name: 'Introducing WikiProfile',
+      exact: true
+    });
     await earlierHeading.evaluate(element => {
       const scroll = document.querySelector('#paperScroll')!;
-      scroll.scrollTop += element.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12;
+      scroll.scrollTop +=
+        element.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12;
     });
     await currentContentsEntry(page, 'Introducing WikiProfile');
     await saveNote(page, blog.noteQuote, blogNote);
@@ -763,13 +876,19 @@ try {
       async host => {
         const vault = path.join(host.scratch, 'Acceptance vault');
         await mkdir(path.join(vault, '.obsidian'), { recursive: true });
-        if (evidence) await mkdir(evidenceDir(host), { recursive: true });
+        if (evidence) {
+          await mkdir(evidenceDir(host), { recursive: true });
+        }
         const trace = traceBook(filename);
         try {
-          if (!process.argv.includes('--blog-only')) await bookJourney(host, vault, trace, fixture?.origin);
-          if (!process.argv.includes('--book-only')) await blogJourney(host);
+          if (!process.argv.includes('--blog-only')) {
+            await bookJourney(host, vault, trace, fixture?.origin);
+          }
+          if (!process.argv.includes('--book-only')) {
+            await blogJourney(host);
+          }
         } finally {
-          if (evidence)
+          if (evidence) {
             await writeFile(
               path.join(evidenceDir(host), runName + '-publisher-requests.json'),
               JSON.stringify(
@@ -781,6 +900,7 @@ try {
                 2
               ) + '\n'
             );
+          }
         }
       },
       {

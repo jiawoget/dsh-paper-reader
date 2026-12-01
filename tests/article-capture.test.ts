@@ -31,15 +31,23 @@ async function dataDirectory(t: TestContext): Promise<string> {
 }
 
 test('reopening an article screenshot returns the original pixels and text after later captures', async t => {
-  const root = await dataDirectory(t),
-    run = createServices({ root });
+  const root = await dataDirectory(t);
+  const run = createServices({ root });
   const [first, retry] = await Promise.all([
     run('article.capture.save', capture),
     run('article.capture.save', capture)
   ]);
   assert.match(first.anchor, /^article-source-p-2-p-3-1200-8500-8700-2400-[a-f0-9]{32}$/u);
   assert.deepEqual(first, retry);
-  const region = { side: 'source', start: 'p-2', end: 'p-3', left: 1200, top: 8500, right: 8700, bottom: 2400 };
+  const region = {
+    side: 'source',
+    start: 'p-2',
+    end: 'p-3',
+    left: 1200,
+    top: 8500,
+    right: 8700,
+    bottom: 2400
+  };
   assert.deepEqual(readArticleLocation(capture.location), region);
   assert.deepEqual(readArticleRegion(first.anchor), region);
   const inputs = [
@@ -61,11 +69,18 @@ test('reopening an article screenshot returns the original pixels and text after
       page: input.page,
       anchor: saved[index].anchor
     });
-    assert.deepEqual(actual, { image: input.image, regionText: input.regionText, label: input.label });
+    assert.deepEqual(actual, {
+      image: input.image,
+      regionText: input.regionText,
+      label: input.label
+    });
   }
   assert.deepEqual(await reopened('article.capture.save', capture), first);
   assert.doesNotMatch(JSON.stringify(await reopened('state')), /data:image|iVBORw0/);
-  assert.doesNotMatch(JSON.stringify(await reopened('chat.history', { docId: capture.docId })), /data:image|iVBORw0/);
+  assert.doesNotMatch(
+    JSON.stringify(await reopened('chat.history', { docId: capture.docId })),
+    /data:image|iVBORw0/
+  );
 });
 
 test('article screenshots are scoped to their document and section and reject malformed geometry or pixels', async t => {
@@ -73,7 +88,9 @@ test('article screenshots are scoped to their document and section and reject ma
   const { anchor } = await run('article.capture.save', capture);
   const key = { docId: capture.docId, page: capture.page, anchor };
   await assert.rejects(run('article.capture.get', { ...key, page: 1 }), { status: 404 });
-  await assert.rejects(run('article.capture.get', { ...key, docId: 'book-' + 'c'.repeat(64) }), { status: 404 });
+  await assert.rejects(run('article.capture.get', { ...key, docId: 'book-' + 'c'.repeat(64) }), {
+    status: 404
+  });
   for (const invalid of ['region-0-0-10000-10000', 'p-2', anchor.slice(0, -1), anchor + '0']) {
     await assert.rejects(run('article.capture.get', { ...key, anchor: invalid }), { status: 400 });
   }
@@ -87,9 +104,15 @@ test('article screenshots are scoped to their document and section and reject ma
     'source-p-2-p-3-0-1-10000-10001',
     'source-p-2-p-3--1-1-100-200',
     'region-0-0-10000-10000'
-  ])
+  ]) {
     await assert.rejects(run('article.capture.save', { ...capture, location }), { status: 400 });
-  for (const change of [{ docId: 'pdf-' + 'd'.repeat(64) }, { docId: '../other' }, { page: 0 }, { page: 1.5 }]) {
+  }
+  for (const change of [
+    { docId: 'pdf-' + 'd'.repeat(64) },
+    { docId: '../other' },
+    { page: 0 },
+    { page: 1.5 }
+  ]) {
     await assert.rejects(run('article.capture.save', { ...capture, ...change }), { status: 400 });
     await assert.rejects(run('article.capture.get', { ...key, ...change }), { status: 400 });
   }
@@ -101,8 +124,9 @@ test('article screenshots are scoped to their document and section and reject ma
     { regionText: undefined },
     { regionText: 3 },
     { label: '' }
-  ])
+  ]) {
     await assert.rejects(run('article.capture.save', { ...capture, ...change }), { status: 400 });
+  }
 });
 
 test('the article capture store uses the DSH decoder mounted after the reader started', async t => {
@@ -117,9 +141,14 @@ test('the article capture store uses the DSH decoder mounted after the reader st
 });
 
 test('adding article screenshots to an existing v2 reader preserves earlier history', async t => {
-  const root = await dataDirectory(t),
-    run = createServices({ root });
-  await run('history.add', { docId: capture.docId, page: 2, text: 'marginal cost', meaning: '边际成本' });
+  const root = await dataDirectory(t);
+  const run = createServices({ root });
+  await run('history.add', {
+    docId: capture.docId,
+    page: 2,
+    text: 'marginal cost',
+    meaning: '边际成本'
+  });
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
   try {
     db.exec('DROP TABLE IF EXISTS article_captures');
@@ -128,6 +157,9 @@ test('adding article screenshots to an existing v2 reader preserves earlier hist
   }
   const reopened = createServices({ root });
   const saved = await reopened('article.capture.save', capture);
-  assert.equal((await reopened('article.capture.get', { ...capture, anchor: saved.anchor })).image, image);
+  assert.equal(
+    (await reopened('article.capture.get', { ...capture, anchor: saved.anchor })).image,
+    image
+  );
   assert.equal((await reopened('state')).history[0]?.meaning, '边际成本');
 });

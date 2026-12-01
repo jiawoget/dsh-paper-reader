@@ -27,7 +27,10 @@ import {
   upsertRecentCitations,
   type RecentCitationEntry
 } from '../src/reader/research/citations-workbench.js';
-import { filterLibraryPapers, PAPER_PICKER_VISIBLE_CAP } from '../src/reader/research/paper-picker.js';
+import {
+  filterLibraryPapers,
+  PAPER_PICKER_VISIBLE_CAP
+} from '../src/reader/research/paper-picker.js';
 import type { DocumentInfo, GraphEdge, GraphNode, GraphPaper } from '../src/shared/types.js';
 import {
   exploreCitationGraph,
@@ -40,13 +43,20 @@ import { analyzeCitations, reclassifyCitation } from '../src/server/citation-sta
 import { Library } from '../src/server/library.js';
 import { ReaderModel } from '../src/server/reader-model.js';
 import { ReaderStore } from '../src/server/reader-store.js';
-import { ensureResearchSchema, getGraphCache, setGraphCache } from '../src/server/research-store.js';
+import {
+  ensureResearchSchema,
+  getGraphCache,
+  setGraphCache
+} from '../src/server/research-store.js';
 import { ServiceError } from '../src/server/service-types.js';
 import { createServices } from '../src/server/services.js';
 import { makeOaWork } from './helpers/fixtures.js';
 
 const jsonRes = (body: unknown, status = 200, headers?: Record<string, string>) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers }
+  });
 const makeOa = (
   id: string,
   title: string,
@@ -76,12 +86,16 @@ test('reconstructInvertedAbstract handles multi-position words, punctuation, and
 test('exploreCitationGraph batches 60 OpenAlex refs in <=2 requests and ranks Earlier by co-citation intersection', async () => {
   const db = new DatabaseSync(':memory:');
   ensureResearchSchema(db);
-  const refsA = Array.from({ length: 60 }, (_, i) => `W${1000 + i}`),
-    batchUrls: string[] = [];
+  const refsA = Array.from({ length: 60 }, (_, i) => `W${1000 + i}`);
+  const batchUrls: string[] = [];
   const fetchFn: typeof fetch = async input => {
     const url = String(input);
-    if (url.includes('/works/W1?')) return jsonRes(makeOa('W1', 'Seed A', 2023, 200, refsA));
-    if (url.includes('/works/W2?')) return jsonRes(makeOa('W2', 'Seed B', 2024, 150, ['W1005', 'W1009']));
+    if (url.includes('/works/W1?')) {
+      return jsonRes(makeOa('W1', 'Seed A', 2023, 200, refsA));
+    }
+    if (url.includes('/works/W2?')) {
+      return jsonRes(makeOa('W2', 'Seed B', 2024, 150, ['W1005', 'W1009']));
+    }
     if (url.includes('filter=openalex')) {
       batchUrls.push(url);
       const ids = decodeURIComponent(new URL(url).searchParams.get('filter') ?? '')
@@ -89,7 +103,9 @@ test('exploreCitationGraph batches 60 OpenAlex refs in <=2 requests and ranks Ea
         .split('|')
         .filter(Boolean);
       return jsonRes({
-        results: ids.map(id => makeOa(id, `Ref ${id}`, 2019, id === 'W1000' ? 9000 : id === 'W1009' ? 500 : 100))
+        results: ids.map(id =>
+          makeOa(id, `Ref ${id}`, 2019, id === 'W1000' ? 9000 : id === 'W1009' ? 500 : 100)
+        )
       });
     }
     return jsonRes({}, 404);
@@ -106,7 +122,9 @@ test('exploreCitationGraph batches 60 OpenAlex refs in <=2 requests and ranks Ea
       ['W1009', 'W1005']
     );
     assert.ok(
-      earlier[0].coCitations === 2 && earlier[0].firstAuthor === 'Alice Smith' && earlier[0].lastAuthor === 'Bob Zhang'
+      earlier[0].coCitations === 2 &&
+        earlier[0].firstAuthor === 'Alice Smith' &&
+        earlier[0].lastAuthor === 'Bob Zhang'
     );
     assert.deepEqual(
       rankEarlierByCoCitation(
@@ -137,7 +155,7 @@ test('429 retry-after backoff succeeds; persistent failures use stale SQLite cac
     },
     fetchFn: async input => {
       const url = String(input);
-      if (url.includes('/works/W42'))
+      if (url.includes('/works/W42')) {
         return ++calls === 1
           ? jsonRes({}, 429, { 'retry-after': '1' })
           : jsonRes(
@@ -147,6 +165,7 @@ test('429 retry-after backoff succeeds; persistent failures use stale SQLite cac
                 related_works: ['https://openalex.org/W77']
               })
             );
+      }
       return url.includes('W77')
         ? jsonRes({ results: [makeOa('W77', 'OA Related Fallback', 2023, 88)] })
         : jsonRes({}, 429);
@@ -170,7 +189,10 @@ test('429 retry-after backoff succeeds; persistent failures use stale SQLite cac
     const sim = await exploreCitationGraph({ seeds: ['W42'], direction: 'similar' }, ctx);
     assert.ok(sim.degraded.includes('s2') && sim.nodes.some(n => n.id === 'W77'));
     setGraphCache(db, 'oa:id:W99', 'openalex', makeOa('W99', 'Stale Cached Paper', 2021, 55), 1000);
-    db.prepare('UPDATE graph_cache SET fetchedAt=? WHERE cacheKey=?').run(Date.now() - 10_000, 'oa:id:W99');
+    db.prepare('UPDATE graph_cache SET fetchedAt=? WHERE cacheKey=?').run(
+      Date.now() - 10_000,
+      'oa:id:W99'
+    );
     assert.equal(getGraphCache(db, 'oa:id:W99')?.stale, true);
     const staleSleeps: number[] = [];
     const degraded = await resolveAcademicPaper('W99', {
@@ -181,7 +203,9 @@ test('429 retry-after backoff succeeds; persistent failures use stale SQLite cac
       }
     });
     assert.ok(
-      degraded.paper?.title === 'Stale Cached Paper' && degraded.fromCache && degraded.degraded.includes('openalex')
+      degraded.paper?.title === 'Stale Cached Paper' &&
+        degraded.fromCache &&
+        degraded.degraded.includes('openalex')
     );
     assert.deepEqual(staleSleeps, [250, 500]);
     const dateSleeps: number[] = [];
@@ -196,8 +220,8 @@ test('429 retry-after backoff succeeds; persistent failures use stale SQLite cac
       }
     });
     assert.ok(dateSleeps.length === 2 && dateSleeps[0] >= 500 && dateSleeps[0] <= 2500);
-    const ac = new AbortController(),
-      t0 = Date.now();
+    const ac = new AbortController();
+    const t0 = Date.now();
     setTimeout(() => ac.abort(), 30);
     await assert.rejects(
       () =>
@@ -226,7 +250,8 @@ test('429 retry-after backoff succeeds; persistent failures use stale SQLite cac
     assert.deepEqual(
       [
         readGraphPaperInput({ title: 'T', arxivId: '../bad', pmid: '12a' }).arxivId,
-        readGraphPaperInput({ title: 'T', arxivId: 'arXiv:2309.06180v2', pmid: '33567185' }).arxivId,
+        readGraphPaperInput({ title: 'T', arxivId: 'arXiv:2309.06180v2', pmid: '33567185' })
+          .arxivId,
         readGraphPaperInput({ title: 'T', pmid: '12a' }).pmid,
         readGraphPaperInput({ title: 'T', pmid: '33567185' }).pmid
       ],
@@ -251,15 +276,28 @@ test('computeCitationMapLayout produces finite, bounded, non-overlapping SVG coo
       isSeed: i === 0,
       direction: i === 0 ? 'seed' : 'earlier'
     }));
-    const edges: GraphEdge[] = nodes.slice(1).map(n => ({ source: 'W0', target: n.id, kind: 'cites' }));
+    const edges: GraphEdge[] = nodes
+      .slice(1)
+      .map(n => ({ source: 'W0', target: n.id, kind: 'cites' }));
     for (const mode of ['timeline', 'network'] as const) {
       const laid = computeCitationMapLayout(nodes, edges, mode, 820, 520);
       assert.equal(laid.length, count);
       for (let i = 0; i < laid.length; i++) {
         const a = laid[i];
-        assert.ok(Number.isFinite(a.x) && Number.isFinite(a.y) && a.x >= 20 && a.x <= 800 && a.y >= 20 && a.y <= 500);
-        for (let j = i + 1; j < laid.length; j++)
-          assert.ok(Math.hypot(a.x - laid[j].x, a.y - laid[j].y) >= a.radius + laid[j].radius - 0.5, `${mode} overlap`);
+        assert.ok(
+          Number.isFinite(a.x) &&
+            Number.isFinite(a.y) &&
+            a.x >= 20 &&
+            a.x <= 800 &&
+            a.y >= 20 &&
+            a.y <= 500
+        );
+        for (let j = i + 1; j < laid.length; j++) {
+          assert.ok(
+            Math.hypot(a.x - laid[j].x, a.y - laid[j].y) >= a.radius + laid[j].radius - 0.5,
+            `${mode} overlap`
+          );
+        }
       }
     }
   }
@@ -268,8 +306,8 @@ test('computeCitationMapLayout produces finite, bounded, non-overlapping SVG coo
 test('graph.savePaper deduplicates abstract saves, tags doc_meta, upgrades on oa-pdf, and keeps API keys private', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-graph-save-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    pdfBytes = await readFile(path.resolve('public/assets/pagedattention.pdf'));
+  const store = new ReaderStore(root);
+  const pdfBytes = await readFile(path.resolve('public/assets/pagedattention.pdf'));
   const readResource = async (url: unknown) => ({
     url: new URL(String(url)),
     type: 'application/pdf',
@@ -312,7 +350,9 @@ test('graph.savePaper deduplicates abstract saves, tags doc_meta, upgrades on oa
   assert.ok(first.doc.id === second.doc.id && first.doc.kind === 'abstract');
   assert.deepEqual(second.doc.meta?.tags, ['glp-1', 'clinical']);
   const upgraded = await act('graph.savePaper', { paper, mode: 'oa-pdf', topicTag: 'glp-1' });
-  assert.ok(upgraded.doc.id === first.doc.id && upgraded.doc.kind === 'pdf' && upgraded.upgraded === true);
+  assert.ok(
+    upgraded.doc.id === first.doc.id && upgraded.doc.kind === 'pdf' && upgraded.upgraded === true
+  );
 });
 
 test('buildCitationGraphEdges creates direct DAG edges, bibliographic coupling/co-citation edges, and fallback only for orphans', () => {
@@ -328,7 +368,14 @@ test('buildCitationGraphEdges creates direct DAG edges, bibliographic coupling/c
     source: 'openalex',
     isSeed
   });
-  const nodes = [mkNode('W1', true), mkNode('W2'), mkNode('W3'), mkNode('W4'), mkNode('W5'), mkNode('ISO')];
+  const nodes = [
+    mkNode('W1', true),
+    mkNode('W2'),
+    mkNode('W3'),
+    mkNode('W4'),
+    mkNode('W5'),
+    mkNode('ISO')
+  ];
   const refs = new Map<string, string[]>([
     ['W1', ['W2', 'W3']],
     ['W2', ['W3', 'EXT1', 'EXT2', 'EXT3']],
@@ -341,10 +388,14 @@ test('buildCitationGraphEdges creates direct DAG edges, bibliographic coupling/c
     { source: 'W1', target: 'ISO', kind: 'related' }
   ];
   const edges = buildCitationGraphEdges(nodes, refs, related, fallbacks);
-  assert.ok(edges.some(e => e.source === 'W2' && e.target === 'W3' && e.kind === 'cites' && e.weight === 1));
+  assert.ok(
+    edges.some(e => e.source === 'W2' && e.target === 'W3' && e.kind === 'cites' && e.weight === 1)
+  );
   assert.ok(edges.some(e => e.source === 'W4' && e.target === 'W2' && e.kind === 'cites'));
   const coupling = edges.find(
-    e => e.kind === 'related' && ((e.source === 'W2' && e.target === 'W5') || (e.source === 'W5' && e.target === 'W2'))
+    e =>
+      e.kind === 'related' &&
+      ((e.source === 'W2' && e.target === 'W5') || (e.source === 'W5' && e.target === 'W2'))
   );
   assert.ok(coupling && typeof coupling.weight === 'number' && coupling.weight > 0.2);
   assert.ok(edges.some(e => e.source === 'W1' && e.target === 'ISO' && e.kind === 'related'));
@@ -360,11 +411,17 @@ test('exploreCitationGraph returns inter-paper citation edges in later mode and 
   let doiBatchCalls = 0;
   const fetchFn: typeof fetch = async input => {
     const url = String(input);
-    if (url.includes('/works/W10?'))
-      return jsonRes(makeOa('W10', 'Seed 10', 2022, 500, [], { doi: 'https://doi.org/10.1000/s10' }));
+    if (url.includes('/works/W10?')) {
+      return jsonRes(
+        makeOa('W10', 'Seed 10', 2022, 500, [], { doi: 'https://doi.org/10.1000/s10' })
+      );
+    }
     if (url.includes('filter=cites')) {
       return jsonRes({
-        results: [makeOa('W11', 'Citing 11', 2023, 200, ['W10']), makeOa('W12', 'Citing 12', 2024, 150, ['W10', 'W11'])]
+        results: [
+          makeOa('W11', 'Citing 11', 2023, 200, ['W10']),
+          makeOa('W12', 'Citing 12', 2024, 150, ['W10', 'W11'])
+        ]
       });
     }
     if (url.includes('recommendations/v1/papers')) {
@@ -405,7 +462,9 @@ test('exploreCitationGraph returns inter-paper citation edges in later mode and 
       { seeds: ['W10'], direction: 'later', limit: 25 },
       { withDb: (_, run) => run(db), fetchFn }
     );
-    assert.ok(later.edges.some(e => e.source === 'W12' && e.target === 'W11' && e.kind === 'cites'));
+    assert.ok(
+      later.edges.some(e => e.source === 'W12' && e.target === 'W11' && e.kind === 'cites')
+    );
     const sim = await exploreCitationGraph(
       { seeds: ['W10'], direction: 'similar', limit: 25 },
       { withDb: (_, run) => run(db), fetchFn }
@@ -435,38 +494,44 @@ test('computeCitationMapLayout timeline mode orders Y by log10(citations + 1) wi
   assert.ok(byId.get('mid')!.y < byId.get('low')!.y);
   assert.ok(byId.get('low')!.y < byId.get('tiny')!.y);
   assert.deepEqual(timelineCitationScale(nodes).ticks, [0, 10, 100, 1000, 10000]);
-  assert.deepEqual(timelineCitationScale([mk('nan', Number.NaN), mk('inf', Number.POSITIVE_INFINITY)]), {
-    maxLog: 1,
-    ticks: [0, 10]
-  });
+  assert.deepEqual(
+    timelineCitationScale([mk('nan', Number.NaN), mk('inf', Number.POSITIVE_INFINITY)]),
+    {
+      maxLog: 1,
+      ticks: [0, 10]
+    }
+  );
   const cohort = [
     mk('top30k', 30488, 2024),
     ...Array.from({ length: 19 }, (_, i) => mk(`c${i}`, 800 + i * 120, 2024)),
     mk('other23', 1200, 2023),
     mk('other25', 900, 2025)
   ];
-  const padY = Math.min(44, Math.max(24, 446 * 0.08)),
-    spanY = 446 - padY * 2,
-    { maxLog } = timelineCitationScale(cohort);
+  const padY = Math.min(44, Math.max(24, 446 * 0.08));
+  const spanY = 446 - padY * 2;
+  const { maxLog } = timelineCitationScale(cohort);
   const yOf = (c: number) => padY + (1 - Math.log10(c + 1) / maxLog) * spanY;
-  const placed = computeCitationMapLayout(cohort, [], 'timeline', 760, 446),
-    pMap = new Map(placed.map(n => [n.id, n]));
-  for (const n of placed)
+  const placed = computeCitationMapLayout(cohort, [], 'timeline', 760, 446);
+  const pMap = new Map(placed.map(n => [n.id, n]));
+  for (const n of placed) {
     assert.ok(
       Math.abs(n.y - yOf(n.citationCount ?? 0)) <= 16,
       `${n.id} drifted: ${n.y} vs ${yOf(n.citationCount ?? 0)}`
     );
+  }
   assert.ok(
-    pMap.get('top30k')!.y > yOf(100_000) && pMap.get('top30k')!.y < yOf(10_000) && pMap.get('c0')!.y < yOf(100)
+    pMap.get('top30k')!.y > yOf(100_000) &&
+      pMap.get('top30k')!.y < yOf(10_000) &&
+      pMap.get('c0')!.y < yOf(100)
   );
 });
 
 test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI lookup, and paywall abstract fallback', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-smart-import-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    pdfBytes = await readFile(path.resolve('public/assets/pagedattention.pdf')),
-    fetched: string[] = [];
+  const store = new ReaderStore(root);
+  const pdfBytes = await readFile(path.resolve('public/assets/pagedattention.pdf'));
+  const fetched: string[] = [];
   const readResource = async (raw: unknown) => {
     const url = new URL(String(raw));
     fetched.push(url.href);
@@ -495,7 +560,11 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
       return {
         url,
         type: 'application/json',
-        bytes: Buffer.from(JSON.stringify({ best_oa_location: { pdf_url: 'https://repo.example/oa-discovered.pdf' } }))
+        bytes: Buffer.from(
+          JSON.stringify({
+            best_oa_location: { pdf_url: 'https://repo.example/oa-discovered.pdf' }
+          })
+        )
       };
     }
     if (url.pathname === '/10.1000/paywalled') {
@@ -708,11 +777,12 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
   const c1 = detectCitationClusters(nodes, edges);
   assert.deepEqual(c1, detectCitationClusters([...nodes].reverse(), [...edges].reverse()));
   assert.ok(c1.length >= 3 && c1.length <= 5, `expected 3..5 clusters, got ${c1.length}`);
-  for (const c of c1)
+  for (const c of c1) {
     assert.ok(
       c.label.trim().split(/\s+/).length >= 1 && c.label.trim().split(/\s+/).length <= 3,
       `bad label: ${c.label}`
     );
+  }
   assert.match(extractClusterLabel(nodes.slice(4, 8), nodes), /Speculative|Decoding/i);
   const tiny = detectCitationClusters(nodes.slice(0, 3), edges.slice(0, 2));
   assert.ok(tiny.length >= 1 && tiny.length <= 2);
@@ -724,7 +794,9 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
       path3.edgeKeys.has(edgePairKey('A3', 'B4'))
   );
   assert.deepEqual(
-    [...computeShortestPathToSeed([...nodes, mk('ISO', 'Isolated', 5, 2022)], edges, 'ISO').nodeIds],
+    [
+      ...computeShortestPathToSeed([...nodes, mk('ISO', 'Isolated', 5, 2022)], edges, 'ISO').nodeIds
+    ],
     ['ISO']
   );
   const backbone = selectBackboneEdges(nodes, edges);
@@ -733,8 +805,8 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
       backbone.has(edgePairKey('B1', 'B2')) &&
       !backbone.has(edgePairKey('A1', 'C3'))
   );
-  const placed = computeCitationMapLayout(nodes, edges, 'network', 760, 480, c1),
-    hulls = computeClusterHulls(placed, c1, 760, 480);
+  const placed = computeCitationMapLayout(nodes, edges, 'network', 760, 480, c1);
+  const hulls = computeClusterHulls(placed, c1, 760, 480);
   const radii = placed.filter(n => !n.isSeed).map(n => n.radius);
   assert.ok(
     hulls.length >= 3 &&
@@ -749,8 +821,8 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
     year: String(2018 + (i % 8)),
     meta: { status: 'unread', starred: false, tags: i === 412 ? ['quantization'] : ['serving'] }
   }));
-  const all = filterLibraryPapers(docs, ''),
-    hit = filterLibraryPapers(docs, 'quantum quantization');
+  const all = filterLibraryPapers(docs, '');
+  const hit = filterLibraryPapers(docs, 'quantum quantization');
   assert.ok(
     all.total === 520 &&
       all.matched === 520 &&
@@ -763,8 +835,9 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
     mk('E2', 'Self--Supervised End--to--End Vision--Language', 50, 2025)
   ];
   assert.ok(
-    detectCitationClusters(enDash, [{ source: 'E1', target: 'E2', kind: 'related', weight: Number.NaN }])[0]!.label
-      .length <= 24
+    detectCitationClusters(enDash, [
+      { source: 'E1', target: 'E2', kind: 'related', weight: Number.NaN }
+    ])[0]!.label.length <= 24
   );
   const cjk = [
     mk('Z1', '基于分层注意力机制的超大规模语言模型推理加速与显存压缩方法研究', 10, 2025),
@@ -774,7 +847,9 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
     mk('L1', 'Electroencephalography Representations Optimization', 10, 2025),
     mk('L2', 'Electroencephalography Representations Decoding', 12, 2025)
   ];
-  assert.ok(extractClusterLabel(cjk, cjk).length <= 24 && extractClusterLabel(longEn, longEn).length <= 24);
+  assert.ok(
+    extractClusterLabel(cjk, cjk).length <= 24 && extractClusterLabel(longEn, longEn).length <= 24
+  );
   const ph = computeShortestPathToSeed(
     [mk('S', 'Seed', 10, 2023, true), mk('T', 'Target', 5, 2024)],
     [
@@ -803,15 +878,21 @@ test('searchAcademicPapers handles blank, direct DOI/arXiv, OpenAlex search with
   const fetchFn: typeof fetch = async input => {
     const url = String(input);
     seenUrls.push(url);
-    if (url.includes('10.1000%2Flocal-hit'))
-      return jsonRes(makeOa('W301', 'Local DOI Match', 2024, 90, [], { doi: 'https://doi.org/10.1000/local-hit' }));
-    if (url.includes('10.48550/arxiv.1706.03762'))
+    if (url.includes('10.1000%2Flocal-hit')) {
+      return jsonRes(
+        makeOa('W301', 'Local DOI Match', 2024, 90, [], {
+          doi: 'https://doi.org/10.1000/local-hit'
+        })
+      );
+    }
+    if (url.includes('10.48550/arxiv.1706.03762')) {
       return jsonRes(
         makeOa('W302', 'Attention Is All You Need', 2017, 90000, [], {
           doi: 'https://doi.org/10.48550/arXiv.1706.03762'
         })
       );
-    if (url.includes('search=attention'))
+    }
+    if (url.includes('search=attention')) {
       return jsonRes({
         results: [
           makeOa('W302', 'Attention Is All You Need', 2017, 90000, [], {
@@ -820,17 +901,29 @@ test('searchAcademicPapers handles blank, direct DOI/arXiv, OpenAlex search with
           makeOa('W303', 'FlashAttention', 2022, 3200, [], { doi: 'https://doi.org/10.1000/flash' })
         ]
       });
+    }
     return jsonRes({}, 404);
   };
   try {
-    const ctx: GraphContext = { withDb: (_, run) => run(db), fetchFn, docs, sleepFn: async () => {} };
+    const ctx: GraphContext = {
+      withDb: (_, run) => run(db),
+      fetchFn,
+      docs,
+      sleepFn: async () => {}
+    };
     assert.deepEqual(await searchAcademicPapers('   ', 8, ctx), { papers: [], degraded: [] });
     assert.equal(seenUrls.length, 0);
     const byDoi = await searchAcademicPapers('10.1000/local-hit', undefined, ctx);
-    assert.ok(byDoi.papers.length === 1 && byDoi.papers[0].inLibrary === true && byDoi.papers[0].docId === 'doc-doi');
+    assert.ok(
+      byDoi.papers.length === 1 &&
+        byDoi.papers[0].inLibrary === true &&
+        byDoi.papers[0].docId === 'doc-doi'
+    );
     const byArxiv = await searchAcademicPapers('https://arxiv.org/abs/1706.03762', undefined, ctx);
     assert.ok(
-      byArxiv.papers.length === 1 && byArxiv.papers[0].arxivId === '1706.03762' && byArxiv.papers[0].docId === 'doc-lib'
+      byArxiv.papers.length === 1 &&
+        byArxiv.papers[0].arxivId === '1706.03762' &&
+        byArxiv.papers[0].docId === 'doc-lib'
     );
     const bySearch = await searchAcademicPapers('attention', 99, ctx);
     assert.ok(seenUrls.some(u => u.includes('per-page=15')) && bySearch.papers.length === 2);
@@ -841,8 +934,10 @@ test('searchAcademicPapers handles blank, direct DOI/arXiv, OpenAlex search with
     );
     const fbFetch: typeof fetch = async input => {
       const url = String(input);
-      if (url.includes('api.openalex.org')) return jsonRes({}, 429);
-      if (url.includes('europepmc'))
+      if (url.includes('api.openalex.org')) {
+        return jsonRes({}, 429);
+      }
+      if (url.includes('europepmc')) {
         return jsonRes({
           resultList: {
             result: [
@@ -857,6 +952,7 @@ test('searchAcademicPapers handles blank, direct DOI/arXiv, OpenAlex search with
             ]
           }
         });
+      }
       return jsonRes({}, 404);
     };
     const fbRes = await searchAcademicPapers('fallback query', 5, { ...ctx, fetchFn: fbFetch });
@@ -887,15 +983,31 @@ test('citations workbench recent list dedupes, caps, parses corrupt JSON, and pa
     'arxiv:1706.03762'
   );
   let list: RecentCitationEntry[] = [];
-  for (let i = 0; i < 10; i++)
-    list = upsertRecentCitations(list, { title: `Paper ${i}`, year: 2020 + (i % 5), doi: `10.1000/p${i}` }, 6);
+  for (let i = 0; i < 10; i++) {
+    list = upsertRecentCitations(
+      list,
+      { title: `Paper ${i}`, year: 2020 + (i % 5), doi: `10.1000/p${i}` },
+      6
+    );
+  }
   assert.equal(list.length, 6);
   assert.equal(list[0].title, 'Paper 9');
-  list = upsertRecentCitations(list, { title: 'Paper 5 Updated', year: 2021, docId: 'local-5', doi: '10.1000/p5' }, 6);
+  list = upsertRecentCitations(
+    list,
+    { title: 'Paper 5 Updated', year: 2021, docId: 'local-5', doi: '10.1000/p5' },
+    6
+  );
   assert.equal(list.length, 6);
   assert.ok(list[0].docId === 'local-5' && list.filter(x => x.doi === '10.1000/p5').length === 1);
-  let extList = upsertRecentCitations([], { title: 'Attention Is All You Need', year: 2017, arxivId: '1706.03762' });
-  extList = upsertRecentCitations(extList, { title: '10.48550/arxiv.1706.03762', doi: '10.48550/arXiv.1706.03762' });
+  let extList = upsertRecentCitations([], {
+    title: 'Attention Is All You Need',
+    year: 2017,
+    arxivId: '1706.03762'
+  });
+  extList = upsertRecentCitations(extList, {
+    title: '10.48550/arxiv.1706.03762',
+    doi: '10.48550/arXiv.1706.03762'
+  });
   assert.ok(
     extList.length === 1 &&
       extList[0].title === 'Attention Is All You Need' &&
@@ -908,7 +1020,13 @@ test('citations workbench recent list dedupes, caps, parses corrupt JSON, and pa
   assert.equal(roundtrip.length, 6);
   assert.equal(roundtrip[0].key, list[0].key);
   const docs: DocumentInfo[] = [
-    { id: 'doc-ax', kind: 'pdf', title: 'Attention', url: 'https://arxiv.org/abs/1706.03762', doi: '10.1000/exact' }
+    {
+      id: 'doc-ax',
+      kind: 'pdf',
+      title: 'Attention',
+      url: 'https://arxiv.org/abs/1706.03762',
+      doi: '10.1000/exact'
+    }
   ];
   assert.equal(filterLibraryPapers(docs, '1706.03762').items[0]?.id, 'doc-ax');
   assert.deepEqual(parseDirectCitationTarget('https://arxiv.org/abs/1706.03762', docs), {
@@ -947,8 +1065,8 @@ test('citations workbench recent list dedupes, caps, parses corrupt JSON, and pa
 test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, and raw queries and preserves them on cache hits', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-cit-canon-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const s2Cit = (id: string, title: string) => ({
     data: [
       {
@@ -961,18 +1079,22 @@ test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, a
   });
   const fetchFn: typeof fetch = async input => {
     const url = String(input);
-    if (url.includes('/works/pmid:123456'))
+    if (url.includes('/works/pmid:123456')) {
       return jsonRes(
         makeOa('W123', 'Real Clinical Trial Paper', 2023, 410, [], {
           doi: 'https://doi.org/10.1056/NEJMoa123456',
           ids: { pmid: 'https://pubmed.ncbi.nlm.nih.gov/123456' }
         })
       );
-    if (url.includes('/works/W2741809807'))
+    }
+    if (url.includes('/works/W2741809807')) {
       return jsonRes(
-        makeOa('W2741809807', 'Real OpenAlex Work Title', 2021, 95, [], { doi: 'https://doi.org/10.1000/oa-real' })
+        makeOa('W2741809807', 'Real OpenAlex Work Title', 2021, 95, [], {
+          doi: 'https://doi.org/10.1000/oa-real'
+        })
       );
-    if (url.includes('search=attention'))
+    }
+    if (url.includes('search=attention')) {
       return jsonRes({
         results: [
           makeOa('W302', 'Attention Is All You Need', 2017, 90000, [], {
@@ -980,13 +1102,24 @@ test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, a
           })
         ]
       });
-    if (url.includes('10.48550/arxiv.2401.88888'))
-      return jsonRes(makeOa('W888', 'Pure Preprint Distributed Systems Evaluation Paper', 2024, 15));
-    if (url.includes('semanticscholar.org') && url.includes('/citations'))
+    }
+    if (url.includes('10.48550/arxiv.2401.88888')) {
+      return jsonRes(
+        makeOa('W888', 'Pure Preprint Distributed Systems Evaluation Paper', 2024, 15)
+      );
+    }
+    if (url.includes('semanticscholar.org') && url.includes('/citations')) {
       return jsonRes(s2Cit('s2-1', 'Citing Followup'));
+    }
     return jsonRes({}, 404);
   };
-  const deps = { store, library, model: new ReaderModel(undefined, fetchFn), fetchFn, sleepFn: async () => {} };
+  const deps = {
+    store,
+    library,
+    model: new ReaderModel(undefined, fetchFn),
+    fetchFn,
+    sleepFn: async () => {}
+  };
   const byPmid = await analyzeCitations(deps, { query: 'PMID:123456' });
   assert.ok(
     byPmid.target.title === 'Real Clinical Trial Paper' &&
@@ -996,7 +1129,12 @@ test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, a
   );
   reclassifyCitation(
     { store },
-    { targetKey: byPmid.target.targetKey, direction: 'cited_by', citingKey: 's2:s2-1', stance: 'supporting' }
+    {
+      targetKey: byPmid.target.targetKey,
+      direction: 'cited_by',
+      citingKey: 's2:s2-1',
+      stance: 'supporting'
+    }
   );
   const cachedPmid = await analyzeCitations(
     {
@@ -1013,11 +1151,20 @@ test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, a
       cachedPmid.target.year === 2023 &&
       cachedPmid.target.authors.includes('Alice Smith')
   );
-  assert.ok(cachedPmid.statements[0]?.manualOverride === true && cachedPmid.statements[0]?.stance === 'supporting');
+  assert.ok(
+    cachedPmid.statements[0]?.manualOverride === true &&
+      cachedPmid.statements[0]?.stance === 'supporting'
+  );
   const byOa = await analyzeCitations(deps, { query: 'W2741809807' });
-  assert.ok(byOa.target.title === 'Real OpenAlex Work Title' && byOa.target.targetKey === 'doi:10.1000/oa-real');
+  assert.ok(
+    byOa.target.title === 'Real OpenAlex Work Title' &&
+      byOa.target.targetKey === 'doi:10.1000/oa-real'
+  );
   const byRaw = await analyzeCitations(deps, { query: 'attention' });
-  assert.ok(byRaw.target.title === 'Attention Is All You Need' && byRaw.target.targetKey === 'arxiv:1706.03762');
+  assert.ok(
+    byRaw.target.title === 'Attention Is All You Need' &&
+      byRaw.target.targetKey === 'arxiv:1706.03762'
+  );
   const cachedRaw = await analyzeCitations(
     {
       ...deps,
@@ -1035,7 +1182,9 @@ test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, a
   );
   const byPreprint = await analyzeCitations(deps, { arxivId: '2401.88888' });
   assert.ok(
-    byPreprint.target.targetKey === 'arxiv:2401.88888' && !byPreprint.target.doi && byPreprint.statements.length === 1
+    byPreprint.target.targetKey === 'arxiv:2401.88888' &&
+      !byPreprint.target.doi &&
+      byPreprint.statements.length === 1
   );
   const imported = await library.importWeb({
     url: 'https://dl.acm.org/doi/10.1145/9999999.7777777',
@@ -1058,5 +1207,8 @@ test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, a
       reopened.target.docId === imported.id &&
       reopened.target.doi === '10.1145/9999999.7777777'
   );
-  assert.ok(reopened.statements.length === 1 && reopened.statements[0]?.targetKey === reopened.target.targetKey);
+  assert.ok(
+    reopened.statements.length === 1 &&
+      reopened.statements[0]?.targetKey === reopened.target.targetKey
+  );
 });

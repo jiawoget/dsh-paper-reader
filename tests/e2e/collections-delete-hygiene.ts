@@ -16,7 +16,10 @@ import { withHost } from './host.js';
 const appPath = '/api/paper-reader/app/index.html';
 const preload = new URL('./book-reading-preload.ts', import.meta.url).href;
 
-const logFile = path.join(os.tmpdir(), 'paper-reader-collections-hygiene-' + randomUUID() + '.ndjson');
+const logFile = path.join(
+  os.tmpdir(),
+  'paper-reader-collections-hygiene-' + randomUUID() + '.ndjson'
+);
 await writeFile(logFile, '', { flag: 'wx' });
 try {
   const fixture = await startPublisherFixture();
@@ -25,17 +28,25 @@ try {
       async host => {
         const browser = await chromium.launch({ executablePath: host.executable });
         try {
-          const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
+          const context = await browser.newContext({
+            locale: 'en-US',
+            viewport: { width: 1440, height: 900 }
+          });
           const page: Page = await context.newPage();
           const pageErrors: string[] = [];
           const consoleErrors: string[] = [];
-          const errorScope: ErrorScope = { allowZotero503: true, allowExpected404: true, allowExpected500: false };
+          const errorScope: ErrorScope = {
+            allowZotero503: true,
+            allowExpected404: true,
+            allowExpected500: false
+          };
           attachErrorGuards(page, 'F9', errorScope, pageErrors, consoleErrors);
 
           await page.goto(host.authenticatedUrl, { waitUntil: 'domcontentloaded' });
 
           // --- Block 1: F9 Collections WAI-ARIA Tablist (T1-F9-01, T1-F9-02, T2-F9-01, T2-F9-02) ---
-          const sourceUrl = host.origin + appPath + '?doc=pagedattention&page=6&anchor=block-tables';
+          const sourceUrl =
+            host.origin + appPath + '?doc=pagedattention&page=6&anchor=block-tables';
           for (const word of ['alpha-term', 'beta-term']) {
             const r = await rpc(context.request, host.origin, 'vocab.save', {
               docId: 'pagedattention',
@@ -66,11 +77,16 @@ try {
           });
           assert.equal(histRes.status, 200);
 
-          await page.goto(host.origin + appPath + '?doc=pagedattention&page=6', { waitUntil: 'domcontentloaded' });
+          await page.goto(host.origin + appPath + '?doc=pagedattention&page=6', {
+            waitUntil: 'domcontentloaded'
+          });
           await page.locator('#loading').waitFor({ state: 'hidden' });
 
           await page.locator('#more').click();
-          await page.locator('#menu').getByRole('button', { name: 'Vocabulary and history', exact: true }).click();
+          await page
+            .locator('#menu')
+            .getByRole('button', { name: 'Vocabulary and history', exact: true })
+            .click();
           const dialog = page.locator('#dialog');
           await dialog.waitFor({ state: 'visible' });
 
@@ -134,7 +150,11 @@ try {
           );
 
           await historyTab.click();
-          assert.equal(await search.inputValue(), 'alpha', 'Search query must persist across tab switches.');
+          assert.equal(
+            await search.inputValue(),
+            'alpha',
+            'Search query must persist across tab switches.'
+          );
           assert.equal(await panel.locator('.list-row').count(), 1);
           await vocabTab.click();
           await search.fill('');
@@ -145,8 +165,14 @@ try {
           await page.setViewportSize({ width: 1440, height: 900 });
 
           // Delete first vocabulary item and verify focus remains valid inside dialog (not lost to document.body)
-          await panel.locator('.list-row').first().getByRole('button', { name: 'Remove', exact: true }).click();
-          await page.waitForFunction(() => document.querySelectorAll('#collections-panel .list-row').length === 1);
+          await panel
+            .locator('.list-row')
+            .first()
+            .getByRole('button', { name: 'Remove', exact: true })
+            .click();
+          await page.waitForFunction(
+            () => document.querySelectorAll('#collections-panel .list-row').length === 1
+          );
           const focusAfterFirstDelete = await page.evaluate(() => ({
             inDialog: Boolean(document.getElementById('dialog')?.contains(document.activeElement)),
             tag: document.activeElement?.tagName
@@ -159,8 +185,14 @@ try {
           assert.equal(focusAfterFirstDelete.tag, 'BUTTON');
 
           // Delete remaining vocabulary item -> focus returns to active tab
-          await panel.locator('.list-row').first().getByRole('button', { name: 'Remove', exact: true }).click();
-          await page.waitForFunction(() => document.querySelectorAll('#collections-panel .list-row').length === 0);
+          await panel
+            .locator('.list-row')
+            .first()
+            .getByRole('button', { name: 'Remove', exact: true })
+            .click();
+          await page.waitForFunction(
+            () => document.querySelectorAll('#collections-panel .list-row').length === 0
+          );
           assert.equal(
             await page.evaluate(() => document.activeElement?.id),
             vocabId,
@@ -176,7 +208,9 @@ try {
           const pdfA = await makePdf(context, 'Delete Target Paper A', [
             'Unique content for document alpha deletion test.'
           ]);
-          const pdfB = await makePdf(context, 'Control Paper B', ['Unique content for document beta control test.']);
+          const pdfB = await makePdf(context, 'Control Paper B', [
+            'Unique content for document beta control test.'
+          ]);
           const importA = await context.request.post(
             host.origin + '/api/paper-reader/import-pdf?title=Alpha-Delete.pdf',
             {
@@ -184,10 +218,13 @@ try {
               data: pdfA
             }
           );
-          const importB = await context.request.post(host.origin + '/api/paper-reader/import-pdf?title=Beta-Keep.pdf', {
-            headers: { 'Content-Type': 'application/pdf' },
-            data: pdfB
-          });
+          const importB = await context.request.post(
+            host.origin + '/api/paper-reader/import-pdf?title=Beta-Keep.pdf',
+            {
+              headers: { 'Content-Type': 'application/pdf' },
+              data: pdfB
+            }
+          );
           assert.equal(importA.status(), 200);
           assert.equal(importB.status(), 200);
           const docA = ((await importA.json()) as { doc: { id: string } }).doc;
@@ -292,7 +329,9 @@ try {
           }
 
           // Open Doc A (active!) and populate localStorage keys for both Doc A & Doc B
-          await page.goto(host.origin + appPath + '?doc=' + docA.id + '&page=1', { waitUntil: 'domcontentloaded' });
+          await page.goto(host.origin + appPath + '?doc=' + docA.id + '&page=1', {
+            waitUntil: 'domcontentloaded'
+          });
           await page.locator('#loading').waitFor({ state: 'hidden' });
           await page.evaluate(
             ({ idA, idB }) => {
@@ -324,10 +363,14 @@ try {
           await page.locator('#library').click();
           await dialog.waitFor({ state: 'visible' });
           assert.equal(
-            await dialog.getByRole('tab', { name: 'On this device', exact: true }).getAttribute('aria-selected'),
+            await dialog
+              .getByRole('tab', { name: 'On this device', exact: true })
+              .getAttribute('aria-selected'),
             'true'
           );
-          const rowA = dialog.locator('.library-device-item').filter({ hasText: 'Alpha-Delete.pdf' });
+          const rowA = dialog
+            .locator('.library-device-item')
+            .filter({ hasText: 'Alpha-Delete.pdf' });
           const rowB = dialog.locator('.library-device-item').filter({ hasText: 'Beta-Keep.pdf' });
           await rowA.waitFor({ state: 'visible' });
           await page.setViewportSize({ width: 390, height: 844 });
@@ -349,12 +392,18 @@ try {
           assert.equal(await delA.evaluate(el => document.activeElement === el), true);
           await rowB.getByRole('button', { name: 'Delete document', exact: true }).click();
           await rowB.getByRole('button', { name: 'Remove from "hygiene"', exact: true }).click();
-          await page.locator('#toast').filter({ hasText: 'Removed from "hygiene".' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#toast')
+            .filter({ hasText: 'Removed from "hygiene".' })
+            .waitFor({ state: 'visible' });
           await tagFilter.selectOption('');
           assert.equal(await rowB.count(), 1);
           await delA.click();
           await rowA.getByRole('button', { name: 'Move to Trash', exact: true }).click();
-          await page.locator('#toast').filter({ hasText: 'Moved to Trash.' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#toast')
+            .filter({ hasText: 'Moved to Trash.' })
+            .waitFor({ state: 'visible' });
           assert.equal(await rowA.count(), 0);
           await page.waitForURL(url => url.searchParams.get('doc') === 'pagedattention');
           await page.locator('#loading').waitFor({ state: 'hidden' });
@@ -362,13 +411,22 @@ try {
           const dbPath = path.join(host.scratch, 'reader', 'reader.sqlite');
           assertZeroSqliteRows(dbPath, docA.id);
           await page.locator('#toast').getByRole('button', { name: 'Undo', exact: true }).click();
-          await page.locator('#toast').filter({ hasText: 'Document restored.' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#toast')
+            .filter({ hasText: 'Document restored.' })
+            .waitFor({ state: 'visible' });
           await page.waitForURL(url => url.searchParams.get('doc') === docA.id);
           await page.locator('#loading').waitFor({ state: 'hidden' });
           await rowA.waitFor({ state: 'visible' });
           assert.equal(
-            (await rpc<{ annotations: unknown[] }>(context.request, host.origin, 'annotation.list', { docId: docA.id }))
-              .body.annotations.length,
+            (
+              await rpc<{ annotations: unknown[] }>(
+                context.request,
+                host.origin,
+                'annotation.list',
+                { docId: docA.id }
+              )
+            ).body.annotations.length,
             1
           );
           await rowA.getByRole('button', { name: 'Delete document', exact: true }).click();
@@ -376,7 +434,9 @@ try {
           await page.waitForURL(url => url.searchParams.get('doc') === 'pagedattention');
           await page.locator('#loading').waitFor({ state: 'hidden' });
           await dialog.getByRole('button', { name: 'Trash (1)', exact: true }).click();
-          const trashRowA = dialog.locator('.library-trash-item').filter({ hasText: 'Alpha-Delete.pdf' });
+          const trashRowA = dialog
+            .locator('.library-trash-item')
+            .filter({ hasText: 'Alpha-Delete.pdf' });
           await trashRowA.filter({ hasText: '1 highlight · 1 note' }).waitFor();
           await trashRowA.getByRole('button', { name: 'Restore', exact: true }).click();
           await rowA.waitFor({ state: 'visible' });
@@ -385,14 +445,20 @@ try {
           await rowA.waitFor({ state: 'detached' });
           await dialog.getByRole('button', { name: 'Trash (1)', exact: true }).click();
           await trashRowA.getByRole('button', { name: 'Delete permanently', exact: true }).click();
-          await page.locator('#toast').filter({ hasText: 'Deleted permanently.' }).waitFor({ state: 'visible' });
+          await page
+            .locator('#toast')
+            .filter({ hasText: 'Deleted permanently.' })
+            .waitFor({ state: 'visible' });
           assert.equal(
-            (await rpc<{ items: unknown[] }>(context.request, host.origin, 'library.listTrash')).body.items.length,
+            (await rpc<{ items: unknown[] }>(context.request, host.origin, 'library.listTrash'))
+              .body.items.length,
             0
           );
           assert.equal(existsSync(path.join(host.scratch, 'reader', 'trash', docA.id)), false);
 
-          const listAfter = (await rpc<{ docs: { id: string }[] }>(context.request, host.origin, 'library.list')).body;
+          const listAfter = (
+            await rpc<{ docs: { id: string }[] }>(context.request, host.origin, 'library.list')
+          ).body;
           assert.equal(
             listAfter.docs.some(d => d.id === docA.id),
             false
@@ -401,24 +467,45 @@ try {
             listAfter.docs.some(d => d.id === docB.id),
             true
           );
-          assert.equal((await rpc(context.request, host.origin, 'library.get', { id: docA.id })).status, 404);
-          assert.equal(existsSync(path.join(host.scratch, 'reader', 'documents', docA.id + '.pdf')), false);
-          assert.equal(existsSync(path.join(host.scratch, 'reader', 'documents', docB.id + '.pdf')), true);
+          assert.equal(
+            (await rpc(context.request, host.origin, 'library.get', { id: docA.id })).status,
+            404
+          );
+          assert.equal(
+            existsSync(path.join(host.scratch, 'reader', 'documents', docA.id + '.pdf')),
+            false
+          );
+          assert.equal(
+            existsSync(path.join(host.scratch, 'reader', 'documents', docB.id + '.pdf')),
+            true
+          );
           assertZeroSqliteRows(dbPath, docA.id);
           const db = new DatabaseSync(dbPath, { readOnly: true });
           try {
-            assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM entries WHERE docId=?', docB.id), 2);
-            assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM annotations WHERE docId=?', docB.id), 1);
-            assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM notebook_documents WHERE docId=?', docB.id), 1);
-            assert.equal(countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', docB.id), 1);
+            assert.equal(
+              countRows(db, 'SELECT COUNT(*) AS n FROM entries WHERE docId=?', docB.id),
+              2
+            );
+            assert.equal(
+              countRows(db, 'SELECT COUNT(*) AS n FROM annotations WHERE docId=?', docB.id),
+              1
+            );
+            assert.equal(
+              countRows(db, 'SELECT COUNT(*) AS n FROM notebook_documents WHERE docId=?', docB.id),
+              1
+            );
+            assert.equal(
+              countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', docB.id),
+              1
+            );
           } finally {
             db.close();
           }
 
           const storageAudit = await page.evaluate(
             ({ idA, idB }) => {
-              const keys = Object.keys(localStorage),
-                sessionKeys = Object.keys(sessionStorage);
+              const keys = Object.keys(localStorage);
+              const sessionKeys = Object.keys(sessionStorage);
               return {
                 remainingA: keys.filter(k => k.includes(idA)),
                 remainingB: keys.filter(k => k.includes(idB)),
@@ -429,8 +516,15 @@ try {
             },
             { idA: docA.id, idB: docB.id }
           );
-          assert.deepEqual(storageAudit.remainingA, [], 'All localStorage keys for deleted Doc A must be purged.');
-          assert.ok(storageAudit.remainingB.length >= 6, 'Control Doc B localStorage keys must remain intact.');
+          assert.deepEqual(
+            storageAudit.remainingA,
+            [],
+            'All localStorage keys for deleted Doc A must be purged.'
+          );
+          assert.ok(
+            storageAudit.remainingB.length >= 6,
+            'Control Doc B localStorage keys must remain intact.'
+          );
           assert.deepEqual(
             storageAudit.remainingSessionA,
             [],
@@ -457,18 +551,22 @@ try {
             ).status,
             200
           );
-          const libSearch = dialog.locator('input.search[name="libraryQuery"]'),
-            libStatus = dialog.locator('.library-source > .library-status');
+          const libSearch = dialog.locator('input.search[name="libraryQuery"]');
+          const libStatus = dialog.locator('.library-source > .library-status');
           assert.equal(await libSearch.getAttribute('autocomplete'), 'off');
           await libSearch.fill('note-only-needle-e16');
-          const noteHitB = dialog.locator('.library-search-hit').filter({ hasText: 'note-only-needle-e16' });
+          const noteHitB = dialog
+            .locator('.library-search-hit')
+            .filter({ hasText: 'note-only-needle-e16' });
           await noteHitB.waitFor({ state: 'visible' });
           assert.match((await noteHitB.getAttribute('href')) ?? '', /^\?doc=/);
           assert.equal(await libStatus.getAttribute('aria-live'), 'polite');
           assert.equal(await libStatus.innerText(), '1 note match');
           assert.equal(await dialog.locator('.library-results').innerText(), '');
           await libSearch.fill('zzz-empty-e16');
-          await libStatus.filter({ hasText: 'No matches for "zzz-empty-e16".' }).waitFor({ state: 'visible' });
+          await libStatus
+            .filter({ hasText: 'No matches for "zzz-empty-e16".' })
+            .waitFor({ state: 'visible' });
           assert.equal(await dialog.locator('.library-search-matches').isHidden(), true);
           await libSearch.fill('Beta');
           await noteHitB.filter({ hasText: 'Beta-Keep.pdf' }).waitFor({ state: 'visible' });
@@ -478,24 +576,33 @@ try {
           assert.equal(await dialog.evaluate(el => (el as HTMLDialogElement).open), true);
           assert.equal(await renameBtnB.evaluate(el => document.activeElement === el), true);
           await renameBtnB.click();
-          const renameIn = dialog.locator('.library-rename input[name="documentTitle"]'),
-            renameErr = dialog.locator('.library-rename [role="alert"]');
+          const renameIn = dialog.locator('.library-rename input[name="documentTitle"]');
+          const renameErr = dialog.locator('.library-rename [role="alert"]');
           await renameIn.fill('   ');
           await dialog.locator('.library-rename button[type="submit"]').click();
-          await renameErr.filter({ hasText: 'Title cannot be empty.' }).waitFor({ state: 'visible' });
+          await renameErr
+            .filter({ hasText: 'Title cannot be empty.' })
+            .waitFor({ state: 'visible' });
           assert.equal(await renameIn.getAttribute('aria-invalid'), 'true');
-          assert.equal(await renameIn.getAttribute('aria-describedby'), await renameErr.getAttribute('id'));
+          assert.equal(
+            await renameIn.getAttribute('aria-describedby'),
+            await renameErr.getAttribute('id')
+          );
           assert.equal(await renameIn.evaluate(el => document.activeElement === el), true);
           await renameIn.fill('Beta-Renamed.pdf');
           assert.equal(await renameErr.isHidden(), true);
           await dialog.locator('.library-rename button[type="submit"]').click();
           await noteHitB.filter({ hasText: 'Beta-Renamed.pdf' }).waitFor({ state: 'visible' });
-          const rowBRenamed = dialog.locator('.library-device-item').filter({ hasText: 'Beta-Renamed.pdf' });
+          const rowBRenamed = dialog
+            .locator('.library-device-item')
+            .filter({ hasText: 'Beta-Renamed.pdf' });
           await rowBRenamed.getByRole('button', { name: 'Delete document', exact: true }).click();
           await rowBRenamed.getByRole('button', { name: 'Move to Trash', exact: true }).click();
           await rowBRenamed.waitFor({ state: 'detached' });
           assert.equal(await dialog.locator('.library-search-hit').count(), 0);
-          await libStatus.filter({ hasText: 'No matches for "Beta".' }).waitFor({ state: 'visible' });
+          await libStatus
+            .filter({ hasText: 'No matches for "Beta".' })
+            .waitFor({ state: 'visible' });
           await libSearch.fill('');
           await dialog.locator('.doc-row').filter({ hasText: 'PagedAttention.pdf' }).waitFor();
           assert.equal(
@@ -521,8 +628,13 @@ try {
             await page.evaluate(
               ({ id, suppress }) => {
                 const scroller = document.getElementById('paperScroll')!;
-                if (suppress)
-                  scroller.addEventListener('scrollend', event => event.stopImmediatePropagation(), { capture: true });
+                if (suppress) {
+                  scroller.addEventListener(
+                    'scrollend',
+                    event => event.stopImmediatePropagation(),
+                    { capture: true }
+                  );
+                }
                 scroller.scrollTop = 320;
                 sessionStorage.setItem(
                   'reader.selection-note-draft.' + JSON.stringify([id, 2, 'p-3', 'book quote']),
@@ -535,7 +647,11 @@ try {
             const dbBefore = new DatabaseSync(dbPath, { readOnly: true });
             try {
               assert.equal(
-                countRows(dbBefore, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', bookDoc.id),
+                countRows(
+                  dbBefore,
+                  'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?',
+                  bookDoc.id
+                ),
                 1
               );
             } finally {
@@ -544,7 +660,9 @@ try {
             await page.locator('#library').click();
             await dialog.waitFor({ state: 'visible' });
             await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
-            const bookRow = dialog.locator('.library-device-item').filter({ hasText: bookDoc.title });
+            const bookRow = dialog
+              .locator('.library-device-item')
+              .filter({ hasText: bookDoc.title });
             await bookRow.getByRole('button', { name: 'Delete document', exact: true }).click();
             await page.evaluate(() => {
               document.getElementById('paperScroll')!.scrollTop += 3;
@@ -556,7 +674,14 @@ try {
             await page.waitForTimeout(600);
             const dbAfter = new DatabaseSync(dbPath, { readOnly: true });
             try {
-              assert.equal(countRows(dbAfter, 'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?', bookDoc.id), 0);
+              assert.equal(
+                countRows(
+                  dbAfter,
+                  'SELECT COUNT(*) AS n FROM book_positions WHERE docId=?',
+                  bookDoc.id
+                ),
+                0
+              );
             } finally {
               dbAfter.close();
             }
@@ -587,7 +712,9 @@ try {
               waitUntil: 'domcontentloaded'
             });
             await page.locator('#loading').waitFor({ state: 'hidden' });
-            if (await page.locator('#rail').isHidden()) await page.locator('#mobileRail').click();
+            if (await page.locator('#rail').isHidden()) {
+              await page.locator('#mobileRail').click();
+            }
             await page.locator('#notesTab').click();
             await page.locator('.reader-notebook .cm-editor').waitFor({ state: 'visible' });
             assert.equal(await page.locator('.reader-notebook .cm-editor').count(), 1);
@@ -599,7 +726,10 @@ try {
               id => localStorage.getItem('reader.book-position.' + id),
               bookDoc.id
             );
-            assert.ok(lsPlaceBefore, 'Expected initial localStorage book position before simulated HTTP 500 delete.');
+            assert.ok(
+              lsPlaceBefore,
+              'Expected initial localStorage book position before simulated HTTP 500 delete.'
+            );
             const route500 = async (route: Route) => {
               const body = route.request().postDataJSON() as { op?: string } | null;
               if (body?.op === 'library.delete') {
@@ -618,7 +748,9 @@ try {
               await page.locator('#library').click();
               await dialog.waitFor({ state: 'visible' });
               await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
-              const bookRow = dialog.locator('.library-device-item').filter({ hasText: bookDoc.title });
+              const bookRow = dialog
+                .locator('.library-device-item')
+                .filter({ hasText: bookDoc.title });
               await bookRow.getByRole('button', { name: 'Delete document', exact: true }).click();
               await bookRow.getByRole('button', { name: 'Move to Trash', exact: true }).click();
               await page
@@ -634,9 +766,13 @@ try {
             assert.equal(await page.locator('.reader-notebook .cm-editor').count(), 1);
             let postRollbackSaves = 0;
             const onResponse = (res: Response) => {
-              if (!res.url().endsWith('/api/paper-reader/action')) return;
+              if (!res.url().endsWith('/api/paper-reader/action')) {
+                return;
+              }
               const body = res.request().postDataJSON() as { op?: string } | null;
-              if (body?.op === 'book.progress.save' && res.status() === 200) postRollbackSaves++;
+              if (body?.op === 'book.progress.save' && res.status() === 200) {
+                postRollbackSaves++;
+              }
             };
             page.on('response', onResponse);
             try {
@@ -670,9 +806,13 @@ try {
             assert.equal(importRollback.status(), 200);
             const pdfDoc = ((await importRollback.json()) as { doc: { id: string } }).doc;
 
-            await page.goto(host.origin + appPath + '?doc=' + pdfDoc.id + '&page=1', { waitUntil: 'domcontentloaded' });
+            await page.goto(host.origin + appPath + '?doc=' + pdfDoc.id + '&page=1', {
+              waitUntil: 'domcontentloaded'
+            });
             await page.locator('#loading').waitFor({ state: 'hidden' });
-            if (await page.locator('#rail').isHidden()) await page.locator('#mobileRail').click();
+            if (await page.locator('#rail').isHidden()) {
+              await page.locator('#mobileRail').click();
+            }
             await page.locator('#notesTab').click();
             await page.locator('.reader-notebook .cm-editor').waitFor({ state: 'visible' });
 
@@ -691,7 +831,9 @@ try {
                 });
                 return;
               }
-              if (body?.op === 'notebook.write') await writeGate;
+              if (body?.op === 'notebook.write') {
+                await writeGate;
+              }
               await route.continue();
             };
             await page.route('**/api/paper-reader/action', routePdf500);
@@ -713,7 +855,9 @@ try {
               await page.locator('#library').click();
               await dialog.waitFor({ state: 'visible' });
               await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
-              const pdfRow = dialog.locator('.library-device-item').filter({ hasText: 'Rollback-500.pdf' });
+              const pdfRow = dialog
+                .locator('.library-device-item')
+                .filter({ hasText: 'Rollback-500.pdf' });
               await pdfRow.getByRole('button', { name: 'Delete document', exact: true }).click();
               await pdfRow.getByRole('button', { name: 'Move to Trash', exact: true }).click();
               await page
@@ -729,7 +873,9 @@ try {
                 'Notes editor must stay mounted after HTTP 500 active-PDF delete.'
               );
               assert.ok(
-                (await page.locator('.reader-notebook .cm-content').innerText()).includes(draftMarker),
+                (await page.locator('.reader-notebook .cm-content').innerText()).includes(
+                  draftMarker
+                ),
                 'Unsaved Notes text must remain in CodeMirror after HTTP 500 delete.'
               );
               const draftAfter = await page.evaluate(
@@ -774,9 +920,9 @@ try {
             await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
             await dialog.locator('.library-device-item').nth(2).waitFor({ state: 'visible' });
             const totalDocs = await dialog.locator('.library-device-item').count();
-            const bulkDisc = dialog.locator('.library-bulk-disclosure'),
-              expLabel = dialog.locator('.library-bulk-label'),
-              expWrap = dialog.locator('.library-bulk-export');
+            const bulkDisc = dialog.locator('.library-bulk-disclosure');
+            const expLabel = dialog.locator('.library-bulk-label');
+            const expWrap = dialog.locator('.library-bulk-export');
             assert.equal(await bulkDisc.evaluate(e => (e as HTMLDetailsElement).open), false);
             await bulkDisc.locator('summary').click();
             assert.equal(await expLabel.innerText(), 'Export all');
@@ -797,7 +943,8 @@ try {
               const waitRes = page.waitForResponse(
                 r =>
                   r.url().endsWith('/api/paper-reader/action') &&
-                  (r.request().postDataJSON() as { op?: string } | null)?.op === 'library.exportRefs'
+                  (r.request().postDataJSON() as { op?: string } | null)?.op ===
+                    'library.exportRefs'
               );
               await expWrap.locator(`button[data-format="${fmt}"]`).click();
               const res = await waitRes;
@@ -867,13 +1014,22 @@ try {
 
           // T2-F9-05: RPC boundary responses (400 sample, 404 traversal/malformed, 200 { deleted: false } nonexistent)
           assert.equal(
-            (await rpc(context.request, host.origin, 'library.delete', { id: 'pagedattention' })).status,
+            (await rpc(context.request, host.origin, 'library.delete', { id: 'pagedattention' }))
+              .status,
             400
           );
-          assert.equal((await rpc(context.request, host.origin, 'library.delete', { id: '../escape' })).status, 404);
-          assert.equal((await rpc(context.request, host.origin, 'library.delete', { id: 'pdf-bad' })).status, 404);
+          assert.equal(
+            (await rpc(context.request, host.origin, 'library.delete', { id: '../escape' })).status,
+            404
+          );
+          assert.equal(
+            (await rpc(context.request, host.origin, 'library.delete', { id: 'pdf-bad' })).status,
+            404
+          );
           const missingId = 'pdf-' + 'f'.repeat(64);
-          const missingRes = await rpc(context.request, host.origin, 'library.delete', { id: missingId });
+          const missingRes = await rpc(context.request, host.origin, 'library.delete', {
+            id: missingId
+          });
           assert.equal(missingRes.status, 200);
           assert.deepEqual(missingRes.body, { id: missingId, deleted: false });
           assert.deepEqual(pageErrors, [], 'F9 pageerrors: ' + pageErrors.join('; '));

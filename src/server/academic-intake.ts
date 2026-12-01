@@ -31,11 +31,16 @@ export function pdfFilename(url: URL): string {
   return name.toLowerCase().endsWith('.pdf') ? name : name + '.pdf';
 }
 export function decodeHtml(bytes: Buffer, type: string, charset?: string): string {
-  if (type === 'application/pdf' || bytes.length > HTML_LIMIT)
+  if (type === 'application/pdf' || bytes.length > HTML_LIMIT) {
     fail('This link did not return a readable HTML article or PDF.', 415);
+  }
   const sniff = bytes.subarray(0, 4096).toString('latin1');
-  if (!type.includes('html') && !/<(?:!doctype\s+html|html|head|body|article|main)\b/i.test(sniff))
+  if (
+    !type.includes('html') &&
+    !/<(?:!doctype\s+html|html|head|body|article|main)\b/i.test(sniff)
+  ) {
     fail('This link did not return a readable HTML article or PDF.', 415);
+  }
   const encoding = charset || /<meta[^>]*charset\s*=\s*["']?([\w-]+)/i.exec(sniff)?.[1] || 'utf-8';
   try {
     return new TextDecoder(encoding).decode(bytes);
@@ -44,7 +49,15 @@ export function decodeHtml(bytes: Buffer, type: string, charset?: string): strin
   }
 }
 
-const pickMeta = ({ paperTitle, authors, venue, year, doi, publisher, abstract }: WebArticle): DocMetadata => ({
+const pickMeta = ({
+  paperTitle,
+  authors,
+  venue,
+  year,
+  doi,
+  publisher,
+  abstract
+}: WebArticle): DocMetadata => ({
   paperTitle,
   authors,
   venue,
@@ -67,9 +80,11 @@ export const mergeMeta = (p: DocMetadata, f: DocMetadata, doi?: string): DocMeta
 export function parseCrossref(bytes: Buffer): { meta: DocMetadata; pdfUrl?: string } {
   try {
     const body: unknown = JSON.parse(bytes.toString('utf8'));
-    if (!isRecord(body) || !isRecord(body.message)) return { meta: {} };
-    const m = body.message,
-      first = (v: unknown) => (Array.isArray(v) && typeof v[0] === 'string' ? v[0] : undefined);
+    if (!isRecord(body) || !isRecord(body.message)) {
+      return { meta: {} };
+    }
+    const m = body.message;
+    const first = (v: unknown) => (Array.isArray(v) && typeof v[0] === 'string' ? v[0] : undefined);
     const authors = Array.isArray(m.author)
       ? m.author
           .map(a =>
@@ -125,7 +140,10 @@ export function parseCrossref(bytes: Buffer): { meta: DocMetadata; pdfUrl?: stri
         publisher: typeof m.publisher === 'string' ? m.publisher : undefined,
         abstract: abstract || undefined
       },
-      pdfUrl: isRecord(pdfLink) && typeof pdfLink.URL === 'string' ? articleUrl(pdfLink.URL)?.href : undefined
+      pdfUrl:
+        isRecord(pdfLink) && typeof pdfLink.URL === 'string'
+          ? articleUrl(pdfLink.URL)?.href
+          : undefined
     };
   } catch {
     return { meta: {} };
@@ -181,9 +199,11 @@ export async function resolveAcademicIntake(
     intake: { inputKind, preferred, acquired, ...(fallback ? { fallback } : {}) }
   });
   if (target.kind === 'arxiv') {
-    const fmt: ArxivFormat = options?.arxivFormat ?? target.explicitFormat ?? options?.defaultArxivFormat ?? 'html';
-    const baseMeta = options?.meta ?? {},
-      pdfName = (meta: DocMetadata) => meta.paperTitle || target.versionedId.replace(/\//g, '_') + '.pdf';
+    const fmt: ArxivFormat =
+      options?.arxivFormat ?? target.explicitFormat ?? options?.defaultArxivFormat ?? 'html';
+    const baseMeta = options?.meta ?? {};
+    const pdfName = (meta: DocMetadata) =>
+      meta.paperTitle || target.versionedId.replace(/\//g, '_') + '.pdf';
     if (fmt === 'html') {
       const [htmlRes, absRes] = await Promise.allSettled([
         readResource(target.htmlUrl, 'document'),
@@ -274,7 +294,11 @@ export async function resolveAcademicIntake(
     if (absInfo?.parsed) {
       const meta = mergeMeta(baseMeta, absInfo.meta);
       return withIntake(
-        await library.importWebDocument({ ...absInfo.parsed, ...meta, title: meta.paperTitle || absInfo.parsed.title }),
+        await library.importWebDocument({
+          ...absInfo.parsed,
+          ...meta,
+          title: meta.paperTitle || absInfo.parsed.title
+        }),
         'pdf',
         'html',
         'arxiv-pdf-unavailable'
@@ -299,7 +323,14 @@ export async function resolveAcademicIntake(
     const pdfRes = candidate ? await readResource(candidate, 'document').catch(() => null) : null;
     return pdfRes && isPdfBytes(pdfRes.bytes)
       ? withIntake(
-          { doc: await library.importPdf(meta.paperTitle || pdfFilename(pdfRes.url), pdfRes.bytes, sourceUrl, meta) },
+          {
+            doc: await library.importPdf(
+              meta.paperTitle || pdfFilename(pdfRes.url),
+              pdfRes.bytes,
+              sourceUrl,
+              meta
+            )
+          },
           'pdf',
           'pdf'
         )
@@ -310,34 +341,54 @@ export async function resolveAcademicIntake(
     if (isPdfBytes(land.bytes)) {
       const meta = mergeMeta({}, cr.meta, target.doi);
       return withIntake(
-        { doc: await library.importPdf(meta.paperTitle || pdfFilename(land.url), land.bytes, land.url.href, meta) },
+        {
+          doc: await library.importPdf(
+            meta.paperTitle || pdfFilename(land.url),
+            land.bytes,
+            land.url.href,
+            meta
+          )
+        },
         'pdf',
         'pdf'
       );
     }
-    const landInfo = safeHtmlMeta(parseArticle, land),
-      merged = mergeMeta(landInfo.meta, cr.meta, target.doi),
-      redirected = parseAcademicInput(land.url.href);
-    if (redirected?.kind === 'arxiv')
-      return resolveAcademicIntake(library, { ...redirected, explicitFormat: undefined }, readResource, parseArticle, {
-        ...options,
-        meta: merged,
-        inputKind
-      });
-    const primary = landInfo.pdfUrl,
-      sourceUrl = land.url.href;
+    const landInfo = safeHtmlMeta(parseArticle, land);
+    const merged = mergeMeta(landInfo.meta, cr.meta, target.doi);
+    const redirected = parseAcademicInput(land.url.href);
+    if (redirected?.kind === 'arxiv') {
+      return resolveAcademicIntake(
+        library,
+        { ...redirected, explicitFormat: undefined },
+        readResource,
+        parseArticle,
+        {
+          ...options,
+          meta: merged,
+          inputKind
+        }
+      );
+    }
+    const primary = landInfo.pdfUrl;
+    const sourceUrl = land.url.href;
     const pdfDoc =
       (await tryPdf(primary, sourceUrl, merged)) ??
       (cr.pdfUrl && cr.pdfUrl !== primary ? await tryPdf(cr.pdfUrl, sourceUrl, merged) : null);
-    if (pdfDoc) return pdfDoc;
-    if (landInfo.parsed)
+    if (pdfDoc) {
+      return pdfDoc;
+    }
+    if (landInfo.parsed) {
       return withIntake(
         await library.importWebDocument({ ...landInfo.parsed, ...merged }),
         'pdf',
         'html',
         'doi-pdf-unavailable'
       );
+    }
     fail('This link did not return a readable HTML article or PDF.', 415);
   }
-  return (await tryPdf(cr.pdfUrl, target.url, mergeMeta({}, cr.meta, target.doi))) ?? Promise.reject(landRes.reason);
+  return (
+    (await tryPdf(cr.pdfUrl, target.url, mergeMeta({}, cr.meta, target.doi))) ??
+    Promise.reject(landRes.reason)
+  );
 }

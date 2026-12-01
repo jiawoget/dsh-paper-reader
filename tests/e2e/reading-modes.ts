@@ -9,7 +9,9 @@ async function selectPassage(run: Locator): Promise<void> {
   await run.scrollIntoViewIfNeeded();
   await run.evaluate(element => {
     const node = element.firstChild;
-    if (!(node instanceof Text)) throw new Error('Cannot select an empty PDF text run.');
+    if (!(node instanceof Text)) {
+      throw new Error('Cannot select an empty PDF text run.');
+    }
     document.getSelection()!.setBaseAndExtent(node, 0, node, node.length);
     element.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
   });
@@ -18,20 +20,27 @@ async function selectPassage(run: Locator): Promise<void> {
 await withHost(async ({ origin, authenticatedUrl, executable }) => {
   const browser = await chromium.launch({ executablePath: executable });
   try {
-    const desktop = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
+    const desktop = await browser.newContext({
+      locale: 'en-US',
+      viewport: { width: 1440, height: 900 }
+    });
     const page = await desktop.newPage();
     const screenshots = process.env.PAPER_READER_MODES_ARTIFACTS;
-    if (screenshots) await mkdir(screenshots, { recursive: true });
+    if (screenshots) {
+      await mkdir(screenshots, { recursive: true });
+    }
     const capture = async (name: string) => {
-      if (screenshots) await page.screenshot({ path: path.join(screenshots, name) });
+      if (screenshots) {
+        await page.screenshot({ path: path.join(screenshots, name) });
+      }
     };
     await page.goto(authenticatedUrl);
     await page.goto(origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6');
     const reader = page.locator('#reader');
-    const original = reader.locator('#original'),
-      translated = reader.locator('#translated');
-    const card = page.locator('#card'),
-      dock = reader.locator('#selectionDock');
+    const original = reader.locator('#original');
+    const translated = reader.locator('#translated');
+    const card = page.locator('#card');
+    const dock = reader.locator('#selectionDock');
     const renderPage = async () => {
       await original.locator('.pdf-native-text [data-block-id="block-tables"]').first().waitFor();
       await reader.locator('#loading').waitFor({ state: 'hidden' });
@@ -55,7 +64,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await page.setViewportSize({ width: 2100, height: 900 });
     await page.locator('#card:not([data-docked])').waitFor();
     await page.evaluate(
-      () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      () =>
+        new Promise<void>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
     );
     const floating = (await card.boundingBox())!;
     const leftGutter = floating.x < (await original.boundingBox())!.x;
@@ -91,15 +103,24 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
       false,
       'Explain must live inside Ask AI instead of top-level card actions.'
     );
-    assert.ok(cardAudit.dotsMin >= 23.5, 'Desktop highlight color dots must be >= 24x24px: ' + cardAudit.dotsMin);
+    assert.ok(
+      cardAudit.dotsMin >= 23.5,
+      'Desktop highlight color dots must be >= 24x24px: ' + cardAudit.dotsMin
+    );
     const moreMenu = await openCardMore(card);
     const menuRect = (await moreMenu.boundingBox())!;
     assert.ok(
-      menuRect.x >= 0 && menuRect.y >= 0 && menuRect.x + menuRect.width <= 1440 && menuRect.y + menuRect.height <= 900
+      menuRect.x >= 0 &&
+        menuRect.y >= 0 &&
+        menuRect.x + menuRect.width <= 1440 &&
+        menuRect.y + menuRect.height <= 900
     );
     await page.keyboard.press('Escape');
     await moreMenu.waitFor({ state: 'hidden' });
-    assert.ok(await card.isVisible(), 'Escape closes only the More popover without dismissing the selection card.');
+    assert.ok(
+      await card.isVisible(),
+      'Escape closes only the More popover without dismissing the selection card.'
+    );
     await capture('C-Original.png');
     await cardMoreAction(card, 'Open bilingual view');
     assert.equal(await reader.getAttribute('data-reading-mode'), 'bilingual');
@@ -107,8 +128,8 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await translated.locator('.pdf-quote-mark').first().waitFor();
     assert.ok((await original.boundingBox())!.width < sourceWidth);
     await dock.waitFor();
-    const comparison = (await dock.boundingBox())!,
-      paper = (await reader.locator('#paperScroll').boundingBox())!;
+    const comparison = (await dock.boundingBox())!;
+    const paper = (await reader.locator('#paperScroll').boundingBox())!;
     assert.ok(
       comparison.y >= paper.y + paper.height - 1,
       'Comparison actions should sit below the document, outside both panes.'
@@ -116,8 +137,8 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     const grip = dock.getByRole('separator', { name: 'Resize passage preview' });
     assert.ok(await grip.isVisible(), 'The docked selection needs a visible resize handle.');
     const handle = (await grip.boundingBox())!;
-    const x = handle.x + handle.width / 2,
-      y = handle.y + handle.height / 2;
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x, y - 80, { steps: 8 });
@@ -168,7 +189,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
         })
       )
     );
-    assert.ok(mobileDotMin >= 43.5, 'Mobile highlight color dots must be >= 44x44px: ' + mobileDotMin);
+    assert.ok(
+      mobileDotMin >= 43.5,
+      'Mobile highlight color dots must be >= 44x44px: ' + mobileDotMin
+    );
     const mobileMenu = await openCardMore(card);
     const mobileMenuBox = (await mobileMenu.boundingBox())!;
     assert.ok(
@@ -199,7 +223,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await page.reload();
     await reader.locator('#loading').waitFor({ state: 'hidden' });
     assert.equal(await reader.getAttribute('data-reading-mode'), 'bilingual');
-    assert.ok(await translated.isVisible(), 'The compact reader should resume in Simplified Chinese.');
+    assert.ok(
+      await translated.isVisible(),
+      'The compact reader should resume in Simplified Chinese.'
+    );
 
     await reader.locator('#more').click();
     await reader.getByRole('combobox', { name: 'Zoom' }).selectOption('2');
@@ -214,8 +241,8 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await page.goto(savedSource.href);
     const mark = translated.locator('.pdf-quote-mark').first();
     await mark.waitFor();
-    const markBox = (await mark.boundingBox())!,
-      viewport = (await reader.locator('#paperScroll').boundingBox())!;
+    const markBox = (await mark.boundingBox())!;
+    const viewport = (await reader.locator('#paperScroll').boundingBox())!;
     assert.ok(
       markBox.y < viewport.y + viewport.height && markBox.y + markBox.height > viewport.y,
       'A translated source link should bring the marked text into the visible pane.'
@@ -243,12 +270,23 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     const text = reader.getByRole('region', { name: 'Page text' });
     await text.waitFor();
     const block = text.locator('[data-passage-id="block-tables"]');
-    assert.ok(await block.locator('p').evaluate(node => parseFloat(getComputedStyle(node).fontSize) >= 16));
-    assert.ok(await reader.locator('#paperScroll').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    assert.ok(
+      await block.locator('p').evaluate(node => parseFloat(getComputedStyle(node).fontSize) >= 16)
+    );
+    assert.ok(
+      await reader
+        .locator('#paperScroll')
+        .evaluate(node => node.scrollWidth <= node.clientWidth + 1)
+    );
     const use = block.getByRole('button', { name: /Use passage/ });
     const useHasFocus = () => use.evaluate(node => node === document.activeElement);
-    for (let step = 0; step < 8 && !(await useHasFocus()); step++) await page.keyboard.press('Tab');
-    assert.ok(await useHasFocus(), 'The Read text control should lead to a passage through the regular Tab order.');
+    for (let step = 0; step < 8 && !(await useHasFocus()); step++) {
+      await page.keyboard.press('Tab');
+    }
+    assert.ok(
+      await useHasFocus(),
+      'The Read text control should lead to a passage through the regular Tab order.'
+    );
     await page.keyboard.press('Enter');
     await card.getByRole('heading', { name: 'Passage translation' }).waitFor();
     const translationFits = await card.locator('.passage-counterpart .meaning').evaluate(node => {
@@ -258,7 +296,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
         (node.scrollHeight <= node.clientHeight || getComputedStyle(node).overflowY === 'auto')
       );
     });
-    assert.ok(translationFits, 'Long translation previews should scroll without covering passage actions.');
+    assert.ok(
+      translationFits,
+      'Long translation previews should scroll without covering passage actions.'
+    );
     await capture('C-390-Read-text.png');
     assert.ok(
       await card.evaluate(node => node.contains(document.activeElement)),
@@ -313,17 +354,29 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     const phoneCard = phone.locator('#card');
     await phoneBlock.getByRole('button', { name: /Use passage/ }).tap();
     await phoneCard.getByRole('heading', { name: 'Passage translation' }).waitFor();
-    assert.ok(await phone.locator('#paperScroll').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-    assert.ok(await phone.locator('.toolbar').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    assert.ok(
+      await phone.locator('#paperScroll').evaluate(node => node.scrollWidth <= node.clientWidth + 1)
+    );
+    assert.ok(
+      await phone.locator('.toolbar').evaluate(node => node.scrollWidth <= node.clientWidth + 1)
+    );
     await phoneCard.getByRole('button', { name: 'Close selection' }).tap();
     const touchRange = (phrase: string, begin: boolean) =>
       phoneBlock.locator('p').evaluate(
         (node, { phrase, begin }) => {
-          const value = node.firstChild as Text,
-            start = value.data.indexOf(phrase);
-          if (begin) node.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+          const value = node.firstChild as Text;
+          const start = value.data.indexOf(phrase);
+          if (begin) {
+            node.dispatchEvent(
+              new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })
+            );
+          }
           document.getSelection()!.setBaseAndExtent(value, start, value, start + phrase.length);
-          if (begin) node.dispatchEvent(new PointerEvent('pointercancel', { pointerType: 'touch', bubbles: true }));
+          if (begin) {
+            node.dispatchEvent(
+              new PointerEvent('pointercancel', { pointerType: 'touch', bubbles: true })
+            );
+          }
         },
         { phrase, begin }
       );
@@ -341,15 +394,20 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await phone.close();
 
     const fixture = await page.context().newPage();
-    await fixture.setContent('<p>A simple lattice model describes the distance between neighboring nodes.</p>');
+    await fixture.setContent(
+      '<p>A simple lattice model describes the distance between neighboring nodes.</p>'
+    );
     const pdf = await fixture.pdf({ format: 'A4' });
     await fixture.close();
     const imported = await page
       .context()
-      .request.post(origin + '/api/paper-reader/import-pdf?title=Workflow%20translation%20fixture.pdf', {
-        data: pdf,
-        headers: { 'content-type': 'application/pdf' }
-      });
+      .request.post(
+        origin + '/api/paper-reader/import-pdf?title=Workflow%20translation%20fixture.pdf',
+        {
+          data: pdf,
+          headers: { 'content-type': 'application/pdf' }
+        }
+      );
     assert.ok(imported.ok());
     const { doc } = (await imported.json()) as { doc: { id: string } };
     await page.goto(origin + '/api/paper-reader/app/index.html?doc=' + encodeURIComponent(doc.id));
@@ -362,7 +420,9 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     const pending = Promise.withResolvers<void>();
     await page.route('**/paper-reader/action', async route => {
       const request = route.request().postDataJSON();
-      if (request?.op !== 'translation.get' || request.payload.docId !== doc.id) return route.continue();
+      if (request?.op !== 'translation.get' || request.payload.docId !== doc.id) {
+        return route.continue();
+      }
       await pending.promise;
       await route.fulfill({ json: { translations: { [passageId]: translation } } });
     });

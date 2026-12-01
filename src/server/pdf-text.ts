@@ -14,9 +14,17 @@ function normalizePdfText(items: ReadonlyArray<unknown>): string {
     .trim();
 }
 
-export async function extractPdfPages(bytes: Buffer | Uint8Array, maxPages?: number): Promise<DocPageRecord[]> {
+export async function extractPdfPages(
+  bytes: Buffer | Uint8Array,
+  maxPages?: number
+): Promise<DocPageRecord[]> {
   const data = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
-  const task = pdfjs.getDocument({ data, useSystemFonts: true, disableFontFace: true, verbosity: 0 });
+  const task = pdfjs.getDocument({
+    data,
+    useSystemFonts: true,
+    disableFontFace: true,
+    verbosity: 0
+  });
   let doc: Awaited<typeof task.promise> | undefined;
   try {
     doc = await task.promise;
@@ -46,9 +54,18 @@ export async function extractDocumentPages(
   pdfBytes?: Buffer,
   readSection?: (page: number) => Pick<DocumentInfo, 'paragraphs' | 'articleLayout'> | undefined
 ): Promise<DocPageRecord[]> {
-  if (doc.kind === 'pdf') return pdfBytes ? extractPdfPages(pdfBytes) : [];
+  if (doc.kind === 'pdf') {
+    return pdfBytes ? extractPdfPages(pdfBytes) : [];
+  }
   if (doc.kind === 'abstract') {
-    const text = [doc.paperTitle || doc.title, doc.authors, doc.venue, doc.year, doc.doi, doc.abstract]
+    const text = [
+      doc.paperTitle || doc.title,
+      doc.authors,
+      doc.venue,
+      doc.year,
+      doc.doi,
+      doc.abstract
+    ]
       .filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
       .join('\n\n')
       .trim();
@@ -57,8 +74,8 @@ export async function extractDocumentPages(
   if (doc.book?.sections.length) {
     const pages: DocPageRecord[] = [];
     for (let i = 0; i < doc.book.sections.length; i++) {
-      const page = i + 1,
-        sec = doc.book.sections[i];
+      const page = i + 1;
+      const sec = doc.book.sections[i];
       const saved = readSection?.(page) ?? (doc.sectionPage === page ? doc : undefined);
       const body =
         saved?.paragraphs
@@ -66,8 +83,11 @@ export async function extractDocumentPages(
           .map(p => p.trim())
           .filter(Boolean)
           .join('\n\n') ?? '';
-      const text = body || [i === 0 ? doc.title : '', sec.chapterTitle, sec.title].filter(Boolean).join('\n');
-      if (text) pages.push({ page, text });
+      const text =
+        body || [i === 0 ? doc.title : '', sec.chapterTitle, sec.title].filter(Boolean).join('\n');
+      if (text) {
+        pages.push({ page, text });
+      }
     }
     return pages;
   }

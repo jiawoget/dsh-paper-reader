@@ -11,7 +11,10 @@ await withHost(
   async host => {
     const browser = await chromium.launch({ executablePath: host.executable });
     try {
-      const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 940 } });
+      const page = await browser.newPage({
+        locale: 'zh-CN',
+        viewport: { width: 1440, height: 940 }
+      });
       page.setDefaultTimeout(25_000);
       await page.goto(host.authenticatedUrl, { waitUntil: 'domcontentloaded' });
       await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=1');
@@ -28,8 +31,13 @@ await withHost(
       const native = await readEntries();
 
       // Rename the catalog's bookmark key in memory. Equal byte lengths preserve this PDF's cross-reference offsets.
-      const original = await readFile(new URL('../../public/assets/pagedattention.pdf', import.meta.url));
-      const input = Buffer.from(original.toString('latin1').replaceAll('/Outlines', '/NoOutlns'), 'latin1');
+      const original = await readFile(
+        new URL('../../public/assets/pagedattention.pdf', import.meta.url)
+      );
+      const input = Buffer.from(
+        original.toString('latin1').replaceAll('/Outlines', '/NoOutlns'),
+        'latin1'
+      );
       assert.equal(input.length, original.length);
       assert.ok(!input.equals(original));
       await page.locator('#library').click();
@@ -37,16 +45,26 @@ await withHost(
       await page.getByRole('button', { name: '打开文件', exact: true }).click();
       await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer: input });
       await page.getByText(name, { exact: true }).first().waitFor();
-      if (!(await page.locator('#contentsPanel').isVisible())) await page.locator('#contentsToggle').click();
+      if (!(await page.locator('#contentsPanel').isVisible())) {
+        await page.locator('#contentsToggle').click();
+      }
 
       const generation = page.waitForResponse(
-        response => response.url().endsWith('/action') && response.request().postDataJSON()?.op === 'outline.generate',
+        response =>
+          response.url().endsWith('/action') &&
+          response.request().postDataJSON()?.op === 'outline.generate',
         { timeout: 300_000 }
       );
       await page.locator('#generateOutline').click();
       const response = await generation;
-      if (!response.ok())
-        throw Error('Model request failed with HTTP ' + response.status() + '. ' + (await response.json()).error);
+      if (!response.ok()) {
+        throw Error(
+          'Model request failed with HTTP ' +
+            response.status() +
+            '. ' +
+            (await response.json()).error
+        );
+      }
       await page.locator('.toc-origin').waitFor();
       const generated = await readEntries();
       assert.ok(
@@ -57,10 +75,14 @@ await withHost(
         entry => entry.page > 1 && /pagedattention|evaluation|implementation/i.test(entry.title)
       );
       assert.ok(target, 'The outline must identify a substantive section of the paper.');
-      const button = page.locator('#contentsPanel').getByRole('button', { name: target.title, exact: true });
+      const button = page
+        .locator('#contentsPanel')
+        .getByRole('button', { name: target.title, exact: true });
       if (!(await button.isVisible())) {
         for (const fold of await page.locator('.toc-fold[aria-expanded="false"]').all()) {
-          if (await fold.isVisible()) await fold.click();
+          if (await fold.isVisible()) {
+            await fold.click();
+          }
         }
       }
       await button.click();
@@ -68,7 +90,9 @@ await withHost(
         number => new URL(location.href).searchParams.get('page') === String(number),
         target.page
       );
-      const current = page.locator('.toc-entry[aria-current="location"]').filter({ hasText: target.title });
+      const current = page
+        .locator('.toc-entry[aria-current="location"]')
+        .filter({ hasText: target.title });
       await current.waitFor();
       await page.reload();
       await page.locator('.toc-origin').waitFor();
@@ -94,7 +118,13 @@ await withHost(
         );
       }
       console.log(
-        'Generated ' + generated.length + ' entries. Reopened ' + target.title + ' on page ' + target.page + '.'
+        'Generated ' +
+          generated.length +
+          ' entries. Reopened ' +
+          target.title +
+          ' on page ' +
+          target.page +
+          '.'
       );
     } finally {
       await browser.close();

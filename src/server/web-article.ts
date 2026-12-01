@@ -35,17 +35,20 @@ export async function openWebArticle(
   options?: AcademicIntakeOptions
 ): Promise<OpenDocument> {
   const book = openStaxLocation(raw);
-  if (book) return library.openBook(book);
-  const target = parseAcademicInput(raw),
-    inputKind = classifyAcademicInput(raw);
-  if (target && target.kind !== 'url')
+  if (book) {
+    return library.openBook(book);
+  }
+  const target = parseAcademicInput(raw);
+  const inputKind = classifyAcademicInput(raw);
+  if (target && target.kind !== 'url') {
     return resolveAcademicIntake(library, target, readResource, parseWebArticle, {
       ...options,
       ...(inputKind ? { inputKind } : {})
     });
+  }
   const rawHash = typeof raw === 'string' ? (articleUrl(raw)?.hash ?? '') : '';
   const { url, bytes, type, charset } = await readResource(target ? target.url : raw, 'document');
-  if (isPdfBytes(bytes))
+  if (isPdfBytes(bytes)) {
     return {
       doc: await library.importPdf(pdfFilename(url), bytes, url.href),
       intake: {
@@ -54,8 +57,11 @@ export async function openWebArticle(
         acquired: 'pdf'
       }
     };
+  }
   const parsed = parseWebArticle(decodeHtml(bytes, type, charset), url.href);
-  const opened = await library.importWebDocument(rawHash ? { ...parsed, url: url.href + rawHash } : parsed);
+  const opened = await library.importWebDocument(
+    rawHash ? { ...parsed, url: url.href + rawHash } : parsed
+  );
   return {
     ...opened,
     intake: {

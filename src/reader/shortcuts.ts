@@ -36,34 +36,53 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
     ['annotationsTab', 'Marks (M)', '标记 (M)'],
     ['refsTab', 'Reference (R)', '文献 (R)']
   ];
-  for (const [id, en, zh] of hints) byId(id).title = label(en, zh);
+  for (const [id, en, zh] of hints) {
+    byId(id).title = label(en, zh);
+  }
   const dialog = byId<HTMLDialogElement>('shortcutsDialog');
   let returnFocus: HTMLElement | undefined;
   byId('closeShortcuts').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     const target = returnFocus;
     returnFocus = undefined;
-    if (target?.isConnected) target.focus({ preventScroll: true });
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
+    }
   });
 
   const open = () => {
-    if (dialog.open) return;
-    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    if (dialog.open) {
+      return;
+    }
+    returnFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     const body = byId('shortcutsBody');
     body.replaceChildren();
     const groups: [string, [string[], string][]][] = [
       [
         label('Reading', '阅读'),
         [
-          [['←', '→'], label('Previous or next page / book section', '上一页或下一页 / 书籍上一节或下一节')],
+          [
+            ['←', '→'],
+            label('Previous or next page / book section', '上一页或下一页 / 书籍上一节或下一节')
+          ],
           [['g'], label('Go to page', '跳转到页码')],
-          [['Alt+←', 'Alt+→'], label('Jump back or forward in reading history', '在阅读跳转历史中后退或前进')],
+          [
+            ['Alt+←', 'Alt+→'],
+            label('Jump back or forward in reading history', '在阅读跳转历史中后退或前进')
+          ],
           [['Ctrl/Cmd+F'], label('Find in document', '文档内搜索')],
           [['b'], label('Toggle original and bilingual view', '切换原文与双语对照')],
           [['s'], label('Ask with a screenshot', '截图问 AI')],
           [['+', '=', '-'], label('Zoom in or zoom out', '放大或缩小页面')],
           [['?'], label('Open keyboard shortcuts', '打开快捷键帮助')],
-          [['Esc'], label('Cancel screenshot, close menu, card, or dialog', '取消截图，关闭菜单、卡片或弹窗')]
+          [
+            ['Esc'],
+            label(
+              'Cancel screenshot, close menu, card, or dialog',
+              '取消截图，关闭菜单、卡片或弹窗'
+            )
+          ]
         ]
       ],
       [
@@ -74,7 +93,10 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
           [['c'], label('Toggle Contents sidebar', '打开或收起目录栏')],
           [['m'], label('Toggle Marks sidebar', '打开或收起标记栏')],
           [['r'], label('Toggle Reference sidebar', '打开或收起文献栏')],
-          [['Ctrl/Cmd+Shift+R'], label('Open or collapse Research Workspace', '展开或收起科研工作台')],
+          [
+            ['Ctrl/Cmd+Shift+R'],
+            label('Open or collapse Research Workspace', '展开或收起科研工作台')
+          ],
           [
             ['←', '→', 'Home', 'End'],
             label(
@@ -98,28 +120,33 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
         [
           [
             ['Enter', 'Shift+Enter'],
-            label('Send Paper chat or selection message / new line', '发送全文问答或选段提问 / 换行')
+            label(
+              'Send Paper chat or selection message / new line',
+              '发送全文问答或选段提问 / 换行'
+            )
           ],
           [['Ctrl/Cmd+Enter'], label('Save selection note or mark', '保存选区笔记或标记')]
         ]
       ]
     ];
     for (const [heading, rows] of groups) {
-      const group = el('section', 'shortcuts-group'),
-        table = el('table', 'shortcuts-table'),
-        headRow = el('tr');
-      const keyHead = el('th', '', label('Key', '按键')),
-        actionHead = el('th', '', label('Action', '操作'));
+      const group = el('section', 'shortcuts-group');
+      const table = el('table', 'shortcuts-table');
+      const headRow = el('tr');
+      const keyHead = el('th', '', label('Key', '按键'));
+      const actionHead = el('th', '', label('Action', '操作'));
       keyHead.scope = actionHead.scope = 'col';
       headRow.append(keyHead, actionHead);
-      const thead = el('thead'),
-        tbody = el('tbody');
+      const thead = el('thead');
+      const tbody = el('tbody');
       thead.append(headRow);
       for (const [keys, description] of rows) {
-        const tr = el('tr'),
-          keyCell = el('td');
+        const tr = el('tr');
+        const keyCell = el('td');
         keys.forEach((key, index) => {
-          if (index > 0) keyCell.append(' / ');
+          if (index > 0) {
+            keyCell.append(' / ');
+          }
           keyCell.append(el('kbd', '', key));
         });
         tr.append(keyCell, el('td', '', description));
@@ -134,11 +161,15 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
   };
 
   document.addEventListener('keydown', e => {
-    if (document.querySelector(':popover-open') || e.isComposing || e.keyCode === 229) return;
+    if (document.querySelector(':popover-open') || e.isComposing || e.keyCode === 229) {
+      return;
+    }
     const openDialog = document.querySelector('dialog[open]');
     if (e.key === 'Escape' && !e.defaultPrevented && !openDialog) {
       if (actions.isResearchWorkspaceOpen()) {
-        if (actions.handleWorkspaceEscape()) e.preventDefault();
+        if (actions.handleWorkspaceEscape()) {
+          e.preventDefault();
+        }
         return;
       }
       if (actions.isCapturing()) {
@@ -150,7 +181,9 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
         actions.closeMenu();
         return;
       }
-      if (actions.dismissDrawer()) return;
+      if (actions.dismissDrawer()) {
+        return;
+      }
       if (!byId('card').hidden) {
         actions.dismissCard();
         return;
@@ -173,7 +206,9 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
       actions.toggleResearchWorkspace();
       return;
     }
-    if (actions.isResearchWorkspaceOpen()) return;
+    if (actions.isResearchWorkspaceOpen()) {
+      return;
+    }
     if (
       !e.defaultPrevented &&
       (e.ctrlKey || e.metaKey) &&
@@ -182,8 +217,12 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
       e.key.toLowerCase() === 'f' &&
       !openDialog
     ) {
-      if (byId('rail').hasAttribute('aria-modal')) return;
-      if (e.target instanceof Element && e.target.closest('.cm-editor, dialog')) return;
+      if (byId('rail').hasAttribute('aria-modal')) {
+        return;
+      }
+      if (e.target instanceof Element && e.target.closest('.cm-editor, dialog')) {
+        return;
+      }
       e.preventDefault();
       actions.openSearch();
       return;
@@ -202,36 +241,47 @@ export function installShortcuts(actions: ShortcutActions): { open: () => void }
         actions.isPlacingPin() ||
         !byId('menu').hidden ||
         byId('rail').hasAttribute('aria-modal')
-      )
+      ) {
         return;
+      }
       if (
         e.target instanceof Element &&
         e.target.closest(
           'input,textarea,select,dialog,#menu,[contenteditable]:not([contenteditable="false"]),.cm-editor'
         )
-      )
+      ) {
         return;
+      }
       e.preventDefault();
-      if (e.key === 'ArrowLeft' && actions.canJumpBack()) actions.jumpBack();
-      else if (e.key === 'ArrowRight' && actions.canJumpForward()) actions.jumpForward();
+      if (e.key === 'ArrowLeft' && actions.canJumpBack()) {
+        actions.jumpBack();
+      } else if (e.key === 'ArrowRight' && actions.canJumpForward()) {
+        actions.jumpForward();
+      }
       return;
     }
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || openDialog) return;
-    if (e.shiftKey && e.key !== '?' && e.key !== '+') return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || openDialog) {
+      return;
+    }
+    if (e.shiftKey && e.key !== '?' && e.key !== '+') {
+      return;
+    }
     if (
       actions.isCapturing() ||
       actions.isPlacingPin() ||
       !byId('menu').hidden ||
       byId('rail').hasAttribute('aria-modal')
-    )
+    ) {
       return;
+    }
     if (
       e.target instanceof Element &&
       e.target.closest(
         '#card,#selectionDock,.doc-search,.annotation-popover,.tp-popover,input,textarea,select,dialog,#menu,.desk-split,.paper-chat-grip,[contenteditable]:not([contenteditable="false"]),.cm-editor'
       )
-    )
+    ) {
       return;
+    }
     if (e.key === '?') {
       e.preventDefault();
       open();

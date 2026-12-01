@@ -106,13 +106,17 @@ const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
     apply(db) {
-      for (const sql of V1_SCHEMA_SQL) db.exec(sql);
+      for (const sql of V1_SCHEMA_SQL) {
+        db.exec(sql);
+      }
     }
   },
   {
     version: 2,
     apply(db) {
-      for (const sql of V2_SCHEMA_SQL) db.exec(sql);
+      for (const sql of V2_SCHEMA_SQL) {
+        db.exec(sql);
+      }
     }
   },
   {
@@ -126,15 +130,23 @@ const MIGRATIONS: readonly Migration[] = [
 function hasCoreSchema(db: DatabaseSync): boolean {
   const placeholders = CORE_TABLES.map(() => '?').join(',');
   const row = db
-    .prepare(`SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN (${placeholders})`)
+    .prepare(
+      `SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN (${placeholders})`
+    )
     .get(...CORE_TABLES);
   return Number(row?.n ?? 0) === CORE_TABLES.length;
 }
 
 function hasCurrentMigration(db: DatabaseSync): boolean {
-  const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='schema_migrations'").get();
-  if (!table) return false;
-  return Boolean(db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(CURRENT_MIGRATION_VERSION));
+  const table = db
+    .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='schema_migrations'")
+    .get();
+  if (!table) {
+    return false;
+  }
+  return Boolean(
+    db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(CURRENT_MIGRATION_VERSION)
+  );
 }
 
 export function ensureSqliteFile(root: string): { file: string; statKey: string } {
@@ -143,16 +155,22 @@ export function ensureSqliteFile(root: string): { file: string; statKey: string 
   try {
     stat = lstatSync(file);
   } catch (error) {
-    if (!isObject(error) || error.code !== 'ENOENT') throw error;
+    if (!isObject(error) || error.code !== 'ENOENT') {
+      throw error;
+    }
     mkdirSync(root, { recursive: true, mode: 0o700 });
     try {
       closeSync(openSync(file, 'wx', 0o600));
     } catch (createError) {
-      if (!isObject(createError) || createError.code !== 'EEXIST') throw createError;
+      if (!isObject(createError) || createError.code !== 'EEXIST') {
+        throw createError;
+      }
     }
     stat = lstatSync(file);
   }
-  if (!stat.isFile()) throw new ServiceError(500, 'The reader database must be a regular file.');
+  if (!stat.isFile()) {
+    throw new ServiceError(500, 'The reader database must be a regular file.');
+  }
   return { file, statKey: `${stat.dev}:${stat.ino}` };
 }
 
@@ -185,7 +203,12 @@ export function migrateDatabase(db: DatabaseSync): void {
   if (!Number.isInteger(version) || version < 0 || version > SCHEMA_USER_VERSION) {
     throw new ServiceError(500, 'This reader database version is unsupported.');
   }
-  if (version === SCHEMA_USER_VERSION && hasCurrentMigration(db) && hasCoreSchema(db) && hasResearchSchema(db)) {
+  if (
+    version === SCHEMA_USER_VERSION &&
+    hasCurrentMigration(db) &&
+    hasCoreSchema(db) &&
+    hasResearchSchema(db)
+  ) {
     return;
   }
   db.exec('BEGIN IMMEDIATE');
@@ -201,11 +224,17 @@ export function migrateDatabase(db: DatabaseSync): void {
     );
     const needsCoreRepair = !hasCoreSchema(db);
     const needsResearchRepair = !hasResearchSchema(db);
-    const record = db.prepare('INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES(?, ?)');
+    const record = db.prepare(
+      'INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES(?, ?)'
+    );
     for (const migration of MIGRATIONS) {
       // COMPAT: Re-run idempotent migrations if a legacy or externally edited v2 DB is missing extension tables/columns.
-      const repair = (migration.version <= 2 && needsCoreRepair) || (migration.version === 3 && needsResearchRepair);
-      if (applied.has(migration.version) && !repair) continue;
+      const repair =
+        (migration.version <= 2 && needsCoreRepair) ||
+        (migration.version === 3 && needsResearchRepair);
+      if (applied.has(migration.version) && !repair) {
+        continue;
+      }
       migration.apply(db);
       record.run(migration.version, Date.now());
     }

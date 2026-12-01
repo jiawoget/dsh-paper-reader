@@ -14,21 +14,27 @@ const STOP_HEADING =
 const MAX_ABSTRACT_CHARS = 3500;
 
 function trimAbstract(text: string): string {
-  if (text.length <= MAX_ABSTRACT_CHARS) return text;
+  if (text.length <= MAX_ABSTRACT_CHARS) {
+    return text;
+  }
   const slice = text.slice(0, MAX_ABSTRACT_CHARS);
   const sentence = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('。'));
-  if (sentence >= 400) return slice.slice(0, sentence + 1).trim();
+  if (sentence >= 400) {
+    return slice.slice(0, sentence + 1).trim();
+  }
   const space = slice.lastIndexOf(' ');
   return (space >= 400 ? slice.slice(0, space) : slice).trim() + '…';
 }
 
 export function extractAbstractFromText(text: string): string | null {
-  let started = false,
-    charCount = 0;
+  let started = false;
+  let charCount = 0;
   const body: string[] = [];
   for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
     if (!started) {
       if (START_SOLO.test(line)) {
         started = true;
@@ -52,7 +58,9 @@ export function extractAbstractFromText(text: string): string | null {
     }
     body.push(line);
     charCount += line.length + 1;
-    if (charCount > MAX_ABSTRACT_CHARS + 300) break;
+    if (charCount > MAX_ABSTRACT_CHARS + 300) {
+      break;
+    }
   }
   const cleaned = body.join(' ').replace(/\s+/g, ' ').trim();
   return cleaned.length >= 20 ? trimAbstract(cleaned) : null;
@@ -64,26 +72,43 @@ export async function resolveDocAbstract(
 ): Promise<Operations['library.abstract'][1]> {
   const doc = await deps.library.get(single(input.docId, 'document ID', 512, true));
   const existing = doc.abstract?.trim();
-  if (existing) return { docId: doc.id, abstract: existing, source: 'metadata' };
-  if (doc.kind === 'abstract') return { docId: doc.id, abstract: null, source: 'none' };
+  if (existing) {
+    return { docId: doc.id, abstract: existing, source: 'metadata' };
+  }
+  if (doc.kind === 'abstract') {
+    return { docId: doc.id, abstract: null, source: 'none' };
+  }
   const candidates: string[] = [];
   if (doc.kind === 'web' && !doc.book) {
-    if (doc.paragraphs?.length) candidates.push(doc.paragraphs.slice(0, 24).join('\n\n'));
+    if (doc.paragraphs?.length) {
+      candidates.push(doc.paragraphs.slice(0, 24).join('\n\n'));
+    }
   } else {
-    for (const p of deps.store.withDb(false, db => getDocPages(db, doc.id).slice(0, 2)))
-      if (p.text.trim()) candidates.push(p.text);
+    for (const p of deps.store.withDb(false, db => getDocPages(db, doc.id).slice(0, 2))) {
+      if (p.text.trim()) {
+        candidates.push(p.text);
+      }
+    }
     if (!candidates.length && doc.book) {
       const sec = deps.library.cachedSection(doc, 1);
-      if (sec?.paragraphs?.length) candidates.push(sec.paragraphs.slice(0, 24).join('\n\n'));
+      if (sec?.paragraphs?.length) {
+        candidates.push(sec.paragraphs.slice(0, 24).join('\n\n'));
+      }
     } else if (!candidates.length && doc.kind === 'pdf') {
       try {
-        for (const p of await extractPdfPages(await deps.library.bytes(doc.id), 2))
-          if (p.text.trim()) candidates.push(p.text);
+        for (const p of await extractPdfPages(await deps.library.bytes(doc.id), 2)) {
+          if (p.text.trim()) {
+            candidates.push(p.text);
+          }
+        }
       } catch {}
     }
   }
-  const found = candidates.map(extractAbstractFromText).find((v): v is string => Boolean(v)) ?? null;
-  if (!found) return { docId: doc.id, abstract: null, source: 'none' };
+  const found =
+    candidates.map(extractAbstractFromText).find((v): v is string => Boolean(v)) ?? null;
+  if (!found) {
+    return { docId: doc.id, abstract: null, source: 'none' };
+  }
   if (doc.id !== sample.id && deps.library.hasSync(doc.id)) {
     await deps.library.updateMeta({ id: doc.id, abstract: found }).catch(() => undefined);
   }

@@ -4,7 +4,12 @@ import path from 'node:path';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { until } from './extension-controls.js';
 import { withHost, type HostFixture } from './host.js';
-import { bookmarkTitles, outlinePdf, printedHeadings, startOutlineModel } from './sidebar-contents-fixture.js';
+import {
+  bookmarkTitles,
+  outlinePdf,
+  printedHeadings,
+  startOutlineModel
+} from './sidebar-contents-fixture.js';
 
 const appRoute = '/api/paper-reader/app/index.html';
 const desktop = { width: 1440, height: 940 };
@@ -41,7 +46,9 @@ async function importPdf(page: Page, title: string, buffer: Buffer) {
 }
 
 async function showContents(page: Page) {
-  if (!(await panel(page).isVisible())) await toggle(page).click();
+  if (!(await panel(page).isVisible())) {
+    await toggle(page).click();
+  }
   await panel(page).waitFor();
   assert.equal(await page.locator('#contentsTab').getAttribute('aria-selected'), 'true');
 }
@@ -96,7 +103,9 @@ async function reloadDestination(page: Page, title: string, heading: string) {
 }
 
 async function screenshot(host: HostFixture, page: Page, name: string) {
-  if (!evidence) return;
+  if (!evidence) {
+    return;
+  }
   const directory = path.join(host.artifacts, 'reviews', 'sidebar-contents');
   await mkdir(directory, { recursive: true });
   await page.locator('#toast').waitFor({ state: 'hidden' });
@@ -121,7 +130,10 @@ async function nativePdf(page: Page, host: HostFixture, model: OutlineModel) {
   await page.locator('#paperScroll').evaluate(el => {
     el.scrollTop = Math.round(el.scrollHeight * 0.46);
   });
-  await current(entry(page, '4.3 Decoding with PagedAttention and vLLM'), '4.3 Decoding with PagedAttention and vLLM');
+  await current(
+    entry(page, '4.3 Decoding with PagedAttention and vLLM'),
+    '4.3 Decoding with PagedAttention and vLLM'
+  );
   await page.locator('#zoom').selectOption('1');
   await page.locator('#closeRail').click();
   await importPdf(page, bookTitle, outlinePdf('bookmarked'));
@@ -171,10 +183,16 @@ async function nativePdf(page: Page, host: HostFixture, model: OutlineModel) {
   await current(entry(page, findings), findings);
   await page.locator('#jumpBack').click();
   await sourcePage(page, 2);
-  assert.ok(Math.abs((await scroll.evaluate(element => element.scrollTop)) - beforeFindingsTop) <= 8);
+  assert.ok(
+    Math.abs((await scroll.evaluate(element => element.scrollTop)) - beforeFindingsTop) <= 8
+  );
   await page.locator('#jumpForward').click();
   await sourcePage(page, 3);
-  assert.equal(model.received(), 0, 'PDF bookmarks must take priority without contacting the model.');
+  assert.equal(
+    model.received(),
+    0,
+    'PDF bookmarks must take priority without contacting the model.'
+  );
   console.log(
     'PASS Native PDF bookmarks preserve hierarchy, jump to named and same-page destinations, restore the current entry after reload, and make no model requests.'
   );
@@ -188,7 +206,11 @@ async function generatedPdf(page: Page, host: HostFixture, model: OutlineModel) 
     .getByRole('status')
     .filter({ hasText: /no bookmarks/i })
     .waitFor();
-  assert.equal(model.received(), 0, 'Opening unbookmarked contents should wait for the reader’s AI action.');
+  assert.equal(
+    model.received(),
+    0,
+    'Opening unbookmarked contents should wait for the reader’s AI action.'
+  );
 
   await generate(page).click();
   await panel(page)
@@ -204,7 +226,9 @@ async function generatedPdf(page: Page, host: HostFixture, model: OutlineModel) 
   await screenshot(host, page, 'pdf-generation-retry');
   await generate(page).click();
   await panel(page).getByText('AI-generated contents', { exact: true }).waitFor();
-  for (const heading of printedHeadings) await entry(page, heading.text).waitFor();
+  for (const heading of printedHeadings) {
+    await entry(page, heading.text).waitFor();
+  }
   await nestedEntry(page, printedHeadings[1].text, printedHeadings[2].text);
   assert.deepEqual(
     model.calls,
@@ -243,7 +267,12 @@ async function fit(page: Page, locator: Locator) {
 }
 
 async function mobilePdf(browser: Browser, host: HostFixture, model: OutlineModel, doc: string) {
-  const context = await browser.newContext({ locale: 'en-US', viewport: mobile, isMobile: true, hasTouch: true });
+  const context = await browser.newContext({
+    locale: 'en-US',
+    viewport: mobile,
+    isMobile: true,
+    hasTouch: true
+  });
   try {
     const page = await context.newPage();
     await openApp(page, host);

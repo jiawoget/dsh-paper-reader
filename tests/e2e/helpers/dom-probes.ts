@@ -8,7 +8,7 @@ type ClipWin = Window & {
   __origWrite?: typeof navigator.clipboard.writeText;
 };
 
-export interface TranslatedBlockMetric {
+interface TranslatedBlockMetric {
   id: string | undefined;
   cssFont: number;
   visualFont: number;
@@ -33,23 +33,30 @@ export async function blockClipboard(target: Page | FrameLocator): Promise<void>
         return Promise.reject(new DOMException('Clipboard permission denied', 'NotAllowedError'));
       }
     };
-    Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: stubs.writeText });
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: stubs.writeText
+    });
   });
 }
 
 export async function restoreClipboard(target: Page | FrameLocator): Promise<void> {
   await target.locator('body').evaluate(() => {
     const w = window as ClipWin;
-    if (w.__origWrite)
-      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: w.__origWrite });
+    if (w.__origWrite) {
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        configurable: true,
+        value: w.__origWrite
+      });
+    }
   });
 }
 
 export async function inspectTranslatedBlocks(page: Page): Promise<TranslatedBlocksReport> {
   return page.evaluate(() => {
-    const blocks = Array.from(document.querySelectorAll<HTMLElement>('#translated .pdf-translated-text')).filter(
-      el => !el.hidden && el.offsetWidth > 0
-    );
+    const blocks = Array.from(
+      document.querySelectorAll<HTMLElement>('#translated .pdf-translated-text')
+    ).filter(el => !el.hidden && el.offsetWidth > 0);
     const bodySizes = blocks
       .filter(el => el.dataset.role === 'paragraph')
       .map(el => {
@@ -68,13 +75,14 @@ export async function inspectTranslatedBlocks(page: Page): Promise<TranslatedBlo
     let overlaps = 0;
     for (let i = 0; i < rects.length; i++) {
       for (let j = i + 1; j < rects.length; j++) {
-        const a = rects[i],
-          b = rects[j];
+        const a = rects[i];
+        const b = rects[j];
         if (
           Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 &&
           Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2
-        )
+        ) {
           overlaps++;
+        }
       }
     }
     return {
@@ -92,7 +100,14 @@ export interface MobileChromeReport {
   docTitleWidth: number;
   overflow: number;
   pageFormatVisible: boolean;
-  bottomBar: { top: number; bottom: number; height: number; width: number; scrollWidth: number; clientWidth: number };
+  bottomBar: {
+    top: number;
+    bottom: number;
+    height: number;
+    width: number;
+    scrollWidth: number;
+    clientWidth: number;
+  };
   toolbarOverflow: number;
   barOverlaps: { left: string; right: string; overlap: number }[];
   clippedButtons: { id: string; scrollWidth: number; clientWidth: number }[];
@@ -100,7 +115,7 @@ export interface MobileChromeReport {
   pinCount: number;
 }
 
-export async function inspectMobileChrome(page: Page): Promise<MobileChromeReport> {
+async function inspectMobileChrome(page: Page): Promise<MobileChromeReport> {
   return page.evaluate(() => {
     const topbar = document.querySelector('.topbar')!.getBoundingClientRect();
     const paper = document.getElementById('paperScroll')!.getBoundingClientRect();
@@ -119,10 +134,16 @@ export async function inspectMobileChrome(page: Page): Promise<MobileChromeRepor
     const barButtons: { id: string; rect: DOMRect }[] = [];
     let pinCount = 0;
     for (const el of controls) {
-      if (el.hidden || el.closest('[hidden]')) continue;
+      if (el.hidden || el.closest('[hidden]')) {
+        continue;
+      }
       const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) continue;
-      if (el.classList.contains('annotation-pin')) pinCount++;
+      if (r.width === 0 || r.height === 0) {
+        continue;
+      }
+      if (el.classList.contains('annotation-pin')) {
+        pinCount++;
+      }
       const id = el.id || el.className;
       if (r.width < 43.5 || r.height < 43.5) {
         undersizedControls.push({
@@ -134,19 +155,26 @@ export async function inspectMobileChrome(page: Page): Promise<MobileChromeRepor
       }
       if (barEl.contains(el)) {
         barButtons.push({ id, rect: r });
-        if (el.scrollWidth > el.clientWidth + 1)
+        if (el.scrollWidth > el.clientWidth + 1) {
           clippedButtons.push({ id, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+        }
       }
     }
     barButtons.sort((a, b) => a.rect.left - b.rect.left);
     const barOverlaps: { left: string; right: string; overlap: number }[] = [];
     for (let i = 0; i < barButtons.length; i++) {
       for (let j = i + 1; j < barButtons.length; j++) {
-        const a = barButtons[i],
-          b = barButtons[j];
-        if (Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top) <= 2) continue;
+        const a = barButtons[i];
+        const b = barButtons[j];
+        if (Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top) <= 2) {
+          continue;
+        }
         if (a.rect.right > b.rect.left + 0.5) {
-          barOverlaps.push({ left: a.id, right: b.id, overlap: Math.round((a.rect.right - b.rect.left) * 10) / 10 });
+          barOverlaps.push({
+            left: a.id,
+            right: b.id,
+            overlap: Math.round((a.rect.right - b.rect.left) * 10) / 10
+          });
         }
       }
     }
@@ -194,40 +222,66 @@ export async function assertMobileChromeBudget(
       m.bottomBar.scrollWidth <= m.bottomBar.clientWidth + 1,
     'Mobile bottom bar geometry invalid: ' + JSON.stringify(m.bottomBar)
   );
-  assert.ok(m.toolbarOverflow <= 1, `Mobile #mobileBar .toolbar overflow ${m.toolbarOverflow} > 1px`);
-  assert.deepEqual(m.barOverlaps, [], 'Mobile #mobileBar button overlaps: ' + JSON.stringify(m.barOverlaps));
-  assert.deepEqual(m.clippedButtons, [], 'Mobile #mobileBar clipped buttons: ' + JSON.stringify(m.clippedButtons));
-  assert.deepEqual(m.undersizedControls, [], 'Mobile controls below 44x44px: ' + JSON.stringify(m.undersizedControls));
-  if (expectPin) assert.ok(m.pinCount >= 1, 'Expected at least one visible .annotation-pin >= 44x44px');
+  assert.ok(
+    m.toolbarOverflow <= 1,
+    `Mobile #mobileBar .toolbar overflow ${m.toolbarOverflow} > 1px`
+  );
+  assert.deepEqual(
+    m.barOverlaps,
+    [],
+    'Mobile #mobileBar button overlaps: ' + JSON.stringify(m.barOverlaps)
+  );
+  assert.deepEqual(
+    m.clippedButtons,
+    [],
+    'Mobile #mobileBar clipped buttons: ' + JSON.stringify(m.clippedButtons)
+  );
+  assert.deepEqual(
+    m.undersizedControls,
+    [],
+    'Mobile controls below 44x44px: ' + JSON.stringify(m.undersizedControls)
+  );
+  if (expectPin) {
+    assert.ok(m.pinCount >= 1, 'Expected at least one visible .annotation-pin >= 44x44px');
+  }
   return m;
 }
 
 export async function assertMobilePanelTargets(page: Page, rootSelector: string): Promise<void> {
   const res = await page.evaluate(sel => {
     const root = document.querySelector<HTMLElement>(sel);
-    if (!root)
+    if (!root) {
       return {
         visible: false,
         overflow: 0,
         count: 0,
         undersized: [] as { tag: string; label: string; width: number; height: number }[]
       };
+    }
     const rect = root.getBoundingClientRect();
     const visible = rect.width > 0 && rect.height > 0 && !root.hidden;
     const body = sel === '#rail' ? document.getElementById('railBody') : null;
-    const bodyOverflow = body && body.getBoundingClientRect().width > 0 ? body.scrollWidth - body.clientWidth : 0;
+    const bodyOverflow =
+      body && body.getBoundingClientRect().width > 0 ? body.scrollWidth - body.clientWidth : 0;
     const overflow = Math.max(root.scrollWidth - root.clientWidth, bodyOverflow);
     const controls = [
-      ...root.querySelectorAll<HTMLElement>('button, a[href], select, input, textarea, summary, [role="tab"]')
+      ...root.querySelectorAll<HTMLElement>(
+        'button, a[href], select, input, textarea, summary, [role="tab"]'
+      )
     ];
     const undersized: { tag: string; label: string; width: number; height: number }[] = [];
     let count = 0;
     for (const el of controls) {
-      if (el.hidden || el.closest('[hidden]')) continue;
+      if (el.hidden || el.closest('[hidden]')) {
+        continue;
+      }
       const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) continue;
+      if (r.width === 0 || r.height === 0) {
+        continue;
+      }
       count++;
-      const label = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.closest('label') : null;
+      const label =
+        el instanceof HTMLInputElement && el.type === 'checkbox' ? el.closest('label') : null;
       const hit = label ? label.getBoundingClientRect() : r;
       const minRaw = label ? 23.5 : 43.5;
       if (hit.width < 43.5 || hit.height < 43.5 || r.width < minRaw || r.height < minRaw) {
@@ -235,8 +289,16 @@ export async function assertMobilePanelTargets(page: Page, rootSelector: string)
         undersized.push({
           tag:
             el.tagName.toLowerCase() +
-            (el.id ? '#' + el.id : el.className ? '.' + String(el.className).trim().split(/\s+/)[0] : ''),
-          label: el.getAttribute('aria-label') || label?.textContent?.trim() || el.textContent?.trim() || '',
+            (el.id
+              ? '#' + el.id
+              : el.className
+                ? '.' + String(el.className).trim().split(/\s+/)[0]
+                : ''),
+          label:
+            el.getAttribute('aria-label') ||
+            label?.textContent?.trim() ||
+            el.textContent?.trim() ||
+            '',
           width: Math.round(box.width * 10) / 10,
           height: Math.round(box.height * 10) / 10
         });
@@ -274,13 +336,16 @@ export async function assertDesktopChromeCraft(page: Page): Promise<void> {
     [1024, 768]
   ] as const) {
     await page.setViewportSize({ width, height });
-    if (await page.locator('#rail').isVisible()) await page.locator('#closeRail').click();
+    if (await page.locator('#rail').isVisible()) {
+      await page.locator('#closeRail').click();
+    }
     const closed = await page.evaluate(() => ({
       h: document.querySelector('.topbar')!.getBoundingClientRect().height,
       title: document.getElementById('docTitle')!.getBoundingClientRect().width,
       ov: Math.max(
         document.documentElement.scrollWidth - innerWidth,
-        document.querySelector('.topbar')!.scrollWidth - document.querySelector('.topbar')!.clientWidth
+        document.querySelector('.topbar')!.scrollWidth -
+          document.querySelector('.topbar')!.clientWidth
       )
     }));
     assert.ok(
@@ -304,10 +369,16 @@ export async function assertDesktopChromeCraft(page: Page): Promise<void> {
           lefts: ids.map(tabId => document.getElementById(tabId)!.getBoundingClientRect().left)
         };
       }, tabIds);
-      assert.ok(tabCheck.overflow <= 0, `Rail tablist clipped on ${id} at ${width}px: overflow=${tabCheck.overflow}`);
+      assert.ok(
+        tabCheck.overflow <= 0,
+        `Rail tablist clipped on ${id} at ${width}px: overflow=${tabCheck.overflow}`
+      );
       for (let i = 0; i < railTabs.length; i++) {
         const shift = Math.abs(tabCheck.lefts[i] - baseLefts[i]);
-        assert.ok(shift <= 0.5, `Rail tab ${railTabs[i][0]} shifted ${shift}px on ${id} at ${width}px`);
+        assert.ok(
+          shift <= 0.5,
+          `Rail tab ${railTabs[i][0]} shifted ${shift}px on ${id} at ${width}px`
+        );
       }
     }
     await page.locator('.notebook-toolbar').waitFor({ state: 'visible' });
@@ -349,18 +420,24 @@ export async function assertDesktopChromeCraft(page: Page): Promise<void> {
         (await page.evaluate(() =>
           Math.max(
             document.documentElement.scrollWidth - innerWidth,
-            document.querySelector('.topbar')!.scrollWidth - document.querySelector('.topbar')!.clientWidth
+            document.querySelector('.topbar')!.scrollWidth -
+              document.querySelector('.topbar')!.clientWidth
           )
         )) <= 0,
       `Topbar regression at ${width}px: ${closed.h} -> ${metrics.topbarHeight}`
     );
-    assert.ok(metrics.titleWidth >= 80, `#docTitle width ${metrics.titleWidth} < 80px at ${width}px`);
+    assert.ok(
+      metrics.titleWidth >= 80,
+      `#docTitle width ${metrics.titleWidth} < 80px at ${width}px`
+    );
     assert.ok(
       metrics.footerHeight > 0 && metrics.footerHeight <= 42 && metrics.footerOverflow <= 1,
       `Notebook footer wrapped or overflowed at ${width}px: ${JSON.stringify(metrics)}`
     );
     assert.ok(
-      metrics.toolbarButtonCount >= 4 && metrics.toolbarOverflow >= 0 && metrics.toolbarOverflow <= 1,
+      metrics.toolbarButtonCount >= 4 &&
+        metrics.toolbarOverflow >= 0 &&
+        metrics.toolbarOverflow <= 1,
       `Notebook toolbar overflowed at ${width}px: ${JSON.stringify(metrics)}`
     );
     assert.deepEqual(
@@ -372,12 +449,20 @@ export async function assertDesktopChromeCraft(page: Page): Promise<void> {
   await page.locator('#closeRail').click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('#more').click();
-  assert.equal(await page.locator('#menu').getByRole('button', { name: 'Library', exact: true }).count(), 0);
+  assert.equal(
+    await page.locator('#menu').getByRole('button', { name: 'Library', exact: true }).count(),
+    0
+  );
   await page.locator('#menu').getByRole('button', { name: 'Connections', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.waitFor({ state: 'visible' });
-  const saveBox = (await dialog.getByRole('button', { name: 'Save connections', exact: true }).boundingBox())!;
-  assert.ok(saveBox.y >= 0 && saveBox.y + saveBox.height <= 900, 'Save connections must be visible without scrolling');
+  const saveBox = (await dialog
+    .getByRole('button', { name: 'Save connections', exact: true })
+    .boundingBox())!;
+  assert.ok(
+    saveBox.y >= 0 && saveBox.y + saveBox.height <= 900,
+    'Save connections must be visible without scrolling'
+  );
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.setViewportSize(prevSize);
@@ -394,16 +479,19 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
   await ws.locator('.rt-grid').waitFor({ state: 'visible' });
   await ws.locator('.rt-cell').first().focus();
   await page.keyboard.press('ArrowRight');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineOffset), '-2px');
-  const trigger = ws.locator('.rt-add-col-btn'),
-    dlg = ws.locator('dialog.rt-col-picker');
+  assert.equal(
+    await page.evaluate(() => getComputedStyle(document.activeElement!).outlineOffset),
+    '-2px'
+  );
+  const trigger = ws.locator('.rt-add-col-btn');
+  const dlg = ws.locator('dialog.rt-col-picker');
   await trigger.click();
   await dlg.waitFor({ state: 'visible' });
   const init = await page.evaluate(() => {
     const d = document.querySelector<HTMLDialogElement>('dialog.rt-col-picker')!;
-    const n = d.querySelector<HTMLInputElement>('.rt-col-name-in')!,
-      p = d.querySelector<HTMLTextAreaElement>('.rt-col-prompt-in')!,
-      s = d.querySelector<HTMLSelectElement>('.rt-col-type-in')!;
+    const n = d.querySelector<HTMLInputElement>('.rt-col-name-in')!;
+    const p = d.querySelector<HTMLTextAreaElement>('.rt-col-prompt-in')!;
+    const s = d.querySelector<HTMLSelectElement>('.rt-col-type-in')!;
     return {
       open: d.open,
       labelledBy: d.getAttribute('aria-labelledby'),
@@ -411,14 +499,22 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
       attrs: [n.name, n.autocomplete, p.name, p.autocomplete, s.name, s.autocomplete],
       ellipses: n.placeholder.includes('…') && p.placeholder.includes('…'),
       titleWrap: getComputedStyle(d.querySelector('.rt-col-title')!).textWrap,
-      bodyOverscroll: getComputedStyle(document.querySelector('.rt-body-scroll')!).overscrollBehavior,
+      bodyOverscroll: getComputedStyle(document.querySelector('.rt-body-scroll')!)
+        .overscrollBehavior,
       dlgOverscroll: getComputedStyle(d.querySelector('.rt-col-body')!).overscrollBehavior
     };
   });
   assert.equal(init.open, true);
   assert.equal(init.labelledBy, 'rtColPickerTitle');
   assert.equal(init.activeName, true);
-  assert.deepEqual(init.attrs, ['columnName', 'off', 'extractionPrompt', 'off', 'outputType', 'off']);
+  assert.deepEqual(init.attrs, [
+    'columnName',
+    'off',
+    'extractionPrompt',
+    'off',
+    'outputType',
+    'off'
+  ]);
   assert.equal(init.ellipses, true);
   assert.equal(init.titleWrap, 'balance');
   assert.equal(init.bodyOverscroll, 'contain');
@@ -426,8 +522,8 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
   for (const key of [...Array(14).fill('Tab'), ...Array(14).fill('Shift+Tab')] as string[]) {
     await page.keyboard.press(key);
     const trap = await page.evaluate(() => {
-      const d = document.querySelector('dialog.rt-col-picker')!,
-        a = document.activeElement;
+      const d = document.querySelector('dialog.rt-col-picker')!;
+      const a = document.activeElement;
       return {
         inside: Boolean(a && d.contains(a)),
         tag: a?.tagName ?? '',
@@ -441,19 +537,28 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
   }
   await page.keyboard.press('Escape');
   await dlg.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
+  assert.equal(
+    await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))),
+    true
+  );
   await trigger.click();
   await dlg.waitFor({ state: 'visible' });
   await page.mouse.click(8, 8);
   await dlg.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
+  assert.equal(
+    await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))),
+    true
+  );
   await trigger.click();
   await dlg.waitFor({ state: 'visible' });
   await dlg.getByRole('button', { name: 'Cancel', exact: true }).click();
   await dlg.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
-  let saveCalls = 0,
-    releaseSave!: () => void;
+  assert.equal(
+    await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))),
+    true
+  );
+  let saveCalls = 0;
+  let releaseSave!: () => void;
   const hitSave = new Promise<void>(r => {
     releaseSave = r;
   });
@@ -494,7 +599,9 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
     await dlg.locator('.rt-col-name-in').press('Enter');
     assert.equal(saveCalls, 1);
     finishSave();
-    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.rt-col-submit')?.disabled);
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLButtonElement>('.rt-col-submit')?.disabled
+    );
     const afterErr = await page.evaluate(() => ({
       open: document.querySelector<HTMLDialogElement>('dialog.rt-col-picker')!.open,
       busy: document.querySelector('.rt-col-submit')!.getAttribute('aria-busy'),
@@ -519,13 +626,16 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
   await dlg.waitFor({ state: 'visible' });
   await dlg.locator('.rt-tpl-btn[data-preset="general"]').click();
   await dlg.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))), true);
+  assert.equal(
+    await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-btn'))),
+    true
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await ws.locator('.rt-add-col-m').click();
   await dlg.waitFor({ state: 'visible' });
   const mob = await page.evaluate(() => {
-    const d = document.querySelector<HTMLDialogElement>('dialog.rt-col-picker')!,
-      a = document.activeElement;
+    const d = document.querySelector<HTMLDialogElement>('dialog.rt-col-picker')!;
+    const a = document.activeElement;
     return {
       open: d.open,
       inside: Boolean(a && d.contains(a)),
@@ -540,36 +650,54 @@ export async function assertReviewColumnDialogA11y(page: Page): Promise<void> {
   await assertMobilePanelTargets(page, 'dialog.rt-col-picker');
   await page.keyboard.press('Escape');
   await dlg.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-m'))), true);
+  assert.equal(
+    await page.evaluate(() => Boolean(document.activeElement?.matches('.rt-add-col-m'))),
+    true
+  );
   await page.setViewportSize(prevSize);
   await page.keyboard.press('Control+Shift+R');
   await ws.waitFor({ state: 'hidden' });
 }
 
-export async function assertReviewEntryStepPersistence(page: Page, origin: string, webId: string): Promise<void> {
+export async function assertReviewEntryStepPersistence(
+  page: Page,
+  origin: string,
+  webId: string
+): Promise<void> {
   const dlg = page.getByRole('dialog');
   await page.locator('.rt-step-btn[data-step="extraction"]').click();
   await page.locator('.rt-seg-btn[data-extract-scope="included"]').waitFor({ state: 'visible' });
   await page.reload();
   await page.locator('#researchWorkspace').waitFor({ state: 'visible' });
-  await page.locator('.rt-step-btn[data-step="extraction"][aria-pressed="true"]').waitFor({ state: 'visible' });
+  await page
+    .locator('.rt-step-btn[data-step="extraction"][aria-pressed="true"]')
+    .waitFor({ state: 'visible' });
   await page.locator('.rw-collapse-btn').click();
   await page.locator('#library').click();
   await dlg.getByRole('searchbox').fill('');
   await dlg.locator('.library-device-item .library-check').first().click();
   await dlg.locator('.library-bulk-review-btn').click();
   await page.locator('.rt-batch-pill').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(
+    await page.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'),
+    'true'
+  );
   await page.locator('.rt-step-btn[data-step="extraction"]').click();
   await rpc(page.context().request, origin, 'review.saveTable', { id: 'study-b', name: 'Study B' });
   await page.reload();
   await page.locator('#researchWorkspace').waitFor({ state: 'visible' });
-  await page.locator('.rt-step-btn[data-step="screening"][aria-pressed="true"]').waitFor({ state: 'visible' });
-  assert.equal(await page.evaluate(() => localStorage.getItem('reader.review-step.default')), 'extraction');
-  let reextractReq: { mode?: string; docId?: string; docIds?: string[]; tableId?: string } | null = null;
+  await page
+    .locator('.rt-step-btn[data-step="screening"][aria-pressed="true"]')
+    .waitFor({ state: 'visible' });
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem('reader.review-step.default')),
+    'extraction'
+  );
+  let reextractReq: { mode?: string; docId?: string; docIds?: string[]; tableId?: string } | null =
+    null;
   const reextractRoute = async (route: Route) => {
     const req = route.request();
-    if (req.method() === 'POST')
+    if (req.method() === 'POST') {
       try {
         const b = req.postDataJSON() as {
           op?: string;
@@ -592,16 +720,22 @@ export async function assertReviewEntryStepPersistence(page: Page, origin: strin
           return;
         }
       } catch {}
+    }
     await route.continue();
   };
   await page.route('**/api/paper-reader/action', reextractRoute);
   try {
     await page.locator('.rw-collapse-btn').click();
     await page.evaluate(
-      id => window.dispatchEvent(new CustomEvent('paper-reader:reextract-matrix', { detail: { docId: id } })),
+      id =>
+        window.dispatchEvent(
+          new CustomEvent('paper-reader:reextract-matrix', { detail: { docId: id } })
+        ),
       webId
     );
-    await page.locator('.rt-step-btn[data-step="extraction"][aria-pressed="true"]').waitFor({ state: 'visible' });
+    await page
+      .locator('.rt-step-btn[data-step="extraction"][aria-pressed="true"]')
+      .waitFor({ state: 'visible' });
     await until(() => reextractReq !== null, 'Expected direct re-extract RPC');
     assert.deepEqual(
       { mode: reextractReq!.mode, docId: reextractReq!.docId, docIds: reextractReq!.docIds },
@@ -636,15 +770,41 @@ export async function assertCitationEdgeInspection(page: Page): Promise<void> {
     inLibrary: false,
     ...extra
   });
-  const cmSeed = mk('W1', 'PagedAttention: Efficient Memory Management', 'Woosuk Kwon', 2023, 'SOSP', 900, 'openalex', {
-    openAlexId: 'W1',
-    inLibrary: true,
-    docId: 'pagedattention'
-  });
-  const cmRef = mk('W2', 'FlashAttention: IO-Aware Exact Attention', 'Tri Dao', 2022, 'NeurIPS', 2400, 'openalex', {
-    openAlexId: 'W2'
-  });
-  const cmSim = mk('S2X', 'Disaggregated Prefill-Decode Serving', 'Eva Chen', 2025, 'OSDI', 110, 's2');
+  const cmSeed = mk(
+    'W1',
+    'PagedAttention: Efficient Memory Management',
+    'Woosuk Kwon',
+    2023,
+    'SOSP',
+    900,
+    'openalex',
+    {
+      openAlexId: 'W1',
+      inLibrary: true,
+      docId: 'pagedattention'
+    }
+  );
+  const cmRef = mk(
+    'W2',
+    'FlashAttention: IO-Aware Exact Attention',
+    'Tri Dao',
+    2022,
+    'NeurIPS',
+    2400,
+    'openalex',
+    {
+      openAlexId: 'W2'
+    }
+  );
+  const cmSim = mk(
+    'S2X',
+    'Disaggregated Prefill-Decode Serving',
+    'Eva Chen',
+    2025,
+    'OSDI',
+    110,
+    's2'
+  );
   const cmEdges = [
     {
       source: 'W1',
@@ -682,17 +842,18 @@ export async function assertCitationEdgeInspection(page: Page): Promise<void> {
   ];
   const cmRoute = async (route: Route) => {
     let body: { op?: string } | null = null;
-    if (route.request().method() === 'POST')
+    if (route.request().method() === 'POST') {
       try {
         body = route.request().postDataJSON() as { op?: string };
       } catch {}
-    if (body?.op === 'graph.resolve')
+    }
+    if (body?.op === 'graph.resolve') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ paper: cmSeed, degraded: [], fromCache: false })
       });
-    else if (body?.op === 'graph.explore')
+    } else if (body?.op === 'graph.explore') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -704,20 +865,27 @@ export async function assertCitationEdgeInspection(page: Page): Promise<void> {
           fromCache: false
         })
       });
-    else await route.continue();
+    } else {
+      await route.continue();
+    }
   };
   await page.route('**/api/paper-reader/action', cmRoute);
   try {
     await page.locator('.rw-nav-btn[data-view="citation-map"]').click();
     await page.locator('.cm-node[data-node-id="S2X"]').waitFor({ state: 'visible' });
-    const edgesToggle = page.locator('.cm-edges-toggle'),
-      edgePanel = page.locator('.cm-edge-panel'),
-      selItem = edgePanel.locator('.cm-edge-item[aria-selected="true"]');
+    const edgesToggle = page.locator('.cm-edges-toggle');
+    const edgePanel = page.locator('.cm-edge-panel');
+    const selItem = edgePanel.locator('.cm-edge-item[aria-selected="true"]');
     assert.equal((await edgesToggle.innerText()).trim(), 'Edges (3)');
     await edgesToggle.click();
     await edgePanel.waitFor({ state: 'visible' });
     await page.emulateMedia({ colorScheme: 'dark' });
-    await assertDarkAndContrast(edgePanel.locator('.cm-edge-item').first(), 'T3-cm edge item', 0.12, 4.5);
+    await assertDarkAndContrast(
+      edgePanel.locator('.cm-edge-item').first(),
+      'T3-cm edge item',
+      0.12,
+      4.5
+    );
     await page.emulateMedia({ colorScheme: 'light' });
     assert.equal(await edgePanel.locator('.cm-edge-item').count(), 3);
     assert.match(
@@ -728,9 +896,9 @@ export async function assertCitationEdgeInspection(page: Page): Promise<void> {
     await tipBtn.click();
     assert.ok(
       await tipBtn.evaluate(el => {
-        const s = parseFloat(el.style.getPropertyValue('--tip-shift') || '0'),
-          r = el.getBoundingClientRect(),
-          p = el.closest('.cm-edge-panel')!.getBoundingClientRect();
+        const s = parseFloat(el.style.getPropertyValue('--tip-shift') || '0');
+        const r = el.getBoundingClientRect();
+        const p = el.closest('.cm-edge-panel')!.getBoundingClientRect();
         return r.left + s >= p.left && r.left + s + Math.min(320, p.width - 24) <= p.right + 1;
       })
     );
@@ -741,31 +909,58 @@ export async function assertCitationEdgeInspection(page: Page): Promise<void> {
     assert.ok(
       await page.evaluate(() =>
         Boolean(
-          document.querySelector('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]') &&
+          document.querySelector(
+            '.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]'
+          ) &&
           document.querySelector('.cm-node[data-node-id="W2"].is-highlighted') &&
           document.querySelector('.cm-node[data-node-id="S2X"].is-highlighted') &&
           document.querySelector('.cm-node[data-node-id="W1"].is-dimmed')
         )
       )
     );
-    assert.equal((await edgePanel.locator('.cm-edge-detail-basis').innerText()).trim(), '3 shared references');
-    await page.locator('.cm-graph-bar').getByRole('button', { name: 'Timeline', exact: true }).click();
-    assert.equal(await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(), 1);
-    await page.locator('.cm-graph-bar').getByRole('button', { name: 'Network', exact: true }).click();
-    assert.equal(await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(), 1);
+    assert.equal(
+      (await edgePanel.locator('.cm-edge-detail-basis').innerText()).trim(),
+      '3 shared references'
+    );
+    await page
+      .locator('.cm-graph-bar')
+      .getByRole('button', { name: 'Timeline', exact: true })
+      .click();
+    assert.equal(
+      await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(),
+      1
+    );
+    await page
+      .locator('.cm-graph-bar')
+      .getByRole('button', { name: 'Network', exact: true })
+      .click();
+    assert.equal(
+      await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(),
+      1
+    );
     await selItem.focus();
     await page.keyboard.press('ArrowDown');
     assert.equal(await selItem.getAttribute('data-edge-key'), 'W1->S2X:external_rec');
-    assert.match(await edgePanel.locator('.cm-edge-detail').innerText(), /Seed set \(2\): Kwon 2023, Dao 2022/);
+    assert.match(
+      await edgePanel.locator('.cm-edge-detail').innerText(),
+      /Seed set \(2\): Kwon 2023, Dao 2022/
+    );
     await page.keyboard.press('ArrowUp');
     assert.equal(await selItem.getAttribute('data-edge-key'), 'W2->S2X:bib_coupling');
     await page.keyboard.press('Escape');
     await edgePanel.waitFor({ state: 'hidden' });
-    assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('cm-edges-toggle')));
+    assert.ok(
+      await page.evaluate(() => document.activeElement?.classList.contains('cm-edges-toggle'))
+    );
     await edgesToggle.click();
     await edgePanel.waitFor({ state: 'visible' });
-    assert.equal(await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(), 1);
-    await page.locator('.cm-edge-hit[data-edge-key="W1->W2:direct_citation"]').click({ force: true });
+    assert.equal(
+      await page.locator('.cm-edge.is-edge-selected[data-edge-key="W2->S2X:bib_coupling"]').count(),
+      1
+    );
+    await page
+      .locator('.cm-edge-hit[data-edge-key="W1->W2:direct_citation"]')
+      .click({ force: true });
     assert.equal(await selItem.getAttribute('data-edge-key'), 'W1->W2:direct_citation');
     await page.locator('.cm-node[data-node-id="S2X"]').click();
     await edgePanel.locator('.cm-edge-node-filter').waitFor({ state: 'visible' });
@@ -798,7 +993,9 @@ export async function assertCitationEdgeInspection(page: Page): Promise<void> {
       })
     );
     assert.ok(
-      mobRows.length === 2 && mobRows.every(r => r.h >= 60) && mobRows[0].bottom <= mobRows[1].top + 1,
+      mobRows.length === 2 &&
+        mobRows.every(r => r.h >= 60) &&
+        mobRows[0].bottom <= mobRows[1].top + 1,
       JSON.stringify(mobRows)
     );
     await page.keyboard.press('Escape');

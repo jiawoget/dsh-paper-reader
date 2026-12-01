@@ -3,7 +3,11 @@ import { fileURLToPath } from 'node:url';
 
 export const modelRevision = '046f55aec303cdee3e0318604406d4df20f1e8ea';
 export const modelFiles: readonly { name: string; bytes: number; digest: string }[] = [
-  { name: 'config.json', bytes: 1503, digest: '4727d1229a04f95bf6f39abf949d8080615433d99d6ebd85f81c09edd247d5fa' },
+  {
+    name: 'config.json',
+    bytes: 1503,
+    digest: '4727d1229a04f95bf6f39abf949d8080615433d99d6ebd85f81c09edd247d5fa'
+  },
   {
     name: 'generation_config.json',
     bytes: 293,

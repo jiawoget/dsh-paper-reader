@@ -6,7 +6,10 @@ import {
   findTargetLanguagePreset,
   parseTargetLanguage
 } from '../shared/languages.js';
-import { AUTO_TRANSLATE_MAX_BLOCKS, AUTO_TRANSLATE_MAX_CHARS } from './article-translation-controller.js';
+import {
+  AUTO_TRANSLATE_MAX_BLOCKS,
+  AUTO_TRANSLATE_MAX_CHARS
+} from './article-translation-controller.js';
 import { infoTip } from './research/icons.js';
 import { researchText } from './research/labels.js';
 import {
@@ -29,8 +32,18 @@ const close = () => byId<HTMLDialogElement>('dialog').close();
 const CUSTOM_LANGUAGE = '__custom__';
 type SettingsTab = 'ai' | 'obsidian' | 'zotero' | 'academic';
 
-function secretField(title: string, clearText: string, saved: boolean, placeholder = label('Optional', '选填')) {
-  const field = inputField(title, '', 'password', saved ? label('Key saved', '已保存密钥') : placeholder);
+function secretField(
+  title: string,
+  clearText: string,
+  saved: boolean,
+  placeholder = label('Optional', '选填')
+) {
+  const field = inputField(
+    title,
+    '',
+    'password',
+    saved ? label('Key saved', '已保存密钥') : placeholder
+  );
   const clear = el('input');
   clear.type = 'checkbox';
   const clearRow = el('label', 'check-row');
@@ -40,8 +53,8 @@ function secretField(title: string, clearText: string, saved: boolean, placehold
 }
 
 function selectField(title: string, options: readonly [string, string][], current: string) {
-  const row = el('label', 'field'),
-    select = el('select');
+  const row = el('label', 'field');
+  const select = el('select');
   for (const [value, text] of options) {
     const option = el('option', '', text);
     option.value = value;
@@ -66,7 +79,9 @@ export function settingsDialog(
 ): void {
   const initialTab: SettingsTab = focus === true ? 'obsidian' : focus === false ? 'ai' : focus;
   const data = app.state.settings;
-  const body = modal(returnToLibrary ? label('Zotero connection', 'Zotero 连接') : label('Connections', '连接设置'));
+  const body = modal(
+    returnToLibrary ? label('Zotero connection', 'Zotero 连接') : label('Connections', '连接设置')
+  );
   const form = el('form');
   form.noValidate = true;
 
@@ -106,8 +121,8 @@ export function settingsDialog(
   langSelect.onchange = switchLanguage;
   switchLanguage();
 
-  const glossaryRow = el('label', 'field'),
-    glossaryInput = el('textarea');
+  const glossaryRow = el('label', 'field');
+  const glossaryInput = el('textarea');
   glossaryInput.id = 'settingsGlossary';
   glossaryInput.rows = 3;
   glossaryInput.maxLength = 8000;
@@ -126,8 +141,8 @@ export function settingsDialog(
     )
   );
   const promptsDetails = el('details', 'settings-prompts');
-  const promptsRow = el('label', 'field'),
-    promptsInput = el('textarea');
+  const promptsRow = el('label', 'field');
+  const promptsInput = el('textarea');
   promptsInput.id = 'settingsCustomPrompts';
   promptsInput.rows = 4;
   promptsInput.maxLength = 8000;
@@ -236,7 +251,11 @@ export function settingsDialog(
       '打开 Zotero，在「设置 → 高级」中启用「允许此计算机上的其他应用程序与 Zotero 通信」。'
     )
   );
-  const keys = el('a', 'external', label('Zotero library IDs and API keys ↗', '查看 Zotero 资料库 ID 和密钥 ↗'));
+  const keys = el(
+    'a',
+    'external',
+    label('Zotero library IDs and API keys ↗', '查看 Zotero 资料库 ID 和密钥 ↗')
+  );
   keys.href = 'https://www.zotero.org/settings/keys';
   keys.target = '_blank';
   keys.rel = 'noopener noreferrer';
@@ -256,8 +275,8 @@ export function settingsDialog(
     keys
   );
 
-  const testLine = el('div', 'zotero-settings-test'),
-    testResult = el('span');
+  const testLine = el('div', 'zotero-settings-test');
+  const testResult = el('span');
   testResult.setAttribute('role', 'status');
   const zoteroSettings = () => ({
     zoteroMode: mode.value === 'desktop' ? ('desktop' as const) : ('web' as const),
@@ -270,14 +289,20 @@ export function settingsDialog(
   const test = button(
     label('Test Zotero connection', '测试 Zotero 连接'),
     async () => {
-      if (mode.value === 'web' && !id.input.reportValidity()) return;
+      if (mode.value === 'web' && !id.input.reportValidity()) {
+        return;
+      }
       const version = ++testVersion;
       testResult.textContent = label('Checking library access…', '正在连接资料库…');
       try {
         const result = await api('zotero.status', zoteroSettings());
-        if (version === testVersion) testResult.textContent = zoteroStatusText(result.detail);
+        if (version === testVersion) {
+          testResult.textContent = zoteroStatusText(result.detail);
+        }
       } catch (error) {
-        if (version === testVersion) testResult.textContent = zoteroStatusText(message(error));
+        if (version === testVersion) {
+          testResult.textContent = zoteroStatusText(message(error));
+        }
       }
     },
     'btn'
@@ -326,7 +351,9 @@ export function settingsDialog(
         key.clearRow
       );
       aiPanel.append(advanced);
-    } else aiPanel.append(base.row, model.row, key.row, key.clearRow);
+    } else {
+      aiPanel.append(base.row, model.row, key.row, key.clearRow);
+    }
     aiPanel.append(langRow, customLang.row, glossaryRow, glossaryHint, promptsDetails);
 
     const obsidianBtn = el('button', 'btn', 'Obsidian');
@@ -410,13 +437,17 @@ export function settingsDialog(
       )
     );
     form.append(diagRow);
-  } else form.append(modeRow, desktopHint, webFields, testLine);
+  } else {
+    form.append(modeRow, desktopHint, webFields, testLine);
+  }
 
   const actions = el('div', 'dialog-footer');
   const save = el(
     'button',
     'btn primary',
-    returnToLibrary ? label('Save connection', '保存连接') : label('Save connections', '保存连接设置')
+    returnToLibrary
+      ? label('Save connection', '保存连接')
+      : label('Save connections', '保存连接设置')
   );
   save.type = 'submit';
   actions.append(save);
@@ -429,11 +460,14 @@ export function settingsDialog(
 
   form.onsubmit = async event => {
     event.preventDefault();
-    const targetLanguage = langSelect.value === CUSTOM_LANGUAGE ? customLang.input.value : langSelect.value;
+    const targetLanguage =
+      langSelect.value === CUSTOM_LANGUAGE ? customLang.input.value : langSelect.value;
     if (!returnToLibrary) {
       if (base.input.value && !base.input.checkValidity()) {
         selectTab?.('ai');
-        if (advanced) advanced.open = true;
+        if (advanced) {
+          advanced.open = true;
+        }
         base.input.reportValidity();
         return;
       }
@@ -479,9 +513,13 @@ export function settingsDialog(
         ...zoteroSettings()
       });
       await app.refresh();
-      if (byId('refsTab').getAttribute('aria-selected') === 'true') app.repaintNotes();
+      if (byId('refsTab').getAttribute('aria-selected') === 'true') {
+        app.repaintNotes();
+      }
       if (returnToLibrary) {
-        if (form.isConnected && byId<HTMLDialogElement>('dialog').open) returnToLibrary();
+        if (form.isConnected && byId<HTMLDialogElement>('dialog').open) {
+          returnToLibrary();
+        }
       } else {
         close();
         toast(label('Connections saved.', '连接设置已保存。'));
@@ -494,7 +532,11 @@ export function settingsDialog(
   };
 
   body.append(form);
-  if (initialTab === 'zotero') mode.focus();
-  else if (initialTab === 'obsidian') vault.input.focus();
-  else if (initialTab === 'academic') arxivSelect.focus();
+  if (initialTab === 'zotero') {
+    mode.focus();
+  } else if (initialTab === 'obsidian') {
+    vault.input.focus();
+  } else if (initialTab === 'academic') {
+    arxivSelect.focus();
+  }
 }

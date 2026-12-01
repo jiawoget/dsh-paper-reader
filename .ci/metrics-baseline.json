@@ -1,0 +1,46 @@
+{
+  "generatedAt": "2026-12-01T03:47:05.240Z",
+  "source": {
+    "src": {
+      "files": 235,
+      "loc": 82146,
+      "statements": 40004,
+      "astNodes": 508179
+    },
+    "public": {
+      "files": 26,
+      "loc": 16769,
+      "statements": 12883,
+      "astNodes": 76247
+    },
+    "scripts": {
+      "files": 5,
+      "loc": 677,
+      "statements": 319,
+      "astNodes": 4390
+    },
+    "tests": {
+      "files": 118,
+      "loc": 55971,
+      "statements": 25583,
+      "astNodes": 396786
+    },
+    "total": {
+      "files": 384,
+      "loc": 155563,
+      "statements": 78789,
+      "astNodes": 985602
+    }
+  },
+  "bundlesGzipBytes": {
+    "server/index.js": 202167,
+    "server/workers": 7827,
+    "client.js": 554,
+    "web/app.js": 124205,
+    "web/chunks-code": 518436,
+    "web/chunks-all": 558757,
+    "web/reader.bundle.css": 54908,
+    "extension/*": 24444,
+    "total": 972862
+  }
+}

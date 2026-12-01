@@ -58,7 +58,11 @@ export const reviewColLabel = (col: Pick<ReviewColumn, 'id' | 'name'>): string =
 export const coverageLabel = (kind: DocumentInfo['kind']): string =>
   kind === 'abstract' ? abstractOnlyLabel() : t('Full text', '全文');
 export const sourceCoverageBadge = (doc: Pick<DocumentInfo, 'kind'>): HTMLElement =>
-  el('span', `rt-src-badge ${doc.kind === 'abstract' ? 'is-abstract' : 'is-pdf'}`, coverageLabel(doc.kind));
+  el(
+    'span',
+    `rt-src-badge ${doc.kind === 'abstract' ? 'is-abstract' : 'is-pdf'}`,
+    coverageLabel(doc.kind)
+  );
 export const decisionLabel = (d: ReviewDecision): string =>
   d === 'yes' ? t('Yes', '纳入') : d === 'no' ? t('No', '排除') : t('Maybe', '待定');
 
@@ -75,13 +79,23 @@ export function renderCellContent(
   prefix?: HTMLElement
 ): void {
   const valWrap = el('span', valCls);
-  if (info.isStatePill) valWrap.append(el('span', `rt-state-pill is-${info.state}`, info.text));
-  else valWrap.textContent = info.text;
+  if (info.isStatePill) {
+    valWrap.append(el('span', `rt-state-pill is-${info.state}`, info.text));
+  } else {
+    valWrap.textContent = info.text;
+  }
   target.dataset.cellState = info.state;
-  target.append(...(prefix ? [prefix] : []), valWrap, ...(info.badge.short ? [miniCellBadge(info.badge)] : []));
+  target.append(
+    ...(prefix ? [prefix] : []),
+    valWrap,
+    ...(info.badge.short ? [miniCellBadge(info.badge)] : [])
+  );
 }
 
-export function canHumanVerify(cell: ExtractionCell | undefined, docKind: DocumentInfo['kind']): boolean {
+export function canHumanVerify(
+  cell: ExtractionCell | undefined,
+  docKind: DocumentInfo['kind']
+): boolean {
   const st = resolveCellState(cell, docKind);
   return Boolean(cell && (st === 'extracted' || st === 'not_reported'));
 }
@@ -92,35 +106,47 @@ export function cellDisplayInfo(
   isScreening = false
 ): CellDisplayInfo {
   const state = resolveCellState(cell, docKind);
-  if (state === 'failed')
+  if (state === 'failed') {
     return {
       state,
       text: researchText.reviewStateFailed(),
       isStatePill: true,
       badge: { kind: 'error', short: '', full: t('! Failed', '! 提取失败') }
     };
-  if (state === 'not_run')
+  }
+  if (state === 'not_run') {
     return {
       state,
       text: isScreening ? '—' : researchText.reviewStateNotRun(),
       isStatePill: !isScreening,
       badge: { kind: 'empty', short: '', full: researchText.reviewStateNotRun() }
     };
-  if (state === 'insufficient_source')
+  }
+  if (state === 'insufficient_source') {
     return {
       state,
       text: researchText.reviewStateAbstractOnly(),
       isStatePill: true,
-      badge: { kind: 'empty', short: '', full: t('Insufficient source (abstract only)', '信息不足（仅摘要）') }
+      badge: {
+        kind: 'empty',
+        short: '',
+        full: t('Insufficient source (abstract only)', '信息不足（仅摘要）')
+      }
     };
+  }
   const human = isHumanVerified(cell);
   if (state === 'not_reported') {
     const badge: CellBadgeInfo = human
-      ? { kind: 'human-verified', short: '✓', full: t('✓ Human verified · Not reported', '✓ 已人工核实 · 未报告') }
+      ? {
+          kind: 'human-verified',
+          short: '✓',
+          full: t('✓ Human verified · Not reported', '✓ 已人工核实 · 未报告')
+        }
       : { kind: 'empty', short: '', full: t('Not reported in paper', '原文未报告') };
     return { state, text: researchText.reviewStateNotReported(), isStatePill: true, badge };
   }
-  const text = isScreening && cell?.value ? decisionLabel(cell.value as ReviewDecision) : (cell?.value ?? '');
+  const text =
+    isScreening && cell?.value ? decisionLabel(cell.value as ReviewDecision) : (cell?.value ?? '');
   if (cell?.manualOverride) {
     return {
       state,
@@ -129,11 +155,13 @@ export function cellDisplayInfo(
       badge: {
         kind: 'manual',
         short: '✎',
-        full: human ? researchText.reviewHumanVerifiedManual() : t('✎ Manual override', '✎ 人工覆写')
+        full: human
+          ? researchText.reviewHumanVerifiedManual()
+          : t('✎ Manual override', '✎ 人工覆写')
       }
     };
   }
-  if (human)
+  if (human) {
     return {
       state,
       text,
@@ -144,6 +172,7 @@ export function cellDisplayInfo(
         full: t('✓ Human verified (value & conditions)', '✓ 已人工核实（数值与条件）')
       }
     };
+  }
   if (resolveQuoteStatus(cell) === 'located') {
     return {
       state,
@@ -173,17 +202,26 @@ export function quoteStatusInfo(
   docKind: DocumentInfo['kind']
 ): { kind: CellBadgeKind; text: string } {
   const state = resolveCellState(cell, docKind);
-  if (state === 'failed') return { kind: 'error', text: t('! Extraction failed', '! 提取失败') };
-  if (state === 'not_run') return { kind: 'empty', text: t('Not extracted yet', '尚未提取') };
-  if (state === 'insufficient_source')
+  if (state === 'failed') {
+    return { kind: 'error', text: t('! Extraction failed', '! 提取失败') };
+  }
+  if (state === 'not_run') {
+    return { kind: 'empty', text: t('Not extracted yet', '尚未提取') };
+  }
+  if (state === 'insufficient_source') {
     return { kind: 'empty', text: t('Insufficient source (abstract only)', '信息不足（仅摘要）') };
-  if (state === 'not_reported') return { kind: 'empty', text: t('Not reported in source', '原文未报告') };
+  }
+  if (state === 'not_reported') {
+    return { kind: 'empty', text: t('Not reported in source', '原文未报告') };
+  }
   const qs = resolveQuoteStatus(cell);
   if (qs === 'located') {
-    if (docKind !== 'abstract' && cell?.page)
+    if (docKind !== 'abstract' && cell?.page) {
       return { kind: 'located', text: researchText.reviewQuoteLocatedPage(cell.page) };
-    if (docKind === 'abstract' || cell?.sourceKind === 'abstract')
+    }
+    if (docKind === 'abstract' || cell?.sourceKind === 'abstract') {
       return { kind: 'located', text: researchText.reviewQuoteLocatedAbstract() };
+    }
     return { kind: 'located', text: researchText.reviewQuoteLocated() };
   }
   return {
@@ -192,7 +230,10 @@ export function quoteStatusInfo(
   };
 }
 
-export function humanStatusInfo(cell: ExtractionCell | undefined): { verified: boolean; text: string } {
+export function humanStatusInfo(cell: ExtractionCell | undefined): {
+  verified: boolean;
+  text: string;
+} {
   const verified = isHumanVerified(cell);
   return {
     verified,
@@ -217,13 +258,24 @@ export function evidenceLinkInfo(doc: DocumentInfo, cell?: ExtractionCell): Evid
   const quote = quoteLocated && cell?.quote?.trim() ? cell.quote.trim() : undefined;
   const url = new URL('index.html', location.href);
   url.searchParams.set('doc', doc.id);
-  if (locatedPage) url.searchParams.set('page', String(locatedPage));
-  if (quote) url.searchParams.set('quote', quoteLocator(quote));
+  if (locatedPage) {
+    url.searchParams.set('page', String(locatedPage));
+  }
+  if (quote) {
+    url.searchParams.set('quote', quoteLocator(quote));
+  }
   const label =
     doc.kind === 'abstract'
       ? researchText.reviewOpenAbstract()
       : locatedPage
         ? researchText.reviewJumpPage(locatedPage)
         : researchText.reviewOpenPaper();
-  return { href: url.href, label, page: locatedPage ?? 1, quote, hasLocatedPage: Boolean(locatedPage), quoteLocated };
+  return {
+    href: url.href,
+    label,
+    page: locatedPage ?? 1,
+    quote,
+    hasLocatedPage: Boolean(locatedPage),
+    quoteLocated
+  };
 }

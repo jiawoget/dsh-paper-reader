@@ -1,0 +1,11 @@
+id: no-body-mutation-observer
+language: TypeScript
+severity: error
+message: "Do not attach MutationObserver to document.body; observe a scoped container or explicit hook."
+ignores:
+  - "src/reader/citation-preview.ts"
+  - "src/reader/ui.ts"
+rule:
+  any:
+    - pattern: $OBS.observe(document.body, $$$OPTS)
+    - pattern: $OBS.observe($WIN.document.body, $$$OPTS)

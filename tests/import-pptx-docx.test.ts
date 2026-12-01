@@ -61,11 +61,14 @@ function makeDocx(bodyInner: string): Buffer {
 test('PPTX import extracts ordered slides, bullets, tables, embedded PNG, speaker notes, FTS, and delete cleanup', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-pptx-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const act = createServices({ root, library, store });
 
-  const { doc } = await importLocalFile({ library, store }, { filename: 'talk_deck.pptx', bytes: makeSamplePptx() });
+  const { doc } = await importLocalFile(
+    { library, store },
+    { filename: 'talk_deck.pptx', bytes: makeSamplePptx() }
+  );
   assert.ok(
     doc.id.startsWith('book-') &&
       doc.book?.sections.length === 2 &&
@@ -86,9 +89,12 @@ test('PPTX import extracts ordered slides, bullets, tables, embedded PNG, speake
     entries.some(([, b]) => b.kind === 'list') &&
       entries.some(([, b]) => b.kind === 'table' && b.cells?.[1]?.[0] === 'Tiled')
   );
-  const notesEntry = entries.find(([, b]) => b.kind === 'notes'),
-    imgEntry = entries.find(([, b]) => b.kind === 'image');
-  assert.ok(notesEntry && doc.paragraphs?.[Number(notesEntry[0].slice(2)) - 1]?.includes('SPEAKER_NOTES_TOKEN'));
+  const notesEntry = entries.find(([, b]) => b.kind === 'notes');
+  const imgEntry = entries.find(([, b]) => b.kind === 'image');
+  assert.ok(
+    notesEntry &&
+      doc.paragraphs?.[Number(notesEntry[0].slice(2)) - 1]?.includes('SPEAKER_NOTES_TOKEN')
+  );
   assert.equal(unchangedArticleBlock('notes'), false);
   assert.ok(imgEntry && imgEntry[1].image?.alt === 'SRAM diagram');
 
@@ -123,18 +129,27 @@ test('PPTX import extracts ordered slides, bullets, tables, embedded PNG, speake
   );
   assert.equal(downloadCalled, false);
 
-  assert.equal((await act('pages.search', { query: 'SPEAKER_NOTES_TOKEN', docIds: [doc.id] })).hits[0]?.page, 1);
-  assert.equal((await act('pages.search', { query: 'SLIDE_TWO_TOKEN', docIds: [doc.id] })).hits[0]?.page, 2);
+  assert.equal(
+    (await act('pages.search', { query: 'SPEAKER_NOTES_TOKEN', docIds: [doc.id] })).hits[0]?.page,
+    1
+  );
+  assert.equal(
+    (await act('pages.search', { query: 'SLIDE_TWO_TOKEN', docIds: [doc.id] })).hits[0]?.page,
+    2
+  );
   assert.equal((await act('library.delete', { id: doc.id })).deleted, true);
   assert.equal(existsSync(path.join(root, 'article-images', doc.id)), false);
-  assert.equal((await act('pages.search', { query: 'SLIDE_TWO_TOKEN', docIds: [doc.id] })).hits.length, 0);
+  assert.equal(
+    (await act('pages.search', { query: 'SLIDE_TWO_TOKEN', docIds: [doc.id] })).hits.length,
+    0
+  );
 });
 
 test('DOCX import preserves headings, lists, tables, embedded PNG, and auto-shards long documents (>130 blocks)', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-docx-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const act = createServices({ root, library, store });
 
   const shortBody = [
@@ -165,26 +180,39 @@ test('DOCX import preserves headings, lists, tables, embedded PNG, and auto-shar
   assert.equal((await act('library.delete', { id: shortDoc.id })).deleted, true);
   assert.equal(existsSync(path.join(root, 'article-images', shortDoc.id)), false);
 
-  const longParts = ['<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter 1 Overview</w:t></w:r></w:p>'];
-  for (let i = 1; i <= 70; i++)
-    longParts.push(`<w:p><w:r><w:t>Intro paragraph ${i} discussing distributed runtime scheduling.</w:t></w:r></w:p>`);
-  longParts.push('<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter 2 Benchmarks</w:t></w:r></w:p>');
-  longParts.push('<w:p><w:r><w:t>DOCX_SHARD_TOKEN Second chapter benchmark analysis.</w:t></w:r></w:p>');
+  const longParts = [
+    '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter 1 Overview</w:t></w:r></w:p>'
+  ];
+  for (let i = 1; i <= 70; i++) {
+    longParts.push(
+      `<w:p><w:r><w:t>Intro paragraph ${i} discussing distributed runtime scheduling.</w:t></w:r></w:p>`
+    );
+  }
+  longParts.push(
+    '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter 2 Benchmarks</w:t></w:r></w:p>'
+  );
+  longParts.push(
+    '<w:p><w:r><w:t>DOCX_SHARD_TOKEN Second chapter benchmark analysis.</w:t></w:r></w:p>'
+  );
   longParts.push(
     '<w:p><w:r><w:drawing><wp:docPr id="2" name="Bench" descr="Bench chart"/><a:blip r:embed="rIdPic1"/></w:drawing></w:r></w:p>'
   );
-  for (let i = 1; i <= 70; i++)
-    longParts.push(`<w:p><w:r><w:t>Benchmark paragraph ${i} detailing latency quantiles.</w:t></w:r></w:p>`);
+  for (let i = 1; i <= 70; i++) {
+    longParts.push(
+      `<w:p><w:r><w:t>Benchmark paragraph ${i} detailing latency quantiles.</w:t></w:r></w:p>`
+    );
+  }
   const { doc: longDoc } = await importLocalFile(
     { library, store },
     { filename: 'thesis.docx', bytes: makeDocx(longParts.join('')) }
   );
   assert.ok(longDoc.id.startsWith('book-') && longDoc.book && longDoc.book.sections.length >= 2);
-  const shardHit = (await act('pages.search', { query: 'DOCX_SHARD_TOKEN', docIds: [longDoc.id] })).hits[0];
+  const shardHit = (await act('pages.search', { query: 'DOCX_SHARD_TOKEN', docIds: [longDoc.id] }))
+    .hits[0];
   assert.ok(shardHit && shardHit.page >= 2);
-  const secImg = Object.entries(library.cachedSection(longDoc, shardHit.page)?.articleLayout ?? {}).find(
-    ([, b]) => b.kind === 'image'
-  );
+  const secImg = Object.entries(
+    library.cachedSection(longDoc, shardHit.page)?.articleLayout ?? {}
+  ).find(([, b]) => b.kind === 'image');
   assert.ok(secImg);
   assert.deepEqual(
     (
@@ -204,26 +232,35 @@ test('DOCX import preserves headings, lists, tables, embedded PNG, and auto-shar
 test('ZIP security guards reject bombs, path traversal, oversized/corrupt archives, and legacy .ppt returns bilingual 415', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-zip-sec-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
 
-  assert.throws(() => openZip(buildZip([{ name: 'bomb.xml', data: Buffer.alloc(200_000, 0) }])), { status: 413 });
-  assert.throws(
-    () =>
-      openZip(buildZip([{ name: 'lying.xml', data: Buffer.alloc(200_000, 0), fakeUncompressed: 100 }])).read(
-        'lying.xml'
-      ),
-    { status: 413 }
-  );
-  for (const bad of ['../evil.xml', '/abs.xml', 'a\\b.xml'])
-    assert.throws(() => openZip(buildZip([{ name: bad, data: 'x' }])), { status: 400 });
-  assert.throws(() => openZip(buildZip([{ name: 'big.xml', data: 'x', fakeUncompressed: 17 * 1024 * 1024 }])), {
+  assert.throws(() => openZip(buildZip([{ name: 'bomb.xml', data: Buffer.alloc(200_000, 0) }])), {
     status: 413
   });
+  assert.throws(
+    () =>
+      openZip(
+        buildZip([{ name: 'lying.xml', data: Buffer.alloc(200_000, 0), fakeUncompressed: 100 }])
+      ).read('lying.xml'),
+    { status: 413 }
+  );
+  for (const bad of ['../evil.xml', '/abs.xml', 'a\\b.xml']) {
+    assert.throws(() => openZip(buildZip([{ name: bad, data: 'x' }])), { status: 400 });
+  }
+  assert.throws(
+    () => openZip(buildZip([{ name: 'big.xml', data: 'x', fakeUncompressed: 17 * 1024 * 1024 }])),
+    {
+      status: 413
+    }
+  );
   assert.throws(() => openZip(Buffer.from('not a zip file at all')), { status: 400 });
 
   await assert.rejects(
-    importLocalFile({ library, store }, { filename: 'legacy-deck.ppt', bytes: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) }),
+    importLocalFile(
+      { library, store },
+      { filename: 'legacy-deck.ppt', bytes: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) }
+    ),
     (err: unknown) =>
       Boolean(
         err &&
@@ -239,7 +276,9 @@ test('ZIP security guards reject bombs, path traversal, oversized/corrupt archiv
   const pptxResp = await upload(
     new Request('http://dsh.internal/api/paper-reader/import-file?filename=talk.pptx', {
       method: 'POST',
-      headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
+      headers: {
+        'content-type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      },
       body: new Uint8Array(makeSamplePptx())
     })
   );

@@ -3,14 +3,20 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
-import { assertDesktopChromeCraft, assertMobileChromeBudget, assertMobilePanelTargets } from './helpers/dom-probes.js';
+import {
+  assertDesktopChromeCraft,
+  assertMobileChromeBudget,
+  assertMobilePanelTargets
+} from './helpers/dom-probes.js';
 import { assertNoZhEnglishLeaks, collectChromeStrings } from './helpers/i18n.js';
 import { openReader, withHost } from './host.js';
 import { idleDensity } from './idle-density.js';
 
 const filename = process.argv[2];
 const title = filename ? path.basename(filename) : 'PagedAttention.pdf';
-const bytes = await readFile(filename ?? new URL('../../public/assets/pagedattention.pdf', import.meta.url));
+const bytes = await readFile(
+  filename ?? new URL('../../public/assets/pagedattention.pdf', import.meta.url)
+);
 const pageNumber = filename ? 2 : 6;
 const example = filename ? 'p2-b3' : 'block-tables';
 
@@ -37,9 +43,9 @@ const box = async (locator: Locator) => {
   return rect;
 };
 async function drag(page: Page, locator: Locator, dx: number, dy = 0): Promise<void> {
-  const rect = await box(locator),
-    x = rect.x + rect.width / 2,
-    y = rect.y + Math.min(rect.height / 2, 30);
+  const rect = await box(locator);
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + Math.min(rect.height / 2, 30);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 10 });
@@ -55,16 +61,16 @@ async function selectText(run: Locator): Promise<void> {
 }
 
 async function notebookLayouts(page: Page): Promise<void> {
-  const rail = page.locator('#rail'),
-    paper = page.locator('#paperScroll');
+  const rail = page.locator('#rail');
+  const paper = page.locator('#paperScroll');
   const editor = rail.getByRole('textbox', { name: 'Notes Markdown' });
   const show = page.getByRole('button', { name: 'Show notes' });
   const close = rail.getByRole('button', { name: 'Close notes' });
   await page.getByRole('button', { name: 'Bilingual', exact: true }).click();
   await show.click();
-  const workspace = await box(page.locator('.workspace')),
-    right = await box(rail),
-    frame = await box(page.locator('#reader'));
+  const workspace = await box(page.locator('.workspace'));
+  const right = await box(rail);
+  const frame = await box(page.locator('#reader'));
   assert.ok(
     right.x >= workspace.x + workspace.width && right.height >= workspace.height - 1,
     'The notebook stays docked on the chosen side in bilingual mode.'
@@ -94,14 +100,18 @@ async function notebookLayouts(page: Page): Promise<void> {
   assert.ok(floated.width < workspace.width * 0.65 && floated.y < workspace.height);
   assert.ok(
     Math.abs(
-      position - (await paper.evaluate(node => node.scrollTop / document.querySelector('#original')!.scrollHeight))
+      position -
+        (await paper.evaluate(
+          node => node.scrollTop / document.querySelector('#original')!.scrollHeight
+        ))
     ) < 0.005
   );
   const handle = rail.getByRole('heading', { name: 'Notes', exact: true });
   await drag(page, handle, 500, 900);
   const bounded = await box(rail);
   assert.ok(
-    Math.abs(bounded.x + bounded.width - frame.width) <= 1 && Math.abs(bounded.y + bounded.height - frame.height) <= 1
+    Math.abs(bounded.x + bounded.width - frame.width) <= 1 &&
+      Math.abs(bounded.y + bounded.height - frame.height) <= 1
   );
   await drag(page, handle, floated.x - bounded.x, floated.y - bounded.y);
   await drag(page, handle, -90, 30);
@@ -129,7 +139,10 @@ async function notebookLayouts(page: Page): Promise<void> {
   ]) {
     await page.setViewportSize(viewport);
     const sheet = await box(page.getByRole('dialog', { name: 'Reading notes' }));
-    assert.ok(Math.abs(sheet.width - viewport.width) <= 1 && Math.abs(sheet.y + sheet.height - viewport.height) <= 1);
+    assert.ok(
+      Math.abs(sheet.width - viewport.width) <= 1 &&
+        Math.abs(sheet.y + sheet.height - viewport.height) <= 1
+    );
     const dismiss = await box(close);
     assert.ok(sheet.y > 0 && dismiss.y >= sheet.y, JSON.stringify({ viewport, sheet, dismiss }));
     assert.ok(await editorNode!.evaluate(node => node.isConnected));
@@ -156,14 +169,21 @@ async function notebookLayouts(page: Page): Promise<void> {
 async function dragWord(page: Page, run: Locator, word: string): Promise<string> {
   await run.scrollIntoViewIfNeeded();
   const glyphs = await run.evaluate((el, word) => {
-    const node = el.firstChild as Text,
-      index = node.data.toLowerCase().indexOf(word);
-    if (index < 0) throw new Error('Missing test word ' + word);
+    const node = el.firstChild as Text;
+    const index = node.data.toLowerCase().indexOf(word);
+    if (index < 0) {
+      throw new Error('Missing test word ' + word);
+    }
     const range = document.createRange();
     range.setStart(node, index);
     range.setEnd(node, index + word.length);
     const rect = range.getBoundingClientRect();
-    return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2, selected: range.toString() };
+    return {
+      left: rect.left,
+      right: rect.right,
+      y: rect.top + rect.height / 2,
+      selected: range.toString()
+    };
   }, word);
   await page.mouse.move(glyphs.left + 0.1, glyphs.y);
   await page.mouse.down();
@@ -172,7 +192,12 @@ async function dragWord(page: Page, run: Locator, word: string): Promise<string>
   return glyphs.selected;
 }
 
-async function chatDuringFirstPaint(page: Page, run: Locator, word: string, previousAnchor: string): Promise<void> {
+async function chatDuringFirstPaint(
+  page: Page,
+  run: Locator,
+  word: string,
+  previousAnchor: string
+): Promise<void> {
   // Hold the real PDF.js graphics worker while text extraction and native selection run normally.
   const gate = Promise.withResolvers<void>();
   let waiting = false;
@@ -190,16 +215,19 @@ async function chatDuringFirstPaint(page: Page, run: Locator, word: string, prev
     url.searchParams.set('anchor', anchor);
     history.replaceState(null, '', url);
   }, previousAnchor);
-  const selection = page.locator('#card .selection-main'),
-    chat = page.locator('#card .selection-chat');
-  const composer = chat.getByLabel('Message about this selection'),
-    mark = page.locator('#original .pdf-quote-mark').first();
+  const selection = page.locator('#card .selection-main');
+  const chat = page.locator('#card .selection-chat');
+  const composer = chat.getByLabel('Message about this selection');
+  const mark = page.locator('#original .pdf-quote-mark').first();
   const draft = 'I started this question before the PDF finished drawing.';
   try {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await run.waitFor();
     assert.ok(waiting, 'The graphics worker must be waiting while selectable text is mounted.');
-    assert.equal(await page.locator('#original canvas').evaluate(node => (node as HTMLCanvasElement).width), 1);
+    assert.equal(
+      await page.locator('#original canvas').evaluate(node => (node as HTMLCanvasElement).width),
+      1
+    );
     assert.notEqual(
       await run.evaluate(node => getComputedStyle(node).color),
       'rgba(0, 0, 0, 0)',
@@ -210,17 +238,23 @@ async function chatDuringFirstPaint(page: Page, run: Locator, word: string, prev
     await mark.waitFor();
     await selection.getByRole('button', { name: 'Ask AI' }).click();
     await composer.pressSequentially(draft);
-    const liveCard = await selection.elementHandle(),
-      liveChat = await chat.elementHandle();
+    const liveCard = await selection.elementHandle();
+    const liveChat = await chat.elementHandle();
     const originalMark = await box(mark);
     assert.equal(await composer.inputValue(), draft);
     assert.ok(await page.locator('#loading').isVisible());
-    assert.equal(await page.locator('#original canvas').evaluate(node => (node as HTMLCanvasElement).width), 1);
+    assert.equal(
+      await page.locator('#original canvas').evaluate(node => (node as HTMLCanvasElement).width),
+      1
+    );
     gate.resolve();
     await page.locator('#loading').waitFor({ state: 'hidden' });
-    assert.ok(await page.locator('#original canvas').evaluate(node => (node as HTMLCanvasElement).width > 1));
     assert.ok(
-      (await liveCard!.evaluate(node => node.isConnected)) && (await liveChat!.evaluate(node => node.isConnected))
+      await page.locator('#original canvas').evaluate(node => (node as HTMLCanvasElement).width > 1)
+    );
+    assert.ok(
+      (await liveCard!.evaluate(node => node.isConnected)) &&
+        (await liveChat!.evaluate(node => node.isConnected))
     );
     assert.equal(await composer.inputValue(), draft);
     assert.ok(await composer.evaluate(node => document.activeElement === node));
@@ -258,7 +292,9 @@ async function mobileChromeJourney(
     assert.ok(await page.locator('#pageFormat').isVisible());
     assert.ok((await box(page.locator('#docTitle'))).width >= 80);
     assert.ok(await page.locator('.topbar').evaluate(n => n.scrollWidth <= n.clientWidth + 1));
-    const toggle = page.getByRole('region', { name: 'Paper chat' }).getByRole('button', { name: 'Paper chat' });
+    const toggle = page
+      .getByRole('region', { name: 'Paper chat' })
+      .getByRole('button', { name: 'Paper chat' });
     await toggle.click();
     assert.equal(await page.locator('.paper-chat').getAttribute('data-open'), 'true');
     await toggle.click();
@@ -275,10 +311,13 @@ async function mobileChromeJourney(
   await page.locator('#loading').waitFor({ state: 'hidden' });
   await page.locator('#pageCount').click();
   await page.waitForFunction(() => Boolean(document.getElementById('pageJump')?.style.top));
-  const jumpBox = await box(page.locator('#pageJump')),
-    countBox = await box(page.locator('#pageCount'));
+  const jumpBox = await box(page.locator('#pageJump'));
+  const countBox = await box(page.locator('#pageCount'));
   assert.ok(
-    jumpBox.y >= 8 && jumpBox.y + jumpBox.height <= countBox.y + 1 && jumpBox.x >= 8 && jumpBox.x + jumpBox.width <= 383
+    jumpBox.y >= 8 &&
+      jumpBox.y + jumpBox.height <= countBox.y + 1 &&
+      jumpBox.x >= 8 &&
+      jumpBox.x + jumpBox.width <= 383
   );
   await assertMobilePanelTargets(page, '#pageJump');
   if (!filename) {
@@ -293,15 +332,21 @@ async function mobileChromeJourney(
     await page.locator('#pageNumber').fill(String(pageNum));
     await page.locator('#pageJump button[type="submit"]').click();
     await page.locator('#loading').waitFor({ state: 'hidden' });
-  } else await page.keyboard.press('Escape');
+  } else {
+    await page.keyboard.press('Escape');
+  }
   await page.locator('#parallel').click();
-  assert.ok((await page.locator('#translated').isVisible()) && (await page.locator('#original').isHidden()));
+  assert.ok(
+    (await page.locator('#translated').isVisible()) && (await page.locator('#original').isHidden())
+  );
   await page.locator('#originalMode').click();
   assert.ok(await page.locator('#original').isVisible());
   await page.locator('#captureRegion').click();
   await page.locator('.pdf-capture-surface').waitFor();
   await page.keyboard.press('Escape');
-  const chatToggle = page.getByRole('region', { name: 'Paper chat' }).getByRole('button', { name: 'Paper chat' });
+  const chatToggle = page
+    .getByRole('region', { name: 'Paper chat' })
+    .getByRole('button', { name: 'Paper chat' });
   await chatToggle.click();
   assert.equal(await page.locator('.paper-chat').getAttribute('data-open'), 'true');
   await assertMobilePanelTargets(page, '.paper-chat');
@@ -310,9 +355,13 @@ async function mobileChromeJourney(
   await page.locator('#mobileRail').click();
   assert.equal(await page.locator('#rail').getAttribute('aria-modal'), 'true');
   await page.locator('#notesTab').click();
-  if (!filename) await page.locator('.notebook-guide > summary').click();
+  if (!filename) {
+    await page.locator('.notebook-guide > summary').click();
+  }
   await assertMobilePanelTargets(page, '#rail');
-  if (!filename) await page.locator('.notebook-guide > summary').click();
+  if (!filename) {
+    await page.locator('.notebook-guide > summary').click();
+  }
   for (const tab of ['#annotationsTab', '#refsTab']) {
     await page.locator(tab).click();
     await assertMobilePanelTargets(page, '#rail');
@@ -341,7 +390,10 @@ async function mobileChromeJourney(
   assert.ok(await page.locator('#menu').isVisible());
   await page.setViewportSize({ width: 1280, height: 800 });
   assert.ok(await page.locator('#menu').isHidden());
-  const zhCtx = await browser.newContext({ locale: 'zh-CN', viewport: { width: 390, height: 844 } });
+  const zhCtx = await browser.newContext({
+    locale: 'zh-CN',
+    viewport: { width: 390, height: 844 }
+  });
   try {
     const zhPage = await zhCtx.newPage();
     await zhPage.goto(authUrl);
@@ -351,7 +403,10 @@ async function mobileChromeJourney(
     await assertMobileChromeBudget(zhPage, 844);
     await zhPage.locator('#more').click();
     for (const label of ['添加页边笔记', '读正文']) {
-      assert.ok((await box(zhPage.locator('#menu').getByRole('button', { name: label, exact: true }))).height >= 44);
+      assert.ok(
+        (await box(zhPage.locator('#menu').getByRole('button', { name: label, exact: true })))
+          .height >= 44
+      );
     }
     assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN mobile chrome');
   } finally {
@@ -381,7 +436,9 @@ await withHost(async host => {
     assert.equal(result.status(), 200);
     const { doc } = (await result.json()) as { doc: { id: string } };
     const id = doc.id;
-    if (filename) assert.equal(id, 'pdf-' + createHash('sha256').update(bytes).digest('hex'));
+    if (filename) {
+      assert.equal(id, 'pdf-' + createHash('sha256').update(bytes).digest('hex'));
+    }
     if (filename) {
       const translations = path.join(host.scratch, 'reader', 'translations', id);
       await mkdir(translations, { recursive: true });
@@ -394,12 +451,14 @@ await withHost(async host => {
       ? path.join(host.artifacts, 'reviews', 'reading-desk')
       : path.join(host.scratch, 'review');
     await mkdir(destination, { recursive: true });
-    await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=' + id + '&page=' + pageNumber);
+    await page.goto(
+      host.origin + '/api/paper-reader/app/index.html?doc=' + id + '&page=' + pageNumber
+    );
     await page.locator('#original .pdf-native-text span[data-block-id]').first().waitFor();
     await page.getByText('Opening document…', { exact: true }).waitFor({ state: 'hidden' });
-    const reader = page.locator('#reader'),
-      original = reader.locator('#original'),
-      translated = reader.locator('#translated');
+    const reader = page.locator('#reader');
+    const original = reader.locator('#original');
+    const translated = reader.locator('#translated');
     const rail = reader.locator('#rail');
     assert.equal(await reader.getAttribute('data-reading-mode'), 'source');
     assert.ok((await box(original)).width >= 720 && (await translated.isHidden()));
@@ -414,13 +473,19 @@ await withHost(async host => {
         canvases.length === 2 &&
         canvases.every(canvas => {
           const physicalWidth = canvas.getBoundingClientRect().width * devicePixelRatio;
-          return physicalWidth > 0 && canvas.width >= physicalWidth - 1 && canvas.width <= physicalWidth * 1.12;
+          return (
+            physicalWidth > 0 &&
+            canvas.width >= physicalWidth - 1 &&
+            canvas.width <= physicalWidth * 1.12
+          );
         })
       );
     });
     const initial = await rasterMetrics(page);
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.waitForFunction(() => document.querySelector('.pdf-raster')!.getBoundingClientRect().width > 650);
+    await page.waitForFunction(
+      () => document.querySelector('.pdf-raster')!.getBoundingClientRect().width > 650
+    );
     await page
       .waitForFunction(
         () =>
@@ -432,13 +497,16 @@ await withHost(async host => {
       )
       .catch(async () => {
         throw new Error(
-          'Resizing left stale PDF pixels: ' + JSON.stringify({ initial, enlarged: await rasterMetrics(page) })
+          'Resizing left stale PDF pixels: ' +
+            JSON.stringify({ initial, enlarged: await rasterMetrics(page) })
         );
       });
     const enlarged = await rasterMetrics(page);
     assert.ok(enlarged.every((canvas, index) => canvas.backingWidth > initial[index].backingWidth));
     await page.screenshot({ path: path.join(destination, 'pdf-resolution.png'), scale: 'device' });
-    const liveRun = page.locator('#original .pdf-native-text [data-block-id="' + example + '"]').first();
+    const liveRun = page
+      .locator('#original .pdf-native-text [data-block-id="' + example + '"]')
+      .first();
     const originalNode = await liveRun.elementHandle();
     await page.getByLabel('Zoom').selectOption('1.5');
     await page
@@ -446,7 +514,8 @@ await withHost(async host => {
         old => {
           const canvas = document.querySelector<HTMLCanvasElement>('#original .pdf-raster')!;
           return (
-            canvas.width > old * 1.45 && canvas.width >= canvas.getBoundingClientRect().width * devicePixelRatio - 2
+            canvas.width > old * 1.45 &&
+            canvas.width >= canvas.getBoundingClientRect().width * devicePixelRatio - 2
           );
         },
         enlarged[0].backingWidth,
@@ -477,13 +546,13 @@ await withHost(async host => {
 
     await page.getByRole('button', { name: 'Show notes' }).click();
     await rail.waitFor();
-    const before = await box(original),
-      oldRail = await box(rail);
+    const before = await box(original);
+    const oldRail = await box(rail);
     await drag(page, page.getByRole('separator', { name: 'Resize original and translation' }), 125);
     assert.ok((await box(original)).width > before.width + 110);
     await drag(page, page.getByRole('separator', { name: 'Resize notes' }), -85);
-    const sizedRail = await box(rail),
-      sizedSource = await box(original);
+    const sizedRail = await box(rail);
+    const sizedSource = await box(original);
     assert.ok(sizedRail.width > oldRail.width + 77);
     await page.reload();
     await liveRun.waitFor();
@@ -497,7 +566,9 @@ await withHost(async host => {
     const sides = await sourceRuns.evaluateAll((runs, example) => {
       const frame = document.querySelector('#original')!.getBoundingClientRect();
       return [false, true].map(right => {
-        if (!right) return example;
+        if (!right) {
+          return example;
+        }
         const run = runs.find(
           el =>
             el.textContent!.trim().length > 20 &&
@@ -509,7 +580,9 @@ await withHost(async host => {
                 '"]:not([hidden])'
             )
         );
-        if (!run) throw new Error('Missing printed column.');
+        if (!run) {
+          throw new Error('Missing printed column.');
+        }
         return (run as HTMLElement).dataset.blockId!;
       });
     }, example);
@@ -517,14 +590,22 @@ await withHost(async host => {
       .filter({ hasText: /./ })
       .and(page.locator('[data-block-id="' + sides[1] + '"]'))
       .first();
-    const left = page.locator('#original .pdf-native-text span[data-block-id="' + sides[0] + '"]').first();
+    const left = page
+      .locator('#original .pdf-native-text span[data-block-id="' + sides[0] + '"]')
+      .first();
     await page.getByLabel('Translation scope').selectOption('column');
     await left.click();
     await page.getByText('Left printed column', { exact: true }).waitFor();
     await right.click();
     await page.getByText('Right printed column', { exact: true }).waitFor();
-    assert.ok((await left.isVisible()) && (await right.isVisible()), 'The whole source page must remain visible.');
-    await page.screenshot({ path: path.join(destination, 'active-printed-column.png'), scale: 'css' });
+    assert.ok(
+      (await left.isVisible()) && (await right.isVisible()),
+      'The whole source page must remain visible.'
+    );
+    await page.screenshot({
+      path: path.join(destination, 'active-printed-column.png'),
+      scale: 'css'
+    });
     await page.getByLabel('Translation scope').selectOption('passage');
     await left.evaluate(el => {
       const text = el.firstChild as Text;
@@ -532,7 +613,10 @@ await withHost(async host => {
     });
     const focus = page.locator('#translated .pdf-translated-text:visible');
     await page.waitForFunction(
-      id => document.querySelector('#translated [data-active-block]')?.getAttribute('data-active-block') === id,
+      id =>
+        document
+          .querySelector('#translated [data-active-block]')
+          ?.getAttribute('data-active-block') === id,
       sides[0]
     );
     assert.equal(await focus.count(), 1);
@@ -550,8 +634,8 @@ await withHost(async host => {
     assert.equal(await focus.getAttribute('data-block-id'), sides[0]);
 
     const picked = await dragWord(page, run, word);
-    const selection = page.locator('#card .selection-main'),
-      dock = reader.locator('#selectionDock');
+    const selection = page.locator('#card .selection-main');
+    const dock = reader.locator('#selectionDock');
     const ask = selection.getByRole('button', { name: 'Ask AI' });
     const write = selection.getByRole('button', { name: 'Write note' });
     const question = dock.getByRole('textbox', { name: 'Message about this selection' });
@@ -563,12 +647,16 @@ await withHost(async host => {
     await question.fill('Which feature is preserved?');
     const unobstructed = await mark.evaluate(mark => {
       const r = mark.getBoundingClientRect();
-      return Boolean(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#original'));
+      return Boolean(
+        document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#original')
+      );
     });
     assert.ok(unobstructed, 'The shared dock must leave the selected text exposed.');
     assert.ok(
       (await box(dock)).y >=
-        (await box(reader.locator('#paperScroll'))).y + (await box(reader.locator('#paperScroll'))).height - 1
+        (await box(reader.locator('#paperScroll'))).y +
+          (await box(reader.locator('#paperScroll'))).height -
+          1
     );
     await write.click();
     await note.fill('Keep this draft with the selected phrase.');
@@ -576,7 +664,10 @@ await withHost(async host => {
     await ask.click();
     assert.equal(await question.inputValue(), 'Which feature is preserved?');
     assert.ok(await note.isHidden());
-    await page.screenshot({ path: path.join(destination, 'shared-passage-dock.png'), scale: 'css' });
+    await page.screenshot({
+      path: path.join(destination, 'shared-passage-dock.png'),
+      scale: 'css'
+    });
     await dock.getByRole('button', { name: 'Close chat' }).click();
     await question.waitFor({ state: 'hidden' });
     assert.ok(await dock.isVisible(), 'Closing chat should return to the comparison strip.');
@@ -620,21 +711,25 @@ await withHost(async host => {
       });
       const embedded = await laptop.newPage();
       const frame = await openReader(embedded, host.authenticatedUrl);
-      const desk = frame.locator('#reader'),
-        showNotebook = frame.getByRole('button', { name: 'Show notes' });
+      const desk = frame.locator('#reader');
+      const showNotebook = frame.getByRole('button', { name: 'Show notes' });
       assert.equal(await desk.getAttribute('data-reading-mode'), 'source');
       assert.ok(
-        (await box(frame.locator('#original'))).width >= 720 && (await frame.locator('#translated').isHidden())
+        (await box(frame.locator('#original'))).width >= 720 &&
+          (await frame.locator('#translated').isHidden())
       );
       assert.equal(await desk.getAttribute('data-notebook-open'), 'false');
       await frame.getByRole('button', { name: 'Bilingual', exact: true }).click();
       assert.equal(await frame.getByLabel('Translation scope').inputValue(), 'column');
       await showNotebook.click();
-      await frame.locator('#original .pdf-native-text [data-block-id="iteration-compute"]').first().click();
+      await frame
+        .locator('#original .pdf-native-text [data-block-id="iteration-compute"]')
+        .first()
+        .click();
       await frame.getByText('Right printed column', { exact: true }).waitFor();
       const dimensions = await desk.evaluate(el => {
-        const original = el.querySelector('#original')!.getBoundingClientRect(),
-          target = el.querySelector('#translated')!.getBoundingClientRect();
+        const original = el.querySelector('#original')!.getBoundingClientRect();
+        const target = el.querySelector('#translated')!.getBoundingClientRect();
         const action = el.querySelector('#more')!.getBoundingClientRect();
         return {
           iframe: innerWidth,
@@ -654,8 +749,8 @@ await withHost(async host => {
       );
       if (size.width === 1280) {
         await frame.getByRole('tab', { name: 'Notes', exact: true }).waitFor();
-        const notebook = frame.locator('#rail'),
-          start = (await box(notebook)).width;
+        const notebook = frame.locator('#rail');
+        const start = (await box(notebook)).width;
         const grip = frame.getByRole('separator', { name: 'Resize notes' });
         await drag(embedded, grip, -45);
         assert.ok((await box(notebook)).width >= start + 40);
@@ -666,7 +761,9 @@ await withHost(async host => {
         const link = frame.getByRole('link', { name: 'p. 6 · Left column', exact: true });
         await link.click();
         assert.ok(await notebook.isVisible());
-        await selectText(frame.locator('#original .pdf-native-text [data-block-id="iteration-compute"]').first());
+        await selectText(
+          frame.locator('#original .pdf-native-text [data-block-id="iteration-compute"]').first()
+        );
         await frame.getByRole('button', { name: 'Close selection' }).click();
       }
       const actual = await frame
@@ -676,21 +773,31 @@ await withHost(async host => {
           const deadline = performance.now() + 8000;
           for (;;) {
             const canvases = [...document.querySelectorAll<HTMLCanvasElement>('.pdf-raster')];
-            const ratios = canvases.map(canvas => canvas.width / canvas.getBoundingClientRect().width);
-            if (ratios.length === 2 && ratios.every(ratio => ratio >= devicePixelRatio - 0.005)) return ratios;
-            if (performance.now() > deadline)
+            const ratios = canvases.map(
+              canvas => canvas.width / canvas.getBoundingClientRect().width
+            );
+            if (ratios.length === 2 && ratios.every(ratio => ratio >= devicePixelRatio - 0.005)) {
+              return ratios;
+            }
+            if (performance.now() > deadline) {
               throw new Error('Embedded rasters remained below display density: ' + ratios);
+            }
             await new Promise(requestAnimationFrame);
           }
         });
-      await embedded.screenshot({ path: path.join(destination, 'laptop-' + size.width + '.png'), scale: 'device' });
+      await embedded.screenshot({
+        path: path.join(destination, 'laptop-' + size.width + '.png'),
+        scale: 'device'
+      });
       laptops.push({ ...size, ...dimensions, canvasPixelsPerCssPixel: actual });
       if (size.width === 1536) {
         const visibleReader = embedded
           .frames()
           .find(candidate => candidate.url().includes('/api/paper-reader/app/index.html'));
         assert.ok(visibleReader);
-        await visibleReader.goto(host.origin + '/api/paper-reader/app/index.html?doc=' + id + '&page=' + pageNumber);
+        await visibleReader.goto(
+          host.origin + '/api/paper-reader/app/index.html?doc=' + id + '&page=' + pageNumber
+        );
         const density = await idleDensity(embedded, visibleReader);
         await writeFile(
           path.join(destination, 'idle-density.json'),
@@ -699,7 +806,10 @@ await withHost(async host => {
       }
       await laptop.close();
     }
-    await writeFile(path.join(destination, 'laptop-layouts.json'), JSON.stringify(laptops, null, 2));
+    await writeFile(
+      path.join(destination, 'laptop-layouts.json'),
+      JSON.stringify(laptops, null, 2)
+    );
     assert.deepEqual(failures, []);
   } finally {
     await browser.close();

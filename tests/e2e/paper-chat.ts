@@ -9,18 +9,21 @@ import { withHost } from './host.js';
 const live = process.env.PAPER_READER_LIVE_CHAT === '1';
 const paper =
   process.env.PAPER_READER_SELECTION_PDF ||
-  (live ? path.join(os.homedir(), 'Downloads', 'Deep Residual Learning for Image Recognition.pdf') : '');
+  (live
+    ? path.join(os.homedir(), 'Downloads', 'Deep Residual Learning for Image Recognition.pdf')
+    : '');
 const first =
   'In Table 14, what localization error did the authors report for ILSVRC 2015 on validation and test? Give both percentages and the page in one sentence.';
-const followup = 'Which of the two numbers you just gave is the test result? Reply in one sentence.';
+const followup =
+  'Which of the two numbers you just gave is the test result? Reply in one sentence.';
 async function selectedWord(page: Page): Promise<void> {
   await page
     .locator('#original .pdf-native-text span')
     .filter({ hasText: 'residual' })
     .first()
     .evaluate(element => {
-      const node = element.firstChild!,
-        start = node.textContent!.toLowerCase().indexOf('residual');
+      const node = element.firstChild!;
+      const start = node.textContent!.toLowerCase().indexOf('residual');
       const range = document.createRange();
       range.setStart(node, start);
       range.setEnd(node, start + 8);
@@ -34,13 +37,19 @@ await withHost(
   async host => {
     const browser = await chromium.launch({ executablePath: host.executable });
     try {
-      const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1480, height: 940 } });
+      const context = await browser.newContext({
+        locale: 'en-US',
+        viewport: { width: 1480, height: 940 }
+      });
       const reader = await context.newPage();
       const real = existsSync(paper);
-      if (!real && process.env.PAPER_READER_SELECTION_PDF) throw Error('The requested paper was not found.');
+      if (!real && process.env.PAPER_READER_SELECTION_PDF) {
+        throw Error('The requested paper was not found.');
+      }
       let bytes: Buffer;
-      if (real) bytes = await readFile(paper);
-      else {
+      if (real) {
+        bytes = await readFile(paper);
+      } else {
         const pages = Array.from(
           { length: 12 },
           (_, i) =>
@@ -53,7 +62,8 @@ await withHost(
             '</section>'
         );
         await reader.setContent(
-          '<style>section{break-after:page}section:last-child{break-after:auto}</style>' + pages.join('')
+          '<style>section{break-after:page}section:last-child{break-after:auto}</style>' +
+            pages.join('')
         );
         bytes = await reader.pdf({ format: 'A4' });
       }
@@ -68,7 +78,12 @@ await withHost(
       const docId: string = (await add.json()).doc.id;
       const cache = path.join(host.scratch, 'reader', 'translations', docId);
       await mkdir(cache, { recursive: true });
-      if (real) await copyFile('tests/fixtures/resnet-selection-page-2.zh-CN.json', path.join(cache, '2.json'));
+      if (real) {
+        await copyFile(
+          'tests/fixtures/resnet-selection-page-2.zh-CN.json',
+          path.join(cache, '2.json')
+        );
+      }
       if (!live) {
         await context.request.post(host.origin + '/api/paper-reader/action', {
           data: { op: 'settings.save', payload: { baseUrl: 'http://127.0.0.1:4142' } }
@@ -91,7 +106,9 @@ await withHost(
         } finally {
           await model.close();
         }
-      } else await exercise();
+      } else {
+        await exercise();
+      }
 
       async function exercise(): Promise<void> {
         const card = reader.locator('#card');
@@ -125,13 +142,21 @@ await withHost(
           const chip = firstReply.locator('.page-cite-chip[data-page="12"]').first();
           await chip.waitFor();
           await chip.click();
-          await reader.waitForFunction(() => document.getElementById('pageCount')?.textContent?.startsWith('12 / '));
+          await reader.waitForFunction(() =>
+            document.getElementById('pageCount')?.textContent?.startsWith('12 / ')
+          );
           await reader.locator('#jumpBack').click();
-          await reader.waitForFunction(() => document.getElementById('pageCount')?.textContent?.startsWith('2 / '));
+          await reader.waitForFunction(() =>
+            document.getElementById('pageCount')?.textContent?.startsWith('2 / ')
+          );
           await reader.locator('#jumpForward').click();
-          await reader.waitForFunction(() => document.getElementById('pageCount')?.textContent?.startsWith('12 / '));
+          await reader.waitForFunction(() =>
+            document.getElementById('pageCount')?.textContent?.startsWith('12 / ')
+          );
           await reader.locator('#jumpBack').click();
-          await reader.waitForFunction(() => document.getElementById('pageCount')?.textContent?.startsWith('2 / '));
+          await reader.waitForFunction(() =>
+            document.getElementById('pageCount')?.textContent?.startsWith('2 / ')
+          );
         }
         await selectedWord(reader);
         await attach.waitFor();
@@ -150,8 +175,12 @@ await withHost(
         await card.getByRole('button', { name: 'Close selection' }).click();
         await answers.nth(2).waitFor();
         const before = await chat.getByRole('log').innerText();
-        await reader.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6');
-        if (!(await field.isVisible())) await toggle.click();
+        await reader.goto(
+          host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6'
+        );
+        if (!(await field.isVisible())) {
+          await toggle.click();
+        }
         await chat.getByText('Ask a question about this paper.').waitFor();
         assert.equal(await answers.count(), 0);
         for (const chip of [
@@ -160,10 +189,15 @@ await withHost(
           'Methodology Critique',
           'Key Equations & Notation'
         ]) {
-          await chat.locator('.chat-prompt-bar').getByRole('button', { name: chip, exact: true }).waitFor();
+          await chat
+            .locator('.chat-prompt-bar')
+            .getByRole('button', { name: chip, exact: true })
+            .waitFor();
         }
         await reader.goto(address);
-        if (!(await field.isVisible())) await toggle.click();
+        if (!(await field.isVisible())) {
+          await toggle.click();
+        }
         await answers.nth(2).waitFor();
         assert.equal(await chat.getByRole('log').innerText(), before);
         await selectedWord(reader);
@@ -182,10 +216,13 @@ await withHost(
         if (live) {
           const dest = path.join(host.artifacts, 'reviews', 'reading-desk');
           await mkdir(dest, { recursive: true });
-          await reader.screenshot({ path: path.join(dest, 'paper-chat.png'), animations: 'disabled' });
+          await reader.screenshot({
+            path: path.join(dest, 'paper-chat.png'),
+            animations: 'disabled'
+          });
         }
-        const paperReply = answers.nth(1),
-          row = paperReply.locator('..');
+        const paperReply = answers.nth(1);
+        const row = paperReply.locator('..');
         const replyId = await paperReply.getAttribute('data-exchange-id');
         await row.getByRole('button', { name: 'Add to Notes' }).click();
         await row.getByRole('button', { name: 'View', exact: true }).click();
@@ -193,14 +230,19 @@ await withHost(
         const citation = notebook.getByRole('link', { name: 'Paper chat', exact: true });
         const linked = new URL((await citation.getAttribute('href'))!);
         assert.equal(linked.searchParams.get('discussion'), replyId);
-        assert.equal(await notebook.getByRole('link', { name: 'View discussion', exact: true }).count(), 0);
+        assert.equal(
+          await notebook.getByRole('link', { name: 'View discussion', exact: true }).count(),
+          0
+        );
         await reader.goto(linked.href);
         const reopened = chat.locator('.paper-answer:focus');
         await reopened.waitFor();
         assert.equal(await reopened.getAttribute('data-exchange-id'), replyId);
         if (!live) {
           await reader.goto(address);
-          if (!(await field.isVisible())) await toggle.click();
+          if (!(await field.isVisible())) {
+            await toggle.click();
+          }
           const chooser = reader.getByRole('dialog', { name: 'Question model' });
           const picker = chat.getByRole('button', { name: /^Question model/ });
           await picker.click();
@@ -216,13 +258,17 @@ await withHost(
           await chooser.getByRole('option', { name: 'Reasoning model' }).click();
           await chooser.getByRole('button', { name: 'High', exact: true }).click();
           await chooser.waitFor({ state: 'hidden' });
-          const modelTrigger = chat.getByRole('button', { name: /^Question model.*Reasoning model.*High/ });
+          const modelTrigger = chat.getByRole('button', {
+            name: /^Question model.*Reasoning model.*High/
+          });
           await modelTrigger.waitFor();
           assert.doesNotMatch(await modelTrigger.innerText(), /\breasoner\b/i);
           await field.click();
           await field.fill('Which model answers this whole-paper question?');
           const response = reader.waitForResponse(
-            response => response.url().endsWith('/action') && response.request().postDataJSON()?.op === 'chat.ask',
+            response =>
+              response.url().endsWith('/action') &&
+              response.request().postDataJSON()?.op === 'chat.ask',
             { timeout: 45_000 }
           );
           await chat.getByRole('button', { name: 'Send', exact: true }).click();
@@ -260,14 +306,23 @@ await withHost(
             })
           ).json();
           assert.equal(
-            histAfterStop.exchanges.some((e: { question: string }) => e.question.includes('stop and retry check')),
+            histAfterStop.exchanges.some((e: { question: string }) =>
+              e.question.includes('stop and retry check')
+            ),
             false
           );
-          await chat.locator('.chat-stopped-bar').getByRole('button', { name: 'Retry', exact: true }).click();
+          await chat
+            .locator('.chat-stopped-bar')
+            .getByRole('button', { name: 'Retry', exact: true })
+            .click();
           await answers.nth(beforeAbort).waitFor({ timeout: 30_000 });
 
           const countBeforeDelete = await answers.count();
-          await answers.last().locator('..').getByRole('button', { name: 'Delete', exact: true }).click();
+          await answers
+            .last()
+            .locator('..')
+            .getByRole('button', { name: 'Delete', exact: true })
+            .click();
           await reader.waitForFunction(
             expected => document.querySelectorAll('.paper-chat .paper-answer').length === expected,
             countBeforeDelete - 1
@@ -275,7 +330,9 @@ await withHost(
           await chat.getByRole('button', { name: 'Clear chat', exact: true }).click();
           await chat.getByRole('button', { name: 'Confirm clear', exact: true }).click();
           await reader.reload();
-          if (!(await field.isVisible())) await toggle.click();
+          if (!(await field.isVisible())) {
+            await toggle.click();
+          }
           const postClearHistory = await (
             await context.request.post(host.origin + '/api/paper-reader/action', {
               data: { op: 'chat.history', payload: { docId, thread: 'paper' } }
@@ -285,24 +342,41 @@ await withHost(
 
           await selectedWord(reader);
           await card.getByRole('button', { name: 'Ask AI', exact: true }).click();
-          await card.getByRole('button', { name: /^Question model.*Reasoning model.*High/ }).click();
+          await card
+            .getByRole('button', { name: /^Question model.*Reasoning model.*High/ })
+            .click();
           await chooser.getByRole('option', { name: 'Plain model' }).click();
           await chooser.waitFor({ state: 'hidden' });
           await localInput.fill('Which model answers this passage question?');
           await localInput.press('Enter');
-          await card.locator('.selection-answer').filter({ hasText: 'reader-test / plain / default' }).waitFor();
+          await card
+            .locator('.selection-answer')
+            .filter({ hasText: 'reader-test / plain / default' })
+            .waitFor();
 
-          await reader.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6');
+          await reader.goto(
+            host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6'
+          );
           await reader.locator('#loading').waitFor({ state: 'hidden' });
-          if (!(await field.isVisible())) await toggle.click();
+          if (!(await field.isVisible())) {
+            await toggle.click();
+          }
           await reader.locator('#more').click();
-          await reader.locator('#menu').getByRole('button', { name: 'Connections', exact: true }).click();
+          await reader
+            .locator('#menu')
+            .getByRole('button', { name: 'Connections', exact: true })
+            .click();
           const dialog = reader.getByRole('dialog');
           await dialog.waitFor({ state: 'visible' });
           const promptDetails = dialog.locator('.settings-prompts');
-          assert.equal(await promptDetails.evaluate(node => (node as HTMLDetailsElement).open), false);
+          assert.equal(
+            await promptDetails.evaluate(node => (node as HTMLDetailsElement).open),
+            false
+          );
           assert.ok(
-            (await dialog.getByRole('button', { name: 'Save connections', exact: true }).boundingBox())!.y < 860
+            (await dialog
+              .getByRole('button', { name: 'Save connections', exact: true })
+              .boundingBox())!.y < 860
           );
           await promptDetails.locator('summary').click();
           await dialog
@@ -315,23 +389,30 @@ await withHost(
           const paperPrompts = chat.locator('.chat-prompt-bar');
           await paperPrompts.getByRole('button', { name: 'Custom Paper', exact: true }).waitFor();
           await paperPrompts.getByRole('button', { name: 'Shared Chip', exact: true }).waitFor();
-          assert.equal(await paperPrompts.getByRole('button', { name: 'Custom Sel', exact: true }).count(), 0);
+          assert.equal(
+            await paperPrompts.getByRole('button', { name: 'Custom Sel', exact: true }).count(),
+            0
+          );
           await paperPrompts.getByRole('button', { name: 'Structured Brief', exact: true }).click();
           await paperPrompts.waitFor({ state: 'hidden' });
           const briefChip = chat.locator('.paper-answer .page-cite-chip[data-page="2"]').first();
           await briefChip.waitFor();
           await briefChip.click();
-          await reader.waitForFunction(() => document.getElementById('pageCount')?.textContent?.startsWith('2 / '));
+          await reader.waitForFunction(() =>
+            document.getElementById('pageCount')?.textContent?.startsWith('2 / ')
+          );
           await chat.getByRole('button', { name: 'Clear chat', exact: true }).click();
           await chat.getByRole('button', { name: 'Confirm clear', exact: true }).click();
-          await paperPrompts.getByRole('button', { name: 'Structured Brief', exact: true }).waitFor();
+          await paperPrompts
+            .getByRole('button', { name: 'Structured Brief', exact: true })
+            .waitFor();
           await reader
             .locator('#original .pdf-native-text span')
             .filter({ hasText: 'memory' })
             .first()
             .evaluate(node => {
-              const text = node.firstChild!,
-                range = document.createRange();
+              const text = node.firstChild!;
+              const range = document.createRange();
               range.setStart(text, 0);
               range.setEnd(text, Math.min(6, text.textContent?.length ?? 0));
               const sel = window.getSelection()!;
@@ -351,7 +432,10 @@ await withHost(
           ]) {
             await selPrompts.getByRole('button', { name, exact: true }).waitFor();
           }
-          assert.equal(await selPrompts.getByRole('button', { name: 'Custom Paper', exact: true }).count(), 0);
+          assert.equal(
+            await selPrompts.getByRole('button', { name: 'Custom Paper', exact: true }).count(),
+            0
+          );
           await selPrompts.getByRole('button', { name: 'Custom Sel', exact: true }).click();
           await selPrompts.waitFor({ state: 'hidden' });
           await card.locator('.selection-answer').waitFor();

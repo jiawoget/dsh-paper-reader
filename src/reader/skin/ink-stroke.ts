@@ -5,7 +5,9 @@ const MAX_LINES = 40;
 function lines(range: Range): DOMRect[] {
   const rows: DOMRect[] = [];
   for (const rect of range.getClientRects()) {
-    if (rect.width < 1 || rect.height < 1) continue;
+    if (rect.width < 1 || rect.height < 1) {
+      continue;
+    }
     const last = rows.at(-1);
     if (
       last &&
@@ -20,18 +22,27 @@ function lines(range: Range): DOMRect[] {
         Math.max(last.right, rect.right) - last.left,
         Math.max(last.bottom, rect.bottom) - top
       );
-    } else rows.push(rect);
+    } else {
+      rows.push(rect);
+    }
   }
   return rows;
 }
 
 // WHY: the CSS Highlight API cannot animate, so a translucent stroke plays over the committed lines and lifts.
 export function animateHighlightStroke(range: Range, color: string, signal?: AbortSignal): void {
-  if (signal?.aborted || range.collapsed || !range.startContainer.isConnected) return;
+  if (signal?.aborted || range.collapsed || !range.startContainer.isConnected) {
+    return;
+  }
   const rows = lines(range);
-  const from = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+  const from =
+    range.startContainer instanceof Element
+      ? range.startContainer
+      : range.startContainer.parentElement;
   const surface = from?.closest<HTMLElement>('.pdf-sheet, .web-reading-sheet');
-  if (!surface || !rows.length || rows.length > MAX_LINES) return;
+  if (!surface || !rows.length || rows.length > MAX_LINES) {
+    return;
+  }
   const ink = getComputedStyle(surface).getPropertyValue('--hl-' + (color || 'yellow'));
   // WHY: beside the print's text layer the stroke blends inside the sheet's existing blend group without a full-window layer.
   const plane = from?.closest<HTMLElement>('.pdf-native-text')?.parentElement;
@@ -54,12 +65,15 @@ export function animateHighlightStroke(range: Range, color: string, signal?: Abo
       stroke.style.height = row.height + 'px';
       onStage(stroke, row);
     }
-    const draw = stroke.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], {
-      duration: each,
-      delay: index * each,
-      easing: 'ease-out',
-      fill: 'both'
-    });
+    const draw = stroke.animate(
+      [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
+      {
+        duration: each,
+        delay: index * each,
+        easing: 'ease-out',
+        fill: 'both'
+      }
+    );
     const fade = stroke.animate([{ opacity: plane ? 1 : 0.5 }, { opacity: 0 }], {
       duration: 320,
       delay: rows.length * each + 80,

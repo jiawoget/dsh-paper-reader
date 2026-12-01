@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { PDFDocumentProxy, PDFPageProxy, TextContent, TextItem } from 'pdfjs-dist/types/src/display/api.js';
+import type { TextContent, TextItem } from 'pdfjs-dist/types/src/display/api.js';
 import { readPdfOutline, readOutlinePages } from '../src/reader/pdf/outline.js';
 
 function viewport(rotated = false) {
@@ -12,13 +12,14 @@ function viewport(rotated = false) {
     height: rotated ? 400 : 600,
     viewBox: [25, 30, 425, 630],
     transform: rotated ? [0, 1, 1, 0, -30, -25] : [1, 0, 0, -1, -25, 630],
-    convertToViewportPoint: (x: number, y: number) => (rotated ? [y - 30, x - 25] : [x - 25, 630 - y])
+    convertToViewportPoint: (x: number, y: number) =>
+      rotated ? [y - 30, x - 25] : [x - 25, 630 - y]
   };
 }
 
 test('embedded bookmarks resolve names, references and rotated crop boxes, retaining children of damaged bookmarks', async () => {
-  const ref = { num: 17, gen: 0 },
-    pagesRead: number[] = [];
+  const ref = { num: 17, gen: 0 };
+  const pagesRead: number[] = [];
   const pdf = {
     numPages: 3,
     async getOutline() {
@@ -39,7 +40,9 @@ test('embedded bookmarks resolve names, references and rotated crop boxes, retai
           title: 'External material',
           url: 'https://example.com/book.pdf',
           dest: 'elsewhere',
-          items: [{ title: 'Rotated diagram', dest: [1, { name: 'XYZ' }, 225, 350, null], items: [] }]
+          items: [
+            { title: 'Rotated diagram', dest: [1, { name: 'XYZ' }, 225, 350, null], items: [] }
+          ]
         },
         { title: 'Page only', dest: [2, { name: 'Fit' }], items: [] },
         { title: 'Out of bounds', dest: [3, { name: 'Fit' }], items: [] },
@@ -51,7 +54,9 @@ test('embedded bookmarks resolve names, references and rotated crop boxes, retai
       return 0;
     },
     async getDestination(name: string) {
-      if (name === 'missing') throw Error('Damaged name');
+      if (name === 'missing') {
+        throw Error('Damaged name');
+      }
       assert.equal(name, 'chapter');
       return [ref, { name: 'XYZ' }, null, 570, null];
     },
@@ -59,7 +64,7 @@ test('embedded bookmarks resolve names, references and rotated crop boxes, retai
       pagesRead.push(number);
       return { getViewport: () => viewport(number === 2) };
     }
-  } as unknown as PDFDocumentProxy;
+  };
   assert.deepEqual(await readPdfOutline(pdf), [
     { title: 'Chapter 1', page: 1, level: 1, top: 0.1 },
     { title: 'A deeper topic', page: 1, level: 2, top: 0.3 },
@@ -81,7 +86,7 @@ function printed(text: string, y: number, size = 10, x = 50): TextItem {
     hasEOL: true
   };
 }
-function testPage(items: TextContent['items'], heading?: string): PDFPageProxy {
+function testPage(items: TextContent['items'], heading?: string) {
   return {
     getViewport: () => viewport(),
     getTextContent: async () => ({
@@ -90,8 +95,10 @@ function testPage(items: TextContent['items'], heading?: string): PDFPageProxy {
       items
     }),
     getStructTree: async () =>
-      heading ? { role: 'Root', children: [{ role: 'H2', children: [{ type: 'content', id: heading }] }] } : null
-  } as unknown as PDFPageProxy;
+      heading
+        ? { role: 'Root', children: [{ role: 'H2', children: [{ type: 'content', id: heading }] }] }
+        : null
+  };
 }
 
 test('generated contents evidence keeps tagged, numbered and large headings in reading order, alongside image-only pages', async () => {
@@ -128,7 +135,9 @@ test('generated contents evidence keeps tagged, numbered and large headings in r
   assert.deepEqual(result[1].lines, []);
   assert.deepEqual(progress, [0, 1, 2]);
   assert.ok(result[0].lines.length <= 12);
-  assert.ok(result[0].lines.every(line => line.text.length <= 180 && line.top >= 0 && line.top <= 1));
+  assert.ok(
+    result[0].lines.every(line => line.text.length <= 180 && line.top >= 0 && line.top <= 1)
+  );
   assert.deepEqual(
     result[0].lines.filter(line => line.prominent).map(line => line.text),
     ['Winding paths through the mountains', '第二章 山川与河流', '2.1 Inference', 'Limitations']
@@ -138,8 +147,8 @@ test('generated contents evidence keeps tagged, numbered and large headings in r
 });
 
 test('stopping the evidence scan prevents any further PDF page reads', async () => {
-  const controller = new AbortController(),
-    reads: number[] = [];
+  const controller = new AbortController();
+  const reads: number[] = [];
   const pdf = {
     numPages: 100,
     async getPage(number: number) {
@@ -151,7 +160,9 @@ test('stopping the evidence scan prevents any further PDF page reads', async () 
     readOutlinePages(
       pdf,
       done => {
-        if (done === 2) controller.abort();
+        if (done === 2) {
+          controller.abort();
+        }
       },
       controller.signal
     ),
@@ -162,17 +173,25 @@ test('stopping the evidence scan prevents any further PDF page reads', async () 
 
 test('long books retain evidence from every page within the UTF-8 request budget', async () => {
   const page = testPage(
-    Array.from({ length: 12 }, (_, i) => printed('第' + (i + 1) + '章 ' + '章节标题与正文'.repeat(22), 610 - i * 35))
+    Array.from({ length: 12 }, (_, i) =>
+      printed('第' + (i + 1) + '章 ' + '章节标题与正文'.repeat(22), 610 - i * 35)
+    )
   );
   const pdf = { numPages: 1200, getPage: async () => page };
   const result = await readOutlinePages(pdf);
   assert.equal(result.length, pdf.numPages);
-  assert.ok(result.every((entry, index) => entry.page === index + 1 && entry.lines.some(line => line.prominent)));
+  assert.ok(
+    result.every(
+      (entry, index) => entry.page === index + 1 && entry.lines.some(line => line.prominent)
+    )
+  );
   assert.ok(Buffer.byteLength(JSON.stringify(result)) < 4 * 1024 * 1024);
 });
 
 test('PDF.js extracts the bundled paper’s nested, same-page destinations and printed headings', async () => {
-  const data = Uint8Array.from(await readFile(new URL('../public/assets/pagedattention.pdf', import.meta.url)));
+  const data = Uint8Array.from(
+    await readFile(new URL('../public/assets/pagedattention.pdf', import.meta.url))
+  );
   const task = getDocument({
     data,
     standardFontDataUrl: fileURLToPath(
@@ -193,11 +212,21 @@ test('PDF.js extracts the bundled paper’s nested, same-page destinations and p
       evidence.map(page => page.page),
       Array.from({ length: pdf.numPages }, (_, i) => i + 1)
     );
-    assert.ok(evidence[5].lines.some(line => line.text.startsWith('4.3 Decoding') && line.prominent));
-    assert.ok(evidence[5].lines.some(line => line.text.startsWith('4.4 Application') && line.prominent));
+    assert.ok(
+      evidence[5].lines.some(line => line.text.startsWith('4.3 Decoding') && line.prominent)
+    );
+    assert.ok(
+      evidence[5].lines.some(line => line.text.startsWith('4.4 Application') && line.prominent)
+    );
     assert.ok(evidence[13].lines.some(line => line.text === 'References' && line.prominent));
-    assert.ok(!evidence[13].lines.some(line => line.prominent && /^(?:limited GPU memory|2022\.)/.test(line.text)));
-    assert.ok(!evidence[2].lines.some(line => line.prominent && /[\u{1D400}-\u{1D7FF}]/u.test(line.text)));
+    assert.ok(
+      !evidence[13].lines.some(
+        line => line.prominent && /^(?:limited GPU memory|2022\.)/.test(line.text)
+      )
+    );
+    assert.ok(
+      !evidence[2].lines.some(line => line.prominent && /[\u{1D400}-\u{1D7FF}]/u.test(line.text))
+    );
   } finally {
     await task.destroy();
   }

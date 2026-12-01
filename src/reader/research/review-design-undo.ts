@@ -1,4 +1,9 @@
-import type { ExtractionCell, ReviewColumn, ReviewTable, ScreeningCriterion } from '../../shared/review-types.js';
+import type {
+  ExtractionCell,
+  ReviewColumn,
+  ReviewTable,
+  ScreeningCriterion
+} from '../../shared/review-types.js';
 import { el, readerLabel as t, removeLabel, toast, undoLabel } from '../ui.js';
 import { researchText } from './labels.js';
 import { mkBtn } from './paper-intake.js';
@@ -17,24 +22,30 @@ interface ReviewDesignUndoCallbacks {
   getTable: () => ReviewTable | null;
   getCells: () => Iterable<ExtractionCell>;
   isBusy: () => boolean;
-  savePatch: (patch: Partial<Pick<ReviewTable, 'columns' | 'criteria'>>, reload?: boolean) => Promise<boolean>;
+  savePatch: (
+    patch: Partial<Pick<ReviewTable, 'columns' | 'criteria'>>,
+    reload?: boolean
+  ) => Promise<boolean>;
   syncBusy: () => void;
   findTrigger: (kind: DesignKind, id: string) => HTMLButtonElement | null;
 }
 const SCREEN_DECISION_RE = /^(?:yes|no|maybe)$/i;
 
 export function countAffectedCells(cells: Iterable<ExtractionCell>, colId: string): number {
-  const isScreen = colId.startsWith('screen:'),
-    docs = new Set<string>();
+  const isScreen = colId.startsWith('screen:');
+  const docs = new Set<string>();
   for (const cell of cells) {
-    if (cell.colId !== colId) continue;
+    if (cell.colId !== colId) {
+      continue;
+    }
     const val = cell.value.trim();
     if (
       isScreen
         ? cell.status === 'done' && SCREEN_DECISION_RE.test(val)
         : (cell.status === 'done' && val.length > 0) || cell.humanVerified === true
-    )
+    ) {
       docs.add(cell.docId);
+    }
   }
   return docs.size;
 }
@@ -42,11 +53,21 @@ export function removeAtWithSnapshot<T extends { id: string }>(
   list: readonly T[],
   index: number
 ): { next: T[]; snapshot: ListItemSnapshot<T> } | null {
-  if (!Number.isInteger(index) || index < 0 || index >= list.length) return null;
-  return { next: [...list.slice(0, index), ...list.slice(index + 1)], snapshot: { item: { ...list[index] }, index } };
+  if (!Number.isInteger(index) || index < 0 || index >= list.length) {
+    return null;
+  }
+  return {
+    next: [...list.slice(0, index), ...list.slice(index + 1)],
+    snapshot: { item: { ...list[index] }, index }
+  };
 }
-export function restoreAt<T extends { id: string }>(list: readonly T[], snapshot: ListItemSnapshot<T>): T[] {
-  if (list.some(item => item.id === snapshot.item.id)) return [...list];
+export function restoreAt<T extends { id: string }>(
+  list: readonly T[],
+  snapshot: ListItemSnapshot<T>
+): T[] {
+  if (list.some(item => item.id === snapshot.item.id)) {
+    return [...list];
+  }
   const at = Math.max(0, Math.min(snapshot.index, list.length));
   return [...list.slice(0, at), { ...snapshot.item }, ...list.slice(at)];
 }
@@ -75,40 +96,51 @@ export class ReviewDesignUndoController {
   }
   clear(restoreFocus = false): void {
     const prev = this.pending;
-    if (prev?.hostEl) delete prev.hostEl.dataset.pendingRemove;
+    if (prev?.hostEl) {
+      delete prev.hostEl.dataset.pendingRemove;
+    }
     this.pending = null;
     this.stripEl.hidden = true;
     delete this.stripEl.dataset.kind;
     delete this.stripEl.dataset.targetId;
     this.stripEl.replaceChildren();
-    if (restoreFocus && prev)
+    if (restoreFocus && prev) {
       (prev.trigger?.isConnected ? prev.trigger : this.cb.findTrigger(prev.kind, prev.id))?.focus({
         preventScroll: true
       });
+    }
   }
   requestRemoveColumn(col: ReviewColumn, trigger: HTMLButtonElement): void {
     this.requestRemove('column', col.id, reviewColLabel(col), trigger);
   }
 
   buildCriteriaRow(table: ReviewTable): HTMLElement {
-    const row = el('div', 'rt-screen-row'),
-      chips = el('div', 'rt-crit-list'),
-      form = el('form', 'rt-crit-form');
-    const input = el('input', 'search rt-crit-in'),
-      addBtn = el('button', 'btn rt-crit-add', t('+ Add Criterion', '+ 添加条件'));
+    const row = el('div', 'rt-screen-row');
+    const chips = el('div', 'rt-crit-list');
+    const form = el('form', 'rt-crit-form');
+    const input = el('input', 'search rt-crit-in');
+    const addBtn = el('button', 'btn rt-crit-add', t('+ Add Criterion', '+ 添加条件'));
     for (const cr of table.criteria) {
-      const chip = el('span', 'rt-crit-chip'),
-        reqBtn = mkBtn('rt-crit-req', cr.required ? t('Required', '必选') : t('Optional', '可选'), () => {
+      const chip = el('span', 'rt-crit-chip');
+      const reqBtn = mkBtn(
+        'rt-crit-req',
+        cr.required ? t('Required', '必选') : t('Optional', '可选'),
+        () => {
           const cur = this.cb.getTable();
           if (cur) {
             this.clear(false);
             void this.cb.savePatch({
-              criteria: cur.criteria.map(c => (c.id === cr.id ? { ...c, required: !c.required } : c))
+              criteria: cur.criteria.map(c =>
+                c.id === cr.id ? { ...c, required: !c.required } : c
+              )
             });
           }
-        });
+        }
+      );
       reqBtn.setAttribute('aria-pressed', String(Boolean(cr.required)));
-      const delBtn = mkBtn('rt-crit-del', '×', () => this.requestRemove('criterion', cr.id, cr.label, delBtn));
+      const delBtn = mkBtn('rt-crit-del', '×', () =>
+        this.requestRemove('criterion', cr.id, cr.label, delBtn)
+      );
       delBtn.dataset.critDelId = cr.id;
       delBtn.ariaLabel = t(`Remove criterion ${cr.label}`, `移除条件 ${cr.label}`);
       chip.append(el('span', 'rt-crit-lbl', cr.label), reqBtn, delBtn);
@@ -123,24 +155,36 @@ export class ReviewDesignUndoController {
     form.append(input, addBtn);
     form.addEventListener('submit', async e => {
       e.preventDefault();
-      const lbl = input.value.trim(),
-        cur = this.cb.getTable();
-      if (!lbl || !cur || this.saving || this.cb.isBusy()) return;
+      const lbl = input.value.trim();
+      const cur = this.cb.getTable();
+      if (!lbl || !cur || this.saving || this.cb.isBusy()) {
+        return;
+      }
       input.readOnly = true;
       addBtn.textContent = t('Adding…', '添加中…');
       const ok = await this.withSaving(
         () =>
           this.cb.savePatch({
-            criteria: [...cur.criteria, { id: slugColumnId(lbl, new Set(cur.criteria.map(c => c.id))), label: lbl }]
+            criteria: [
+              ...cur.criteria,
+              { id: slugColumnId(lbl, new Set(cur.criteria.map(c => c.id))), label: lbl }
+            ]
           }),
         addBtn,
         () => {
-          if (addBtn.isConnected) addBtn.textContent = idleLabel;
-          if (input.isConnected) input.readOnly = false;
+          if (addBtn.isConnected) {
+            addBtn.textContent = idleLabel;
+          }
+          if (input.isConnected) {
+            input.readOnly = false;
+          }
         }
       );
-      if (ok) input.value = '';
-      else if (input.isConnected) input.focus({ preventScroll: true });
+      if (ok) {
+        input.value = '';
+      } else if (input.isConnected) {
+        input.focus({ preventScroll: true });
+      }
     });
     row.append(chips, form);
     return row;
@@ -157,7 +201,9 @@ export class ReviewDesignUndoController {
       busyBtn.disabled = true;
       busyBtn.setAttribute('aria-busy', 'true');
     }
-    if (otherBtn) otherBtn.disabled = true;
+    if (otherBtn) {
+      otherBtn.disabled = true;
+    }
     this.cb.syncBusy();
     try {
       return await run();
@@ -167,26 +213,47 @@ export class ReviewDesignUndoController {
         busyBtn.disabled = false;
         busyBtn.removeAttribute('aria-busy');
       }
-      if (otherBtn?.isConnected) otherBtn.disabled = false;
+      if (otherBtn?.isConnected) {
+        otherBtn.disabled = false;
+      }
       onDone?.();
       this.cb.syncBusy();
     }
   }
-  private requestRemove(kind: DesignKind, id: string, label: string, trigger: HTMLButtonElement): void {
+  private requestRemove(
+    kind: DesignKind,
+    id: string,
+    label: string,
+    trigger: HTMLButtonElement
+  ): void {
     const table = this.cb.getTable();
-    if (!table || this.saving || this.cb.isBusy() || (kind === 'column' && table.columns.length <= 1)) return;
+    if (
+      !table ||
+      this.saving ||
+      this.cb.isBusy() ||
+      (kind === 'column' && table.columns.length <= 1)
+    ) {
+      return;
+    }
     if (this.pending?.kind === kind && this.pending.id === id) {
       this.clear(true);
       return;
     }
-    const affected = countAffectedCells(this.cb.getCells(), kind === 'criterion' ? `screen:${id}` : id);
+    const affected = countAffectedCells(
+      this.cb.getCells(),
+      kind === 'criterion' ? `screen:${id}` : id
+    );
     this.clear(false);
     if (affected === 0) {
       void this.commitRemove(kind, id);
       return;
     }
-    const hostEl = trigger.closest<HTMLElement>(kind === 'column' ? '.rt-col-dyn' : '.rt-crit-chip');
-    if (hostEl) hostEl.dataset.pendingRemove = 'true';
+    const hostEl = trigger.closest<HTMLElement>(
+      kind === 'column' ? '.rt-col-dyn' : '.rt-crit-chip'
+    );
+    if (hostEl) {
+      hostEl.dataset.pendingRemove = 'true';
+    }
     this.pending = { kind, id, trigger, hostEl };
     const msg =
       kind === 'column'
@@ -202,7 +269,9 @@ export class ReviewDesignUndoController {
     const confirmBtn = mkBtn('btn rt-design-remove', removeLabel(), () => {
       void this.commitRemove(kind, id, confirmBtn, cancelBtn);
     });
-    const cancelBtn = mkBtn('btn rt-design-cancel', researchText.resourceCancel(), () => this.clear(true));
+    const cancelBtn = mkBtn('btn rt-design-cancel', researchText.resourceCancel(), () =>
+      this.clear(true)
+    );
     actions.append(confirmBtn, cancelBtn);
     this.stripEl.dataset.kind = kind;
     this.stripEl.dataset.targetId = id;
@@ -217,15 +286,22 @@ export class ReviewDesignUndoController {
     cancelBtn?: HTMLButtonElement
   ): Promise<void> {
     const table = this.cb.getTable();
-    if (!table || this.saving || this.cb.isBusy() || (kind === 'column' && table.columns.length <= 1)) return;
-    const tableId = table.id,
-      colRes =
-        kind === 'column'
-          ? removeAtWithSnapshot(
-              table.columns,
-              table.columns.findIndex(c => c.id === id)
-            )
-          : null;
+    if (
+      !table ||
+      this.saving ||
+      this.cb.isBusy() ||
+      (kind === 'column' && table.columns.length <= 1)
+    ) {
+      return;
+    }
+    const tableId = table.id;
+    const colRes =
+      kind === 'column'
+        ? removeAtWithSnapshot(
+            table.columns,
+            table.columns.findIndex(c => c.id === id)
+          )
+        : null;
     const critRes =
       kind === 'criterion'
         ? removeAtWithSnapshot(
@@ -242,26 +318,42 @@ export class ReviewDesignUndoController {
     if (
       !patch ||
       !undo ||
-      !(await this.withSaving(() => this.cb.savePatch(patch, true), confirmBtn, undefined, cancelBtn))
-    )
+      !(await this.withSaving(
+        () => this.cb.savePatch(patch, true),
+        confirmBtn,
+        undefined,
+        cancelBtn
+      ))
+    ) {
       return;
+    }
     this.clear(false);
-    toast(kind === 'column' ? t('Column removed.', '已移除提取列。') : t('Criterion removed.', '已移除筛选条件。'), {
-      label: undoLabel(),
-      run: () => this.undoRemove(tableId, undo)
-    });
+    toast(
+      kind === 'column'
+        ? t('Column removed.', '已移除提取列。')
+        : t('Criterion removed.', '已移除筛选条件。'),
+      {
+        label: undoLabel(),
+        run: () => this.undoRemove(tableId, undo)
+      }
+    );
   }
   private async undoRemove(tableId: string, undo: UndoPayload): Promise<void> {
     const table = this.cb.getTable();
-    if (!table || table.id !== tableId || this.saving || this.cb.isBusy()) return;
+    if (!table || table.id !== tableId || this.saving || this.cb.isBusy()) {
+      return;
+    }
     this.clear(false);
     const patch =
       undo.kind === 'column'
         ? { columns: restoreAt(table.columns, undo.snapshot) }
         : { criteria: restoreAt(table.criteria, undo.snapshot) };
-    if (await this.withSaving(() => this.cb.savePatch(patch, true)))
+    if (await this.withSaving(() => this.cb.savePatch(patch, true))) {
       toast(
-        undo.kind === 'column' ? t('Column restored.', '已恢复提取列。') : t('Criterion restored.', '已恢复筛选条件。')
+        undo.kind === 'column'
+          ? t('Column restored.', '已恢复提取列。')
+          : t('Criterion restored.', '已恢复筛选条件。')
       );
+    }
   }
 }

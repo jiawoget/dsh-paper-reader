@@ -11,7 +11,16 @@ import type {
 } from '../../shared/deep-search-types.js';
 import type { ArxivFormat, GraphPaper } from '../../shared/types.js';
 import { answerMarkdown } from '../answer-markdown.js';
-import { api, apiStream, el, isZhLocale, message, readerLabel as t, safeWeb, toast } from '../ui.js';
+import {
+  api,
+  apiStream,
+  el,
+  isZhLocale,
+  message,
+  readerLabel as t,
+  safeWeb,
+  toast
+} from '../ui.js';
 import { infoTip } from './icons.js';
 import { researchText, researchViewName } from './labels.js';
 import {
@@ -58,8 +67,12 @@ const svgEl = <K extends keyof SVGElementTagNameMap>(
   text?: string
 ): SVGElementTagNameMap[K] => {
   const n = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
-  if (text !== undefined) n.textContent = text;
+  for (const [k, v] of Object.entries(attrs)) {
+    n.setAttribute(k, String(v));
+  }
+  if (text !== undefined) {
+    n.textContent = text;
+  }
   return n;
 };
 const STARTER_EXAMPLE = () =>
@@ -77,23 +90,27 @@ const STAGE_LABELS: Record<DeepSearchStage, () => string> = {
 const seedOf = (p: GraphPaper): string =>
   p.openAlexId || p.doi || (p.arxivId ? `arXiv:${p.arxivId}` : p.s2Id || p.title);
 const matchTier = (score: number): { tier: 'high' | 'mid' | 'low'; mark: string } =>
-  score >= 80 ? { tier: 'high', mark: '★' } : score >= 60 ? { tier: 'mid', mark: '●' } : { tier: 'low', mark: '○' };
+  score >= 80
+    ? { tier: 'high', mark: '★' }
+    : score >= 60
+      ? { tier: 'mid', mark: '●' }
+      : { tier: 'low', mark: '○' };
 
 function buildSaturationSvg(
   curve: readonly DeepSearchRoundMetric[],
   totalRounds: number,
   compact = false
 ): SVGSVGElement {
-  const w = 460,
-    h = compact ? 112 : 148,
-    pl = 40,
-    pr = 22,
-    pt = 18,
-    pb = 28,
-    iw = w - pl - pr,
-    ih = h - pt - pb,
-    maxR = Math.max(totalRounds, ...curve.map(c => c.round), 2),
-    maxY = Math.max(4, ...curve.map(c => c.matched));
+  const w = 460;
+  const h = compact ? 112 : 148;
+  const pl = 40;
+  const pr = 22;
+  const pt = 18;
+  const pb = 28;
+  const iw = w - pl - pr;
+  const ih = h - pt - pb;
+  const maxR = Math.max(totalRounds, ...curve.map(c => c.round), 2);
+  const maxY = Math.max(4, ...curve.map(c => c.matched));
   const summary = curve.length
     ? curve.map(c => `R${c.round}: ${c.matched}`).join(', ')
     : t('Collecting Round 1', '正在收集第 1 轮');
@@ -103,8 +120,8 @@ function buildSaturationSvg(
     role: 'img',
     'aria-label': t(`Discovery saturation curve (${summary})`, `发现饱和度曲线（${summary}）`)
   });
-  const xAt = (r: number) => pl + (r / maxR) * iw,
-    yAt = (v: number) => pt + ih - (v / maxY) * ih;
+  const xAt = (r: number) => pl + (r / maxR) * iw;
+  const yAt = (v: number) => pt + ih - (v / maxY) * ih;
   for (const frac of [0, 0.5, 1]) {
     const y = pt + ih * (1 - frac);
     svg.append(
@@ -120,8 +137,11 @@ function buildSaturationSvg(
     svgEl('line', { class: 'ds-svg-axis-line', x1: pl, y1: pt, x2: pl, y2: pt + ih }),
     svgEl('line', { class: 'ds-svg-axis-line', x1: pl, y1: pt + ih, x2: w - pr, y2: pt + ih })
   );
-  for (let r = 0; r <= maxR; r++)
-    svg.append(svgEl('text', { class: 'ds-svg-axis', x: xAt(r), y: h - 8, 'text-anchor': 'middle' }, `R${r}`));
+  for (let r = 0; r <= maxR; r++) {
+    svg.append(
+      svgEl('text', { class: 'ds-svg-axis', x: xAt(r), y: h - 8, 'text-anchor': 'middle' }, `R${r}`)
+    );
+  }
   if (!curve.length) {
     svg.append(
       svgEl(
@@ -132,8 +152,11 @@ function buildSaturationSvg(
     );
     return svg;
   }
-  const pts = [{ r: 0, m: 0, n: 0 }, ...curve.map(c => ({ r: c.round, m: c.matched, n: c.newMatches }))],
-    poly = pts.map(p => `${xAt(p.r).toFixed(1)},${yAt(p.m).toFixed(1)}`).join(' ');
+  const pts = [
+    { r: 0, m: 0, n: 0 },
+    ...curve.map(c => ({ r: c.round, m: c.matched, n: c.newMatches }))
+  ];
+  const poly = pts.map(p => `${xAt(p.r).toFixed(1)},${yAt(p.m).toFixed(1)}`).join(' ');
   svg.append(
     svgEl('polygon', {
       class: 'ds-svg-area',
@@ -142,8 +165,8 @@ function buildSaturationSvg(
     svgEl('polyline', { class: 'ds-svg-line', points: poly })
   );
   for (const p of pts.slice(1)) {
-    const cx = xAt(p.r),
-      cy = yAt(p.m);
+    const cx = xAt(p.r);
+    const cy = yAt(p.m);
     svg.append(
       svgEl('circle', { class: 'ds-svg-dot', cx, cy, r: 4.5 }),
       svgEl(
@@ -156,23 +179,37 @@ function buildSaturationSvg(
   return svg;
 }
 
-function linkOverviewCitations(body: HTMLElement, maxRank: number, onJump: (rank: number) => void): void {
-  const nodes: Text[] = [],
-    walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode())
-    if (n.textContent?.includes('[#') && n.parentElement && !n.parentElement.closest('code,pre,button,a'))
+function linkOverviewCitations(
+  body: HTMLElement,
+  maxRank: number,
+  onJump: (rank: number) => void
+): void {
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (
+      n.textContent?.includes('[#') &&
+      n.parentElement &&
+      !n.parentElement.closest('code,pre,button,a')
+    ) {
       nodes.push(n as Text);
+    }
+  }
   for (const node of nodes) {
-    const text = node.textContent ?? '',
-      frag = document.createDocumentFragment();
-    let last = 0,
-      changed = false;
+    const text = node.textContent ?? '';
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    let changed = false;
     for (const m of text.matchAll(/\[#(\d+)\]/g)) {
-      const rank = Number(m[1]),
-        idx = m.index ?? 0;
-      if (rank < 1 || rank > maxRank) continue;
+      const rank = Number(m[1]);
+      const idx = m.index ?? 0;
+      if (rank < 1 || rank > maxRank) {
+        continue;
+      }
       changed = true;
-      if (idx > last) frag.append(text.slice(last, idx));
+      if (idx > last) {
+        frag.append(text.slice(last, idx));
+      }
       const b = mkBtn('ds-cite-ref', m[0], () => onJump(rank));
       b.dataset.rank = String(rank);
       b.ariaLabel = t(`Jump to result #${rank}`, `定位到第 ${rank} 条结果`);
@@ -180,30 +217,32 @@ function linkOverviewCitations(body: HTMLElement, maxRank: number, onJump: (rank
       last = idx + m[0].length;
     }
     if (changed) {
-      if (last < text.length) frag.append(text.slice(last));
+      if (last < text.length) {
+        frag.append(text.slice(last));
+      }
       node.replaceWith(frag);
     }
   }
 }
 
 export function createDeepSearchView(): ResearchViewModule {
-  let mounted = false,
-    lastOpenCtx: ResearchOpenContext | undefined,
-    reqSeq = 0,
-    ctrl: AbortController | null = null,
-    shell: ResearchShellContext | undefined;
-  let mode: DeepSearchMode = 'scoping',
-    query = '',
-    rounds = 2,
-    clarifying = false,
-    sendingReview = false,
-    batchSaving = false,
-    activeCat = '',
-    unreadCount = 0;
-  let questions: DeepSearchQuestion[] = [],
-    answers: Record<string, string> = {},
-    hardFilters: DeepSearchHardFilters = {},
-    result: DeepSearchResult | null = null;
+  let mounted = false;
+  let lastOpenCtx: ResearchOpenContext | undefined;
+  let reqSeq = 0;
+  let ctrl: AbortController | null = null;
+  let shell: ResearchShellContext | undefined;
+  let mode: DeepSearchMode = 'scoping';
+  let query = '';
+  let rounds = 2;
+  let clarifying = false;
+  let sendingReview = false;
+  let batchSaving = false;
+  let activeCat = '';
+  let unreadCount = 0;
+  let questions: DeepSearchQuestion[] = [];
+  let answers: Record<string, string> = {};
+  let hardFilters: DeepSearchHardFilters = {};
+  let result: DeepSearchResult | null = null;
   let tel: TelemetryState = {
     round: 1,
     totalRounds: 2,
@@ -215,15 +254,15 @@ export function createDeepSearchView(): ResearchViewModule {
     degraded: [],
     candidates: []
   };
-  const selectedIds = new Set<string>(),
-    expandedAbs = new Set<string>(),
-    savingIds = new Set<string>(),
-    cardSlots = new Map<string, HTMLElement>();
-  let bodyEl: HTMLElement | undefined,
-    headActionsEl: HTMLElement | undefined,
-    wlBadgeEl: HTMLElement | undefined,
-    wlBtnEl: HTMLButtonElement | undefined,
-    watchlist: WatchlistDrawer | undefined;
+  const selectedIds = new Set<string>();
+  const expandedAbs = new Set<string>();
+  const savingIds = new Set<string>();
+  const cardSlots = new Map<string, HTMLElement>();
+  let bodyEl: HTMLElement | undefined;
+  let headActionsEl: HTMLElement | undefined;
+  let wlBadgeEl: HTMLElement | undefined;
+  let wlBtnEl: HTMLButtonElement | undefined;
+  let watchlist: WatchlistDrawer | undefined;
 
   const uiLocale = () => (isZhLocale() ? 'zh' : 'en');
   const activeFilters = (): DeepSearchHardFilters | undefined =>
@@ -246,9 +285,13 @@ export function createDeepSearchView(): ResearchViewModule {
     clarifying = false;
   };
   const buildPartialResult = (): DeepSearchResult => {
-    const cands = tel.candidates.slice(),
-      cats = new Map<string, number>();
-    for (const c of cands) if (c.category) cats.set(c.category, (cats.get(c.category) ?? 0) + 1);
+    const cands = tel.candidates.slice();
+    const cats = new Map<string, number>();
+    for (const c of cands) {
+      if (c.category) {
+        cats.set(c.category, (cats.get(c.category) ?? 0) + 1);
+      }
+    }
     const overview = cands.length
       ? cands
           .slice(0, 5)
@@ -273,14 +316,18 @@ export function createDeepSearchView(): ResearchViewModule {
     };
   };
   const syncWatchlistBadge = () => {
-    if (!wlBadgeEl) return;
+    if (!wlBadgeEl) {
+      return;
+    }
     wlBadgeEl.hidden = unreadCount <= 0;
     wlBadgeEl.textContent = String(unreadCount);
   };
   const renderHeaderActions = () => {
-    if (!headActionsEl || !wlBtnEl) return;
+    if (!headActionsEl || !wlBtnEl) {
+      return;
+    }
     headActionsEl.replaceChildren();
-    if (mode === 'results')
+    if (mode === 'results') {
       headActionsEl.append(
         mkBtn('btn ds-edit-scope-btn', t('Edit scope', '修改范围'), () => {
           mode = 'scoping';
@@ -299,22 +346,31 @@ export function createDeepSearchView(): ResearchViewModule {
           render();
         })
       );
+    }
     headActionsEl.append(wlBtnEl);
     syncWatchlistBadge();
   };
   const syncBatchSaveBtn = () => {
     const btn = bodyEl?.querySelector<HTMLButtonElement>('.ds-batch-save-btn');
-    if (btn) btn.disabled = batchSaving || !result?.candidates.some(c => selectedIds.has(c.id) && !c.inLibrary);
+    if (btn) {
+      btn.disabled =
+        batchSaving || !result?.candidates.some(c => selectedIds.has(c.id) && !c.inLibrary);
+    }
   };
   const syncCandidateInLibrary = (paperId: string, inLib: boolean, docId?: string) => {
-    if (!result) return;
-    for (const c of result.candidates)
+    if (!result) {
+      return;
+    }
+    for (const c of result.candidates) {
       if ((paperId && c.id === paperId) || (docId && c.docId === docId)) {
         c.inLibrary = inLib;
         c.docId = inLib ? docId : undefined;
         const slot = cardSlots.get(c.id);
-        if (mounted && slot) renderCardSlot(slot, c);
+        if (mounted && slot) {
+          renderCardSlot(slot, c);
+        }
       }
+    }
     syncBatchSaveBtn();
   };
   const renderCardSlot = (slot: HTMLElement, cand: DeepSearchCandidate) =>
@@ -334,9 +390,11 @@ export function createDeepSearchView(): ResearchViewModule {
     cand: DeepSearchCandidate,
     arxivFormat?: ArxivFormat
   ): Promise<string | undefined> => {
-    if (savingIds.has(cand.id)) return cand.docId;
-    const prevIn = Boolean(cand.inLibrary),
-      prevDoc = cand.docId;
+    if (savingIds.has(cand.id)) {
+      return cand.docId;
+    }
+    const prevIn = Boolean(cand.inLibrary);
+    const prevDoc = cand.docId;
     savingIds.add(cand.id);
     syncCandidateInLibrary(cand.id, true, prevDoc);
     try {
@@ -364,8 +422,15 @@ export function createDeepSearchView(): ResearchViewModule {
     clarifying = true;
     render();
     try {
-      const res = await api('deepSearch.clarify', { query: q, locale: uiLocale() }, false, ctrl.signal);
-      if (!mounted || seq !== reqSeq) return;
+      const res = await api(
+        'deepSearch.clarify',
+        { query: q, locale: uiLocale() },
+        false,
+        ctrl.signal
+      );
+      if (!mounted || seq !== reqSeq) {
+        return;
+      }
       questions = res.questions;
       answers = {};
       clarifying = false;
@@ -377,7 +442,9 @@ export function createDeepSearchView(): ResearchViewModule {
         toast(message(err));
       }
     } finally {
-      if (seq === reqSeq) ctrl = null;
+      if (seq === reqSeq) {
+        ctrl = null;
+      }
     }
   };
   const startSearch = async (skipAnswers = false) => {
@@ -405,9 +472,15 @@ export function createDeepSearchView(): ResearchViewModule {
     selectedIds.clear();
     expandedAbs.clear();
     render();
-    const cleanAnswers: Record<string, string> = {},
-      filters = activeFilters();
-    if (!skipAnswers) for (const [k, v] of Object.entries(answers)) if (v.trim()) cleanAnswers[k] = v.trim();
+    const cleanAnswers: Record<string, string> = {};
+    const filters = activeFilters();
+    if (!skipAnswers) {
+      for (const [k, v] of Object.entries(answers)) {
+        if (v.trim()) {
+          cleanAnswers[k] = v.trim();
+        }
+      }
+    }
     try {
       const res = await apiStream(
         'deepSearch.run',
@@ -420,10 +493,14 @@ export function createDeepSearchView(): ResearchViewModule {
           maxResults: 25
         },
         raw => {
-          if (!mounted || seq !== reqSeq) return;
+          if (!mounted || seq !== reqSeq) {
+            return;
+          }
           try {
             const ev = JSON.parse(raw) as DeepSearchProgressEvent;
-            if (ev.type !== 'progress') return;
+            if (ev.type !== 'progress') {
+              return;
+            }
             tel = {
               round: ev.round,
               totalRounds: ev.totalRounds,
@@ -435,17 +512,23 @@ export function createDeepSearchView(): ResearchViewModule {
               degraded: ev.degraded ?? tel.degraded,
               candidates: ev.candidates ?? tel.candidates
             };
-            if (mode === 'telemetry') renderTelemetry();
+            if (mode === 'telemetry') {
+              renderTelemetry();
+            }
           } catch {}
         },
         ctrl.signal
       );
-      if (!mounted || seq !== reqSeq) return;
+      if (!mounted || seq !== reqSeq) {
+        return;
+      }
       result = res;
       mode = 'results';
       render();
     } catch (err) {
-      if (!mounted || seq !== reqSeq) return;
+      if (!mounted || seq !== reqSeq) {
+        return;
+      }
       if (isAbortError(err)) {
         if (mode !== 'results') {
           result = buildPartialResult();
@@ -458,11 +541,15 @@ export function createDeepSearchView(): ResearchViewModule {
       render();
       toast(message(err));
     } finally {
-      if (seq === reqSeq) ctrl = null;
+      if (seq === reqSeq) {
+        ctrl = null;
+      }
     }
   };
   const stopAndKeepPartial = () => {
-    if (mode !== 'telemetry') return;
+    if (mode !== 'telemetry') {
+      return;
+    }
     const partial = buildPartialResult();
     abortActive();
     result = partial;
@@ -470,20 +557,24 @@ export function createDeepSearchView(): ResearchViewModule {
     render();
   };
   const sendToReviewTable = async () => {
-    if (!result || !shell || sendingReview) return;
+    if (!result || !shell || sendingReview) {
+      return;
+    }
     const chosen = result.candidates.filter(c => selectedIds.has(c.id));
-    if (!chosen.length) return;
+    if (!chosen.length) {
+      return;
+    }
     sendingReview = true;
     renderResults();
     try {
-      const topic = shell.activeTopic(),
-        docs = topic ? (await api('library.list', {}).catch(() => ({ docs: [] }))).docs : [],
-        byId = new Map(docs.map(d => [d.id, d]));
-      const savedDocIds: string[] = [],
-        failedIds: string[] = [];
+      const topic = shell.activeTopic();
+      const docs = topic ? (await api('library.list', {}).catch(() => ({ docs: [] }))).docs : [];
+      const byId = new Map(docs.map(d => [d.id, d]));
+      const savedDocIds: string[] = [];
+      const failedIds: string[] = [];
       for (const c of chosen) {
-        const wasIn = Boolean(c.inLibrary && c.docId),
-          docId = wasIn ? c.docId : await saveCandidateInPlace(c);
+        const wasIn = Boolean(c.inLibrary && c.docId);
+        const docId = wasIn ? c.docId : await saveCandidateInPlace(c);
         if (!docId) {
           failedIds.push(c.id);
           continue;
@@ -491,13 +582,16 @@ export function createDeepSearchView(): ResearchViewModule {
         savedDocIds.push(docId);
         if (wasIn && topic) {
           const tags = byId.get(docId)?.meta?.tags ?? [];
-          if (!tags.includes(topic))
+          if (!tags.includes(topic)) {
             await api('library.triage', { docId, tags: [...tags, topic] }).catch(() => undefined);
+          }
         }
       }
       if (failedIds.length) {
         selectedIds.clear();
-        for (const id of failedIds) selectedIds.add(id);
+        for (const id of failedIds) {
+          selectedIds.add(id);
+        }
         toast(
           savedDocIds.length
             ? t(
@@ -509,30 +603,44 @@ export function createDeepSearchView(): ResearchViewModule {
                 '所选文献入库失败，已保持勾选以便重试。'
               )
         );
-      } else if (mounted && savedDocIds.length) shell.openView('review-table', { docIds: savedDocIds });
+      } else if (mounted && savedDocIds.length) {
+        shell.openView('review-table', { docIds: savedDocIds });
+      }
     } finally {
       sendingReview = false;
-      if (mounted && mode === 'results') renderResults();
+      if (mounted && mode === 'results') {
+        renderResults();
+      }
     }
   };
   const openInCitationMap = (target?: DeepSearchCandidate) => {
-    if (!result || !shell) return;
+    if (!result || !shell) {
+      return;
+    }
     const pick =
-      target ?? (selectedIds.size ? result.candidates.find(c => selectedIds.has(c.id)) : result.candidates[0]);
-    if (pick)
+      target ??
+      (selectedIds.size
+        ? result.candidates.find(c => selectedIds.has(c.id))
+        : result.candidates[0]);
+    if (pick) {
       shell.openView(
         'citation-map',
         pick.inLibrary && pick.docId ? { seedDocId: pick.docId } : { query: seedOf(pick) }
       );
+    }
   };
   const jumpToRank = (rank: number) => {
-    if (!bodyEl || !result || !result.candidates[rank - 1]) return;
+    if (!bodyEl || !result || !result.candidates[rank - 1]) {
+      return;
+    }
     if (activeCat && result.candidates[rank - 1].category !== activeCat) {
       activeCat = '';
       renderResults();
     }
     const card = bodyEl.querySelector<HTMLElement>(`.ds-card[data-rank="${rank}"]`);
-    if (!card) return;
+    if (!card) {
+      return;
+    }
     card.scrollIntoView({
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       block: 'center'
@@ -545,11 +653,13 @@ export function createDeepSearchView(): ResearchViewModule {
   };
 
   const renderScoping = () => {
-    if (!bodyEl) return;
-    const wrap = el('div', 'ds-scoping'),
-      form = el('form', 'ds-scope-form'),
-      area = el('textarea', 'ds-query-input'),
-      ctrls = el('div', 'ds-scope-controls');
+    if (!bodyEl) {
+      return;
+    }
+    const wrap = el('div', 'ds-scoping');
+    const form = el('form', 'ds-scope-form');
+    const area = el('textarea', 'ds-query-input');
+    const ctrls = el('div', 'ds-scope-controls');
     Object.assign(area, {
       rows: 4,
       maxLength: 1000,
@@ -560,8 +670,8 @@ export function createDeepSearchView(): ResearchViewModule {
         '例如：大语言模型推理系统如何消除自回归生成中的 KV 缓存显存碎片？'
       )
     });
-    const rWrap = el('label', 'ds-rounds-wrap'),
-      rSel = el('select', 'ds-rounds-select');
+    const rWrap = el('label', 'ds-rounds-wrap');
+    const rSel = el('select', 'ds-rounds-select');
     rSel.ariaLabel = t('Search depth rounds', '深搜轮次');
     rSel.append(
       new Option(t('2 rounds (Standard)', '2 轮（标准）'), '2'),
@@ -607,8 +717,8 @@ export function createDeepSearchView(): ResearchViewModule {
     form.append(area, filterRow, ctrls);
     wrap.append(form);
     if (!query.trim() && !questions.length && !clarifying) {
-      const exBox = el('div', 'ds-examples'),
-        exTxt = STARTER_EXAMPLE();
+      const exBox = el('div', 'ds-examples');
+      const exTxt = STARTER_EXAMPLE();
       exBox.append(
         el('span', 'ds-examples-lbl', t('Try an example', '示例问题')),
         mkBtn('btn ds-example-chip', exTxt, () => {
@@ -623,7 +733,7 @@ export function createDeepSearchView(): ResearchViewModule {
     if (clarifying || questions.length) {
       const panel = el('section', 'ds-clarify-panel');
       panel.setAttribute('aria-label', t('Clarifying questions', 'Clarify 澄清问题'));
-      if (clarifying)
+      if (clarifying) {
         panel.append(
           el(
             'p',
@@ -631,18 +741,22 @@ export function createDeepSearchView(): ResearchViewModule {
             t('Generating 2–4 focused clarifying questions…', '正在生成 2–4 个聚焦澄清问题…')
           )
         );
-      else {
+      } else {
         panel.append(el('h2', 'ds-clarify-title', t('Refine search scope', '确认检索范围')));
         for (const q of questions) {
-          const card = el('div', 'ds-q-card'),
-            opts = el('div', 'ds-q-options');
+          const card = el('div', 'ds-q-card');
+          const opts = el('div', 'ds-q-options');
           card.append(el('p', 'ds-q-text', q.question));
           for (const opt of q.options) {
             const chip = mkBtn('btn ds-opt-chip', opt, () => {
-              if (answers[q.id] === opt) delete answers[q.id];
-              else answers[q.id] = opt;
-              for (const b of opts.querySelectorAll<HTMLButtonElement>('.ds-opt-chip'))
+              if (answers[q.id] === opt) {
+                delete answers[q.id];
+              } else {
+                answers[q.id] = opt;
+              }
+              for (const b of opts.querySelectorAll<HTMLButtonElement>('.ds-opt-chip')) {
                 b.setAttribute('aria-pressed', String(b === chip && answers[q.id] === opt));
+              }
             });
             chip.setAttribute('aria-pressed', String(answers[q.id] === opt));
             opts.append(chip);
@@ -650,8 +764,8 @@ export function createDeepSearchView(): ResearchViewModule {
           card.append(opts);
           panel.append(card);
         }
-        const refine = el('input', 'search ds-refine-input'),
-          actRow = el('div', 'ds-clarify-actions');
+        const refine = el('input', 'search ds-refine-input');
+        const actRow = el('div', 'ds-clarify-actions');
         Object.assign(refine, {
           type: 'text',
           maxLength: 400,
@@ -663,8 +777,11 @@ export function createDeepSearchView(): ResearchViewModule {
           )
         });
         refine.addEventListener('input', () => {
-          if (refine.value.trim()) answers._extra = refine.value;
-          else delete answers._extra;
+          if (refine.value.trim()) {
+            answers._extra = refine.value;
+          } else {
+            delete answers._extra;
+          }
         });
         actRow.append(
           mkBtn('btn primary ds-start-btn', t('Start Deep Search', '开始深度检索'), () => {
@@ -684,12 +801,14 @@ export function createDeepSearchView(): ResearchViewModule {
   };
 
   const renderTelemetry = () => {
-    if (!bodyEl) return;
-    const wrap = el('div', 'ds-telemetry'),
-      banner = el('div', 'ds-tel-banner'),
-      kpis = el('div', 'ds-kpi-grid'),
-      curveCard = el('section', 'ds-curve-card'),
-      foot = el('div', 'ds-tel-actions');
+    if (!bodyEl) {
+      return;
+    }
+    const wrap = el('div', 'ds-telemetry');
+    const banner = el('div', 'ds-tel-banner');
+    const kpis = el('div', 'ds-kpi-grid');
+    const curveCard = el('section', 'ds-curve-card');
+    const foot = el('div', 'ds-tel-actions');
     banner.append(
       el(
         'span',
@@ -698,10 +817,14 @@ export function createDeepSearchView(): ResearchViewModule {
       ),
       el('p', 'ds-tel-query', query)
     );
-    if (tel.degraded.length)
+    if (tel.degraded.length) {
       banner.append(
-        createDegradedInfoButton(tel.degraded, shell?.openSettings ? () => shell!.openSettings!('academic') : undefined)
+        createDegradedInfoButton(
+          tel.degraded,
+          shell?.openSettings ? () => shell!.openSettings!('academic') : undefined
+        )
       );
+    }
     const msg = el('div', 'ds-tel-msg', tel.message || STAGE_LABELS[tel.stage]());
     msg.setAttribute('role', 'status');
     for (const [key, lbl, val] of [
@@ -719,15 +842,23 @@ export function createDeepSearchView(): ResearchViewModule {
       buildSaturationSvg(tel.curve, tel.totalRounds)
     );
     wrap.append(banner, msg, kpis, curveCard);
-    foot.append(mkBtn('btn ds-stop-btn', t('Stop & keep partial results', '停止并保留已有结果'), stopAndKeepPartial));
+    foot.append(
+      mkBtn(
+        'btn ds-stop-btn',
+        t('Stop & keep partial results', '停止并保留已有结果'),
+        stopAndKeepPartial
+      )
+    );
     wrap.append(foot);
     bodyEl.replaceChildren(wrap);
   };
 
   const renderResults = (focusSel?: string) => {
-    if (!bodyEl || !result) return;
-    const prevTop = bodyEl.scrollTop,
-      res = result;
+    if (!bodyEl || !result) {
+      return;
+    }
+    const prevTop = bodyEl.scrollTop;
+    const res = result;
     cardSlots.clear();
     const wrap = el('div', 'ds-results');
     const mkDegraded = () =>
@@ -740,14 +871,15 @@ export function createDeepSearchView(): ResearchViewModule {
           ]
         : [];
     const status: DeepSearchCompletionStatus =
-      res.completionStatus ?? (res.aborted ? 'stopped' : res.degraded.length ? 'partial_failure' : 'complete');
+      res.completionStatus ??
+      (res.aborted ? 'stopped' : res.degraded.length ? 'partial_failure' : 'complete');
     const retryBtn = () =>
       mkBtn('btn primary ds-retry-btn', researchText.reviewDraftRetry(), () => {
         void startSearch(false);
       });
     if (!res.candidates.length) {
-      const empty = el('div', 'ds-empty'),
-        acts = el('div', 'ds-empty-actions');
+      const empty = el('div', 'ds-empty');
+      const acts = el('div', 'ds-empty-actions');
       if (status === 'complete') {
         const exN = res.excludedByConstraints ?? 0;
         const desc =
@@ -800,15 +932,20 @@ export function createDeepSearchView(): ResearchViewModule {
             render();
           })
         );
-        empty.append(el('h2', 'ds-empty-title', title), el('p', 'ds-empty-desc', desc), ...mkDegraded(), acts);
+        empty.append(
+          el('h2', 'ds-empty-title', title),
+          el('p', 'ds-empty-desc', desc),
+          ...mkDegraded(),
+          acts
+        );
       }
       wrap.append(empty);
       bodyEl.replaceChildren(wrap);
       return;
     }
     if (status === 'stopped' || status === 'partial_failure') {
-      const pBar = el('div', 'ds-partial-banner'),
-        btns = el('div', 'ds-partial-actions');
+      const pBar = el('div', 'ds-partial-banner');
+      const btns = el('div', 'ds-partial-actions');
       pBar.setAttribute('role', 'status');
       const txt =
         status === 'stopped'
@@ -834,10 +971,10 @@ export function createDeepSearchView(): ResearchViewModule {
       pBar.append(el('span', '', txt), btns);
       wrap.append(pBar);
     }
-    const ovCard = el('section', 'ds-overview-card'),
-      ovHead = el('div', 'ds-ov-head'),
-      ovMeta = el('div', 'ds-ov-meta'),
-      ovBody = el('div', 'ds-overview-body');
+    const ovCard = el('section', 'ds-overview-card');
+    const ovHead = el('div', 'ds-ov-head');
+    const ovMeta = el('div', 'ds-ov-meta');
+    const ovBody = el('div', 'ds-overview-body');
     const exNote =
       (res.excludedByConstraints ?? 0) > 0
         ? t(` · ${res.excludedByConstraints} excluded`, ` · 排除 ${res.excludedByConstraints} 篇`)
@@ -863,7 +1000,9 @@ export function createDeepSearchView(): ResearchViewModule {
     ovCard.append(
       ovHead,
       ovBody,
-      ...(res.saturationCurve.length ? [buildSaturationSvg(res.saturationCurve, res.roundsCompleted, true)] : [])
+      ...(res.saturationCurve.length
+        ? [buildSaturationSvg(res.saturationCurve, res.roundsCompleted, true)]
+        : [])
     );
     const catBar = el('div', 'ds-cat-bar');
     catBar.setAttribute('role', 'group');
@@ -881,12 +1020,14 @@ export function createDeepSearchView(): ResearchViewModule {
     catBar.append(allChip);
     for (const cat of res.categories) {
       const cnt = res.candidates.filter(c => c.category === cat).length;
-      if (!cnt) continue;
-      const nth = catBar.children.length + 1,
-        chip = mkBtn('btn ds-cat-chip', `${cat} (${cnt})`, () => {
-          activeCat = activeCat === cat ? '' : cat;
-          renderResults(`.ds-cat-bar > :nth-child(${nth})`);
-        });
+      if (!cnt) {
+        continue;
+      }
+      const nth = catBar.children.length + 1;
+      const chip = mkBtn('btn ds-cat-chip', `${cat} (${cnt})`, () => {
+        activeCat = activeCat === cat ? '' : cat;
+        renderResults(`.ds-cat-bar > :nth-child(${nth})`);
+      });
       chip.dataset.cat = cat;
       chip.setAttribute('aria-pressed', String(activeCat === cat));
       catBar.append(chip);
@@ -894,16 +1035,20 @@ export function createDeepSearchView(): ResearchViewModule {
     const visible = res.candidates
       .map((cand, idx) => ({ cand, rank: idx + 1 }))
       .filter(x => !activeCat || x.cand.category === activeCat);
-    const batch = el('div', 'ds-batch-bar'),
-      selAllLbl = el('label', 'ds-sel-wrap'),
-      selAllIn = el('input', 'ds-sel-check');
+    const batch = el('div', 'ds-batch-bar');
+    const selAllLbl = el('label', 'ds-sel-wrap');
+    const selAllIn = el('input', 'ds-sel-check');
     selAllIn.type = 'checkbox';
     selAllIn.checked = visible.length > 0 && visible.every(x => selectedIds.has(x.cand.id));
     selAllIn.indeterminate = !selAllIn.checked && visible.some(x => selectedIds.has(x.cand.id));
     selAllIn.addEventListener('change', () => {
-      for (const x of visible)
-        if (selAllIn.checked) selectedIds.add(x.cand.id);
-        else selectedIds.delete(x.cand.id);
+      for (const x of visible) {
+        if (selAllIn.checked) {
+          selectedIds.add(x.cand.id);
+        } else {
+          selectedIds.delete(x.cand.id);
+        }
+      }
       renderResults('.ds-batch-bar .ds-sel-check');
     });
     selAllLbl.append(
@@ -912,72 +1057,99 @@ export function createDeepSearchView(): ResearchViewModule {
     );
     const selTop = mkBtn('btn ds-select-top-btn', t('Select top 5', '选前 5 篇'), () => {
       selectedIds.clear();
-      for (const x of visible.slice(0, 5)) selectedIds.add(x.cand.id);
+      for (const x of visible.slice(0, 5)) {
+        selectedIds.add(x.cand.id);
+      }
       renderResults('.ds-select-top-btn');
     });
     selTop.disabled = sendingReview || !visible.length;
     const batchSave = mkBtn('btn ds-batch-save-btn', researchText.importSelected(), () => {
-      if (batchSaving || !result) return;
+      if (batchSaving || !result) {
+        return;
+      }
       const toSave = result.candidates.filter(c => selectedIds.has(c.id) && !c.inLibrary);
-      if (!toSave.length) return;
+      if (!toSave.length) {
+        return;
+      }
       batchSaving = true;
       batchSave.disabled = true;
       void (async () => {
         try {
-          for (const c of toSave) if (!c.inLibrary) await saveCandidateInPlace(c);
+          for (const c of toSave) {
+            if (!c.inLibrary) {
+              await saveCandidateInPlace(c);
+            }
+          }
         } finally {
           batchSaving = false;
-          if (mounted && mode === 'results') renderResults();
+          if (mounted && mode === 'results') {
+            renderResults();
+          }
         }
       })();
     });
-    batchSave.disabled = batchSaving || !res.candidates.some(c => selectedIds.has(c.id) && !c.inLibrary);
-    const toRev = mkBtn('btn primary ds-to-review-btn', t('Send selected to Review', '将已选送入筛选表'), () => {
-      void sendToReviewTable();
-    });
+    batchSave.disabled =
+      batchSaving || !res.candidates.some(c => selectedIds.has(c.id) && !c.inLibrary);
+    const toRev = mkBtn(
+      'btn primary ds-to-review-btn',
+      t('Send selected to Review', '将已选送入筛选表'),
+      () => {
+        void sendToReviewTable();
+      }
+    );
     toRev.disabled = sendingReview || !res.candidates.some(c => selectedIds.has(c.id));
     batch.append(
       selAllLbl,
       selTop,
       batchSave,
       toRev,
-      mkBtn('btn ds-to-map-btn', t('Open in Citation Map', '在引文脉络中查看'), () => openInCitationMap())
+      mkBtn('btn ds-to-map-btn', t('Open in Citation Map', '在引文脉络中查看'), () =>
+        openInCitationMap()
+      )
     );
     const list = el('div', 'ds-cards');
     for (const { cand, rank } of visible) {
-      const card = el('article', 'ds-card'),
-        top = el('div', 'ds-card-top'),
-        chkLbl = el('label', 'ds-sel-wrap'),
-        chk = el('input', 'ds-sel-check');
+      const card = el('article', 'ds-card');
+      const top = el('div', 'ds-card-top');
+      const chkLbl = el('label', 'ds-sel-wrap');
+      const chk = el('input', 'ds-sel-check');
       card.dataset.rank = String(rank);
       card.dataset.paperId = cand.id;
       chk.type = 'checkbox';
       chk.checked = selectedIds.has(cand.id);
       chk.ariaLabel = t(`Select result #${rank}`, `勾选第 ${rank} 条结果`);
       chk.addEventListener('change', () => {
-        if (chk.checked) selectedIds.add(cand.id);
-        else selectedIds.delete(cand.id);
+        if (chk.checked) {
+          selectedIds.add(cand.id);
+        } else {
+          selectedIds.delete(cand.id);
+        }
         renderResults(`.ds-card[data-rank="${rank}"] .ds-sel-check`);
       });
       chkLbl.append(chk, el('span', 'ds-rank-num', `#${rank}`));
-      const { tier, mark } = matchTier(cand.matchScore),
-        pill = el('span', 'ds-match-pill', `${mark} ${cand.matchScore}%`);
+      const { tier, mark } = matchTier(cand.matchScore);
+      const pill = el('span', 'ds-match-pill', `${mark} ${cand.matchScore}%`);
       pill.dataset.tier = tier;
       top.append(
         chkLbl,
         pill,
-        ...(cand.constraintStatus === 'needs_check' ? [el('span', 'ds-check-pill', t('Needs check', '待核查'))] : []),
+        ...(cand.constraintStatus === 'needs_check'
+          ? [el('span', 'ds-check-pill', t('Needs check', '待核查'))]
+          : []),
         ...(cand.category ? [el('span', 'ds-cat-tag', cand.category)] : []),
         el('span', 'ds-round-tag', t(`R${cand.foundRound}`, `第 ${cand.foundRound} 轮`))
       );
       const href =
-        safeWeb(cand.url) ?? (cand.doi ? safeWeb('https://doi.org/' + encodeURIComponent(cand.doi)) : undefined);
+        safeWeb(cand.url) ??
+        (cand.doi ? safeWeb('https://doi.org/' + encodeURIComponent(cand.doi)) : undefined);
       let titleNode: HTMLElement;
-      if (cand.inLibrary && cand.docId)
+      if (cand.inLibrary && cand.docId) {
         titleNode = mkBtn('ds-title-btn', cand.title, () => {
-          void shell?.inspectInReader({ docId: cand.docId!, page: 1 }).catch(e => toast(message(e)));
+          void shell
+            ?.inspectInReader({ docId: cand.docId!, page: 1 })
+            .catch(e => toast(message(e)));
         });
-      else if (href) {
+      } else if (href) {
         const a = el('a', 'ds-title-link', cand.title);
         a.href = href;
         a.target = '_blank';
@@ -985,17 +1157,26 @@ export function createDeepSearchView(): ResearchViewModule {
         a.addEventListener('click', e => {
           if (cand.inLibrary && cand.docId) {
             e.preventDefault();
-            void shell?.inspectInReader({ docId: cand.docId, page: 1 }).catch(err => toast(message(err)));
+            void shell
+              ?.inspectInReader({ docId: cand.docId, page: 1 })
+              .catch(err => toast(message(err)));
           }
         });
         titleNode = a;
-      } else titleNode = el('h3', 'ds-title-text', cand.title);
-      const auth = cand.authors.length > 4 ? `${cand.authors.slice(0, 4).join(', ')} et al.` : cand.authors.join(', ');
+      } else {
+        titleNode = el('h3', 'ds-title-text', cand.title);
+      }
+      const auth =
+        cand.authors.length > 4
+          ? `${cand.authors.slice(0, 4).join(', ')} et al.`
+          : cand.authors.join(', ');
       const meta = [
         auth,
         cand.year ? String(cand.year) : '',
         cand.venue ?? '',
-        cand.citationCount !== undefined ? t(`${cand.citationCount} citations`, `${cand.citationCount} 次被引`) : ''
+        cand.citationCount !== undefined
+          ? t(`${cand.citationCount} citations`, `${cand.citationCount} 次被引`)
+          : ''
       ]
         .filter(Boolean)
         .join(' · ');
@@ -1003,35 +1184,48 @@ export function createDeepSearchView(): ResearchViewModule {
         ? [
             (() => {
               const r = el('div', 'ds-evidence-list');
-              for (const ev of cand.matchEvidence) r.append(el('span', 'ds-evidence-item', ev));
+              for (const ev of cand.matchEvidence) {
+                r.append(el('span', 'ds-evidence-item', ev));
+              }
               return r;
             })()
           ]
         : [];
-      card.append(top, titleNode, el('p', 'ds-rationale', cand.rationale), ...evRow, el('p', 'ds-card-meta', meta));
+      card.append(
+        top,
+        titleNode,
+        el('p', 'ds-rationale', cand.rationale),
+        ...evRow,
+        el('p', 'ds-card-meta', meta)
+      );
       if (cand.abstract) {
-        const exp = expandedAbs.has(cand.id),
-          absWrap = el('div', 'ds-abs-wrap'),
-          absBtn = mkBtn(
-            'text-btn ds-abs-toggle',
-            exp ? t('Hide abstract', '收起摘要') : t('Show abstract', '展开摘要'),
-            () => {
-              if (exp) expandedAbs.delete(cand.id);
-              else expandedAbs.add(cand.id);
-              renderResults(`.ds-card[data-rank="${rank}"] .ds-abs-toggle`);
+        const exp = expandedAbs.has(cand.id);
+        const absWrap = el('div', 'ds-abs-wrap');
+        const absBtn = mkBtn(
+          'text-btn ds-abs-toggle',
+          exp ? t('Hide abstract', '收起摘要') : t('Show abstract', '展开摘要'),
+          () => {
+            if (exp) {
+              expandedAbs.delete(cand.id);
+            } else {
+              expandedAbs.add(cand.id);
             }
-          );
+            renderResults(`.ds-card[data-rank="${rank}"] .ds-abs-toggle`);
+          }
+        );
         absBtn.setAttribute('aria-expanded', String(exp));
         absWrap.append(absBtn, ...(exp ? [el('p', 'ds-abs-text', cand.abstract)] : []));
         card.append(absWrap);
       }
-      const actions = el('div', 'ds-card-actions'),
-        slot = el('div', 'ds-intake-slot');
+      const actions = el('div', 'ds-card-actions');
+      const slot = el('div', 'ds-intake-slot');
       renderCardSlot(slot, cand);
       cardSlots.set(cand.id, slot);
       actions.append(
         slot,
-        mkBtn('btn ds-card-map-btn', researchViewName('citation-map'), () => openInCitationMap(cand))
+        mkBtn('btn ds-card-map-btn', researchViewName('citation-map'), () =>
+          openInCitationMap(cand)
+        )
       );
       card.append(actions);
       list.append(card);
@@ -1046,22 +1240,28 @@ export function createDeepSearchView(): ResearchViewModule {
     wrap.append(ovCard, catBar, batch, list);
     bodyEl.replaceChildren(wrap);
     bodyEl.scrollTop = prevTop;
-    if (focusSel) bodyEl.querySelector<HTMLElement>(focusSel)?.focus({ preventScroll: true });
+    if (focusSel) {
+      bodyEl.querySelector<HTMLElement>(focusSel)?.focus({ preventScroll: true });
+    }
   };
 
   const render = () => {
     renderHeaderActions();
-    if (mode === 'scoping') renderScoping();
-    else if (mode === 'telemetry') renderTelemetry();
-    else renderResults();
+    if (mode === 'scoping') {
+      renderScoping();
+    } else if (mode === 'telemetry') {
+      renderTelemetry();
+    } else {
+      renderResults();
+    }
   };
   return {
     id: 'deep-search',
     mount(host, ctx) {
       mounted = true;
       shell = ctx;
-      const openCtx = ctx.openContext(),
-        startQ = openCtx?.query?.trim();
+      const openCtx = ctx.openContext();
+      const startQ = openCtx?.query?.trim();
       if (startQ && openCtx !== lastOpenCtx) {
         lastOpenCtx = openCtx;
         query = startQ;
@@ -1069,13 +1269,14 @@ export function createDeepSearchView(): ResearchViewModule {
         answers = {};
         mode = 'scoping';
       }
-      const view = el('section', 'ds-view'),
-        top = el('header', 'ds-top');
+      const view = el('section', 'ds-view');
+      const top = el('header', 'ds-top');
       view.setAttribute('aria-label', researchViewName('deep-search'));
       headActionsEl = el('div', 'ds-head-actions');
       wlBtnEl = mkBtn('btn ds-wl-btn', t('Watchlist', 'Watchlist'), () => {
-        if (watchlist?.isOpen()) watchlist.close();
-        else {
+        if (watchlist?.isOpen()) {
+          watchlist.close();
+        } else {
           watchlist?.open();
           wlBtnEl?.setAttribute('aria-expanded', 'true');
         }
@@ -1121,7 +1322,9 @@ export function createDeepSearchView(): ResearchViewModule {
         if (tel.candidates.length) {
           result = buildPartialResult();
           mode = 'results';
-        } else mode = 'scoping';
+        } else {
+          mode = 'scoping';
+        }
       }
       watchlist?.unmount();
       watchlist = undefined;
@@ -1141,7 +1344,9 @@ export function createDeepSearchView(): ResearchViewModule {
       scrollTop: bodyEl?.scrollTop ?? 0
     }),
     restoreState(raw) {
-      if (!raw || typeof raw !== 'object') return;
+      if (!raw || typeof raw !== 'object') {
+        return;
+      }
       const s = raw as SavedDeepSearchState;
       abortActive();
       mode = s.mode === 'results' && s.result ? 'results' : 'scoping';
@@ -1153,13 +1358,20 @@ export function createDeepSearchView(): ResearchViewModule {
       result = s.result ?? null;
       activeCat = s.activeCat ?? '';
       selectedIds.clear();
-      for (const id of s.selectedIds ?? []) selectedIds.add(id);
+      for (const id of s.selectedIds ?? []) {
+        selectedIds.add(id);
+      }
       expandedAbs.clear();
-      for (const id of s.expandedAbs ?? []) expandedAbs.add(id);
+      for (const id of s.expandedAbs ?? []) {
+        expandedAbs.add(id);
+      }
       render();
-      if (bodyEl) bodyEl.scrollTop = s.scrollTop ?? 0;
+      if (bodyEl) {
+        bodyEl.scrollTop = s.scrollTop ?? 0;
+      }
     },
-    handleEscape: () => dismissDegradedPopover() || (watchlist?.isOpen() ? (watchlist.close(), true) : false),
+    handleEscape: () =>
+      dismissDegradedPopover() || (watchlist?.isOpen() ? (watchlist.close(), true) : false),
     onDocumentMutated(docId, deleted) {
       if (deleted) {
         syncCandidateInLibrary('', false, docId);

@@ -1,6 +1,14 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import type { PaperAnnotation } from '../shared/annotations.js';
-import { address, isObject, pageNumber, ServiceError, single, stringValue, type Input } from './service-types.js';
+import {
+  address,
+  isObject,
+  pageNumber,
+  ServiceError,
+  single,
+  stringValue,
+  type Input
+} from './service-types.js';
 
 type Content = Omit<PaperAnnotation, 'id' | 'docId' | 'createdAt' | 'updatedAt'>;
 type Row = Record<string, SQLOutputValue>;
@@ -25,9 +33,12 @@ function fraction(value: unknown): value is number {
 }
 function readContent(input: Input): Content {
   const { kind, color, point } = input;
-  if (kind !== 'pin' && kind !== 'highlight') throw new ServiceError(400, 'Choose a highlight or a margin pin.');
-  if (color !== 'yellow' && color !== 'green' && color !== 'purple')
+  if (kind !== 'pin' && kind !== 'highlight') {
+    throw new ServiceError(400, 'Choose a highlight or a margin pin.');
+  }
+  if (color !== 'yellow' && color !== 'green' && color !== 'purple') {
     throw new ServiceError(400, 'Choose a supported annotation color.');
+  }
   let position: Content['point'];
   if (kind === 'pin' || point !== undefined) {
     if (!isObject(point) || !fraction(point.x) || !fraction(point.y)) {
@@ -59,32 +70,40 @@ function decode(row: Row): PaperAnnotation {
   };
 }
 function nextTimestamp(row?: Row): string {
-  return new Date(Math.max(Date.now(), row ? Date.parse(String(row.updatedAt)) + 1 : 0)).toISOString();
+  return new Date(
+    Math.max(Date.now(), row ? Date.parse(String(row.updatedAt)) + 1 : 0)
+  ).toISOString();
 }
 
 export function listAnnotations(db: DatabaseSync, input: Input): PaperAnnotation[] {
   const docId = single(input.docId, 'document ID', 512, true);
   return db
-    .prepare('SELECT * FROM annotations WHERE docId=? AND content IS NOT NULL ORDER BY createdAt,rowid')
+    .prepare(
+      'SELECT * FROM annotations WHERE docId=? AND content IS NOT NULL ORDER BY createdAt,rowid'
+    )
     .all(docId)
     .map(decode);
 }
 
 export function saveAnnotation(db: DatabaseSync, input: Input): PaperAnnotation {
-  const id = annotationId(input),
-    docId = single(input.docId, 'document ID', 512, true);
+  const id = annotationId(input);
+  const docId = single(input.docId, 'document ID', 512, true);
   const content = readContent(input);
   const serialized = JSON.stringify(content);
   const row = db.prepare('SELECT * FROM annotations WHERE id=?').get(id);
-  if (row && row.docId !== docId) throw new ServiceError(409, 'This annotation ID belongs to another paper.');
+  if (row && row.docId !== docId) {
+    throw new ServiceError(409, 'This annotation ID belongs to another paper.');
+  }
   // A committed save may be retried after the transport lost the response.
-  if (row?.content === serialized) return decode(row);
+  if (row?.content === serialized) {
+    return decode(row);
+  }
   const expected = input.expectedUpdatedAt;
   if (row?.content ? row.updatedAt !== expected : expected !== undefined) {
     throw new ServiceError(409, 'This annotation changed. Reopen it to review the saved version.');
   }
-  const updatedAt = nextTimestamp(row),
-    createdAt = row ? String(row.createdAt) : updatedAt;
+  const updatedAt = nextTimestamp(row);
+  const createdAt = row ? String(row.createdAt) : updatedAt;
   db.prepare(
     `INSERT INTO annotations(id,docId,content,createdAt,updatedAt) VALUES(?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET content=excluded.content,updatedAt=excluded.updatedAt`
@@ -93,13 +112,22 @@ export function saveAnnotation(db: DatabaseSync, input: Input): PaperAnnotation 
 }
 
 export function deleteAnnotation(db: DatabaseSync, input: Input): boolean {
-  const id = annotationId(input),
-    docId = single(input.docId, 'document ID', 512, true);
+  const id = annotationId(input);
+  const docId = single(input.docId, 'document ID', 512, true);
   const expected = single(input.expectedUpdatedAt, 'annotation revision', 64, true);
-  const row = db.prepare('SELECT * FROM annotations WHERE id=? AND docId=? AND content IS NOT NULL').get(id, docId);
-  if (!row) return false;
-  if (row.updatedAt !== expected) throw new ServiceError(409, 'This annotation changed. Review it before deleting.');
+  const row = db
+    .prepare('SELECT * FROM annotations WHERE id=? AND docId=? AND content IS NOT NULL')
+    .get(id, docId);
+  if (!row) {
+    return false;
+  }
+  if (row.updatedAt !== expected) {
+    throw new ServiceError(409, 'This annotation changed. Review it before deleting.');
+  }
   // Retain only identity and revision so undo can restore this ID without reusing a stale revision.
-  db.prepare('UPDATE annotations SET content=NULL,updatedAt=? WHERE id=?').run(nextTimestamp(row), id);
+  db.prepare('UPDATE annotations SET content=NULL,updatedAt=? WHERE id=?').run(
+    nextTimestamp(row),
+    id
+  );
   return true;
 }

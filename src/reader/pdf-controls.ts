@@ -15,8 +15,8 @@ export type ZoomSetting = 'fit-page' | number;
 type PdfTheme = 'paper' | 'sepia' | 'dim' | 'dark';
 
 const ZOOM_STEPS: readonly number[] = [0.75, 1, 1.25, 1.5, 2];
-const THEME_KEY = 'reader.pdf.theme',
-  CUSTOM_LANG = '__custom__';
+const THEME_KEY = 'reader.pdf.theme';
+const CUSTOM_LANG = '__custom__';
 const PDF_THEMES: readonly [PdfTheme, string, string][] = [
   ['paper', 'Paper', '纸张白'],
   ['sepia', 'Warm Sepia', '暖米黄'],
@@ -25,7 +25,9 @@ const PDF_THEMES: readonly [PdfTheme, string, string][] = [
 ];
 
 export function parseZoom(value: unknown): ZoomSetting {
-  if (value === 'fit-page') return 'fit-page';
+  if (value === 'fit-page') {
+    return 'fit-page';
+  }
   const n = typeof value === 'number' ? value : Number(value);
   return ZOOM_STEPS.includes(n) ? n : 1;
 }
@@ -52,17 +54,24 @@ export async function runRetranslate(
     blockIds?: string[];
     isActive: () => boolean;
   },
-  onApply: (translations: Record<string, string>, meta?: { engine?: TranslationEngine; cachedPages?: number }) => void,
+  onApply: (
+    translations: Record<string, string>,
+    meta?: { engine?: TranslationEngine; cachedPages?: number }
+  ) => void,
   openSettings: () => void
 ): Promise<void> {
-  const canLocal = Boolean(opts.settings.localTranslationAvailable && targetsSimplifiedChinese(opts.target));
+  const canLocal = Boolean(
+    opts.settings.localTranslationAvailable && targetsSimplifiedChinese(opts.target)
+  );
   if (opts.settings.aiMode === 'unconfigured' && !canLocal) {
     openSettings();
     return;
   }
   const wanted = opts.blockIds?.length ? new Set(opts.blockIds) : undefined;
   const blocks = opts.view.blocks.filter(b => b.text.trim() && (!wanted || wanted.has(b.id)));
-  if (!blocks.length) return;
+  if (!blocks.length) {
+    return;
+  }
   const res = await api('translation.page', {
     docId: opts.docId,
     page: opts.page,
@@ -70,7 +79,9 @@ export async function runRetranslate(
     blocks: blocks.map(({ id, text }) => ({ id, text })),
     force: true
   });
-  if (!opts.isActive()) return;
+  if (!opts.isActive()) {
+    return;
+  }
   opts.view.setTranslations?.(res.translations, true);
   onApply(res.translations, res);
 }
@@ -80,7 +91,12 @@ export interface PdfControlsHandle {
   syncZoom(value: ZoomSetting): void;
   syncDocument(isPdf: boolean): void;
   syncTargetLanguage(target: string): void;
-  syncFocus(effective: TranslationFocus, focusLabel: string, degraded: boolean, preferred: TranslationFocus): void;
+  syncFocus(
+    effective: TranslationFocus,
+    focusLabel: string,
+    degraded: boolean,
+    preferred: TranslationFocus
+  ): void;
   syncRetranslate(visible: boolean): void;
   syncProvenance(
     source?: 'bundled' | 'cache' | 'live',
@@ -91,17 +107,17 @@ export interface PdfControlsHandle {
 }
 
 export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
-  const reader = byId('reader'),
-    zoomSelect = byId<HTMLSelectElement>('zoom');
-  const zoomOut = byId<HTMLButtonElement>('zoomOut'),
-    zoomIn = byId<HTMLButtonElement>('zoomIn');
-  const themeControl = byId('pdfThemeControl'),
-    themeBtn = byId<HTMLButtonElement>('pdfThemeBtn'),
-    themeMenu = byId('pdfThemeMenu');
-  const langSelect = byId<HTMLSelectElement>('targetLang'),
-    retranslateBtn = byId<HTMLButtonElement>('retranslatePage');
-  const info = byId('translationInfo'),
-    scope = byId<HTMLSelectElement>('translationMode');
+  const reader = byId('reader');
+  const zoomSelect = byId<HTMLSelectElement>('zoom');
+  const zoomOut = byId<HTMLButtonElement>('zoomOut');
+  const zoomIn = byId<HTMLButtonElement>('zoomIn');
+  const themeControl = byId('pdfThemeControl');
+  const themeBtn = byId<HTMLButtonElement>('pdfThemeBtn');
+  const themeMenu = byId('pdfThemeMenu');
+  const langSelect = byId<HTMLSelectElement>('targetLang');
+  const retranslateBtn = byId<HTMLButtonElement>('retranslatePage');
+  const info = byId('translationInfo');
+  const scope = byId<HTMLSelectElement>('translationMode');
   const provenance = el('span', 'translation-provenance');
   provenance.id = 'translationProvenance';
   provenance.hidden = true;
@@ -125,7 +141,8 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
   const stepZoom = (delta: -1 | 1) => {
     const current = host.getZoom();
     const index = typeof current === 'number' ? ZOOM_STEPS.indexOf(current) : delta > 0 ? 0 : 1;
-    const next = ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, (index < 0 ? 1 : index) + delta))];
+    const next =
+      ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, (index < 0 ? 1 : index) + delta))];
     if (next !== current) {
       syncZoom(next);
       host.setZoom(next);
@@ -137,7 +154,9 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
     const next = parseZoom(zoomSelect.value);
     syncZoom(next);
     host.setZoom(next);
-    if (byId('menu').contains(zoomSelect)) host.closeMenu(true);
+    if (byId('menu').contains(zoomSelect)) {
+      host.closeMenu(true);
+    }
   });
 
   let lastWheel = 0;
@@ -148,11 +167,14 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
         !(event.ctrlKey || event.metaKey) ||
         document.querySelector('dialog[open]') ||
         reader.dataset.pageFormat === 'text'
-      )
+      ) {
         return;
+      }
       event.preventDefault();
       const now = Date.now();
-      if (now - lastWheel < 130 || event.deltaY === 0) return;
+      if (now - lastWheel < 130 || event.deltaY === 0) {
+        return;
+      }
       lastWheel = now;
       stepZoom(event.deltaY < 0 ? 1 : -1);
     },
@@ -160,22 +182,30 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
   );
 
   const savedTheme = localStorage.getItem(THEME_KEY);
-  let pdfTheme: PdfTheme = PDF_THEMES.some(([id]) => id === savedTheme) ? (savedTheme as PdfTheme) : 'paper';
+  let pdfTheme: PdfTheme = PDF_THEMES.some(([id]) => id === savedTheme)
+    ? (savedTheme as PdfTheme)
+    : 'paper';
   const themeLabel = label('PDF paper theme', 'PDF 页面主题');
   themeBtn.ariaLabel = themeBtn.title = themeMenu.ariaLabel = themeLabel;
   const themeText = themeBtn.querySelector('.pdf-theme-label');
-  if (themeText) themeText.textContent = themeLabel;
+  if (themeText) {
+    themeText.textContent = themeLabel;
+  }
   const themeItems = new Map<PdfTheme, HTMLButtonElement>();
   const applyTheme = (next: PdfTheme, persist: boolean) => {
     pdfTheme = next;
     reader.dataset.pdfTheme = next;
-    if (persist) localStorage.setItem(THEME_KEY, next);
-    for (const [id, btn] of themeItems) btn.setAttribute('aria-checked', String(id === next));
+    if (persist) {
+      localStorage.setItem(THEME_KEY, next);
+    }
+    for (const [id, btn] of themeItems) {
+      btn.setAttribute('aria-checked', String(id === next));
+    }
   };
   themeMenu.replaceChildren();
   for (const [id, en, zh] of PDF_THEMES) {
-    const item = el('button', 'pdf-theme-option'),
-      swatch = el('span', 'pdf-theme-swatch');
+    const item = el('button', 'pdf-theme-option');
+    const swatch = el('span', 'pdf-theme-swatch');
     item.type = 'button';
     item.setAttribute('role', 'menuitemradio');
     item.dataset.themeOption = id;
@@ -183,9 +213,14 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
     item.append(swatch, el('span', '', label(en, zh)));
     item.addEventListener('click', () => {
       applyTheme(id, true);
-      if (themeMenu.matches(':popover-open')) themeMenu.hidePopover();
-      if (byId('menu').contains(themeControl)) host.closeMenu(true);
-      else themeBtn.focus({ preventScroll: true });
+      if (themeMenu.matches(':popover-open')) {
+        themeMenu.hidePopover();
+      }
+      if (byId('menu').contains(themeControl)) {
+        host.closeMenu(true);
+      } else {
+        themeBtn.focus({ preventScroll: true });
+      }
     });
     themeItems.set(id, item);
     themeMenu.append(item);
@@ -194,13 +229,16 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
   themeMenu.addEventListener('toggle', () => {
     const open = themeMenu.matches(':popover-open');
     themeBtn.setAttribute('aria-expanded', String(open));
-    if (!open) return;
-    const anchor = themeBtn.getBoundingClientRect(),
-      w = themeMenu.offsetWidth || 168,
-      h = themeMenu.offsetHeight || 156;
+    if (!open) {
+      return;
+    }
+    const anchor = themeBtn.getBoundingClientRect();
+    const w = themeMenu.offsetWidth || 168;
+    const h = themeMenu.offsetHeight || 156;
     const below = anchor.bottom + 6 + h <= innerHeight - 8;
     themeMenu.style.top =
-      Math.max(8, Math.min(innerHeight - h - 8, below ? anchor.bottom + 6 : anchor.top - h - 6)) + 'px';
+      Math.max(8, Math.min(innerHeight - h - 8, below ? anchor.bottom + 6 : anchor.top - h - 6)) +
+      'px';
     themeMenu.style.left = Math.max(8, Math.min(anchor.left, innerWidth - w - 8)) + 'px';
     themeItems.get(pdfTheme)?.focus({ preventScroll: true });
   });
@@ -208,20 +246,24 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      if (themeMenu.matches(':popover-open')) themeMenu.hidePopover();
+      if (themeMenu.matches(':popover-open')) {
+        themeMenu.hidePopover();
+      }
       themeBtn.focus({ preventScroll: true });
       return;
     }
     moveMenuFocus([...themeItems.values()], event);
   });
   window.addEventListener('resize', () => {
-    if (themeMenu.matches(':popover-open')) themeMenu.hidePopover();
+    if (themeMenu.matches(':popover-open')) {
+      themeMenu.hidePopover();
+    }
   });
 
   langSelect.ariaLabel = langSelect.title = label('Translation language', '翻译目标语言');
   const syncTargetLanguage = (target: string) => {
-    const current = target || DEFAULT_TARGET_LANGUAGE,
-      preset = findTargetLanguagePreset(current);
+    const current = target || DEFAULT_TARGET_LANGUAGE;
+    const preset = findTargetLanguagePreset(current);
     langSelect.replaceChildren();
     for (const item of TARGET_LANGUAGE_PRESETS) {
       const option = el('option', '', label(item.labelEn, item.labelZh));
@@ -229,7 +271,11 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
       langSelect.append(option);
     }
     if (!preset) {
-      const customCurrent = el('option', '', targetLanguageLabel(current, /^zh(?:-|$)/i.test(navigator.language)));
+      const customCurrent = el(
+        'option',
+        '',
+        targetLanguageLabel(current, /^zh(?:-|$)/i.test(navigator.language))
+      );
       customCurrent.value = current;
       langSelect.append(customCurrent);
     }
@@ -245,7 +291,9 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
       host.openLanguageSettings();
       return;
     }
-    if (chosen === host.getTargetLanguage()) return;
+    if (chosen === host.getTargetLanguage()) {
+      return;
+    }
     langSelect.disabled = true;
     try {
       await api('settings.save', { targetLanguage: chosen });
@@ -291,13 +339,24 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
       themeControl.hidden = !isPdf;
       zoomSelect.options[0].hidden = !isPdf;
       if (!isPdf) {
-        if (zoomSelect.value === 'fit-page') zoomSelect.value = '1';
+        if (zoomSelect.value === 'fit-page') {
+          zoomSelect.value = '1';
+        }
         info.hidden = true;
         info.textContent = '';
-        if (themeMenu.matches(':popover-open')) themeMenu.hidePopover();
-      } else syncZoom(host.getZoom());
+        if (themeMenu.matches(':popover-open')) {
+          themeMenu.hidePopover();
+        }
+      } else {
+        syncZoom(host.getZoom());
+      }
     },
-    syncFocus(effective: TranslationFocus, focusLabel: string, degraded: boolean, preferred: TranslationFocus) {
+    syncFocus(
+      effective: TranslationFocus,
+      focusLabel: string,
+      degraded: boolean,
+      preferred: TranslationFocus
+    ) {
       info.hidden = effective === 'page';
       info.textContent = effective === 'page' ? '' : focusLabel;
       scope.value = degraded ? 'column' : preferred;

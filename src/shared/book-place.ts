@@ -7,7 +7,9 @@ export interface BookPlace {
 }
 
 export function bookPlace(value: unknown): BookPlace | undefined {
-  if (!value || typeof value !== 'object') return;
+  if (!value || typeof value !== 'object') {
+    return;
+  }
   const p = value as Partial<BookPlace>;
   if (
     typeof p.page !== 'number' ||
@@ -24,7 +26,8 @@ export function bookPlace(value: unknown): BookPlace | undefined {
     typeof p.updated !== 'number' ||
     !Number.isSafeInteger(p.updated) ||
     p.updated <= 0
-  )
+  ) {
     return;
+  }
   return { page: p.page, anchor: p.anchor, fraction: p.fraction, side: p.side, updated: p.updated };
 }

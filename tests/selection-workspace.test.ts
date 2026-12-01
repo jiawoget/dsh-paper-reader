@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JournalNote, SelectionHit } from '../src/shared/types.js';
-import { notesForSelection, selectionKey, type SelectionContext } from '../src/reader/selection-context.js';
+import {
+  notesForSelection,
+  selectionKey,
+  type SelectionContext
+} from '../src/reader/selection-context.js';
 import { answerMarkdown } from '../src/reader/answer-markdown.js';
-import { hydrateSavedDrafts, saveQuestions, type MessageDraft } from '../src/reader/discussion-drafts.js';
+import {
+  hydrateSavedDrafts,
+  saveQuestions,
+  type MessageDraft
+} from '../src/reader/discussion-drafts.js';
 import * as discussion from '../src/reader/selection-context.js';
 import { withSessionStorage } from './helpers/fixtures.js';
 
@@ -24,11 +32,10 @@ test('comparing figures reuses each earlier source once and keeps a second quote
   const figure = { ...a, anchor: 'region-15-100-5400-6600', page: 6, label: 'Figure 6' };
   const next = { ...figure, anchor: 'region-5500-100-9700-6600', label: 'Figure 7' };
   const elsewhere = { ...a, docId: 'other-paper' };
-  assert.deepEqual(discussion.previousDiscussionSources([a, figure, a, second, next, elsewhere], next), [
-    a,
-    figure,
-    second
-  ]);
+  assert.deepEqual(
+    discussion.previousDiscussionSources([a, figure, a, second, next, elsewhere], next),
+    [a, figure, second]
+  );
 });
 function selection(
   side: 'source' | 'translation',
@@ -59,9 +66,22 @@ function selection(
 }
 function note(id: string, text: string, offset?: number): JournalNote {
   const url = new URL(source.sourceUrl);
-  if (text !== original) url.searchParams.set('targetQuote', text);
-  if (offset !== undefined) url.searchParams.set('targetOffset', String(offset));
-  return { ...source, id, sourceUrl: url.href, quote: original, context: text, text: id, createdAt: '', updatedAt: '' };
+  if (text !== original) {
+    url.searchParams.set('targetQuote', text);
+  }
+  if (offset !== undefined) {
+    url.searchParams.set('targetOffset', String(offset));
+  }
+  return {
+    ...source,
+    id,
+    sourceUrl: url.href,
+    quote: original,
+    context: text,
+    text: id,
+    createdAt: '',
+    updatedAt: ''
+  };
 }
 
 test('corresponding source and translation selections reopen the same notes and conversation', () => {
@@ -124,11 +144,16 @@ test('repeated English terms reopen the note and draft for the selected occurren
       quote: 'input',
       context: 'input',
       sourceUrl:
-        source.sourceUrl + '&rangeStart=' + offset + '&endAnchor=abstract&rangeEnd=' + (offset + 5) + '&rangeTail=input'
+        source.sourceUrl +
+        '&rangeStart=' +
+        offset +
+        '&endAnchor=abstract&rangeEnd=' +
+        (offset + 5) +
+        '&rangeTail=input'
     };
   }
-  const first = occurrence(0),
-    second = occurrence(19);
+  const first = occurrence(0);
+  const second = occurrence(19);
   assert.deepEqual(
     notesForSelection([linked('first', 0), linked('second', 19)], second).map(n => n.id),
     ['second']
@@ -137,9 +162,16 @@ test('repeated English terms reopen the note and draft for the selected occurren
 });
 
 test('a restored discussion includes the saved notes on each exact material', () => {
-  const a = 'region-100-200-300-400',
-    b = 'region-101-200-300-400';
-  const crop = { ...source, anchor: a, selected: 'Screenshot', original: '', context: '', side: 'source' as const };
+  const a = 'region-100-200-300-400';
+  const b = 'region-101-200-300-400';
+  const crop = {
+    ...source,
+    anchor: a,
+    selected: 'Screenshot',
+    original: '',
+    context: '',
+    side: 'source' as const
+  };
   const saved = { ...note('a', '我需要你用德语解释下'), anchor: a };
   const others = [
     { ...saved, id: 'neighbor', anchor: b },
@@ -152,7 +184,12 @@ test('a restored discussion includes the saved notes on each exact material', ()
   );
 
   const url = (offset: number) =>
-    source.sourceUrl + '&rangeStart=' + offset + '&endAnchor=abstract&rangeEnd=' + (offset + 5) + '&rangeTail=input';
+    source.sourceUrl +
+    '&rangeStart=' +
+    offset +
+    '&endAnchor=abstract&rangeEnd=' +
+    (offset + 5) +
+    '&rangeTail=input';
   const word = {
     ...crop,
     anchor: source.anchor,
@@ -161,7 +198,13 @@ test('a restored discussion includes the saved notes on each exact material', ()
     context: 'input plus another input',
     sourceUrl: url(19)
   };
-  const first = { ...saved, anchor: word.anchor, quote: 'input', context: 'input', sourceUrl: url(0) };
+  const first = {
+    ...saved,
+    anchor: word.anchor,
+    quote: 'input',
+    context: 'input',
+    sourceUrl: url(0)
+  };
   const second = { ...first, id: 'second', sourceUrl: url(19) };
   assert.deepEqual(
     discussion.notesForRecordedSource([first, second], word).map(n => n.id),
@@ -213,7 +256,9 @@ test('answer markup keeps unsupported formulas readable and embedded resources i
 });
 
 test('Chinese emphasis next to punctuation and display math embedded in prose render in a model answer', () => {
-  const rendered = answerMarkdown('**残差函数（residual function）**的定义：\\[ F(x)=H(x)-x \\]，其中 $$x$$ 是输入。');
+  const rendered = answerMarkdown(
+    '**残差函数（residual function）**的定义：\\[ F(x)=H(x)-x \\]，其中 $$x$$ 是输入。'
+  );
   assert.match(rendered, /<strong>残差函数（residual function）<\/strong>/u);
   assert.equal((rendered.match(/class="katex-display"/gu) ?? []).length, 2);
 });
@@ -229,17 +274,31 @@ test('hydrateSavedDrafts restores session drafts synchronously without clobberin
       const thread = 'selection-' + 'a'.repeat(64);
       const ref = {
         thread,
-        source: { ...source, selected: original, original, context: original, side: 'source' as const }
+        source: {
+          ...source,
+          selected: original,
+          original,
+          context: original,
+          side: 'source' as const
+        }
       };
-      const savedDrafts = new Map<string, MessageDraft>([['paper', { text: '这个截图中块表的箭头指向什么？' }]]);
+      const savedDrafts = new Map<string, MessageDraft>([
+        ['paper', { text: '这个截图中块表的箭头指向什么？' }]
+      ]);
       saveQuestions(ref, 'paper', savedDrafts);
 
-      const fresh = { drafts: new Map<string, MessageDraft>([['paper', { text: '' }]]), activeDraft: 'paper' };
+      const fresh = {
+        drafts: new Map<string, MessageDraft>([['paper', { text: '' }]]),
+        activeDraft: 'paper'
+      };
       assert.equal(hydrateSavedDrafts(source.docId, thread, fresh, false), true);
       assert.equal(fresh.drafts.get('paper')?.text, '这个截图中块表的箭头指向什么？');
       assert.equal(hydrateSavedDrafts(source.docId, thread, fresh, false), false);
 
-      const edited = { drafts: new Map<string, MessageDraft>([['paper', { text: '' }]]), activeDraft: 'paper' };
+      const edited = {
+        drafts: new Map<string, MessageDraft>([['paper', { text: '' }]]),
+        activeDraft: 'paper'
+      };
       assert.equal(hydrateSavedDrafts(source.docId, thread, edited, true), false);
       assert.equal(edited.drafts.get('paper')?.text, '');
 

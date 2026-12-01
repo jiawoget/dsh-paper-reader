@@ -6,7 +6,7 @@ import path from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright-core';
 import { closeServer } from './helpers/fixtures.js';
 import { action } from './helpers/reader.js';
-import { openReader, withHost, type HostFixture } from './host.js';
+import { openReader, withHost } from './host.js';
 import { dragBox } from './selection-gestures.js';
 
 type Bounds = readonly [left: number, top: number, right: number, bottom: number];
@@ -66,15 +66,22 @@ async function visionFixture() {
     }
     try {
       const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string; messages: ModelMessage[] };
+      for await (const chunk of req) {
+        chunks.push(Buffer.from(chunk));
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+        model: string;
+        messages: ModelMessage[];
+      };
       if (body.model !== model || !Array.isArray(body.messages)) {
         res.writeHead(400).end();
         return;
       }
       const users = body.messages.filter(message => message.role === 'user');
       const latest = users.at(-1)?.content;
-      const image = Array.isArray(latest) ? latest.find(part => part.type === 'image_url')?.image_url?.url : undefined;
+      const image = Array.isArray(latest)
+        ? latest.find(part => part.type === 'image_url')?.image_url?.url
+        : undefined;
       const text = body.messages
         .filter(message => message.role !== 'system')
         .map(({ content }) =>
@@ -90,7 +97,9 @@ async function visionFixture() {
       calls.push({ image, text, answer });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer } }] })
+        JSON.stringify({
+          choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer } }]
+        })
       );
     } catch {
       res.writeHead(422).end();
@@ -120,16 +129,25 @@ async function box(locator: Locator) {
 
 async function drawCrop(page: Page, area: Bounds, touch = false): Promise<Crop> {
   const trigger = page.locator('#captureRegion');
-  if (touch) await trigger.tap();
-  else await trigger.click();
+  if (touch) {
+    await trigger.tap();
+  } else {
+    await trigger.click();
+  }
   await page.locator('.pdf-capture-surface').waitFor();
   const subject = figure(page);
   await subject.scrollIntoViewIfNeeded();
   const rect = await box(subject);
-  const start = { x: Math.round(rect.x + area[0] * rect.width), y: Math.round(rect.y + area[1] * rect.height) };
-  const end = { x: Math.round(rect.x + area[2] * rect.width), y: Math.round(rect.y + area[3] * rect.height) };
-  const width = end.x - start.x,
-    height = end.y - start.y;
+  const start = {
+    x: Math.round(rect.x + area[0] * rect.width),
+    y: Math.round(rect.y + area[1] * rect.height)
+  };
+  const end = {
+    x: Math.round(rect.x + area[2] * rect.width),
+    y: Math.round(rect.y + area[3] * rect.height)
+  };
+  const width = end.x - start.x;
+  const height = end.y - start.y;
   const paper = await box(page.locator('#original canvas.pdf-raster'));
   const sourceArea = {
     x: (start.x - paper.x) / paper.width,
@@ -158,8 +176,8 @@ async function drawCrop(page: Page, area: Bounds, touch = false): Promise<Crop> 
         standardFontDataUrl: new URL('../vendor/standard_fonts/', location.href).href
       });
       try {
-        const sheet = await (await task.promise).getPage(6),
-          viewport = sheet.getViewport({ scale: 3 });
+        const sheet = await (await task.promise).getPage(6);
+        const viewport = sheet.getViewport({ scale: 3 });
         const source = document.createElement('canvas');
         source.width = Math.ceil(viewport.width);
         source.height = Math.ceil(viewport.height);
@@ -195,15 +213,26 @@ async function drawCrop(page: Page, area: Bounds, touch = false): Promise<Crop> 
 }
 
 async function matchesCrop(page: Page, url: string | undefined, expected: Crop): Promise<void> {
-  assert.ok(url && url.startsWith('data:image/png;base64,'), 'The model must receive a PNG through image_url.');
+  assert.ok(
+    url && url.startsWith('data:image/png;base64,'),
+    'The model must receive a PNG through image_url.'
+  );
   const png = Buffer.from(url.split(',')[1], 'base64');
-  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'The attachment must be usable PNG bytes.');
-  const actualWidth = png.readUInt32BE(16),
-    actualHeight = png.readUInt32BE(20);
+  assert.equal(
+    png.subarray(0, 8).toString('hex'),
+    '89504e470d0a1a0a',
+    'The attachment must be usable PNG bytes.'
+  );
+  const actualWidth = png.readUInt32BE(16);
+  const actualHeight = png.readUInt32BE(20);
   const actualAspect = actualWidth / actualHeight;
   assert.ok(
     Math.abs(actualAspect / expected.aspect - 1) < 0.05,
-    'The PNG aspect ratio must fit the dragged box, received ' + actualWidth + '×' + actualHeight + '.'
+    'The PNG aspect ratio must fit the dragged box, received ' +
+      actualWidth +
+      '×' +
+      actualHeight +
+      '.'
   );
   const values = await page.evaluate(
     async ({ url, sampleWidth, sampleHeight }) => {
@@ -226,13 +255,16 @@ async function matchesCrop(page: Page, url: string | undefined, expected: Crop):
   );
   const meanError =
     values.reduce(
-      (total, value, index) => total + (index % 4 === 3 ? 0 : Math.abs(value - expected.pixels[index])),
+      (total, value, index) =>
+        total + (index % 4 === 3 ? 0 : Math.abs(value - expected.pixels[index])),
       0
     ) /
     (sampleWidth * sampleHeight * 3);
   assert.ok(
     meanError < 14,
-    'The PNG must contain the pixels in the dragged box, mean sample error ' + meanError.toFixed(2) + '.'
+    'The PNG must contain the pixels in the dragged box, mean sample error ' +
+      meanError.toFixed(2) +
+      '.'
   );
 }
 
@@ -243,8 +275,11 @@ function chat(page: Page) {
 async function sendQuestion(page: Page, question: string, touch = false): Promise<void> {
   const input = chat(page).getByRole('textbox');
   await input.fill(question);
-  if (touch) await chat(page).getByRole('button', { name: 'Send', exact: true }).tap();
-  else await input.press('Enter');
+  if (touch) {
+    await chat(page).getByRole('button', { name: 'Send', exact: true }).tap();
+  } else {
+    await input.press('Enter');
+  }
 }
 
 async function answer(page: Page, text: string): Promise<void> {
@@ -271,7 +306,11 @@ async function touchCancelRestoresView(page: Page, previousView: Locator): Promi
   await trigger.tap();
   await surface.waitFor();
   await page.locator('#original .pdf-sheet').waitFor();
-  assert.equal(await previousView.isVisible(), false, 'The original paper must temporarily replace the current view.');
+  assert.equal(
+    await previousView.isVisible(),
+    false,
+    'The original paper must temporarily replace the current view.'
+  );
   await trigger.tap();
   await surface.waitFor({ state: 'hidden' });
   await previousView.waitFor();
@@ -290,7 +329,10 @@ await withHost(async host => {
   const screenshot = (page: Page, name: string) =>
     page.screenshot({ path: path.join(directory, name + '.png'), animations: 'disabled' });
   try {
-    const hostPage = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
+    const hostPage = await browser.newPage({
+      locale: 'en-US',
+      viewport: { width: 1440, height: 900 }
+    });
     const pane = await openReader(hostPage, host.authenticatedUrl);
     await pane.locator('#original .pdf-figure[data-block-id="figure-6"]').waitFor();
     assert.ok(
@@ -304,10 +346,17 @@ await withHost(async host => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(host.authenticatedUrl);
-    await action(page, host.origin, 'settings.save', { baseUrl: model.baseUrl, apiKey: model.key, model: model.model });
+    await action(page, host.origin, 'settings.save', {
+      baseUrl: model.baseUrl,
+      apiKey: model.key,
+      model: model.model
+    });
     await page.goto(entry);
     await figure(page).waitFor();
-    assert.ok(await page.locator('#captureRegion').isVisible(), 'The PDF toolbar must offer screenshot questions.');
+    assert.ok(
+      await page.locator('#captureRegion').isVisible(),
+      'The PDF toolbar must offer screenshot questions.'
+    );
 
     await drawCrop(page, firstRegion);
     await screenshot(page, '01-截图框选');
@@ -316,7 +365,9 @@ await withHost(async host => {
     await page.locator('.pdf-capture-actions').waitFor({ state: 'hidden' });
     assert.equal(await chat(page).isVisible(), false);
     assert.equal(model.calls.length, 0, 'Canceling selection must avoid a model request.');
-    assert.ok(await page.locator('#captureRegion').evaluate(node => node === document.activeElement));
+    assert.ok(
+      await page.locator('#captureRegion').evaluate(node => node === document.activeElement)
+    );
 
     await page.locator('#captureRegion').press('Enter');
     const surface = page.locator('.pdf-capture-surface');
@@ -326,13 +377,19 @@ await withHost(async host => {
     await page.keyboard.press('Shift+ArrowRight');
     await page.keyboard.press('Shift+ArrowDown');
     await page.keyboard.press('Enter');
-    await page.locator('.pdf-capture-actions').getByRole('button', { name: '提问', exact: true }).waitFor();
+    await page
+      .locator('.pdf-capture-actions')
+      .getByRole('button', { name: '提问', exact: true })
+      .waitFor();
     await page.keyboard.press('Escape');
     await surface.waitFor({ state: 'hidden' });
     assert.equal(model.calls.length, 0);
 
     const firstCrop = await drawCrop(page, firstRegion);
-    await page.locator('.pdf-capture-actions').getByRole('button', { name: '提问', exact: true }).click();
+    await page
+      .locator('.pdf-capture-actions')
+      .getByRole('button', { name: '提问', exact: true })
+      .click();
     const input = chat(page).getByRole('textbox');
     await input.waitFor();
     assert.ok(
@@ -354,7 +411,11 @@ await withHost(async host => {
     await answer(page, replies[1]);
     const second = model.calls[1];
     assert.equal(model.calls.length, 2);
-    assert.equal(second.image, first.image, 'A follow-up must send the same screenshot bytes again.');
+    assert.equal(
+      second.image,
+      first.image,
+      'A follow-up must send the same screenshot bytes again.'
+    );
     assert.ok(second.text.includes(followup));
     priorTurns(second, firstQuestion, first.answer);
     const cropOnlyToggle = chat(page).getByRole('button', { name: '仅看此图', exact: true });
@@ -378,8 +439,16 @@ await withHost(async host => {
       .last()
       .getByRole('button', { name: '记入笔记', exact: true })
       .click();
-    await chat(page).locator('.chat-turn.assistant').last().getByRole('button', { name: '查看', exact: true }).click();
-    await page.locator('#rail').getByRole('link', { name: 'p. 6 · 图 6', exact: true }).first().waitFor();
+    await chat(page)
+      .locator('.chat-turn.assistant')
+      .last()
+      .getByRole('button', { name: '查看', exact: true })
+      .click();
+    await page
+      .locator('#rail')
+      .getByRole('link', { name: 'p. 6 · 图 6', exact: true })
+      .first()
+      .waitFor();
     await page.locator('#closeRail').click();
     await cropOnlyToggle.click();
     await screenshot(page, '02-同一截图继续追问');
@@ -401,21 +470,33 @@ await withHost(async host => {
     assert.match(saved.source.anchor, /^region-\d+-\d+-\d+-\d+$/);
     assert.equal(new URL(saved.source.sourceUrl).searchParams.get('anchor'), saved.source.anchor);
     assert.equal(initial.find(turn => turn.question === followup)?.thread, saved.thread);
-    assert.equal(initial.find(turn => turn.question === isolatedQuestion)?.evidenceScope, 'crop_only');
+    assert.equal(
+      initial.find(turn => turn.question === isolatedQuestion)?.evidenceScope,
+      'crop_only'
+    );
     await chat(page).getByRole('button', { name: '收起讨论', exact: true }).click();
     await page.locator('#zoom').selectOption('1.25');
     await page.locator('#parallel').click();
     const separateCrop = await drawCrop(page, otherRegion);
-    await page.locator('.pdf-capture-actions').getByRole('button', { name: '单独提问', exact: true }).click();
+    await page
+      .locator('.pdf-capture-actions')
+      .getByRole('button', { name: '单独提问', exact: true })
+      .click();
     assert.equal(await chat(page).getByText(replies[0], { exact: true }).count(), 0);
     await sendQuestion(page, otherQuestion);
     await answer(page, replies[3]);
     const third = model.calls[3];
     assert.equal(model.calls.length, 4);
     assert.ok(
-      third.text.includes(otherQuestion) && !third.text.includes(firstQuestion) && !third.text.includes(first.answer)
+      third.text.includes(otherQuestion) &&
+        !third.text.includes(firstQuestion) &&
+        !third.text.includes(first.answer)
     );
-    assert.notEqual(third.image, first.image, 'A different part of the same figure must produce a different PNG.');
+    assert.notEqual(
+      third.image,
+      first.image,
+      'A different part of the same figure must produce a different PNG.'
+    );
     await matchesCrop(page, third.image, separateCrop);
     const other = (await history()).exchanges.find(turn => turn.question === otherQuestion);
     assert.ok(other?.source);
@@ -430,13 +511,19 @@ await withHost(async host => {
     const oldTurn = page.locator('.paper-chat-question').filter({ hasText: firstQuestion });
     await oldTurn.locator('.source-chip').click();
     await page.waitForURL(
-      url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === saved.source?.anchor
+      url =>
+        url.searchParams.get('page') === '6' &&
+        url.searchParams.get('anchor') === saved.source?.anchor
     );
     const marker = page.locator('#original .pdf-region-marker');
     await marker.click();
     await answer(page, replies[0]);
     await answer(page, replies[1]);
-    assert.equal(model.calls.length, 4, 'Reopening a crop should restore both turns without sending a request.');
+    assert.equal(
+      model.calls.length,
+      4,
+      'Reopening a crop should restore both turns without sending a request.'
+    );
     await matchesCrop(page, (await preview.getAttribute('src')) ?? undefined, firstCrop);
     await sendQuestion(page, afterReopen);
     await answer(page, replies[4]);
@@ -445,46 +532,61 @@ await withHost(async host => {
     priorTurns(resumed, firstQuestion, first.answer);
     priorTurns(resumed, followup, second.answer);
     await matchesCrop(page, resumed.image, firstCrop);
-    assert.equal((await history()).exchanges.find(turn => turn.question === afterReopen)?.thread, saved.thread);
+    assert.equal(
+      (await history()).exchanges.find(turn => turn.question === afterReopen)?.thread,
+      saved.thread
+    );
 
     await chat(page).getByRole('button', { name: '收起讨论', exact: true }).click();
-    const actBtn = (name: string) => page.locator('.pdf-capture-actions').getByRole('button', { name, exact: true });
+    const actBtn = (name: string) =>
+      page.locator('.pdf-capture-actions').getByRole('button', { name, exact: true });
     await drawCrop(page, firstRegion);
     assert.equal(await page.locator('.pdf-capture-cutout').isVisible(), true);
     await actBtn('取消').click();
     await page.locator('.pdf-capture-surface').waitFor({ state: 'hidden' });
     assert.equal(model.calls.length, 5);
-    assert.ok(await page.locator('#captureRegion').evaluate(node => node === document.activeElement));
+    assert.ok(
+      await page.locator('#captureRegion').evaluate(node => node === document.activeElement)
+    );
 
     await drawCrop(page, firstRegion);
     await actBtn('钉选').click();
     const pinCard = page.locator('.figure-pin-card').first();
     await pinCard.waitFor();
     assert.match(await pinCard.locator('.figure-pin-jump').innerText(), /图 6.*第 6 页/);
-    assert.ok(await pinCard.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth > 0));
+    assert.ok(
+      await pinCard.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth > 0)
+    );
     await page.locator('#next').click();
     await page.waitForURL(url => url.searchParams.get('page') === '7');
     assert.equal(await pinCard.isVisible(), true);
     const widthBefore = (await box(pinCard)).width;
     await pinCard.locator('.figure-pin-zoom').click();
-    assert.ok((await pinCard.getAttribute('data-zoomed')) === 'true' && (await box(pinCard)).width > widthBefore);
+    assert.ok(
+      (await pinCard.getAttribute('data-zoomed')) === 'true' &&
+        (await box(pinCard)).width > widthBefore
+    );
     await pinCard.locator('.figure-pin-collapse').click();
     assert.ok(
       (await pinCard.getAttribute('data-collapsed')) === 'true' &&
         !(await pinCard.locator('.figure-pin-body').isVisible())
     );
     await pinCard.locator('.figure-pin-collapse').click();
-    const headBox = await box(pinCard.locator('.figure-pin-head')),
-      beforeDrag = await box(pinCard);
+    const headBox = await box(pinCard.locator('.figure-pin-head'));
+    const beforeDrag = await box(pinCard);
     await page.mouse.move(headBox.x + headBox.width * 0.5, headBox.y + headBox.height * 0.5);
     await page.mouse.down();
-    await page.mouse.move(headBox.x + headBox.width * 0.5 - 40, headBox.y + headBox.height * 0.5 + 24, { steps: 5 });
+    await page.mouse.move(
+      headBox.x + headBox.width * 0.5 - 40,
+      headBox.y + headBox.height * 0.5 + 24,
+      { steps: 5 }
+    );
     await page.mouse.up();
     assert.ok((await box(pinCard)).x < beforeDrag.x - 10);
     await pinCard.locator('.figure-pin-jump').click();
     await page.waitForURL(url => url.searchParams.get('page') === '6');
-    const pinHead = pinCard.locator('.figure-pin-head'),
-      pinX = (await box(pinCard)).x;
+    const pinHead = pinCard.locator('.figure-pin-head');
+    const pinX = (await box(pinCard)).x;
     await pinHead.focus();
     await page.keyboard.press('Alt+ArrowLeft');
     await page.waitForURL(url => url.searchParams.get('page') === '7');
@@ -526,7 +628,10 @@ await withHost(async host => {
     await actBtn('保存 PNG').click();
     const dl = await dlPromise;
     assert.match(dl.suggestedFilename(), /-p6-region\.png$/);
-    assert.equal((await readFile((await dl.path())!)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(
+      (await readFile((await dl.path())!)).subarray(0, 8).toString('hex'),
+      '89504e470d0a1a0a'
+    );
 
     await page.evaluate(() => {
       const stub = {
@@ -579,14 +684,27 @@ await withHost(async host => {
     await phone.locator('#menu').getByRole('button', { name: 'Read text' }).tap();
     const pageText = phone.getByRole('region', { name: 'Page text' });
     await touchCancelRestoresView(phone, pageText);
-    assert.equal(model.calls.length, 5, 'Canceling in translated or reflowed reading must not contact the model.');
+    assert.equal(
+      model.calls.length,
+      5,
+      'Canceling in translated or reflowed reading must not contact the model.'
+    );
 
     const title = phone.locator('#docTitle');
     assert.equal(await title.innerText(), 'PagedAttention.pdf');
-    assert.ok((await box(title)).width >= 64, 'The compact toolbar must leave room for the paper title.');
+    assert.ok(
+      (await box(title)).width >= 64,
+      'The compact toolbar must leave room for the paper title.'
+    );
     const compactCrop = await drawCrop(phone, phoneRegion, true);
-    assert.ok((await box(title)).width >= 64, 'The paper title must remain visible while framing the screenshot.');
-    await phone.locator('.pdf-capture-actions').getByRole('button', { name: 'Explain', exact: true }).tap();
+    assert.ok(
+      (await box(title)).width >= 64,
+      'The paper title must remain visible while framing the screenshot.'
+    );
+    await phone
+      .locator('.pdf-capture-actions')
+      .getByRole('button', { name: 'Explain', exact: true })
+      .tap();
     await answer(phone, replies[5]);
     const explained = model.calls[5];
     assert.equal(model.calls.length, 6, 'Explain should send one question after a touch crop.');
@@ -596,8 +714,13 @@ await withHost(async host => {
     const phoneFollowup = model.calls[6];
     assert.equal(model.calls.length, 7);
     assert.equal(phoneFollowup.image, explained.image);
-    assert.ok(phoneFollowup.text.includes(compactQuestion) && phoneFollowup.text.includes(explained.answer));
-    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+    assert.ok(
+      phoneFollowup.text.includes(compactQuestion) && phoneFollowup.text.includes(explained.answer)
+    );
+    assert.equal(
+      await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      true
+    );
     const send = await box(chat(phone).getByRole('button', { name: 'Send', exact: true }));
     assert.ok(send.y + send.height <= 845, 'The compact composer must remain within reach.');
     await screenshot(phone, '03-触屏截图追问');
@@ -608,13 +731,23 @@ await withHost(async host => {
       const b = await box(btn);
       assert.ok(b.width >= 44 && b.height >= 44, 'Mobile capture action must be >= 44x44px');
     }
-    await phone.locator('.pdf-capture-actions').getByRole('button', { name: 'Pin', exact: true }).tap();
+    await phone
+      .locator('.pdf-capture-actions')
+      .getByRole('button', { name: 'Pin', exact: true })
+      .tap();
     const phonePin = phone.locator('.figure-pin-card').first();
     await phonePin.waitFor();
-    const pinRect = await box(phonePin),
-      barRect = await box(phone.locator('#mobileBar'));
-    assert.ok(pinRect.x >= 0 && pinRect.x + pinRect.width <= 391 && pinRect.y + pinRect.height <= barRect.y + 1);
-    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+    const pinRect = await box(phonePin);
+    const barRect = await box(phone.locator('#mobileBar'));
+    assert.ok(
+      pinRect.x >= 0 &&
+        pinRect.x + pinRect.width <= 391 &&
+        pinRect.y + pinRect.height <= barRect.y + 1
+    );
+    assert.equal(
+      await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      true
+    );
     for (const btn of await phonePin.locator('button:visible').all()) {
       const b = await box(btn);
       assert.ok(b.width >= 44 && b.height >= 44, 'Mobile pin button must be >= 44x44px');

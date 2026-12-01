@@ -1,5 +1,9 @@
 import { formatHardFiltersSummary } from '../../shared/deep-search-filters.js';
-import type { WatchlistEntry, WatchlistItem, WatchlistScope } from '../../shared/deep-search-types.js';
+import type {
+  WatchlistEntry,
+  WatchlistItem,
+  WatchlistScope
+} from '../../shared/deep-search-types.js';
 import type { ArxivFormat, GraphPaper } from '../../shared/types.js';
 import { api, el, isZhLocale, message, readerLabel as t, toast } from '../ui.js';
 import { infoTip, researchIcon } from './icons.js';
@@ -27,7 +31,9 @@ function formatEntryCursors(e: WatchlistEntry): string {
   const bySource = e.cursorsBySource;
   if (bySource && e.sources.length > 1) {
     const vals = e.sources.map(s => bySource[s] ?? e.cursorDate);
-    if (new Set(vals).size > 1) return e.sources.map((s, i) => `${formatSourceName(s)} ${vals[i]}`).join(' · ');
+    if (new Set(vals).size > 1) {
+      return e.sources.map((s, i) => `${formatSourceName(s)} ${vals[i]}`).join(' · ');
+    }
   }
   return t(`Cursor ${e.cursorDate}`, `游标 ${e.cursorDate}`);
 }
@@ -36,7 +42,11 @@ export class WatchlistDrawer {
   readonly backdrop = el('div', 'wl-backdrop');
   readonly root = el('aside', 'wl-drawer');
   private readonly checkAllBtn = el('button', 'btn wl-check-all', t('Check all', '全部检查'));
-  private readonly watchCurBtn = el('button', 'btn wl-watch-cur', t('+ Watch current query', '+ 追踪当前检索'));
+  private readonly watchCurBtn = el(
+    'button',
+    'btn wl-watch-cur',
+    t('+ Watch current query', '+ 追踪当前检索')
+  );
   private readonly addInput = el('input', 'search wl-add-input');
   private readonly addSubmit = el('button', 'btn primary wl-add-btn', researchText.saveTopic());
   private readonly statusEl = el('div', 'wl-status');
@@ -63,9 +73,9 @@ export class WatchlistDrawer {
         this.close();
       }
     });
-    const head = el('div', 'wl-head'),
-      headRight = el('div', 'wl-head-actions'),
-      closeBtn = el('button', 'icon-btn wl-close');
+    const head = el('div', 'wl-head');
+    const headRight = el('div', 'wl-head-actions');
+    const closeBtn = el('button', 'icon-btn wl-close');
     closeBtn.type = 'button';
     closeBtn.ariaLabel = closeBtn.title = t('Close Watchlist', '关闭 Watchlist');
     closeBtn.append(researchIcon('close', 16));
@@ -76,8 +86,8 @@ export class WatchlistDrawer {
     });
     headRight.append(this.checkAllBtn, closeBtn);
     head.append(el('h2', 'wl-title', t('Watchlist', 'Watchlist 追踪')), headRight);
-    const form = el('form', 'wl-add-form'),
-      body = el('div', 'wl-body');
+    const form = el('form', 'wl-add-form');
+    const body = el('div', 'wl-body');
     Object.assign(this.addInput, {
       type: 'text',
       maxLength: 500,
@@ -90,13 +100,17 @@ export class WatchlistDrawer {
     form.addEventListener('submit', e => {
       e.preventDefault();
       const q = this.addInput.value.trim();
-      if (q) void this.watchQuery(q, true);
+      if (q) {
+        void this.watchQuery(q, true);
+      }
     });
     this.watchCurBtn.type = 'button';
     this.watchCurBtn.hidden = true;
     this.watchCurBtn.addEventListener('click', () => {
       const q = this.cb.currentQuery().trim();
-      if (q) void this.watchQuery(q, false, this.cb.currentScope?.());
+      if (q) {
+        void this.watchQuery(q, false, this.cb.currentScope?.());
+      }
     });
     this.statusEl.setAttribute('role', 'status');
     body.append(this.watchCurBtn, form, this.statusEl, this.listEl);
@@ -111,7 +125,9 @@ export class WatchlistDrawer {
     this.itemSlots.clear();
   }
   open(): void {
-    if (this.isOpen()) return;
+    if (this.isOpen()) {
+      return;
+    }
     this.prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.backdrop.hidden = this.root.hidden = false;
     this.render();
@@ -119,29 +135,45 @@ export class WatchlistDrawer {
     void this.refresh();
   }
   close(): void {
-    if (!this.isOpen()) return;
+    if (!this.isOpen()) {
+      return;
+    }
     this.backdrop.hidden = this.root.hidden = true;
-    if (this.prevFocus?.isConnected) this.prevFocus.focus({ preventScroll: true });
+    if (this.prevFocus?.isConnected) {
+      this.prevFocus.focus({ preventScroll: true });
+    }
     this.prevFocus = null;
     this.cb.onClose();
   }
   async refresh(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) {
+      return;
+    }
     const v = ++this.ver;
     try {
       const { entries } = await api('watchlist.list', {});
-      if (!this.mounted || v !== this.ver) return;
+      if (!this.mounted || v !== this.ver) {
+        return;
+      }
       this.entries = entries;
       this.emitUnread();
-      if (this.isOpen()) this.render();
+      if (this.isOpen()) {
+        this.render();
+      }
     } catch (err) {
-      if (this.mounted && v === this.ver && this.isOpen()) this.statusEl.textContent = message(err);
+      if (this.mounted && v === this.ver && this.isOpen()) {
+        this.statusEl.textContent = message(err);
+      }
     }
   }
   async watchQuery(rawQuery: string, clearInput = false, scope?: WatchlistScope): Promise<void> {
     const query = rawQuery.trim();
-    if (!query || this.busy) return;
-    const existing = this.entries.find(e => e.kind === 'topic' && e.query.trim().toLowerCase() === query.toLowerCase());
+    if (!query || this.busy) {
+      return;
+    }
+    const existing = this.entries.find(
+      e => e.kind === 'topic' && e.query.trim().toLowerCase() === query.toLowerCase()
+    );
     if (existing && (!scope || scopeSig(existing) === scopeSig(scope))) {
       toast(t('Already in Watchlist.', '该检索已在 Watchlist 中。'));
       return;
@@ -161,9 +193,13 @@ export class WatchlistDrawer {
           : {})
       };
       const { entry } = await api('watchlist.save', payload);
-      if (!this.mounted) return;
+      if (!this.mounted) {
+        return;
+      }
       this.entries = [entry, ...this.entries.filter(e => e.id !== entry.id)];
-      if (clearInput) this.addInput.value = '';
+      if (clearInput) {
+        this.addInput.value = '';
+      }
       this.emitUnread();
       delete this.statusEl.dataset.state;
       this.statusEl.textContent = existing
@@ -177,14 +213,18 @@ export class WatchlistDrawer {
     });
   }
   syncPaperInLibrary(paperId: string, inLib: boolean, docId?: string): void {
-    for (const e of this.entries)
-      for (const item of e.unread)
+    for (const e of this.entries) {
+      for (const item of e.unread) {
         if ((paperId && item.paper.id === paperId) || (docId && item.paper.docId === docId)) {
           item.paper.inLibrary = inLib;
           item.paper.docId = inLib ? docId : undefined;
           const slot = this.itemSlots.get(`${e.id}:${item.key}`);
-          if (this.mounted && slot) this.renderItemSlot(slot, item);
+          if (this.mounted && slot) {
+            this.renderItemSlot(slot, item);
+          }
         }
+      }
+    }
   }
 
   private emitUnread(): void {
@@ -196,7 +236,9 @@ export class WatchlistDrawer {
     this.checkAllBtn.disabled = next || !this.entries.length;
   }
   private async runAction(fn: () => Promise<void>): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) {
+      return;
+    }
     ++this.ver;
     this.setBusy(true);
     try {
@@ -216,15 +258,26 @@ export class WatchlistDrawer {
   }
   private check(id?: string): Promise<void> {
     delete this.statusEl.dataset.state;
-    this.statusEl.textContent = t('Checking for new papers (zero tokens)…', '正在零 Token 增量检查新文献…');
+    this.statusEl.textContent = t(
+      'Checking for new papers (zero tokens)…',
+      '正在零 Token 增量检查新文献…'
+    );
     return this.runAction(async () => {
       const res = await api('watchlist.check', id ? { id } : {});
-      if (!this.mounted) return;
+      if (!this.mounted) {
+        return;
+      }
       this.entries = res.entries;
-      for (const e of this.entries) if (e.unread.length && (!id || e.id === id)) this.expanded.add(e.id);
+      for (const e of this.entries) {
+        if (e.unread.length && (!id || e.id === id)) {
+          this.expanded.add(e.id);
+        }
+      }
       this.emitUnread();
       const state = res.status ?? (res.degraded.length ? 'partial_failure' : 'up_to_date');
-      const failedList = [...new Set(res.degraded)].map(formatSourceName).join(isZhLocale() ? '、' : ', ');
+      const failedList = [...new Set(res.degraded)]
+        .map(formatSourceName)
+        .join(isZhLocale() ? '、' : ', ');
       this.statusEl.dataset.state = state;
       if (state === 'failed') {
         this.statusEl.textContent = t(
@@ -270,9 +323,11 @@ export class WatchlistDrawer {
   }
   private async saveItemPaper(item: WatchlistItem, arxivFormat?: ArxivFormat): Promise<void> {
     const p = item.paper;
-    if (this.savingIds.has(p.id)) return;
-    const prevIn = Boolean(p.inLibrary),
-      prevDoc = p.docId;
+    if (this.savingIds.has(p.id)) {
+      return;
+    }
+    const prevIn = Boolean(p.inLibrary);
+    const prevDoc = p.docId;
     this.savingIds.add(p.id);
     this.syncPaperInLibrary(p.id, true, prevDoc);
     try {
@@ -287,12 +342,15 @@ export class WatchlistDrawer {
     }
   }
   render(): void {
-    const curQ = this.cb.currentQuery().trim(),
-      curScope = curQ ? this.cb.currentScope?.() : undefined;
+    const curQ = this.cb.currentQuery().trim();
+    const curScope = curQ ? this.cb.currentScope?.() : undefined;
     const matchCur = curQ
-      ? this.entries.find(e => e.kind === 'topic' && e.query.trim().toLowerCase() === curQ.toLowerCase())
+      ? this.entries.find(
+          e => e.kind === 'topic' && e.query.trim().toLowerCase() === curQ.toLowerCase()
+        )
       : undefined;
-    this.watchCurBtn.hidden = !curQ || Boolean(matchCur && (!curScope || scopeSig(matchCur) === scopeSig(curScope)));
+    this.watchCurBtn.hidden =
+      !curQ || Boolean(matchCur && (!curScope || scopeSig(matchCur) === scopeSig(curScope)));
     this.watchCurBtn.textContent = matchCur
       ? t('Update watched scope', '更新当前检索范围')
       : t('+ Watch current query', '+ 追踪当前检索');
@@ -314,23 +372,27 @@ export class WatchlistDrawer {
     }
     const zh = isZhLocale();
     for (const e of this.entries) {
-      const card = el('article', 'wl-entry'),
-        top = el('div', 'wl-entry-top'),
-        actions = el('div', 'wl-entry-actions');
+      const card = el('article', 'wl-entry');
+      const top = el('div', 'wl-entry-top');
+      const actions = el('div', 'wl-entry-actions');
       card.dataset.entryId = e.id;
       top.append(
         el('span', 'wl-kind-pill', e.kind === 'paper' ? t('Paper', '文献') : t('Topic', '主题')),
         el('strong', 'wl-entry-label', e.label),
         ...(e.unread.length ? [el('span', 'wl-unread-badge', String(e.unread.length))] : [])
       );
-      const filterTags = formatHardFiltersSummary(e.hardFilters, zh),
-        uninhSet = new Set(e.uninheritedCriteria ?? []),
-        extraPrefs = (e.preferences ?? []).filter(p => !uninhSet.has(p));
+      const filterTags = formatHardFiltersSummary(e.hardFilters, zh);
+      const uninhSet = new Set(e.uninheritedCriteria ?? []);
+      const extraPrefs = (e.preferences ?? []).filter(p => !uninhSet.has(p));
       const scopeNodes: HTMLElement[] = [];
       if (filterTags.length || extraPrefs.length || e.uninheritedCriteria?.length) {
         const scopeRow = el('div', 'wl-entry-scope');
-        for (const tag of filterTags) scopeRow.append(el('span', 'wl-scope-tag', tag));
-        for (const pref of extraPrefs) scopeRow.append(el('span', 'wl-scope-tag', pref));
+        for (const tag of filterTags) {
+          scopeRow.append(el('span', 'wl-scope-tag', tag));
+        }
+        for (const pref of extraPrefs) {
+          scopeRow.append(el('span', 'wl-scope-tag', pref));
+        }
         if (e.uninheritedCriteria?.length) {
           const note = el('span', 'wl-scope-uninherited');
           note.append(
@@ -359,7 +421,10 @@ export class WatchlistDrawer {
         'wl-entry-meta',
         formatEntryCursors(e) +
           (e.lastCheckedAt
-            ? t(` · Checked ${e.lastCheckedAt.slice(0, 10)}`, ` · 已检 ${e.lastCheckedAt.slice(0, 10)}`)
+            ? t(
+                ` · Checked ${e.lastCheckedAt.slice(0, 10)}`,
+                ` · 已检 ${e.lastCheckedAt.slice(0, 10)}`
+              )
             : '')
       );
       const hasFail =
@@ -374,36 +439,52 @@ export class WatchlistDrawer {
           'p',
           'wl-entry-warn',
           state === 'failed'
-            ? t(`Failed (${failed || 'sources'}) · cursor held`, `检查失败（${failed || '数据源'}）· 游标未推进`)
+            ? t(
+                `Failed (${failed || 'sources'}) · cursor held`,
+                `检查失败（${failed || '数据源'}）· 游标未推进`
+              )
             : t(`Partial (${failed} failed) · cursor held`, `部分失败（${failed}）· 游标未推进`)
         );
         warn.dataset.state = state;
         warnNodes.push(warn);
       }
-      const chkBtn = mkBtn('btn wl-check-one', hasFail ? researchText.reviewDraftRetry() : t('Check', '检查'), () => {
-        void this.check(e.id);
-      });
+      const chkBtn = mkBtn(
+        'btn wl-check-one',
+        hasFail ? researchText.reviewDraftRetry() : t('Check', '检查'),
+        () => {
+          void this.check(e.id);
+        }
+      );
       chkBtn.disabled = this.busy;
       actions.append(chkBtn);
       if (e.unread.length) {
-        const exp = this.expanded.has(e.id),
-          togBtn = mkBtn(
-            'btn wl-toggle-unread',
-            exp ? t('Hide new', '收起新文献') : t(`${e.unread.length} new`, `${e.unread.length} 篇新文献`),
-            () => {
-              if (exp) this.expanded.delete(e.id);
-              else this.expanded.add(e.id);
-              this.render();
-              this.listEl
-                .querySelector<HTMLElement>(`.wl-entry[data-entry-id="${CSS.escape(e.id)}"] .wl-toggle-unread`)
-                ?.focus({ preventScroll: true });
+        const exp = this.expanded.has(e.id);
+        const togBtn = mkBtn(
+          'btn wl-toggle-unread',
+          exp
+            ? t('Hide new', '收起新文献')
+            : t(`${e.unread.length} new`, `${e.unread.length} 篇新文献`),
+          () => {
+            if (exp) {
+              this.expanded.delete(e.id);
+            } else {
+              this.expanded.add(e.id);
             }
-          );
+            this.render();
+            this.listEl
+              .querySelector<HTMLElement>(
+                `.wl-entry[data-entry-id="${CSS.escape(e.id)}"] .wl-toggle-unread`
+              )
+              ?.focus({ preventScroll: true });
+          }
+        );
         togBtn.setAttribute('aria-expanded', String(exp));
         const rdBtn = mkBtn('btn wl-mark-read', t('Mark read', '标为已读'), () => {
           void this.runAction(async () => {
             const { entry } = await api('watchlist.markRead', { id: e.id });
-            if (!this.mounted) return;
+            if (!this.mounted) {
+              return;
+            }
             this.entries = this.entries.map(x => (x.id === e.id ? entry : x));
             this.expanded.delete(e.id);
             this.emitUnread();
@@ -415,7 +496,9 @@ export class WatchlistDrawer {
       const delBtn = mkBtn('text-btn wl-del-btn', t('Remove entry', '删除'), () => {
         void this.runAction(async () => {
           await api('watchlist.delete', { id: e.id });
-          if (!this.mounted) return;
+          if (!this.mounted) {
+            return;
+          }
           this.entries = this.entries.filter(x => x.id !== e.id);
           this.expanded.delete(e.id);
           this.emitUnread();
@@ -427,11 +510,15 @@ export class WatchlistDrawer {
       if (e.unread.length && this.expanded.has(e.id)) {
         const list = el('div', 'wl-unread-list');
         for (const item of e.unread) {
-          const row = el('div', 'wl-item'),
-            slot = el('div', 'wl-item-actions'),
-            sub = [item.paper.firstAuthor, item.paper.year ? String(item.paper.year) : '', item.paper.venue ?? '']
-              .filter(Boolean)
-              .join(' · ');
+          const row = el('div', 'wl-item');
+          const slot = el('div', 'wl-item-actions');
+          const sub = [
+            item.paper.firstAuthor,
+            item.paper.year ? String(item.paper.year) : '',
+            item.paper.venue ?? ''
+          ]
+            .filter(Boolean)
+            .join(' · ');
           row.append(
             el('div', 'wl-item-title', item.paper.title),
             ...(sub ? [el('div', 'wl-item-meta', sub)] : []),

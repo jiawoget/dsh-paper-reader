@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   fast-gate:
-    name: Format, Typecheck, Build, Hygiene & Unit Tests
+    name: Format, Lint, Static Gates, Build, Metrics & Unit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -37,19 +37,29 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: Lint TypeScript (ESLint + SonarJS)
+        run: npm run lint:ts
+
+      - name: Lint CSS (Stylelint)
+        run: npm run lint:css
+
+      - name: AST policy scan (ast-grep)
+        run: npm run lint:ast
+
+      - name: Module architecture & cycle gate (dependency-cruiser)
+        run: npm run lint:deps
+
+      - name: Dead files, exports, types & deps (Knip)
+        run: npm run lint:dead
+
+      - name: Copy-paste clone gate (jscpd)
+        run: npm run lint:dup
+
       - name: Typecheck and build
         run: npm run build
 
-      - name: Run hygiene gate
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            npm run check -- --diff "origin/$BASE_REF" --strict-diff
-          else
-            npm run check
-          fi
+      - name: 4D anti-gaming metrics report
+        run: npm run metrics
 
       - uses: ./.github/actions/setup-playwright
 
