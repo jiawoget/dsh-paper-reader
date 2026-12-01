@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parse } from 'parse5';
-import type { ResourceReader } from '../src/server/academic-intake.js';
-import { htmlTree } from '../src/server/article-dom.js';
+import { safeHtmlMeta, type ResourceReader } from '../src/server/academic-intake.js';
+import { extractHtmlMeta, htmlTree } from '../src/server/article-dom.js';
 import { Library } from '../src/server/library.js';
 import { publicAddress, publicResource } from '../src/server/public-resource.js';
 import { openWebArticle, parseWebArticle } from '../src/server/web-article.js';
@@ -18,7 +18,7 @@ import {
   isSampleDocument
 } from '../src/reader/first-run.js';
 import { buildCitationMetadata, formatBibTeX, formatRIS } from '../src/shared/citation-export.js';
-import { extractArticle } from '../src/shared/web-article.js';
+import { extractArticle, extractArticleMeta } from '../src/shared/web-article.js';
 
 test('HTML and saved webpages keep quote anchors, publication structure and relative figure links', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'dsh-web-article-'));
@@ -460,6 +460,26 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     ],
     ['/oa.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\noa-pdf-bytes') }],
     [
+      '/10.1000/meta-only-doi',
+      {
+        type: 'text/html',
+        body: '<!doctype html><html><head><meta name="citation_title" content="Empty Body DOI"><meta name="citation_pdf_url" content="https://pub.example/meta-only.pdf"></head><body></body></html>'
+      }
+    ],
+    ['/meta-only.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nmeta-only-bytes') }],
+    [
+      '/works/10.1000%2Fmeta-only-doi',
+      {
+        type: 'application/json',
+        body: JSON.stringify({
+          message: {
+            author: [{ family: 'Noether', given: 'Emmy' }],
+            published: { 'date-parts': [[2025]] }
+          }
+        })
+      }
+    ],
+    [
       '/10.1371/journal.pone.0000308',
       {
         type: 'text/html',
@@ -617,6 +637,11 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
   const oaDoc = (await openWebArticle(library, '10.1000/gated', readLocal)).doc;
   assert.equal(oaDoc.kind, 'pdf');
   assert.equal(oaDoc.paperTitle, 'OA Fallback');
+  const metaOnlyDoc = (await openWebArticle(library, '10.1000/meta-only-doi', readLocal)).doc;
+  assert.equal(metaOnlyDoc.kind, 'pdf');
+  assert.equal(metaOnlyDoc.paperTitle, 'Empty Body DOI');
+  assert.equal(metaOnlyDoc.authors, 'Noether, Emmy');
+  assert.equal(metaOnlyDoc.year, '2025');
 });
 
 test('classifyAcademicInput, first-run sample detection, and bilingual intake feedback cover all four paths', () => {
@@ -664,4 +689,118 @@ test('classifyAcademicInput, first-run sample detection, and bilingual intake fe
     'DOI · PDF 不可用 → 已回退 HTML'
   );
   assert.equal(formatIntakeToast({ inputKind: 'web-url', acquired: 'html' }, false), '');
+});
+
+test('extractArticle traverses generic media-wrapper buttons while dropping UI buttons', () => {
+  const url = 'https://journal.example.org/posts/media-buttons';
+  const html = `<!doctype html><html><body><main><article>
+    <h1>Visual Essay</h1>
+    <figure id="fig-zoom">
+      <button type="button"><img src="/img/chart.png" alt="Throughput chart"></button>
+      <figcaption>Figure 1. Throughput across batch sizes.</figcaption>
+    </figure>
+    <figure>
+      <button type="button"><img src="/img/no-alt.png" alt=""></button>
+      <figcaption>Figure 2. Unlabeled diagram.</figcaption>
+    </figure>
+    <figure>
+      <button type="button">Zoom in</button>
+      <img src="/img/plain.png" alt="Plain figure">
+    </figure>
+    <button type="button"><picture><source srcset="/img/arch.avif"><img src="/img/arch.png" alt="System architecture"></picture></button>
+    <button type="button"><span class="sr-only">Expand</span><img src="/img/sr.png" alt="Attention map"></button>
+    <button type="button">Subscribe</button>
+    <button type="button"><img src="/img/share.svg" alt="Share"> Share</button>
+    <button type="button" aria-label="Copy"><img src="/img/copy.svg" alt=""></button>
+    <button type="button" hidden><img src="/img/hidden.png" alt="Hidden chart"></button>
+  </article></main></body></html>`;
+
+  const parsed = parseWebArticle(html, url);
+  assert.deepEqual(parsed.paragraphs, [
+    'Visual Essay',
+    'Throughput chart',
+    'Figure 1. Throughput across batch sizes.',
+    'Illustration',
+    'Figure 2. Unlabeled diagram.',
+    'Plain figure',
+    'System architecture',
+    'Attention map'
+  ]);
+  assert.deepEqual(parsed.articleLayout?.['p-2'], {
+    kind: 'image',
+    ids: ['fig-zoom'],
+    image: { url: 'https://journal.example.org/img/chart.png', alt: 'Throughput chart' }
+  });
+  assert.deepEqual(parsed.articleLayout?.['p-4'], {
+    kind: 'image',
+    image: { url: 'https://journal.example.org/img/no-alt.png', alt: '' }
+  });
+  assert.deepEqual(parsed.articleLayout?.['p-7'], {
+    kind: 'image',
+    image: { url: 'https://journal.example.org/img/arch.png', alt: 'System architecture' }
+  });
+  assert.deepEqual(parsed.articleLayout?.['p-8'], {
+    kind: 'image',
+    image: { url: 'https://journal.example.org/img/sr.png', alt: 'Attention map' }
+  });
+});
+
+test('extractArticleMeta, extractHtmlMeta, and safeHtmlMeta read empty-body head metadata without synthetic paragraphs', () => {
+  const url = 'https://pub.example.org/doi/10.1000/meta-only';
+  const html = `<!doctype html><html><head>
+    <base href="https://pub.example.org/assets/">
+    <meta name="citation_title" content="Metadata Only Landing Page">
+    <meta name="citation_author" content="Lovelace, Ada">
+    <meta name="citation_journal_title" content="Annals of Computing">
+    <meta name="citation_publication_date" content="2025/02/14">
+    <meta name="citation_doi" content="10.1000/meta-only">
+    <meta name="citation_publisher" content="Example Press">
+    <meta name="citation_abstract" content="Concise abstract from head metadata.">
+    <meta name="citation_pdf_url" content="papers/meta-only.pdf">
+    <template><meta name="citation_title" content="Template Poison"></template>
+    <noscript><meta name="citation_doi" content="10.9999/noscript"></noscript>
+  </head><body></body></html>`;
+
+  const expectedMeta = {
+    paperTitle: 'Metadata Only Landing Page',
+    authors: 'Lovelace, Ada',
+    venue: 'Annals of Computing',
+    year: '2025',
+    doi: '10.1000/meta-only',
+    publisher: 'Example Press',
+    abstract: 'Concise abstract from head metadata.',
+    pdfUrl: 'https://pub.example.org/assets/papers/meta-only.pdf'
+  };
+
+  assert.deepEqual(
+    extractArticleMeta(parse(html, { scriptingEnabled: false }), htmlTree, url),
+    expectedMeta
+  );
+  assert.deepEqual(extractHtmlMeta(html, url), expectedMeta);
+  assert.throws(() => parseWebArticle(html, url), /No visible article text/);
+
+  const seenHtml: string[] = [];
+  const res = safeHtmlMeta(
+    (inputHtml, inputUrl) => {
+      seenHtml.push(inputHtml);
+      return parseWebArticle(inputHtml, inputUrl);
+    },
+    { bytes: Buffer.from(html, 'utf8'), type: 'text/html', url: new URL(url) }
+  );
+  assert.equal(seenHtml.length, 1);
+  assert.equal(
+    seenHtml.some(value => value.includes('<p>.</p>')),
+    false
+  );
+  assert.equal(res.parsed, undefined);
+  assert.equal(res.pdfUrl, expectedMeta.pdfUrl);
+  assert.deepEqual(res.meta, {
+    paperTitle: expectedMeta.paperTitle,
+    authors: expectedMeta.authors,
+    venue: expectedMeta.venue,
+    year: expectedMeta.year,
+    doi: expectedMeta.doi,
+    publisher: expectedMeta.publisher,
+    abstract: expectedMeta.abstract
+  });
 });
