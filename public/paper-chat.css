@@ -76,12 +76,6 @@
   flex: 1;
   border-top: 1px solid var(--line);
 }
-.paper-chat-transcript {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  background: var(--paper);
-}
 .paper-chat-log {
   flex: 1;
   min-width: 0;
@@ -97,29 +91,13 @@
   font-size: 12px;
   color: var(--muted);
 }
-.paper-chat-evidence {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.paper-chat-question,
-.paper-chat-reply {
-  max-width: 88ch;
-  margin: 0 0 11px;
-}
 .paper-chat-question {
   display: table;
+  max-width: 88ch;
+  margin: 0 0 11px;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
   background: var(--surface-tint);
-}
-.paper-chat-origin,
-.paper-chat-notice,
-.paper-chat-attachment {
-  display: flex;
-  align-items: center;
-  gap: 7px;
 }
 .paper-chat-origin .source-chip {
   margin: 0;
@@ -168,7 +146,6 @@
   padding: 2px 5px;
   border: 1px solid var(--line);
 }
-.paper-reply-actions,
 .paper-reply-actions .answer-notebook,
 .chat-answer-tools,
 .chat-stopped-bar,
@@ -209,49 +186,10 @@
   color: var(--danger);
   background: var(--danger-bg);
 }
-.paper-chat-lookups {
-  font-size: 12px;
-  color: var(--muted);
-  margin: 0 0 8px;
-}
-.paper-chat-lookups summary {
-  cursor: pointer;
-}
-.paper-chat-drafts {
-  flex: none;
-  max-height: 105px;
-  overflow: auto;
-  padding: 4px 14px;
-  background: var(--paper);
-}
-.paper-chat-drafts summary {
-  cursor: pointer;
-}
-.paper-chat-drafts .text-btn {
-  display: block;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.paper-chat-lookups > div {
-  padding: 4px 0;
-}
-.paper-chat-lookups strong {
-  margin-left: 6px;
-}
-.paper-chat-lookups p {
-  margin: 1px 0;
-}
 .paper-chat-form {
   flex: none;
   padding: 6px 12px 8px;
   border-top: 1px solid var(--line);
-}
-.paper-chat-input {
-  display: flex;
-  align-items: flex-end;
-  gap: 7px;
 }
 .paper-chat-input textarea {
   flex: 1;
@@ -271,28 +209,6 @@
   padding: 5px 13px;
   min-height: 32px;
 }
-.paper-chat-attachment {
-  margin-bottom: 4px;
-  min-width: 0;
-  flex-wrap: wrap;
-  row-gap: 4px;
-  font-size: 12px;
-}
-.paper-chat-attachment > span {
-  flex: none;
-  font-weight: 600;
-  color: var(--purple);
-}
-.paper-chat-attachment q {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--muted);
-}
-.paper-chat-attachment .icon-btn {
-  min-width: 24px;
-  height: 24px;
-}
 .paper-chat-attachment .chat-clear-group {
   margin-left: auto;
   gap: 8px;
@@ -308,6 +224,8 @@
   font-size: 12px;
 }
 .paper-chat-notice {
+  display: flex;
+  align-items: center;
   flex: none;
   flex-wrap: wrap;
   gap: 2px 8px;
@@ -315,10 +233,6 @@
   background: var(--surface-tint);
   color: var(--desk-ink);
   font-size: 12px;
-}
-.paper-chat-notice .text-btn {
-  min-height: 24px;
-  padding: 0 2px;
 }
 .page-cite-chip {
   display: inline-flex;
@@ -406,27 +320,13 @@
   .paper-reply-actions .text-btn,
   .chat-stopped-bar .text-btn,
   .paper-chat-input :is(textarea, button),
-  .paper-chat-notice .text-btn,
-  .paper-chat-attachment .text-btn,
-  .paper-chat-drafts .text-btn,
   .paper-chat-origin .source-chip {
     min-height: 44px;
   }
   .paper-reply-actions .text-btn,
   .chat-stopped-bar .text-btn,
-  .paper-chat-input button,
-  .paper-chat-notice .text-btn,
-  .paper-chat-attachment .text-btn {
+  .paper-chat-input button {
     min-width: 44px;
     justify-content: center;
-  }
-  .paper-chat-attachment .icon-btn {
-    min-width: 44px;
-    height: 44px;
-  }
-  .paper-chat-lookups summary,
-  .paper-chat-drafts summary {
-    min-height: 44px;
-    padding-block: 13px;
   }
 }
