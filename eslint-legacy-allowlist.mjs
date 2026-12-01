@@ -15,8 +15,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'src/reader/bibliography.ts',
   'src/reader/chat-prompts.ts',
   'src/reader/citation-preview.ts',
-  'src/reader/contents.ts',
-  'src/reader/doc-resources-panel.ts',
   'src/reader/doc-search-index.ts',
   'src/reader/library-bulk.ts',
   'src/reader/library-dialog.ts',

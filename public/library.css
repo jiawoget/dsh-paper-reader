@@ -1083,3 +1083,24 @@ dialog[open]:has(.reader-library) #dialogBody,
 .reader-library > .pdf-drop-overlay {
   inset: 0;
 }
+.library-res-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--lavender);
+  color: var(--purple);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.library-res-dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+  flex: none;
+}
