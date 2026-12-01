@@ -17,11 +17,7 @@ import {
   resetLocalTranslationState,
   translateLocally
 } from '../src/server/local-translation.js';
-import {
-  normalizeModelTerms,
-  protectedTerms,
-  resolveHeading
-} from '../src/server/local-translation-terms.js';
+import { protectedTerms, resolveHeading } from '../src/server/local-translation-terms.js';
 import { createServices } from '../src/server/services.js';
 import {
   activeLocalDiagnostic,
@@ -147,32 +143,33 @@ test('old PDF clients only receive usable cache entries and can repair repeated 
   assert.deepEqual(await library.translations(doc.id, 1), page);
 });
 
-test('reopening an old residual-learning title repairs only its malformed technical term', async t => {
+test('reopening a cached page repairs a doubled decoder stutter while preserving valid entries', async t => {
   const root = await temporary(t);
   const library = new Library(root);
   const doc = await library.importPdf('Research', Buffer.from('%PDF-1.7\nlegacy scientific title'));
   const directory = path.join(root, 'translations', doc.id);
   await mkdir(directory, { recursive: true });
-  const title = 'Deep Residual Learning for Image Recognition';
-  const corrupt = '\u6df1\u5c42\u7559\u7559\u7559\u5b66\u4e60\u4ee5\u8bc6\u522b\u56fe\u50cf';
+  const heading = 'Conclusions';
+  const corrupt = '结论结论';
   const valid = {
-    alternative: '\u56fe\u50cf\u8bc6\u522b\u4e2d\u7684\u6df1\u5c42\u6b8b\u5dee\u5b66\u4e60',
-    laughter: '\u54c8\u54c8\u54c8'
+    summary: '实验结果稳定。',
+    laughter: '哈哈哈',
+    validRedup: '研究研究'
   };
-  await writeFile(path.join(directory, '1.json'), JSON.stringify({ title: corrupt, ...valid }));
+  await writeFile(path.join(directory, '1.json'), JSON.stringify({ heading: corrupt, ...valid }));
   assert.deepEqual(await library.translations(doc.id, 1), valid);
-  const corrected =
-    '\u7528\u4e8e\u56fe\u50cf\u8bc6\u522b\u7684\u6df1\u5ea6\u6b8b\u5dee\u5b66\u4e60';
+  const corrected = '结论';
   const all = [
-    { id: 'title', text: title },
-    { id: 'alternative', text: title },
-    { id: 'laughter', text: 'Ha ha ha' }
+    { id: 'heading', text: heading },
+    { id: 'summary', text: 'The experimental results are stable.' },
+    { id: 'laughter', text: 'Ha ha ha' },
+    { id: 'validRedup', text: 'Let us study this carefully.' }
   ];
   const recovered = await library.translate(doc.id, 1, all, async pending => {
     assert.deepEqual(pending, [all[0]]);
-    return { title: corrected };
+    return { heading: corrected };
   });
-  assert.deepEqual(recovered, { ...valid, title: corrected });
+  assert.deepEqual(recovered, { ...valid, heading: corrected });
   assert.deepEqual(await new Library(root).translations(doc.id, 1), recovered);
 });
 
@@ -232,70 +229,65 @@ test('installed CPU model translates unseen prose without credentials or HTTP an
   assert.equal(calls, 0);
 });
 
-test('offline scientific passages keep identifiers, decimal values and technical terminology across sentences', async t => {
+test('offline scientific passages keep identifiers, decimal values, and user glossary terms across sentences', async t => {
   if (!localTranslationAvailable()) {
     return t.skip('The optional local translation weights are not installed.');
   }
   const input = [
     {
       id: 'paragraph',
-      text: 'The depth of representations is of central importance for many visual recognition tasks. Solely due to our extremely deep representations, we obtain a 28% relative improvement on the COCO object detection dataset. Deep residual nets are foundations of our submissions to ILSVRC & COCO 2015 competitions'
+      text: 'The depth of representations is of central importance for many visual recognition tasks. Solely due to our extremely deep representations, we obtain a 28% relative improvement on the COCO object detection dataset. Deep architectures are foundations of our submissions to ILSVRC & COCO 2015 competitions.'
     },
-    { id: 'heading', text: 'Deep Residual Learning for Speech Recognition' },
     {
       id: 'heldout',
-      text: 'Our residual learning method reduces errors on ImageNet and CIFAR-10 by 3.57%.'
+      text: 'Our custom method reduces errors on ImageNet and CIFAR-10 by 3.57%.'
     },
     { id: 'email', text: '{janet, y-zheng}@example.edu' },
     { id: 'authors', text: 'Kaiming He Xiangyu Zhang Shaoqing Ren Jian Sun' },
-    { id: 'replication', text: 'Replication' },
-    { id: 'repro', text: 'A fixed pseudorandom seed makes a simulation reproducible.' }
+    { id: 'heading', text: 'Methodology' },
+    { id: 'glossaryLine', text: 'A fixed pseudorandom seed improves PagedAttention throughput.' }
   ];
-  const result = await translateLocally(input);
+  const userGlossary = parseGlossary('pseudorandom seed = 伪随机种子\nPagedAttention');
+  const result = await translateLocally(input, undefined, userGlossary);
   assert.ok(
     result.paragraph.length < 200,
     'The short abstract excerpt must not expand into a page of repeated text.'
   );
-  for (const term of ['28%', 'COCO', 'ILSVRC', '残差网络']) {
+  for (const term of ['28%', 'COCO', 'ILSVRC']) {
     assert.ok(result.paragraph.includes(term), term);
   }
-  assert.match(result.heading, /深度残差学习/);
-  for (const term of ['残差学习', 'ImageNet', 'CIFAR-10', '3.57%']) {
+  for (const term of ['ImageNet', 'CIFAR-10', '3.57%']) {
     assert.ok(result.heldout.includes(term), term);
   }
-  assert.equal(result.email, input[3].text);
-  assert.equal(result.authors, input[4].text);
-  assert.equal(result.replication, '复现');
-  for (const term of ['伪随机', '仿真', '可复现']) {
-    assert.ok(result.repro.includes(term), term);
+  assert.equal(result.email, input[2].text);
+  assert.equal(result.authors, input[3].text);
+  assert.equal(result.heading, '方法论');
+  for (const term of ['伪随机种子', 'PagedAttention']) {
+    assert.ok(result.glossaryLine.includes(term), term);
   }
-  assert.equal(result.repro.includes('假冒'), false);
 });
 
-test('offline vision results preserve vector quantization and each named dataset task', async t => {
+test('offline local translation preserves citations, arXiv IDs, and user glossary terms', async t => {
   if (!localTranslationAvailable()) {
     return t.skip('The optional local translation weights are not installed.');
   }
   const passages = [
     {
-      id: 'vectors',
-      text: 'For vector quantization, encoding residual vectors [17] is shown to be more effective than encoding original vectors.'
+      id: 'citations',
+      text: 'Using vector quantization [17] with KV cache lowers memory pressure in arXiv:2309.06180.'
     },
     {
       id: 'benchmarks',
-      text: 'The extremely deep representations also have excellent generalization performance on other recognition tasks, and lead us to further win the 1st places on: ImageNet detection, ImageNet localization, COCO detection, and COCO segmentation in ILSVRC & COCO 2015 competitions.'
+      text: 'Our models perform well on ImageNet and COCO benchmarks in ILSVRC 2015.'
     }
   ];
-  const result = await translateLocally(passages);
-  assert.match(result.vectors, /[\u5411\u77e2]\u91cf\u91cf\u5316/);
-  assert.doesNotMatch(result.vectors, /\u4f20\u8bb0/);
-  for (const task of [
-    /ImageNet\s*\u68c0\u6d4b/,
-    /ImageNet\s*\u5b9a\u4f4d/,
-    /COCO\s*\u68c0\u6d4b/,
-    /COCO\s*\u5206\u5272/
-  ]) {
-    assert.match(result.benchmarks, task);
+  const userGlossary = parseGlossary('vector quantization = 向量量化\nKV cache = 键值缓存');
+  const result = await translateLocally(passages, undefined, userGlossary);
+  for (const term of ['向量量化', '[17]', '键值缓存', 'arXiv:2309.06180']) {
+    assert.ok(result.citations.includes(term), term);
+  }
+  for (const term of ['ImageNet', 'COCO', 'ILSVRC']) {
+    assert.ok(result.benchmarks.includes(term), term);
   }
 });
 
@@ -347,53 +339,68 @@ test('missing DSH authorization permits local Simplified Chinese translation for
   });
 });
 
-test('offline academic headings and protected terms cover replication, reproducibility, and user glossary overrides', () => {
-  assert.equal(resolveHeading('Replication'), '复现');
-  assert.equal(resolveHeading('3.2 Reproducibility'), '3.2 可复现性');
-  assert.equal(resolveHeading('4.1. Experiments'), '4.1. 实验');
-  assert.equal(resolveHeading('Evaluation'), '评估');
-  assert.equal(resolveHeading('Methodology'), '方法论');
-  assert.equal(resolveHeading('Background'), '背景');
-  assert.equal(resolveHeading('Preliminaries'), '预备知识');
-  assert.equal(resolveHeading('Limitations'), '局限性');
-  assert.equal(resolveHeading('Future Work'), '未来工作');
-  assert.equal(resolveHeading('Appendix'), '附录');
-  assert.equal(resolveHeading('Acknowledgments'), '致谢');
-  assert.equal(resolveHeading('Acknowledgements'), '致谢');
+test('offline academic headings and protected terms cover universal headings, structural literals, and user glossary overrides', () => {
+  for (const [heading, expected] of [
+    ['Abstract', '摘要'],
+    ['1. Introduction', '1. 引言'],
+    ['Related Work', '相关工作'],
+    ['4.1. Experiments', '4.1. 实验'],
+    ['Evaluation', '评估'],
+    ['Methodology', '方法论'],
+    ['Background', '背景'],
+    ['Preliminaries', '预备知识'],
+    ['Results', '结果'],
+    ['Discussion', '讨论'],
+    ['Limitations', '局限性'],
+    ['Future Work', '未来工作'],
+    ['Conclusions', '结论'],
+    ['Appendix', '附录'],
+    ['Acknowledgments', '致谢'],
+    ['Acknowledgements', '致谢'],
+    ['References', '参考文献'],
+    ['Replication', undefined],
+    ['3.2 Reproducibility', undefined],
+    ['Ablation Study', undefined]
+  ] as const) {
+    assert.equal(resolveHeading(heading), expected, heading);
+  }
   assert.equal(resolveHeading('Replication', parseGlossary('Replication = 复现实验')), '复现实验');
   assert.equal(resolveHeading('3.2 Replication', parseGlossary('Replication')), '3.2 Replication');
+  assert.equal(resolveHeading('Methods', parseGlossary('Methods = 实验方法')), '实验方法');
 
+  const extract = (text: string, glossary = parseGlossary('')) =>
+    protectedTerms(text, glossary).map(term => [text.slice(term.start, term.end), term.target]);
+  const same = (values: readonly string[]) => values.map(v => [v, v]);
   const source = 'A fixed pseudorandom seed makes a simulation reproducible.';
-  const terms = protectedTerms(source);
+  assert.deepEqual(protectedTerms(source), []);
   assert.deepEqual(
-    terms.map(term => [source.slice(term.start, term.end), term.target]),
-    [
-      ['pseudorandom seed', '伪随机种子'],
-      ['simulation', '仿真'],
-      ['reproducible', '可复现']
-    ]
+    extract('ImageNet detection and COCO segmentation in ILSVRC.'),
+    same(['ImageNet', 'COCO', 'ILSVRC'])
   );
-  assert.equal(protectedTerms('A pseudorandom generator')[0]?.target, '伪随机');
-  assert.equal(protectedTerms('Non-reproducible hyperparameters')[0]?.target, '非可复现');
-  assert.equal(protectedTerms('Non-reproducible hyperparameters')[1]?.target, '超参数');
-  assert.equal(normalizeModelTerms('固定假冒种子可以模拟复制', terms).includes('假冒'), false);
-  assert.equal(normalizeModelTerms('复制复制', protectedTerms('Replication')), '复现');
+  const literals = [
+    'https://example.com/a',
+    '{a, b}@example.edu',
+    'arXiv:2309.06180v2 [cs.CL]',
+    'f(x) = g(x) + 1',
+    '[1, 2–4]',
+    '28%',
+    '3.57',
+    'CIFAR-10'
+  ];
+  assert.deepEqual(
+    extract(`See ${literals.slice(0, -1).join(', ')}, and ${literals.at(-1)}.`),
+    same(literals)
+  );
 
   const user = parseGlossary(
-    'simulation = 模拟\npseudorandom = 伪随机值\nKV cache = 键值缓存\nPagedAttention'
+    'simulation = 模拟\npseudorandom seed = 伪随机种子\npseudorandom = 伪随机值\nKV cache = 键值缓存\nPagedAttention'
   );
-  const overridden = protectedTerms(source, user);
+  assert.deepEqual(extract(source, user), [
+    ['pseudorandom seed', '伪随机种子'],
+    ['simulation', '模拟']
+  ]);
   assert.deepEqual(
-    overridden.map(term => [source.slice(term.start, term.end), term.target]),
-    [
-      ['pseudorandom', '伪随机值'],
-      ['simulation', '模拟'],
-      ['reproducible', '可复现']
-    ]
-  );
-  const withUrl = 'See https://example.com/simulation for KV cache and PagedAttention.';
-  assert.deepEqual(
-    protectedTerms(withUrl, user).map(term => [withUrl.slice(term.start, term.end), term.target]),
+    extract('See https://example.com/simulation for KV cache and PagedAttention.', user),
     [
       ['https://example.com/simulation', 'https://example.com/simulation'],
       ['KV cache', '键值缓存'],
@@ -435,22 +442,14 @@ test('hasDecoderRepetition catches short 2-repeat stutters without flagging legi
     assert.equal(hasDecoderRepetition(valid), false, valid);
   }
   assert.equal(hasDecoderRepetition('复制复制', '复制复制'), false);
-  assert.ok(
-    translationQualityError(
-      'A fixed pseudorandom seed makes a simulation reproducible.',
-      '固定假冒种子可以模拟复制'
-    )
-  );
-  assert.equal(
-    translationQualityError(
-      'A fixed pseudorandom seed makes a simulation reproducible.',
-      '固定的伪随机种子使仿真可复现。'
-    ),
-    undefined
-  );
+  const sample = 'A fixed pseudorandom seed makes a simulation reproducible.';
+  assert.ok(translationQualityError('Conclusions', '结论结论'));
+  assert.ok(translationQualityError(sample, sample));
+  assert.equal(translationQualityError(sample, '固定的伪随机种子使仿真可复现。'), undefined);
+  assert.equal(translationQualityError(sample, '固定假冒种子可以模拟复制'), undefined);
 });
 
-test('offline cache versioning and user glossary scoping invalidate stale pre-fix entries and stay consistent on reopen', async t => {
+test('offline cache versioning and user glossary scoping invalidate stale entries and stay consistent on reopen', async t => {
   const root = await temporary(t);
   const library = new Library(root);
   const doc = await library.importPdf(
@@ -459,12 +458,13 @@ test('offline cache versioning and user glossary scoping invalidate stale pre-fi
   );
   const dir = path.join(root, 'translations', doc.id);
   await mkdir(dir, { recursive: true });
+  const untranslated = 'A fixed pseudorandom seed makes a simulation reproducible.';
   await writeFile(
     path.join(dir, '1.json'),
-    JSON.stringify({ h1: '复制复制', p1: '固定假冒种子可以模拟复制', ok: '实验结果稳定。' })
+    JSON.stringify({ h1: '复制复制', p1: untranslated, ok: '实验结果稳定。' })
   );
   assert.deepEqual(await library.translations(doc.id, 1), {
-    p1: '固定假冒种子可以模拟复制',
+    p1: untranslated,
     ok: '实验结果稳定。'
   });
   const repaired = await library.translate(
@@ -472,7 +472,7 @@ test('offline cache versioning and user glossary scoping invalidate stale pre-fi
     1,
     [
       { id: 'h1', text: 'Replication' },
-      { id: 'p1', text: 'A fixed pseudorandom seed makes a simulation reproducible.' },
+      { id: 'p1', text: untranslated },
       { id: 'ok', text: 'The results are stable.' }
     ],
     async pending => {
@@ -494,7 +494,7 @@ test('offline cache versioning and user glossary scoping invalidate stale pre-fi
   const g1 = localTranslationCacheScope('simulation = 模拟\nKV = 键值');
   const g1Reordered = localTranslationCacheScope('KV = 键值\n# note\nsimulation = 模拟');
   const g2 = localTranslationCacheScope('simulation = 仿真实验');
-  assert.equal(baseScope, 'local-v2');
+  assert.equal(baseScope, 'local-v3');
   assert.equal(sameScope, baseScope);
   assert.equal(g1, g1Reordered);
   assert.notEqual(g1, baseScope);

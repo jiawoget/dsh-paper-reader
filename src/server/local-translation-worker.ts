@@ -3,12 +3,7 @@ import { Converter } from 'opencc-js/t2cn';
 import type { TranslationPipeline } from '@huggingface/transformers';
 import type { GlossaryEntry } from '../shared/glossary.js';
 import { hasDecoderRepetition, translationQualityError } from '../shared/translation-quality.js';
-import {
-  normalizeModelTerms,
-  protectedTerms,
-  resolveHeading,
-  type ProtectedTerm
-} from './local-translation-terms.js';
+import { protectedTerms, resolveHeading } from './local-translation-terms.js';
 
 // WHY: Inlined to keep zod/rpc-schema out of the standalone local-translation-worker bundle.
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -66,18 +61,14 @@ async function translatePassage(
   return translated.join(' ');
 }
 
-async function decode(
-  source: string,
-  model: TranslationPipeline,
-  terms: readonly ProtectedTerm[] = []
-): Promise<string> {
+async function decode(source: string, model: TranslationPipeline): Promise<string> {
   if (!/[A-Za-z]{2}/.test(source)) {
     return simplify(source);
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     const options = attempt === 0 ? undefined : { no_repeat_ngram_size: 3 };
     const [row] = await model(source, options);
-    const target = normalizeModelTerms(simplify(row?.translation_text.trim() ?? ''), terms);
+    const target = simplify(row?.translation_text.trim() ?? '');
     if (target && !translationQualityError(source, target)) {
       return target;
     }
@@ -105,7 +96,7 @@ async function translateSentence(
 
   let natural = '';
   try {
-    natural = await decode(source, model, terms);
+    natural = await decode(source, model);
   } catch {
     natural = '';
   }
