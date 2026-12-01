@@ -9,6 +9,7 @@ import type { PageView, Settings, TranslationEngine } from '../shared/types.js';
 import type { TranslationFocus } from './pdf/focus.js';
 import { buildPageProvenance, renderTranslationProvenance } from './reading-provenance.js';
 import { moveMenuFocus } from './shell-a11y.js';
+import { bindPopoverLifecycle } from './ui-kit/floating.js';
 import { api, byId, el, icon, message, readerLabel as label, toast } from './ui.js';
 
 export type ZoomSetting = 'fit-page' | number;
@@ -226,33 +227,12 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
     themeMenu.append(item);
   }
   applyTheme(pdfTheme, false);
-  themeMenu.addEventListener('toggle', () => {
-    const open = themeMenu.matches(':popover-open');
-    themeBtn.setAttribute('aria-expanded', String(open));
-    if (!open) {
-      return;
-    }
-    const anchor = themeBtn.getBoundingClientRect();
-    const w = themeMenu.offsetWidth || 168;
-    const h = themeMenu.offsetHeight || 156;
-    const below = anchor.bottom + 6 + h <= innerHeight - 8;
-    themeMenu.style.top =
-      Math.max(8, Math.min(innerHeight - h - 8, below ? anchor.bottom + 6 : anchor.top - h - 6)) +
-      'px';
-    themeMenu.style.left = Math.max(8, Math.min(anchor.left, innerWidth - w - 8)) + 'px';
-    themeItems.get(pdfTheme)?.focus({ preventScroll: true });
-  });
-  themeMenu.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      if (themeMenu.matches(':popover-open')) {
-        themeMenu.hidePopover();
-      }
-      themeBtn.focus({ preventScroll: true });
-      return;
-    }
-    moveMenuFocus([...themeItems.values()], event);
+  bindPopoverLifecycle(themeBtn, themeMenu, {
+    placement: 'bottom-start',
+    offset: 6,
+    padding: 8,
+    onOpen: () => themeItems.get(pdfTheme)?.focus({ preventScroll: true }),
+    onKeyDown: event => moveMenuFocus([...themeItems.values()], event)
   });
   window.addEventListener('resize', () => {
     if (themeMenu.matches(':popover-open')) {

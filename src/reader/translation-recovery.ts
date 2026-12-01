@@ -5,7 +5,7 @@ import {
   type LocalTranslationDiagnostic,
   type Settings
 } from '../shared/types.js';
-import { infoTip } from './research/icons.js';
+import { mountInfoTip } from './ui-kit/Popover.js';
 import { copyText, el, readerLabel as label, toast } from './ui.js';
 
 const DEFAULT_MODEL_DIR = '.runtime/mt-weights/opus-mt-en-zh';
@@ -130,7 +130,7 @@ export function renderTranslationDiagnostic(
   head.append(
     dot,
     el('strong', 'tr-diag-title', localDiagnosticTitle()),
-    infoTip(detail, label('Model details', '模型详情'))
+    mountInfoTip(detail, label('Model details', '模型详情'))
   );
 
   const meta = el('dl', 'tr-diag-meta');

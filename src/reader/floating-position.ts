@@ -23,22 +23,33 @@ export function hasPassageGutter(): boolean {
   return Math.max(gutterLeft, gutterRight) >= 226;
 }
 
+function chooseGutterSide(
+  current: string | undefined,
+  gutterLeft: number,
+  gutterRight: number,
+  width: number,
+  leading: boolean
+): 'left' | 'right' {
+  if (current === 'left' && gutterLeft >= 200) {
+    return 'left';
+  }
+  if (current === 'right' && gutterRight >= 200) {
+    return 'right';
+  }
+  return gutterLeft >= width && (leading || gutterRight < width) ? 'left' : 'right';
+}
+
 export function positionPassageCard(card: HTMLElement, selection: DOMRect): void {
   const { original, top, bottom, gutterLeft, gutterRight } = passageGutters();
   const w = card.offsetWidth;
   const leading = selection.left < original.left + original.width / 2;
-  const current = card.dataset.gutter;
-  const useLeft =
-    current === 'left' && gutterLeft >= 200
-      ? true
-      : current === 'right' && gutterRight >= 200
-        ? false
-        : gutterLeft >= w && (leading || gutterRight < w);
+  const side = chooseGutterSide(card.dataset.gutter, gutterLeft, gutterRight, w, leading);
+  const useLeft = side === 'left';
   const gutterWidth = Math.max(1, useLeft ? gutterLeft : gutterRight);
   card.style.setProperty('--window-max-width', gutterWidth + 'px');
   card.style.setProperty('--window-max-height', Math.max(1, bottom - top) + 'px');
   const h = card.offsetHeight;
-  card.dataset.gutter = useLeft ? 'left' : 'right';
+  card.dataset.gutter = side;
   if (useLeft) {
     card.style.left = 'auto';
     card.style.right =

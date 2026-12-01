@@ -90,7 +90,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
       byId('more').focus({ preventScroll: true });
     }
   };
-  const click = initReaderChrome({
+  const { click, openPageJump } = initReaderChrome({
     getPage: () => port.page,
     onJumpPage: page => port.navigate(port.doc.id, page),
     onStepPage: step => port.navigate(port.doc.id, port.page + step),
@@ -159,39 +159,47 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
   mountSkinHost();
   bindSidebarTabs(click, tab => host.selectTab(tab));
   click('closeDialog', () => byId<HTMLDialogElement>('dialog').close());
+  const stepPage = (delta: -1 | 1): boolean => {
+    const limit = host.isPdf() ? port.pageCount : (port.doc.book?.sections.length ?? 0);
+    if (!limit || (delta > 0 ? port.page >= limit : port.page <= 1)) {
+      return false;
+    }
+    void port.navigate(port.doc.id, port.page + delta).catch(e => toast(message(e)));
+    return true;
+  };
   const shortcuts = installShortcuts({
     isCapturing: () => capture.capturing,
     isPlacingPin: () => capture.placingPin,
     isSearchOpen: () => search.isOpen,
+    isMenuOpen: () => !byId('menu').hidden,
+    isCardOpen: () => !byId('card').hidden,
+    isRailModal: () => byId('rail').hasAttribute('aria-modal'),
     openSearch: () => search.open(),
     closeSearch: () => search.close(),
     cancelCapture: () => capture.cancelCapture(true),
     closeMenu: () => closeMenu(true),
     dismissDrawer: () => desk.dismissDrawer(),
     dismissCard: () => card.dismiss(true),
-    canNextPage: () => Boolean(host.isPdf() && port.page < port.pageCount),
-    canPrevPage: () => Boolean(host.isPdf() && port.page > 1),
-    canNextSection: () => Boolean(port.doc.book && port.page < port.doc.book.sections.length),
-    canPrevSection: () => Boolean(port.doc.book && port.page > 1),
-    canJumpBack: () => jumpHistory.canBack(),
-    canJumpForward: () => jumpHistory.canForward(),
-    jumpBack: () => {
-      void host.jumpInHistory('back').catch(e => toast(message(e)));
+    openLibrary: () => void libraryDialog(port).catch(e => toast(message(e))),
+    openPageJump,
+    beginCapture: () => {
+      if (!port.view?.beginRegion) {
+        return false;
+      }
+      capture.beginCapture();
+      return true;
     },
-    jumpForward: () => {
-      void host.jumpInHistory('forward').catch(e => toast(message(e)));
+    stepPage,
+    stepHistory: dir => {
+      if (dir === 'back' ? jumpHistory.canBack() : jumpHistory.canForward()) {
+        void host.jumpInHistory(dir).catch(e => toast(message(e)));
+      }
     },
     toggleBilingual: () => setMode(desk.mode === 'bilingual' ? 'source' : 'bilingual'),
     toggleSidebar: tab => host.toggleSidebar(tab),
     stepZoom: delta => pdfControls.stepZoom(delta),
     isResearchWorkspaceOpen: () => research.isOpen(),
-    toggleResearchWorkspace: () => {
-      if (research.isOpen()) {
-        void research.collapse();
-      } else {
-        research.open();
-      }
-    },
+    toggleResearchWorkspace: () => (research.isOpen() ? void research.collapse() : research.open()),
     handleWorkspaceEscape: () => research.handleEscape()
   });
   const hiddenMenuBtn = (glyph: Glyph, restoreFocus: boolean, fn: () => void) => {

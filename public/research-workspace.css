@@ -251,6 +251,9 @@
 dialog .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::after {
   max-width: min(320px, calc(100vw - 56px));
 }
+.ui-info-tooltip {
+  font: 400 12px/1.5 var(--font-sans);
+}
 .pf-bar {
   position: fixed;
   z-index: 28;

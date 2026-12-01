@@ -10,6 +10,7 @@ import { SelectionChat, type ChatState } from './selection-chat.js';
 import { chatSource, selectionKey, type SelectionContext } from './selection-context.js';
 import { SelectionNotes, type NoteState } from './selection-notes.js';
 import { moveMenuFocus } from './shell-a11y.js';
+import { bindPopoverLifecycle } from './ui-kit/floating.js';
 import { button, el, icon, readerLabel as label, type Glyph, type ReaderPort } from './ui.js';
 
 interface CardActionsOptions {
@@ -139,43 +140,23 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   more.append(el('span', '', label('More', '更多')), chevron);
   actions.append(more);
 
-  const closeMenu = (restoreFocus = false): boolean => {
-    if (!menu.matches(':popover-open')) {
-      return false;
-    }
-    menu.hidePopover();
-    if (restoreFocus && more.isConnected) {
-      more.focus({ preventScroll: true });
-    }
-    return true;
-  };
-  const reposition = (opening = false): void => {
-    if (!opening && !menu.matches(':popover-open')) {
-      return;
-    }
-    const trigger = more.getBoundingClientRect();
-    if (!trigger.width && !trigger.height) {
-      if (!opening) {
-        closeMenu(false);
-      }
-      return;
-    }
-    const width = menu.offsetWidth || 184;
-    const height = menu.offsetHeight || 160;
-    const spaceBelow = innerHeight - trigger.bottom - 12;
-    const spaceAbove = trigger.top - 12;
-    const top =
-      spaceBelow >= height || spaceBelow >= spaceAbove
-        ? Math.min(trigger.bottom + 4, innerHeight - height - 8)
-        : trigger.top - height - 4;
-    menu.style.left = Math.max(8, Math.min(trigger.right - width, innerWidth - width - 8)) + 'px';
-    menu.style.top = Math.max(8, top) + 'px';
-  };
+  const lifecycle = bindPopoverLifecycle(more, menu, {
+    placement: 'bottom-end',
+    offset: 4,
+    padding: 8,
+    onOpen: () =>
+      menu.querySelector<HTMLButtonElement>('button:not([hidden])')?.focus({ preventScroll: true }),
+    onKeyDown: event =>
+      moveMenuFocus(
+        Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])')),
+        event
+      )
+  });
   const item = (text: string, run: () => unknown, glyph: Glyph, extra = '') =>
     button(
       text,
       () => {
-        closeMenu(false);
+        lifecycle.close(false);
         return run();
       },
       'selection-more-item' + (extra ? ' ' + extra : ''),
@@ -201,32 +182,6 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
   language.append(languageCaption);
   menu.append(language);
 
-  menu.addEventListener('beforetoggle', event => {
-    if (event.newState === 'open') {
-      reposition(true);
-    }
-  });
-  menu.addEventListener('toggle', () => {
-    const open = menu.matches(':popover-open');
-    more.setAttribute('aria-expanded', String(open));
-    if (open) {
-      reposition();
-      menu.querySelector<HTMLButtonElement>('button:not([hidden])')?.focus({ preventScroll: true });
-    }
-  });
-  menu.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu(true);
-      return;
-    }
-    moveMenuFocus(
-      Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])')),
-      event
-    );
-  });
-
   const syncLanguage = (narrow: boolean, comparing: boolean, hasWorkspace: boolean): void => {
     language.hidden = (!narrow && comparing) || hasWorkspace;
     const destination = narrow
@@ -239,7 +194,13 @@ export function buildCardActions(opts: CardActionsOptions): CardActionsHandle {
     }
   };
 
-  return { actions, menu, syncLanguage, reposition, closeMenu };
+  return {
+    actions,
+    menu,
+    syncLanguage,
+    reposition: lifecycle.reposition,
+    closeMenu: lifecycle.close
+  };
 }
 
 export class SelectionWorkspace {
