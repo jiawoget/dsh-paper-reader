@@ -1,3 +1,4 @@
+import { normalizeDoi } from '../shared/academic-utils.js';
 import { ReaderStore } from './reader-store.js';
 import type { Library } from './library.js';
 import { providerFailure, readJson, type Fetcher } from './provider-http.js';
@@ -30,11 +31,12 @@ function text(raw: unknown): string {
   return typeof raw === 'string' ? raw : '';
 }
 function doiFor(raw: unknown): string {
-  const doi = single(raw, 'DOI', 2048)
-    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
-    .replace(/^doi:\s*/i, '')
-    .trim();
-  if (doi && !/^10\.\d{4,9}\/\S+$/i.test(doi)) {
+  const cleaned = normalizeDoi(single(raw, 'DOI', 2048));
+  if (!cleaned) {
+    return '';
+  }
+  const doi = normalizeDoi(cleaned, { strict: true });
+  if (!doi) {
     throw new ServiceError(400, 'Enter a DOI such as 10.1000/example.');
   }
   return doi;
@@ -73,8 +75,8 @@ function articleFor(item: RemoteItem): string | undefined {
       /^\/abs\/([\w.-]+(?:\/[\w.-]+)?)\/?$/.exec(url.pathname);
     return abstract ? 'https://arxiv.org/pdf/' + abstract[1] : source;
   }
-  const doi = item.doi.trim().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, '');
-  if (/^10\.\d{4,9}\/\S+$/i.test(doi)) {
+  const doi = normalizeDoi(item.doi, { strict: true });
+  if (doi) {
     return sourceUrl('https://doi.org/' + doi);
   }
   return undefined;

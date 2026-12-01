@@ -1,9 +1,9 @@
+import { normalizeDoi } from '../shared/academic-utils.js';
 import type { DocMetadata } from '../shared/types.js';
 import { ServiceError } from './service-types.js';
 
 const YEAR_RE = /(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/;
 const STRICT_YEAR_RE = /^(1[5-9]\d{2}|20\d{2}|21\d{2})$/;
-const DOI_RE = /^10\.\d{4,9}\/[^\s<>"]+$/i;
 const META_KEYS = [
   'paperTitle',
   'authors',
@@ -32,20 +32,7 @@ function optionalText(value: unknown, max: number, multiline = false): string | 
   return cleaned ? cleaned.slice(0, max) : undefined;
 }
 function optionalDoi(value: unknown): string | undefined {
-  const raw = optionalText(value, 256)
-    ?.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
-    .replace(/^doi:\s*/i, '')
-    .trim();
-  if (!raw) {
-    return undefined;
-  }
-  let decoded = raw;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {}
-  return DOI_RE.test(decoded) && !/\\/.test(decoded) && !/(?:^|\/)\.\.(?:\/|$)/.test(decoded)
-    ? decoded
-    : undefined;
+  return normalizeDoi(optionalText(value, 256), { strict: true });
 }
 function optionalAuthorList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) {

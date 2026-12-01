@@ -1,3 +1,4 @@
+import { normalizeDoi } from './academic-utils.js';
 import { openStaxLocation } from './openstax.js';
 
 type ArticleKind =
@@ -247,11 +248,8 @@ export function extractArticle<N>(
       return;
     }
     if (metaDoiKeys.has(key)) {
-      const doi = value
-        .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
-        .replace(/^doi:\s*/i, '')
-        .trim();
-      if (/^10\.\d{4,9}\/\S+$/i.test(doi)) {
+      const doi = normalizeDoi(value, { strict: true });
+      if (doi) {
         metaSingle.set(key, doi);
       }
       return;

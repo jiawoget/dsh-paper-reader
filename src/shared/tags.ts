@@ -1,3 +1,4 @@
+import { extendStopwords, STOPWORDS_ACADEMIC } from './academic-utils.js';
 import type { DocumentInfo, TopicRecord } from './types.js';
 
 export const MAX_DOC_TAGS = 20;
@@ -8,11 +9,51 @@ export interface TagStat {
   label?: string;
 }
 
-const STOPWORDS = new Set(
-  'the and for with from that this into over under through using via based paper study method methods approach approaches results result analysis towards toward large novel new efficient effective fast high low multi deep model models learning data work works propose proposed show shows achieve achieves improve improves across between without within their these those such more most than also only when where while which what have been were will would could should can are was not our its per all any one two use used abstract section figure table benchmark evaluation you your who how why'.split(
-    ' '
-  )
-);
+const STOPWORDS = extendStopwords(STOPWORDS_ACADEMIC, [
+  'over',
+  'under',
+  'novel',
+  'new',
+  'efficient',
+  'effective',
+  'fast',
+  'high',
+  'low',
+  'multi',
+  'propose',
+  'proposed',
+  'show',
+  'shows',
+  'achieve',
+  'achieves',
+  'improve',
+  'improves',
+  'within',
+  'more',
+  'most',
+  'than',
+  'also',
+  'only',
+  'what',
+  'been',
+  'will',
+  'would',
+  'could',
+  'should',
+  'its',
+  'per',
+  'all',
+  'any',
+  'one',
+  'two',
+  'use',
+  'used',
+  'you',
+  'your',
+  'who',
+  'how',
+  'why'
+]);
 
 export const isInternalTag = (tag: string): boolean => /^screen:/i.test(tag);
 export const normalizeTag = (raw: string): string =>

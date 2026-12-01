@@ -1,3 +1,9 @@
+import {
+  normTitle,
+  sanitizeEpmcMesh,
+  sanitizeEpmcQuery,
+  STOPWORDS_EN
+} from '../shared/academic-utils.js';
 import type { DocumentInfo } from '../shared/types.js';
 import {
   buildTrendCells,
@@ -23,7 +29,6 @@ import {
   arrOf,
   attachLibraryMatch,
   fetchJson,
-  normTitle,
   oaUrl,
   parseEpmcItem,
   parseOaWork,
@@ -39,30 +44,11 @@ export interface TrendContext extends GraphContext {
 const TTL_TRENDS = 21_600_000;
 const MIN_TREND_YEAR = 1950;
 const MAX_TREND_SPAN = 15;
-const STOPWORDS = new Set([
-  'and',
-  'the',
-  'for',
-  'with',
-  'from',
-  'into',
-  'via',
-  'of',
-  'in',
-  'on',
-  'to',
-  'by',
-  'at',
-  'an',
-  'or',
-  'using',
-  'based'
-]);
 const sigTokens = (text: string): string[] => [
   ...new Set(
     normTitle(text)
       .split(' ')
-      .filter(t => t.length >= 3 && !STOPWORDS.has(t))
+      .filter(t => t.length >= 3 && !STOPWORDS_EN.has(t))
   )
 ];
 
@@ -90,7 +76,7 @@ export function matchLocalDocsForTopic(
         low === idLow ||
         normTag === normName ||
         (normTag.length >= 3 &&
-          !STOPWORDS.has(normTag) &&
+          !STOPWORDS_EN.has(normTag) &&
           (' ' + normName + ' ').includes(' ' + normTag + ' '))
       ) {
         return true;
@@ -353,14 +339,6 @@ function parseGroupByYear(data: unknown, fetchStart: number, endYear: number): M
   return counts;
 }
 
-const sanitizeEpmcQuery = (q: string): string =>
-  q
-    .replace(/[()"[\]{}\\:]/g, ' ')
-    .replace(/&&|\|\|/g, ' ')
-    .replace(/\b(?:AND|OR|NOT)\b/g, m => m.toLowerCase())
-    .replace(/\s+/g, ' ')
-    .trim();
-const sanitizeEpmcMesh = (m: string): string => m.replace(/[\\"]/g, '').trim();
 const epmcResults = (data: unknown): unknown[] =>
   arrOf(isObject(data) && isObject(data.resultList) ? data.resultList.result : undefined);
 const epmcUrl = (

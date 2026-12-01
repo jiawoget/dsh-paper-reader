@@ -8,6 +8,7 @@ import { scheduleResourceDiscovery } from './doc-resources-discover.js';
 import { fileImportLimit, importLocalFile, resolveImportFilename } from './file-import.js';
 import { Library, PDF_LIMIT, fail, isRecord } from './library.js';
 import { extractPdfPages } from './pdf-text.js';
+import { readBoundedBytes } from './provider-http.js';
 import { publicResource } from './public-resource.js';
 import { replaceDocPages } from './research-store.js';
 import { createServices } from './services.js';
@@ -112,34 +113,12 @@ function localDesktopRequest(req: Request, listener: WebListener | undefined): b
     return false;
   }
 }
-async function boundedBody(request: Request, limit: number): Promise<Buffer> {
-  if (Number(request.headers.get('content-length')) > limit) {
-    fail('The file exceeds the size limit.', 413);
-  }
-  const reader = request.body?.getReader();
-  if (!reader) {
-    fail('The request body is empty.');
-  }
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) {
-        break;
-      }
-      bytes += next.value.byteLength;
-      if (bytes > limit) {
-        await reader.cancel();
-        fail('The file exceeds the size limit.', 413);
-      }
-      chunks.push(next.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks, bytes);
-}
+const boundedBody = (request: Request, limit: number): Promise<Buffer> =>
+  readBoundedBytes(request, limit, {
+    checkContentLength: true,
+    emptyError: () => new ServiceError(400, 'The request body is empty.'),
+    overflowError: () => new ServiceError(413, 'The file exceeds the size limit.')
+  });
 
 export function apply(ctx: ReaderHost): void {
   const root =

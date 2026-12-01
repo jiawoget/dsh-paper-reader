@@ -1,4 +1,5 @@
 import { parseAcademicInput } from '../shared/academic-intake.js';
+import { normalizeDoi } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import type {
   ArxivFormat,
@@ -10,7 +11,7 @@ import type {
 } from '../shared/types.js';
 import { articleUrl, type WebArticle } from '../shared/web-article.js';
 import { abstractDocId } from './abstract-library.js';
-import { attachLibraryMatch, cleanDoi, oaUrl } from './academic-graph.js';
+import { attachLibraryMatch, oaUrl } from './academic-graph.js';
 import {
   isArxivHtmlUnavailable,
   isPdfBytes,
@@ -78,7 +79,7 @@ export async function saveGraphPaper(
   const mode: SavePaperMode = input.mode ?? 'auto';
   const title = single(paper.title, 'paper title', 250, true);
   const topicTag = input.topicTag ? single(input.topicTag, 'topic tag', 40) : '';
-  const doi = cleanDoi(paper.doi);
+  const doi = normalizeDoi(paper.doi);
   const authorList = paper.authors.map(a => a.trim()).filter(Boolean);
   const meta: DocMetadata = {
     paperTitle: title,

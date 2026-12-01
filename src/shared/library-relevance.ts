@@ -1,3 +1,4 @@
+import { STOPWORDS_EN } from './academic-utils.js';
 import type { DocumentInfo } from './types.js';
 
 export const LIBRARY_PAGE_SIZE = 50;
@@ -13,54 +14,6 @@ interface PageSlice<T> {
   hasMore: boolean;
 }
 
-export const STOP_WORDS = new Set([
-  'the',
-  'and',
-  'for',
-  'with',
-  'that',
-  'this',
-  'from',
-  'into',
-  'are',
-  'was',
-  'were',
-  'have',
-  'has',
-  'had',
-  'not',
-  'but',
-  'can',
-  'may',
-  'our',
-  'their',
-  'these',
-  'those',
-  'such',
-  'which',
-  'when',
-  'where',
-  'while',
-  'about',
-  'between',
-  'across',
-  'using',
-  'based',
-  'via',
-  'of',
-  'in',
-  'on',
-  'to',
-  'a',
-  'an',
-  'is',
-  'by',
-  'as',
-  'at',
-  'be',
-  'or',
-  'it'
-]);
 const FIELD_WEIGHTS = { title: 3.0, tags: 2.5, abstract: 2.0, extra: 1.2 } as const;
 const TOKEN_RE = /[a-z0-9]+|[\u3400-\u9fff\uf900-\ufaff]+/g;
 
@@ -103,7 +56,7 @@ function queryTermsFor(query: string): { terms: string[]; needCjkUni: boolean } 
   const all: string[] = [];
   scanTerms(raw, needCjkUni, (tok, isCjk) => {
     all.push(tok);
-    if (isCjk || (tok.length > 1 && !STOP_WORDS.has(tok))) {
+    if (isCjk || (tok.length > 1 && !STOPWORDS_EN.has(tok))) {
       kept.push(tok);
     }
   });

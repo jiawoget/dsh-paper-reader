@@ -233,7 +233,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/server/host-tools.ts',
   'src/server/index-coverage.ts',
   'src/server/index.ts',
-  'src/server/library-chat.ts',
   'src/server/local-translation-worker.ts',
   'src/server/markdown-article.ts',
   'src/server/notebook-markdown.ts',

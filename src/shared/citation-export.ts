@@ -1,3 +1,4 @@
+import { extractSurname, normalizeDoi, STOPWORDS_EN } from './academic-utils.js';
 import type { DocumentInfo, ZoteroItem } from './core-types.js';
 import {
   hasIncompleteAuthors,
@@ -39,29 +40,6 @@ const ARXIV_BARE_RE = new RegExp(`^(?:arxiv:\\s*)?(${ARXIV_ID_SOURCE})(?:v\\d+)?
 const YEAR_RE = /(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/;
 const CONFERENCE_VENUE_RE =
   /\b(?:sosp|osdi|nsdi|sigcomm|sigmod|vldb|icml|neurips|nips|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|chi|uist|pldi|popl|icse|fse|ase|ccs|ndss|usenix|eurosys|asplos|isca|micro|hpca|sc|kdd|www|icde|pods|stoc|focs|soda|crypto|eurocrypt|proc(?:eedings)?|conf(?:erence)?|symp(?:osium)?|workshop|colloquium|congress)\b/i;
-const TITLE_STOPWORDS = new Set([
-  'a',
-  'an',
-  'the',
-  'of',
-  'on',
-  'in',
-  'for',
-  'to',
-  'and',
-  'or',
-  'with',
-  'by',
-  'from',
-  'at',
-  'as',
-  'into',
-  'about',
-  'via',
-  'using',
-  'towards',
-  'toward'
-]);
 
 const LATIN_FOLD: Record<string, string> = {
   ß: 'ss',
@@ -132,18 +110,6 @@ function nonEmpty(value?: string | null): string | undefined {
   }
   const trimmed = value.trim();
   return trimmed && normalizeInlineText(trimmed) ? trimmed : undefined;
-}
-
-function cleanDoi(value?: string | null): string | undefined {
-  const raw = nonEmpty(value);
-  if (!raw) {
-    return undefined;
-  }
-  const stripped = raw
-    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
-    .replace(/^doi:\s*/i, '')
-    .trim();
-  return stripped || undefined;
 }
 
 function stripPdfExtension(value?: string | null): string | undefined {
@@ -268,7 +234,7 @@ export function buildCitationMetadata(
   const venue = isBook ? undefined : nonEmpty(doc.venue);
   const publisher = nonEmpty(doc.publisher) ?? (isBook ? nonEmpty(doc.venue) : undefined);
   const year = extractYear(zotero?.date) ?? extractYear(doc.year, doc.venue);
-  const doi = cleanDoi(zotero?.doi) ?? cleanDoi(doc.doi);
+  const doi = normalizeDoi(nonEmpty(zotero?.doi)) ?? normalizeDoi(nonEmpty(doc.doi));
   const url = nonEmpty(zotero?.url) ?? nonEmpty(doc.url);
   const arxivId = extractArxivId(url, doi) ?? extractArxivId(doc.url, doc.doi);
   const abstract = nonEmpty(doc.abstract);
@@ -296,11 +262,7 @@ export function buildCiteKey(meta: CitationMetadata): string {
   const firstAuthor = nonEmpty(meta.authors?.[0]);
   let authorPart = '';
   if (firstAuthor) {
-    const withoutEtAl = firstAuthor.replace(/\s+et\s+al\.?$/i, '').trim();
-    const surname = withoutEtAl.includes(',')
-      ? withoutEtAl.split(',')[0].trim()
-      : (withoutEtAl.split(/\s+/).at(-1) ?? '');
-    authorPart = foldAscii(surname)
+    authorPart = foldAscii(extractSurname(firstAuthor))
       .replace(/[^a-z0-9]+/g, '')
       .slice(0, 24);
   }
@@ -308,7 +270,7 @@ export function buildCiteKey(meta: CitationMetadata): string {
   const yearPart = extractYear(meta.year) ?? '';
   const foldedTitle = foldAscii(stripPdfExtension(meta.title) ?? '');
   const titleTokens = foldedTitle.match(/[a-z0-9]+/g) ?? [];
-  const titleWord = titleTokens.find(token => !TITLE_STOPWORDS.has(token)) ?? titleTokens[0] ?? '';
+  const titleWord = titleTokens.find(token => !STOPWORDS_EN.has(token)) ?? titleTokens[0] ?? '';
   const titlePart = titleWord.slice(0, 24);
 
   if (authorPart || titlePart) {
@@ -390,7 +352,7 @@ export function formatBibTeX(meta: CitationMetadata): string {
     fields.push(['year', year]);
   }
 
-  const doi = cleanDoi(meta.doi);
+  const doi = normalizeDoi(nonEmpty(meta.doi));
   if (doi) {
     const safeDoi = sanitizeBibTeXIdentifier(doi);
     if (safeDoi) {
@@ -477,7 +439,7 @@ export function formatRIS(meta: CitationMetadata): string {
     }
   }
 
-  const doi = cleanDoi(meta.doi);
+  const doi = normalizeDoi(nonEmpty(meta.doi));
   if (doi) {
     const cleanDoiValue = normalizeInlineText(doi);
     if (cleanDoiValue) {

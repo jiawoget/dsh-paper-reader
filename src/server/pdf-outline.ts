@@ -1,3 +1,4 @@
+import { parseLlmJson } from '../shared/academic-utils.js';
 import {
   maxOutlineLineLength,
   maxOutlineLinesPerPage,
@@ -88,12 +89,7 @@ function selectedEntries(raw: string, batch: SourcePage[]): PdfOutlineEntry[] {
       502,
       'The model returned invalid PDF contents. Try generating the contents again.'
     );
-  let value: unknown;
-  try {
-    value = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi, ''));
-  } catch {
-    throw invalid();
-  }
+  const value = parseLlmJson(raw);
   if (
     !isObject(value) ||
     !Array.isArray(value.entries) ||

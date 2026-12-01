@@ -1,6 +1,43 @@
 import { ServiceError, isObject } from './service-types.js';
 
 export type Fetcher = typeof globalThis.fetch;
+
+export function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  // INVARIANT: Match user cancellation only — never TimeoutError (upstream timeouts degrade instead of aborting).
+  return (
+    Boolean(signal?.aborted) ||
+    (err instanceof ServiceError && err.status === 499) ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new ServiceError(499, 'Request canceled.'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new ServiceError(499, 'Request canceled.'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export function withAbortTimeout<T>(
+  ms: number,
+  run: (signal: AbortSignal) => Promise<T>,
+  parent?: AbortSignal
+): Promise<T> {
+  const timeout = AbortSignal.timeout(ms);
+  const signal = parent ? AbortSignal.any([timeout, parent]) : timeout;
+  return run(signal);
+}
+
 export async function send(
   fetcher: Fetcher,
   url: string,
@@ -10,14 +47,16 @@ export async function send(
   signal?: AbortSignal
 ): Promise<Response> {
   try {
-    const combined = signal
-      ? AbortSignal.any([AbortSignal.timeout(timeout), signal])
-      : AbortSignal.timeout(timeout);
-    return await fetcher(url, {
-      ...init,
-      redirect: init.redirect === 'manual' ? 'manual' : 'error',
-      signal: combined
-    });
+    return await withAbortTimeout(
+      timeout,
+      combined =>
+        fetcher(url, {
+          ...init,
+          redirect: init.redirect === 'manual' ? 'manual' : 'error',
+          signal: combined
+        }),
+      signal
+    );
   } catch (error) {
     if (signal?.aborted) {
       throw new ServiceError(499, 'Request canceled.');
@@ -31,6 +70,7 @@ export async function send(
     );
   }
 }
+
 export function providerFailure(name: string, status: number): ServiceError {
   if (status === 401 || status === 403) {
     return new ServiceError(403, name + ' denied access. Check the API key and its permissions.');
@@ -43,10 +83,24 @@ export function providerFailure(name: string, status: number): ServiceError {
   }
   return new ServiceError(502, name + ' request failed (HTTP ' + status + ').');
 }
-export async function boundedResponseBytes(response: Response, limit: number): Promise<Buffer> {
-  const reader = response.body?.getReader();
+
+export async function readBoundedBytes(
+  source: Pick<Request | Response, 'body' | 'headers'>,
+  limit: number,
+  opts?: {
+    emptyError?: () => Error;
+    overflowError?: () => Error;
+    checkContentLength?: boolean;
+  }
+): Promise<Buffer> {
+  const onOverflow = opts?.overflowError ?? (() => Error('Response exceeds size limit.'));
+  const onEmpty = opts?.emptyError ?? (() => Error('Empty response.'));
+  if (opts?.checkContentLength && Number(source.headers.get('content-length')) > limit) {
+    throw onOverflow();
+  }
+  const reader = source.body?.getReader();
   if (!reader) {
-    throw Error('Empty response.');
+    throw onEmpty();
   }
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -59,7 +113,7 @@ export async function boundedResponseBytes(response: Response, limit: number): P
       size += part.value.byteLength;
       if (size > limit) {
         await reader.cancel();
-        throw Error('Response exceeds size limit.');
+        throw onOverflow();
       }
       chunks.push(part.value);
     }
@@ -68,9 +122,36 @@ export async function boundedResponseBytes(response: Response, limit: number): P
   }
   return Buffer.concat(chunks, size);
 }
-export async function boundedResponseText(response: Response, limit: number): Promise<string> {
-  return (await boundedResponseBytes(response, limit)).toString('utf8');
+
+export async function readBoundedText(response: Response, maxChars: number): Promise<string> {
+  if (!response.body) {
+    return (await response.text()).slice(0, maxChars);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let out = '';
+  try {
+    while (out.length < maxChars) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      out += decoder.decode(value, { stream: true });
+    }
+    return (out + decoder.decode()).slice(0, maxChars);
+  } finally {
+    reader.cancel().catch(() => undefined);
+  }
 }
+
+export function boundedResponseBytes(response: Response, limit: number): Promise<Buffer> {
+  return readBoundedBytes(response, limit);
+}
+
+export async function boundedResponseText(response: Response, limit: number): Promise<string> {
+  return (await readBoundedBytes(response, limit)).toString('utf8');
+}
+
 export async function readJson(
   response: Response,
   name: string,
