@@ -15,7 +15,6 @@ import type { DiscussionRef } from './discussion-drafts.js';
 import { message, zoteroStatusText } from './error-messages.js';
 import type { ResearchOpenContext, ResearchViewId } from './research/view-types.js';
 import { syncThemeColorMeta } from './shell-a11y.js';
-import { unmountDialog } from './ui-kit/dialog.js';
 import { showToast } from './ui-kit/toast.js';
 
 export { message, showToast as toast, zoteroStatusText };
@@ -360,17 +359,6 @@ export function safeWeb(value: string | undefined): string | undefined {
   }
   return undefined;
 }
-export function modal(title: string): HTMLElement {
-  unmountDialog();
-  byId('dialogTitle').textContent = title;
-  const panel = byId('dialogBody');
-  panel.replaceChildren();
-  const dialog = byId<HTMLDialogElement>('dialog');
-  if (!dialog.open) {
-    dialog.showModal();
-  }
-  return panel;
-}
 export async function copyText(text: string): Promise<boolean> {
   if (!navigator.clipboard?.writeText) {
     return false;
@@ -396,54 +384,6 @@ export function downloadFile(filename: string, content: string | Blob, mime?: st
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-export function bindTablist<T extends string>(
-  tablist: HTMLElement,
-  tabs: readonly { key: T; button: HTMLButtonElement; panel?: HTMLElement }[],
-  initial: T,
-  onSelect?: (key: T) => void
-): (key: T, focus?: boolean) => void {
-  let current = initial;
-  tablist.setAttribute('role', 'tablist');
-  const select = (key: T, focus = false) => {
-    current = key;
-    for (const item of tabs) {
-      const active = item.key === key;
-      item.button.setAttribute('aria-selected', String(active));
-      item.button.tabIndex = active ? 0 : -1;
-      if (item.panel) {
-        item.panel.hidden = !active;
-        if (active) {
-          item.panel.setAttribute('aria-labelledby', item.button.id);
-        }
-      }
-    }
-    onSelect?.(key);
-    if (focus) {
-      tabs.find(item => item.key === key)?.button.focus({ preventScroll: true });
-    }
-  };
-  for (const item of tabs) {
-    item.button.type = 'button';
-    item.button.setAttribute('role', 'tab');
-    if (item.panel) {
-      item.button.setAttribute('aria-controls', item.panel.id);
-    }
-    item.button.addEventListener('click', () => select(item.key));
-  }
-  tablist.addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-      return;
-    }
-    event.preventDefault();
-    const index = tabs.findIndex(item => item.key === current);
-    const target: Record<string, number> = { Home: 0, End: tabs.length - 1 };
-    const step = event.key === 'ArrowRight' ? 1 : -1;
-    const next = target[event.key] ?? (index + step + tabs.length) % tabs.length;
-    select(tabs[next].key, true);
-  });
-  select(initial, false);
-  return select;
 }
 export function syncTheme(): void {
   const media = matchMedia('(prefers-color-scheme: dark)');
