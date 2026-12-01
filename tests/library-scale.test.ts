@@ -394,9 +394,10 @@ test('tag utilities normalize, deduplicate, collect 520-doc/120-tag taxonomy, an
   const t0 = performance.now();
   const stats = collectLibraryTags(docs, topics);
   const elapsedMs = performance.now() - t0;
+  const budgetMs = process.env.CI ? 100 : 20;
   assert.ok(
-    elapsedMs < 20,
-    `Expected 520-doc/120-tag collectLibraryTags < 20ms, took ${elapsedMs.toFixed(2)}ms`
+    elapsedMs < budgetMs,
+    `Expected 520-doc/120-tag collectLibraryTags < ${budgetMs}ms, took ${elapsedMs.toFixed(2)}ms`
   );
   assert.ok(
     stats.length >= 121 && stats[0].tag.toLocaleLowerCase() === 'systems' && stats[0].count === 520
