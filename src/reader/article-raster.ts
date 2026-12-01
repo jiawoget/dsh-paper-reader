@@ -1,181 +1,141 @@
 import { regionCanvas, regionPng } from './region-png.js';
 import { readerLabel as label } from './ui.js';
 
-const svgNamespace = 'http://www.w3.org/2000/svg';
-// Resolved values preserve article zoom, line breaking, table layout and inline formatting in the SVG image.
-const articleStyles = (
-  'display box-sizing width height min-width max-width min-height max-height margin padding border-top border-right border-bottom border-left border-radius ' +
-  'background-color color font-family font-size font-style font-weight font-variant font-kerning line-height letter-spacing word-spacing ' +
-  'text-align text-indent text-decoration text-underline-offset text-transform white-space text-wrap-style overflow-wrap word-break ' +
-  'vertical-align direction unicode-bidi list-style-type list-style-position tab-size border-collapse border-spacing table-layout ' +
-  'overflow-x overflow-y visibility'
-).split(' ');
+const OVERLAY = '.annotation-layer, .pdf-capture-surface, .pdf-region-marker, .pdf-capture-actions';
+const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const BLOCKS =
+  ':scope > .web-reading-row > :first-child, :scope > .web-reading-source, :scope > .web-reading-empty';
+const contains = (a: DOMRect, b: DOMRect) =>
+  b.left >= a.left && b.top >= a.top && b.right <= a.right && b.bottom <= a.bottom;
 
-function intersection(a: DOMRect, b: DOMRect): DOMRect | undefined {
-  const left = Math.max(a.left, b.left);
-  const top = Math.max(a.top, b.top);
-  const right = Math.min(a.right, b.right);
-  const bottom = Math.min(a.bottom, b.bottom);
-  if (right > left && bottom > top) {
-    return new DOMRect(left, top, right - left, bottom - top);
-  }
-  return undefined;
+function clipRect(a: DOMRect, b: DOMRect): DOMRect | undefined {
+  const l = Math.max(a.left, b.left);
+  const t = Math.max(a.top, b.top);
+  const r = Math.min(a.right, b.right);
+  const bt = Math.min(a.bottom, b.bottom);
+  return r > l && bt > t ? new DOMRect(l, t, r - l, bt - t) : undefined;
 }
 
-function contains(outer: DOMRect, inner: DOMRect): boolean {
-  return (
-    inner.left >= outer.left &&
-    inner.top >= outer.top &&
-    inner.right <= outer.right &&
-    inner.bottom <= outer.bottom
-  );
-}
-
-function overflowClip(
-  area: DOMRect,
-  element: Element,
-  style: CSSStyleDeclaration
-): DOMRect | undefined {
-  const clipX = style.overflowX !== 'visible';
-  const clipY = style.overflowY !== 'visible';
-  if (!clipX && !clipY) {
-    return area;
+function overflowClip(a: DOMRect, el: Element, s: CSSStyleDeclaration): DOMRect | undefined {
+  const cx = s.overflowX !== 'visible';
+  const cy = s.overflowY !== 'visible';
+  if (!cx && !cy) {
+    return a;
   }
-  const rect = element.getBoundingClientRect();
-  return intersection(
-    area,
+  const r = el.getBoundingClientRect();
+  return clipRect(
+    a,
     new DOMRect(
-      clipX ? rect.left + element.clientLeft : area.left,
-      clipY ? rect.top + element.clientTop : area.top,
-      clipX ? element.clientWidth : area.width,
-      clipY ? element.clientHeight : area.height
+      cx ? r.left + el.clientLeft : a.left,
+      cy ? r.top + el.clientTop : a.top,
+      cx ? el.clientWidth : a.width,
+      cy ? el.clientHeight : a.height
     )
   );
 }
 
-/** Subdivide at the crop edges so a tall paragraph needs only a few range measurements per visible line. */
 function textInside(node: Text, clip: DOMRect, range: Range): string {
-  let result = '';
-  let previous = 0;
-  function visit(start: number, end: number): void {
-    range.setStart(node, start);
-    range.setEnd(node, end);
-    const rect = range.getBoundingClientRect();
-    if (!intersection(clip, rect)) {
+  let out = '';
+  let prev = 0;
+  const visit = (s: number, e: number): void => {
+    range.setStart(node, s);
+    range.setEnd(node, e);
+    const r = range.getBoundingClientRect();
+    if (!clipRect(clip, r)) {
       return;
     }
-    if (!contains(clip, rect)) {
-      let middle = start + Math.floor((end - start) / 2);
-      if (middle > start && /[\uDC00-\uDFFF]/.test(node.data[middle])) {
-        middle++;
+    if (!contains(clip, r)) {
+      let m = s + ((e - s) >> 1);
+      if (m > s && /[\uDC00-\uDFFF]/.test(node.data[m])) {
+        m++;
       }
-      if (middle > start && middle < end) {
-        visit(start, middle);
-        visit(middle, end);
+      if (m > s && m < e) {
+        visit(s, m);
+        visit(m, e);
         return;
       }
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      if (x < clip.left || x > clip.right || y < clip.top || y > clip.bottom) {
+      if (!contains(clip, new DOMRect(r.left + r.width / 2, r.top + r.height / 2, 0, 0))) {
         return;
       }
     }
-    if (previous !== start && result) {
-      result += ' ';
-    }
-    result += node.substringData(start, end - start);
-    previous = end;
-  }
+    out += (prev !== s && out ? ' ' : '') + node.substringData(s, e - s);
+    prev = e;
+  };
   if (node.length) {
     visit(0, node.length);
   }
-  return result;
+  return out;
 }
 
-function position(element: HTMLElement, rect: DOMRect, origin: DOMRect): void {
-  Object.assign(element.style, {
-    position: 'absolute',
-    boxSizing: 'border-box',
-    margin: '0',
-    left: rect.left - origin.left + 'px',
-    top: rect.top - origin.top + 'px',
-    width: rect.width + 'px',
-    height: rect.height + 'px'
-  });
-}
-
-interface Figure {
-  image: HTMLImageElement;
-  rect: DOMRect;
-  clip: DOMRect;
-}
-
-/** The reader lays out each illustration at its intrinsic aspect ratio. Reuse its already-decoded, same-origin pixels. */
-function copyBlock(
-  source: Element,
-  clip: DOMRect | undefined,
-  range: Range,
-  text: string[],
-  figures: Figure[]
-): Element {
-  const owner = source.ownerDocument;
-  const style = owner.defaultView!.getComputedStyle(source);
-  const image = source.localName === 'img' ? (source as HTMLImageElement) : undefined;
-  // Cloning an IMG with src can start another request even in a detached document.
-  const copy = image
-    ? owner.createElement('span')
-    : (source.cloneNode(false) as HTMLElement | MathMLElement);
-  for (const property of articleStyles) {
-    copy.style.setProperty(property, style.getPropertyValue(property));
-  }
-  const visible =
-    clip && style.visibility === 'visible' && style.display !== 'none'
-      ? overflowClip(clip, source, style)
-      : undefined;
-  if (image) {
-    const rect = image.getBoundingClientRect();
-    const inside = visible && intersection(visible, rect);
-    if (inside) {
-      figures.push({ image, rect, clip: inside });
+function extractClippedText(root: HTMLElement, area: DOMRect): string {
+  const owner = root.ownerDocument;
+  const view = owner.defaultView!;
+  const range = owner.createRange();
+  const paragraphs: string[] = [];
+  const walk = (el: Element, clip: DOMRect, out: string[]): void => {
+    const s = view.getComputedStyle(el);
+    const ok =
+      s.visibility === 'visible' &&
+      s.display !== 'none' &&
+      !/^(?:img|annotation)$/.test(el.localName);
+    const vis = ok ? overflowClip(clip, el, s) : undefined;
+    if (!vis) {
+      return;
     }
-    return copy;
-  }
-  const formula = source.getAttribute('data-article-text');
-  const fullFormula = visible && formula && contains(visible, source.getBoundingClientRect());
-  if (fullFormula) {
-    text.push(formula!);
-  }
-  // Preserve a scrolled code block or table's internal offset in the detached layout.
-  let contents: Element = copy;
-  if (source.scrollLeft || source.scrollTop) {
-    contents = owner.createElement('div');
-    (contents as HTMLElement).style.transform =
-      `translate(${-source.scrollLeft}px, ${-source.scrollTop}px)`;
-    copy.append(contents);
-  }
-  const textClip = fullFormula || source.localName === 'annotation' ? undefined : visible;
-  for (const child of source.childNodes) {
-    if (child.nodeType === Node.ELEMENT_NODE) {
-      contents.append(copyBlock(child as Element, textClip, range, text, figures));
-    } else if (child.nodeType === Node.TEXT_NODE) {
-      contents.append(child.cloneNode());
-      if (textClip) {
-        text.push(textInside(child as Text, textClip, range));
+    const formula = el.getAttribute('data-article-text');
+    if (formula && contains(vis, el.getBoundingClientRect())) {
+      out.push(formula);
+      return;
+    }
+    for (const c of el.childNodes) {
+      if (c.nodeType === Node.ELEMENT_NODE) {
+        walk(c as Element, vis, out);
+      } else if (c.nodeType === Node.TEXT_NODE) {
+        out.push(textInside(c as Text, vis, range));
+      }
+    }
+  };
+  for (const sheet of root.querySelectorAll<HTMLElement>('.web-reading-sheet')) {
+    let clip = clipRect(area, sheet.getBoundingClientRect());
+    for (let p = sheet.parentElement; p && clip; p = p.parentElement) {
+      clip = overflowClip(clip, p, view.getComputedStyle(p));
+    }
+    for (const block of clip ? sheet.querySelectorAll<HTMLElement>(BLOCKS) : []) {
+      if (clipRect(clip!, block.getBoundingClientRect())) {
+        const text: string[] = [];
+        walk(block, clip!, text);
+        const line = text.join('').replace(/\s+/gu, ' ').trim();
+        if (line) {
+          paragraphs.push(line);
+        }
       }
     }
   }
-  return copy;
+  return paragraphs.join('\n\n').slice(0, 100_000);
 }
 
-function decode(image: HTMLImageElement, signal: AbortSignal): Promise<void> {
+function inlineImage(img: HTMLImageElement, owner: Document): string | false {
+  if (!img.naturalWidth || !img.naturalHeight) {
+    return false;
+  }
+  const c = Object.assign(owner.createElement('canvas'), {
+    width: img.naturalWidth,
+    height: img.naturalHeight
+  });
+  try {
+    c.getContext('2d')!.drawImage(img, 0, 0);
+    return c.toDataURL('image/png');
+  } catch {
+    return false;
+  }
+}
+
+function withAbort<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    image
-      .decode()
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener('abort', abort));
+    task.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
 
@@ -185,102 +145,75 @@ export async function captureArticleArea(
   signal: AbortSignal
 ): Promise<{ image: string; regionText: string }> {
   signal.throwIfAborted();
-  if (
-    ![area.x, area.y, area.width, area.height].every(Number.isFinite) ||
-    area.width <= 0 ||
-    area.height <= 0
-  ) {
+  if (!(
+    area.width > 0 &&
+    area.height > 0 &&
+    Number.isFinite(area.x + area.y + area.width + area.height)
+  )) {
     throw new Error(
       label('Choose an area of the article to capture.', '请先框选要截取的文章区域。')
     );
   }
   const owner = root.ownerDocument;
   const view = owner.defaultView!;
-  const { canvas } = regionCanvas(owner, area.width, area.height);
-  const layer = owner.createElement('div');
-  layer.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;background:white';
-  for (let ancestor: HTMLElement | null = root; ancestor; ancestor = ancestor.parentElement) {
-    const color = view.getComputedStyle(ancestor).backgroundColor;
-    if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') {
-      layer.style.backgroundColor = color;
-      break;
-    }
+  const rr = root.getBoundingClientRect();
+  const { scale } = regionCanvas(owner, area.width, area.height);
+  const regionText = extractClippedText(root, area);
+  const imgs = [...root.querySelectorAll<HTMLImageElement>('img')];
+  const visibleImgs = imgs.filter(img => {
+    const r = img.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && Boolean(clipRect(area, r));
+  });
+  await Promise.all(
+    visibleImgs
+      .filter(img => !img.complete || !img.naturalWidth)
+      .map(img => withAbort(img.decode(), signal))
+  );
+  let bgEl: HTMLElement | null = root;
+  while (
+    bgEl &&
+    /rgba\(0, 0, 0, 0\)|transparent/.test(view.getComputedStyle(bgEl).backgroundColor)
+  ) {
+    bgEl = bgEl.parentElement;
   }
-  const range = owner.createRange();
-  const paragraphs: string[] = [];
-  const figures: Figure[] = [];
-  for (const sheet of root.querySelectorAll<HTMLElement>('.web-reading-sheet')) {
-    const bounds = sheet.getBoundingClientRect();
-    let clip = intersection(area, bounds);
-    for (let parent = sheet.parentElement; parent && clip; parent = parent.parentElement) {
-      clip = overflowClip(clip, parent, view.getComputedStyle(parent));
-    }
-    if (!clip) {
-      continue;
-    }
-    const frame = owner.createElement('div');
-    position(frame, clip, area);
-    frame.style.overflow = 'hidden';
-    layer.append(frame);
-    const paper = owner.createElement('div');
-    const style = view.getComputedStyle(sheet);
-    position(paper, bounds, clip);
-    Object.assign(paper.style, {
-      backgroundColor: style.backgroundColor,
-      border: style.border,
-      borderRadius: style.borderRadius
-    });
-    frame.append(paper);
-    for (const block of sheet.querySelectorAll<HTMLElement>(
-      ':scope > .web-reading-row > :first-child, :scope > .web-reading-source, :scope > .web-reading-empty'
-    )) {
-      const box = block.getBoundingClientRect();
-      if (!intersection(clip, box)) {
-        continue;
+  const { createContext, destroyContext, domToCanvas } = await withAbort(
+    import('modern-screenshot'),
+    signal
+  );
+  // COMPAT: waitUntilLoad in createContext waits timeout ms on off-screen loading="lazy" or hidden-pane <img>s.
+  // Visible intersecting <img>s are decoded above; use timeout:1 for context creation, then restore for SVG decode.
+  const ctx = await withAbort(
+    createContext(root, {
+      width: area.width,
+      height: area.height,
+      scale,
+      timeout: 1,
+      backgroundColor: bgEl ? view.getComputedStyle(bgEl).backgroundColor : 'white',
+      features: { restoreScrollPosition: true },
+      filter: node =>
+        !(
+          node instanceof Element &&
+          (node.matches(OVERLAY) || view.getComputedStyle(node).display === 'none')
+        ),
+      fetchFn: async url => {
+        const img = visibleImgs.find(i => i.currentSrc === url || i.src === url);
+        return img ? inlineImage(img, owner) : BLANK_IMG;
+      },
+      onCloneNode: clone => {
+        if (clone instanceof HTMLElement) {
+          clone.style.cssText += `;width:${rr.width}px!important;height:${rr.height}px!important;position:relative!important;left:${rr.left - area.left}px!important;top:${rr.top - area.top}px!important;margin:0!important`;
+        }
       }
-      const text: string[] = [];
-      const copy = copyBlock(block, clip, range, text, figures) as HTMLElement;
-      position(copy, box, clip);
-      frame.append(copy);
-      const paragraph = text.join('').replace(/\s+/gu, ' ').trim();
-      if (paragraph) {
-        paragraphs.push(paragraph);
-      }
-    }
+    }),
+    signal
+  );
+  let canvas: HTMLCanvasElement;
+  try {
+    ctx.timeout = 10_000;
+    canvas = await withAbort(domToCanvas(ctx), signal);
+  } finally {
+    destroyContext(ctx);
   }
-  // Keep the SVG viewport and backing bitmap bounded to the crop even for a very long book chapter.
-  const svg = owner.createElementNS(svgNamespace, 'svg');
-  const object = owner.createElementNS(svgNamespace, 'foreignObject');
-  svg.setAttribute('width', String(canvas.width));
-  svg.setAttribute('height', String(canvas.height));
-  svg.setAttribute('viewBox', `0 0 ${area.width} ${area.height}`);
-  svg.setAttribute('preserveAspectRatio', 'none');
-  object.setAttribute('width', String(area.width));
-  object.setAttribute('height', String(area.height));
-  object.append(layer);
-  svg.append(object);
-  const snapshot = owner.createElement('img');
-  snapshot.src =
-    'data:image/svg+xml;charset=utf-8,' +
-    encodeURIComponent(new XMLSerializer().serializeToString(svg));
-  await Promise.all([
-    decode(snapshot, signal),
-    ...figures
-      .filter(({ image }) => !image.complete || !image.naturalWidth)
-      .map(({ image }) => decode(image, signal))
-  ]);
   signal.throwIfAborted();
-  const context = canvas.getContext('2d')!;
-  context.drawImage(snapshot, 0, 0);
-  context.scale(canvas.width / area.width, canvas.height / area.height);
-  context.translate(-area.left, -area.top);
-  for (const { image, rect, clip } of figures) {
-    context.save();
-    context.beginPath();
-    context.rect(clip.left, clip.top, clip.width, clip.height);
-    context.clip();
-    context.drawImage(image, rect.x, rect.y, rect.width, rect.height);
-    context.restore();
-  }
-  return { image: regionPng(canvas), regionText: paragraphs.join('\n\n').slice(0, 100_000) };
+  return { image: regionPng(canvas), regionText };
 }

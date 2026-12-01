@@ -3,7 +3,7 @@ import { LIBRARY_PAGE_SIZE, slicePage } from '../shared/library-relevance.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import { collectLibraryTags, isInternalTag, mergeTags, normalizeTag } from '../shared/tags.js';
 import type { DocStatus, DocumentInfo, TopicRecord } from '../shared/types.js';
-import { abstractOnlyLabel } from './abstract-view.js';
+import { abstractOnlyLabel } from './abstract-attach.js';
 import { localBookPlace } from './book-position.js';
 import { LibraryBulkController } from './library-bulk.js';
 import { filterLibraryDocs } from './library-search.js';

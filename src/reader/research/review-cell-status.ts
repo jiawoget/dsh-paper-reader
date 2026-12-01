@@ -9,7 +9,7 @@ import {
 } from '../../shared/review-types.js';
 import { quoteLocator } from '../../shared/source-link.js';
 import type { DocumentInfo } from '../../shared/types.js';
-import { abstractOnlyLabel } from '../abstract-view.js';
+import { abstractOnlyLabel } from '../abstract-attach.js';
 import { el, readerLabel as t } from '../ui.js';
 import { researchText } from './labels.js';
 

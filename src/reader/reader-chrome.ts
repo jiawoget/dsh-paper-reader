@@ -1,6 +1,6 @@
 import type { DocumentInfo } from '../shared/types.js';
 import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-authors.js';
-import { abstractOnlyLabel } from './abstract-view.js';
+import { abstractOnlyLabel } from './abstract-attach.js';
 import { showSectionControls } from './book-navigation.js';
 import { initSkipLink, isTouchOrNarrowViewport } from './shell-a11y.js';
 import { notifySkinPage } from './skin/host.js';

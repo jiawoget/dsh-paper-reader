@@ -12,7 +12,7 @@ import type {
   LibraryChatSource,
   LibraryCitationRef
 } from '../../shared/research-types.js';
-import { abstractOnlyLabel } from '../abstract-view.js';
+import { abstractOnlyLabel } from '../abstract-attach.js';
 import { answerMarkdown } from '../answer-markdown.js';
 import {
   bindChatComposer,

@@ -36,7 +36,7 @@ import {
   type TranslatedLocator
 } from '../shared/source-link.js';
 import { renderArticle } from './article-view.js';
-import { attachPdfToAbstract, renderAbstractView } from './abstract-view.js';
+import { attachPdfToAbstract } from './abstract-attach.js';
 import {
   openLibraryLabel,
   SIDEBAR_TABS,
@@ -1115,17 +1115,11 @@ class Reader implements ReaderPort {
     try {
       view = pdf
         ? await pdf.render(options)
-        : doc.kind === 'abstract'
-          ? renderAbstractView({
-              doc,
-              sourceEl,
-              translationEl,
-              translations,
-              targetLanguage,
-              onSelect,
-              onAttach: file => this.attachAbstractPdf(file, true)
-            })
-          : renderArticle({ ...options, zoom: this.zoom === 'fit-page' ? 1 : this.zoom });
+        : renderArticle({
+            ...options,
+            zoom: this.zoom === 'fit-page' ? 1 : this.zoom,
+            onAttach: file => this.attachAbstractPdf(file, true)
+          });
     } catch (error) {
       if (version !== this.epoch) {
         return;

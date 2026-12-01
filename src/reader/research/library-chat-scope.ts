@@ -1,6 +1,6 @@
 import { filterDocsByQuery } from '../../shared/library-relevance.js';
 import type { DocumentInfo, TopicRecord } from '../../shared/types.js';
-import { abstractOnlyLabel } from '../abstract-view.js';
+import { abstractOnlyLabel } from '../abstract-attach.js';
 import { el, icon, readerLabel as t, toast } from '../ui.js';
 import { researchIcon } from './icons.js';
 import { researchText } from './labels.js';
