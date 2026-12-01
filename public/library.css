@@ -32,7 +32,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-triage-controls select { flex: 1 1 110px; min-height: 34px; padding: 4px 8px; font-size: 13px; }
 .reader-library :is(.search, select) {
   min-width: 0; min-height: 38px; padding: 7px 10px; border: 1px solid var(--border-strong);
-  border-radius: 6px; background-color: var(--paper); color: inherit; font: inherit;
+  border-radius: var(--radius-sm); background-color: var(--paper); color: inherit; font: inherit;
 }
 .reader-library .library-source > .search { width: 100%; }
 .reader-library .search::placeholder { color: var(--ink-muted); }
@@ -95,9 +95,9 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-results:empty ~ .library-search-matches { margin-top: 0; padding-top: 0; border-top: 0; }
 .library-matches-title { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
 .library-matches-title:not(:first-child) { margin-top: 12px; }
-.library-search-hit { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 8px 6px; text-align: left; text-decoration: none; box-sizing: border-box; border-radius: 4px; color: inherit; }
+.library-search-hit { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 8px 6px; text-align: left; text-decoration: none; box-sizing: border-box; border-radius: var(--radius-sm); color: inherit; }
 .library-search-hit:hover { color: var(--accent); background: var(--lavender); }
-.library-hit-kind { flex: none; padding: 2px 6px; border-radius: 4px; background: var(--surface-sunken); color: var(--ink-muted); font-size: 12px; font-weight: 600; }
+.library-hit-kind { flex: none; padding: 2px 6px; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--ink-muted); font-size: 12px; font-weight: 600; }
 .library-hit-kind[data-kind="note"] { color: var(--accent); }
 .library-hit-kind[data-kind="mark"] { color: var(--success); }
 .library-delete-confirm { color: var(--danger); border-color: var(--danger-border); }
@@ -121,7 +121,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .library-rename-error { margin: 0; font-size: 12px; line-height: 1.4; color: var(--danger); }
 .reader-library .library-document {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 9px 6px;
-  text-align: left; text-decoration: none; box-sizing: border-box; color: inherit; border-radius: 4px;
+  text-align: left; text-decoration: none; box-sizing: border-box; color: inherit; border-radius: var(--radius-sm);
 }
 .library-document > svg { color: var(--ink-muted); flex: none; }
 .library-document:hover, .library-zotero-link:hover { color: var(--accent); background: var(--lavender); }
@@ -130,7 +130,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .reader-library .library-row-text small, .library-connection, .library-current { color: var(--ink-muted); font-size: 12px; line-height: 1.45; }
 .reader-library .doc-row .library-row-text small { margin: 0; }
 .library-current { flex: none; }
-.library-zotero-link { display: grid; place-items: center; width: 38px; min-height: 38px; border-radius: 4px; color: var(--ink-muted); }
+.library-zotero-link { display: grid; place-items: center; width: 38px; min-height: 38px; border-radius: var(--radius-sm); color: var(--ink-muted); }
 .library-footer { justify-content: flex-end; gap: 14px; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 10px; }
 .library-connection { margin-right: auto; overflow-wrap: anywhere; }
 .library-connection a { display: inline-flex; align-items: center; min-height: 32px; }
@@ -155,7 +155,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 .reader-library .library-import-retry { min-height: 28px; padding: 4px 12px; font-size: 12px; }
 .library-item-status { grid-column: 1 / -1; margin: 0 6px 10px 36px; }
 .library-more { margin-top: 8px; }
-.library-url { margin-top: 12px; padding: 12px; border-radius: 6px; background: var(--surface-sunken); }
+.library-url { margin-top: 12px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-sunken); }
 .library-url label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
 .library-url-row .search { flex: 1; }
 .library-url .library-status { margin-bottom: 0; }
@@ -187,7 +187,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
   .library-trash-actions { justify-content: flex-end; }
   .library-rename-row { flex-wrap: wrap; }
 }
-.zotero-connection { border: 1px solid var(--line); background: var(--surface-sunken); border-radius: 7px; padding: 9px 10px; margin: 7px 0 12px; }
+.zotero-connection { border: 1px solid var(--line); background: var(--surface-sunken); border-radius: var(--radius-sm); padding: 9px 10px; margin: 7px 0 12px; }
 .zotero-connection [role="status"] { margin: 0 0 7px; font-size: 12px; }
 .zotero-connection[data-connected="true"] [role="status"] { color: var(--success); }
 .zotero-connection .row { flex-wrap: wrap; gap: 5px; }
@@ -229,7 +229,7 @@ dialog[open]:has(.reader-library) #dialogBody, .reader-library, .library-holder,
 [data-pdf-drop="active"] { position: relative; }
 .pdf-drop-overlay {
   position: absolute; inset: 8px; z-index: 60; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  border: 2px dashed var(--purple); border-radius: 10px; background: var(--surface-tint); color: var(--purple);
+  border: 2px dashed var(--purple); border-radius: var(--radius-md); background: var(--surface-tint); color: var(--purple);
   font: 600 15px/1.4 var(--font-sans); pointer-events: none; box-shadow: var(--shadow-card);
 }
 [data-pdf-drop="active"] > .pdf-drop-overlay { display: flex; }

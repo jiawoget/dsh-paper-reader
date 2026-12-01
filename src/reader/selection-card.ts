@@ -9,6 +9,7 @@ import { correspondingText, pairSelection } from './pdf/alignment.js';
 import { selectionRange } from './saved-selection.js';
 import { buildCardActions, excerpt, passagePreview, SelectionWorkspace } from './selection-workspace.js';
 import { chatSource, conversationThread, materialKey, type SelectionContext } from './selection-context.js';
+import { notifySkinHighlight } from './skin/host.js';
 import { api, button, byId, el, icon, message, readerLabel, sourceUrl, toast, type ReaderPort } from './ui.js';
 
 function isTerm(text: string): boolean {
@@ -488,7 +489,10 @@ export class SelectionCard {
       onHighlight:
         app.saveHighlight && !hit.image
           ? async color => {
+              const sel = document.getSelection();
+              const hlRange = sel?.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : undefined;
               await app.saveHighlight!(source, original, color);
+              if (hlRange) notifySkinHighlight(hlRange, color ?? 'yellow');
               if (this.activeHit === hit) this.close(true, true);
             }
           : undefined,

@@ -281,6 +281,10 @@ dialog summary { min-height: 24px; padding-block: 4px; }
 .pin-replace-thumb { width: 48px; height: 36px; flex: none; object-fit: contain; padding: 4px; background: var(--surface-sunken); border-radius: var(--radius-sm); }
 .pin-replace-caption { flex: 1 1 0; min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .pin-replace-action { flex: none; font-size: 12px; font-weight: 600; color: var(--purple); white-space: nowrap; }
+.menu-skin-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.menu-group-label { display: block; padding: 4px 8px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+#menu .menu-skin-option[aria-checked="true"] { background: var(--lavender); color: var(--purple); font-weight: 600; }
+#menu .menu-skin-option[aria-checked="true"]::after { content: "✓"; margin-inline-start: auto; }
 @media (pointer: coarse), (max-width: 700px), (max-width: 900px) and (max-height: 520px) {
   .check-row { min-height: 44px; align-items: center; gap: 8px; }
   .check-row input { width: 24px; height: 24px; flex: none; margin: 0; }

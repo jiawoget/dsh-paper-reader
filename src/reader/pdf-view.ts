@@ -41,6 +41,7 @@ import { extractPdfMetadata, type PdfMetadata } from './pdf/metadata.js';
 import { readOutlinePages, readPdfOutline, type PdfLinkDestination } from './pdf/outline.js';
 import { sampleDigest } from './pdf/sample.js';
 import { findQuote, listenForSelections, paintRange } from './pdf/selection.js';
+import { registerSheetSnapshot } from './skin/host.js';
 import { readerLabel as label } from './ui.js';
 
 export type { PageView, ReaderBlock, SelectionHit };
@@ -911,6 +912,7 @@ async function renderPdfPage(
     signal
   );
   const source = makeSheet('source', options.page, layout.window, viewport.width, viewport.height);
+  registerSheetSnapshot(source.outer, source.snapshot(raster.original, raster.ready));
   const target = makeSheet('translation', options.page, layout.window, viewport.width, viewport.height, targetLanguage);
   const nativeContainer = element('div', 'pdf-native-text pdf-text-preview');
   const nativeLayer = new TextLayer({ textContentSource: content, container: nativeContainer, viewport });

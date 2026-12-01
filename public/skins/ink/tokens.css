@@ -1,0 +1,148 @@
+/* Blue Ink skin. The paper is printed in black; everything the reader adds is written in one second ink. No grey anywhere: every neutral is a tint of that ink. */
+@font-face {
+  font-family: "Newsreader";
+  src: url("../../assets/fonts/Newsreader-Latin.woff2") format("woff2");
+  font-weight: 200 800; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("../../assets/fonts/Newsreader-Latin-Italic.woff2") format("woff2");
+  font-weight: 200 800; font-style: italic; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("../../assets/fonts/Newsreader-LatinExt.woff2") format("woff2");
+  font-weight: 200 800; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("../../assets/fonts/Newsreader-LatinExt-Italic.woff2") format("woff2");
+  font-weight: 200 800; font-style: italic; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root[data-skin="ink"] {
+  --ink-serif: "Newsreader", "Iowan Old Style", Georgia, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", serif;
+  --ink-rgb: 21 35 155;
+  --ink-author: #17171c;
+  --ink-fill: #15239b;
+  --ink-on-fill: #ffffff;
+  --ink-wet: #2a48f5;
+  --ink-rule: rgb(var(--ink-rgb) / 26%);
+  --ink-hair: rgb(var(--ink-rgb) / 13%);
+  --ink-wash: rgb(var(--ink-rgb) / 6%);
+  --ink-wash-strong: rgb(var(--ink-rgb) / 11%);
+  --ink-ease: cubic-bezier(.2, .8, .2, 1);
+  --ink-ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ink-spring: linear(0, .0090 1%, .0356 2%, .1385 4.2%, .6130 12.6%, .7477 15.6%, .8584 18.9%, .9414 22.4%, .9981 26.2%, 1.0306 30.4%, 1.0432 35.1%, 1.0392 41%, 1.0080 60.5%, .9996 81%, 1);
+  --radius-sm: 3px; --radius-md: 4px; --radius-lg: 5px; --radius-xl: 6px; --radius-pill: 2px;
+  --paper: #ffffff;
+  --desk-shell: #eef1fb;
+  --surface-sunken: #f2f4fd;
+  --surface-tint: #f3f5fe;
+  --surface-popover: #ffffff;
+  --desk-ink: #15239b;
+  --muted: #5360b6;
+  --ink-subtle: #5360b6;
+  --purple: #1d37d8;
+  --purple-hover: #142bb8;
+  --accent-solid: #1a30c4;
+  --accent-solid-hover: #15239b;
+  --accent-on-solid: #ffffff;
+  --lavender: #dce3fb;
+  --lavender-strong: #cdd7fa;
+  --line: #d3d9f3;
+  --border-strong: #6d79c6;
+  --focus-ring: #1d37d8;
+  --selection-bg: #cdd6fb;
+  --selection-ink: #0c1566;
+  --selection-bg-muted: #e1e7fc;
+  --active-line: #f1f4fd;
+  --code-bg: #eff2fc;
+  --quote-border: #6d79c6;
+  --danger: #a3241c;
+  --danger-bg: #fdf1ef;
+  --danger-border: #e0a39d;
+  --warn: #6f4d16;
+  --warn-bg: #fdf6e3;
+  --warn-border: #e6d5a8;
+  --warn-surface: #fffdf5;
+  --success: #17633f;
+  --success-bg: #ebf7f0;
+  --dot-neutral: #5360b6;
+  --pin-bg: #e8ecfc;
+  --pin-ink: #15239b;
+  --pin-border: #8a9ae6;
+  --pin-hover: #d8dffa;
+  --toast-bg: #15239b;
+  --toast-ink: #ffffff;
+  --scrollbar-thumb: #c1c9ee;
+  --backdrop: rgb(14 24 112 / 26%);
+  --shadow-subtle: 0 1px 2px rgb(var(--ink-rgb) / 12%);
+  --shadow-sheet: 0 0 0 1px rgb(var(--ink-rgb) / 10%), 0 22px 44px -28px rgb(var(--ink-rgb) / 50%);
+  --shadow-card: 0 0 0 1px rgb(var(--ink-rgb) / 12%), 0 14px 34px -14px rgb(var(--ink-rgb) / 38%);
+  --shadow-popover: 0 0 0 1px rgb(var(--ink-rgb) / 12%), 0 14px 34px -14px rgb(var(--ink-rgb) / 38%);
+  --shadow-dialog: 0 0 0 1px rgb(var(--ink-rgb) / 14%), 0 36px 90px -28px rgb(14 24 112 / 55%);
+  font-optical-sizing: auto;
+}
+:root[data-skin="ink"][data-theme="dark"] {
+  --ink-rgb: 168 184 255;
+  --ink-author: #f6f6f8;
+  --ink-fill: #2b3fd0;
+  --ink-on-fill: #ffffff;
+  --ink-wet: #ffffff;
+  --ink-rule: rgb(var(--ink-rgb) / 30%);
+  --ink-hair: rgb(var(--ink-rgb) / 14%);
+  --ink-wash: rgb(var(--ink-rgb) / 8%);
+  --ink-wash-strong: rgb(var(--ink-rgb) / 15%);
+  --paper: #10164a;
+  --desk-shell: #0a0e2e;
+  --surface-sunken: #0c1138;
+  --surface-tint: #141b55;
+  --surface-popover: #151c5c;
+  --desk-ink: #e9ecff;
+  --muted: #a4aee8;
+  --ink-subtle: #a4aee8;
+  --purple: #a8b8ff;
+  --purple-hover: #c6d0ff;
+  --accent-solid: #2b3fd0;
+  --accent-solid-hover: #3448dc;
+  --accent-on-solid: #ffffff;
+  --lavender: #222e84;
+  --lavender-strong: #2c3aa0;
+  --line: #252e78;
+  --border-strong: #8090eb;
+  --focus-ring: #a8b8ff;
+  --selection-bg: #2f3da6;
+  --selection-ink: #ffffff;
+  --selection-bg-muted: #1e2876;
+  --active-line: #131a54;
+  --code-bg: #0c1138;
+  --quote-border: #8090eb;
+  --danger: #ffa59c;
+  --danger-bg: #3a1830;
+  --danger-border: #96506a;
+  --warn: #f2cd7c;
+  --warn-bg: #2f2a3a;
+  --warn-border: #6f6150;
+  --warn-surface: #1c1c40;
+  --success: #7fe0ae;
+  --success-bg: #123347;
+  --dot-neutral: #a4aee8;
+  --pin-bg: #1a2268;
+  --pin-ink: #dfe5ff;
+  --pin-border: #6b78d0;
+  --pin-hover: #242e84;
+  --toast-bg: #1d2777;
+  --toast-ink: #f2f4ff;
+  --scrollbar-thumb: #3a46a4;
+  --backdrop: rgb(3 5 22 / 62%);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-sheet: 0 0 0 1px rgb(var(--ink-rgb) / 12%), 0 26px 60px -30px rgb(0 0 0 / 90%);
+  --shadow-card: 0 0 0 1px rgb(var(--ink-rgb) / 16%), 0 18px 44px -16px rgb(0 0 0 / 80%);
+  --shadow-popover: 0 0 0 1px rgb(var(--ink-rgb) / 16%), 0 18px 44px -16px rgb(0 0 0 / 80%);
+  --shadow-dialog: 0 0 0 1px rgb(var(--ink-rgb) / 18%), 0 40px 100px -30px rgb(0 0 0 / 90%);
+}

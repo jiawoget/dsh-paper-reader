@@ -103,6 +103,14 @@ dsh plugin --profile web exec paper-reader-install-model
 
 From a local clone, run `npm run install:translation-model` instead. Without configured LLM credentials, Paper Reader falls back to this local model for imported PDFs. Override its weights directory with `PAPER_READER_MT_MODEL_DIR`. ([OPUS-MT model card](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh) · [Pinned model files](https://huggingface.co/Xenova/opus-mt-en-zh/tree/046f55aec303cdee3e0318604406d4df20f1e8ea))
 
+### Skins
+
+Paper Reader uses a pluggable multi-skin system (`src/reader/skin/`, `public/skins/<id>/`) shipping **Blue Ink** (default) and **Classic**. Switch under **More actions → Skin** (radio selector listing all registered skins). The choice is stored in this browser (`localStorage["reader.skin"]`), initialized before paint via `public/skin-init.js`, and applies to both light and dark themes.
+
+Blue Ink follows one rule: the paper is printed in black, and everything the reader adds is in a second ink. Navigation, translations, notes, and answers are set in blue; text quoted from the paper stays black. Pages already read fan out behind the left edge of the sheet and pages still to come behind the right edge, and the page number sits large in the outer margin. Highlights and selections on a PDF page go on like marker ink: they tint the paper and leave the type black. Headings use the Newsreader typeface (SIL OFL 1.1), self-hosted under `public/assets/fonts/` so the skin works offline.
+
+The live interface only fades or unrolls. A page turn or layout change flies a bitmap snapshot of the sheet rather than moving the sheet, so selections and page notes keep their exact positions. All animation is off under `prefers-reduced-motion: reduce`, and switching to Classic unmounts all Blue Ink observers and margin marks cleanly.
+
 ## Questions, Marks, and Notes
 
 ### Selection card, screenshots, and Paper chat

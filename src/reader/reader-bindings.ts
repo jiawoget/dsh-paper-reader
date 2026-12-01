@@ -21,6 +21,7 @@ import type { ResearchWorkspace } from './research/workspace-shell.js';
 import type { SelectionCard } from './selection-card.js';
 import { settingsDialog } from './settings-dialog.js';
 import { installShortcuts } from './shortcuts.js';
+import { createSkinMenuGroup, mountSkinHost, registerSkinGlideTrack, runSkinLayoutTransition } from './skin/index.js';
 import { button, byId, message, readerLabel as label, sourceUrl, toast, type Glyph, type ReaderPort } from './ui.js';
 
 interface ReaderBindingHost {
@@ -116,8 +117,20 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
       search.paintPage();
     }
   });
-  click('originalMode', () => host.setReadingMode('source'));
-  click('parallel', () => host.setReadingMode('bilingual'));
+  const setMode = (mode: ReadingMode) =>
+    runSkinLayoutTransition(
+      () => host.setReadingMode(mode),
+      () => [byId('original')]
+    );
+  click('originalMode', () => setMode('source'));
+  click('parallel', () => setMode('bilingual'));
+  registerSkinGlideTrack(
+    document.querySelector<HTMLElement>('.rail-head [role="tablist"]')!,
+    '[role="tab"][aria-selected="true"]'
+  );
+  registerSkinGlideTrack(document.querySelector<HTMLElement>('.reader-mode-switch')!, 'button[aria-pressed="true"]');
+  registerSkinGlideTrack(byId('contentsPanel'), '.toc-entry[aria-current="location"]', true);
+  mountSkinHost();
   bindSidebarTabs(click, tab => host.selectTab(tab));
   click('closeDialog', () => byId<HTMLDialogElement>('dialog').close());
   const shortcuts = installShortcuts({
@@ -142,7 +155,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     jumpForward: () => {
       void host.jumpInHistory('forward').catch(e => toast(message(e)));
     },
-    toggleBilingual: () => host.setReadingMode(desk.mode === 'bilingual' ? 'source' : 'bilingual'),
+    toggleBilingual: () => setMode(desk.mode === 'bilingual' ? 'source' : 'bilingual'),
     toggleSidebar: tab => host.toggleSidebar(tab),
     stepZoom: delta => pdfControls.stepZoom(delta),
     isResearchWorkspaceOpen: () => research.isOpen(),
@@ -174,6 +187,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     onBack: () => host.jumpInHistory('back'),
     onForward: () => host.jumpInHistory('forward')
   });
+  const skinMenu = createSkinMenuGroup(() => closeMenu(true));
   const syncMenuActions = (): void => {
     const narrow = desk.isMobileBar,
       pin = byId('placePin'),
@@ -182,6 +196,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     menuPin.lastChild!.textContent = pin.textContent;
     menuRead.hidden = !narrow || read.hidden;
     menuRead.lastChild!.textContent = read.textContent;
+    skinMenu.sync();
     jumpControls.sync();
   };
   click('more', () => {
@@ -241,6 +256,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
         glyph
       )
     );
+  byId('menu').append(skinMenu.element);
   desk.connect(
     mode => host.pdfView()?.setFocusMode(mode),
     () => host.refreshNotebookHighlights()

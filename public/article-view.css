@@ -1,7 +1,7 @@
 .pages:has(.web-reading-sheet) { position: relative; }
 .web-reading-sheet {
   min-height: 100%; box-sizing: border-box; margin: 0; padding: clamp(18px, 6%, 50px) clamp(14px, 5%, 42px);
-  border: 1px solid var(--line, #e1e6ed); border-radius: 6px; color: var(--desk-ink, #20242d); background: var(--paper, #fff);
+  border: 1px solid var(--line, #e1e6ed); border-radius: var(--radius-sm); color: var(--desk-ink, #20242d); background: var(--paper, #fff);
   font: calc(17px * var(--article-zoom, 1))/1.75 "STIX Two Text", Georgia, "Times New Roman", serif; overflow-wrap: anywhere;
 }
 .web-reading-sheet[data-side="translation"] { font-family: "STIX Two Text", Georgia, "Songti SC", SimSun, serif; }
@@ -29,7 +29,7 @@
 .web-reading-sheet figure { text-align: center; }
 .web-reading-sheet figure img { display: block; max-inline-size: 100%; max-block-size: 65vh; width: auto; height: auto; margin: .5em auto 0; object-fit: contain; }
 .web-reading-sheet pre, .web-reading-sheet div[data-kind=table] { overflow-x: auto; overscroll-behavior-inline: contain; }
-.web-reading-sheet pre { padding: .8em 1em; border-radius: 4px; background: var(--code-bg, #f4f3f5); color: var(--desk-ink, #20242d); font: .82em/1.65 ui-monospace, Consolas, monospace; }
+.web-reading-sheet pre { padding: .8em 1em; border-radius: var(--radius-sm); background: var(--code-bg, #f4f3f5); color: var(--desk-ink, #20242d); font: .82em/1.65 ui-monospace, Consolas, monospace; }
 .web-reading-sheet code { font: .87em ui-monospace, Consolas, monospace; }
 .web-reading-sheet table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: .85em; line-height: 1.45; }
 .web-reading-sheet th, .web-reading-sheet td { padding: .35em .65em; border-block-end: 1px solid var(--line, #e1e4e9); }

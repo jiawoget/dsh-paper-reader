@@ -3,6 +3,7 @@ import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-auth
 import { abstractOnlyLabel } from './abstract-view.js';
 import { showSectionControls } from './book-navigation.js';
 import { initSkipLink, isTouchOrNarrowViewport } from './shell-a11y.js';
+import { notifySkinPage } from './skin/host.js';
 import { byId, el, icon, message, readerLabel as label, syncTheme, toast, type Glyph } from './ui.js';
 
 interface ReaderChromeHooks {
@@ -246,4 +247,5 @@ export function syncDocumentHeader(doc: DocumentInfo, page: number, pdfPages?: n
   byId('pageLimit').textContent = label('of ' + pages, '/ ' + pages);
   byId<HTMLButtonElement>('prev').disabled = page <= 1;
   byId<HTMLButtonElement>('next').disabled = page >= pages;
+  notifySkinPage({ docId: doc.id, page, pages });
 }

@@ -430,7 +430,7 @@ await withHost(async host => {
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'paperScroll');
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.waitForFunction(
-      () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content.toLowerCase() === '#16181f'
+      () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content.toLowerCase() === '#10164a'
     );
     await page.emulateMedia({ colorScheme: 'light' });
     await page.waitForFunction(

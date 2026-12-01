@@ -1,0 +1,109 @@
+/* Skin plumbing: hide ink-owned marks outside Blue Ink, keep non-inheriting stack vars, and style the wash & flight stage. */
+:root:not([data-skin="ink"]) :is(.ink-folio, .ink-thread, .ink-place) { display: none; }
+@property --ink-stack-read { syntax: "*"; inherits: false; }
+@property --ink-stack-left { syntax: "*"; inherits: false; }
+.ink-wash { position: fixed; inset: 0; z-index: 2147483646; background: #1a30c4; pointer-events: none; }
+.ink-stage { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; perspective: 4200px; }
+.ink-leaf {
+  position: absolute; overflow: hidden; transform-origin: 0 50%; backface-visibility: hidden; background: #fff;
+  box-shadow: 0 0 0 1px rgb(21 35 155 / 12%), 24px 0 60px -20px rgb(10 16 80 / 45%);
+}
+.ink-leaf > canvas { position: absolute; }
+.ink-stroke { position: absolute; border-radius: 1px; pointer-events: none; }
+.pdf-coordinate-plane > .ink-stroke { z-index: 2; mix-blend-mode: multiply; }
+
+:where(:root[data-skin="ink"]) {
+  #reader, .workspace { background: transparent; }
+
+  .topbar { position: relative; background: transparent; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--ink-rule); }
+  .doc-heading { gap: 0; }
+  .doc-heading h1 { font: 600 18px/1.25 var(--ink-serif); letter-spacing: -.005em; }
+  .doc-heading span { font: italic 400 13px/1.3 var(--ink-serif); font-synthesis-style: none; color: var(--muted); }
+  .topbar :is(#library, #contentsToggle, #mobileRail, #more), .topbar #captureRegion {
+    border: 0; background: transparent; color: var(--desk-ink); font-weight: 500;
+  }
+  .topbar :is(#library, #contentsToggle, #mobileRail, #more, #captureRegion):hover, .toolbar button:hover, .toolbar #zoom:hover {
+    color: var(--desk-ink); background: var(--ink-wash-strong);
+  }
+  .topbar :is(#contentsToggle, #mobileRail)[aria-expanded="true"], .topbar #captureRegion[aria-pressed="true"] {
+    color: var(--ink-on-fill); background: var(--ink-fill);
+  }
+  .topbar :is(#library, #contentsToggle, #mobileRail, #captureRegion, .rw-sw-btn),
+  .reader-mode-switch :is(#originalMode, #parallel), .toolbar #zoom { font-size: 13px; letter-spacing: .005em; }
+  .toolbar { color: var(--desk-ink); }
+  #pageCount { font: 500 16px/1 var(--ink-serif); font-variant-numeric: tabular-nums lining-nums; color: var(--desk-ink); letter-spacing: .01em; }
+  .jump-history { border-inline-end-color: var(--ink-hair); }
+  .pdf-theme-glyph { font: 600 16px/1 var(--ink-serif); letter-spacing: 0; }
+
+  .reader-mode-switch { gap: 4px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .reader-mode-switch :is(#originalMode, #parallel) { color: var(--muted); font-weight: 550; }
+  .reader-mode-switch :is(#originalMode, #parallel)[aria-pressed="true"] {
+    color: var(--desk-ink); background: transparent; box-shadow: inset 0 -2px 0 var(--desk-ink); border-radius: 0;
+  }
+  #mobileBar .reader-mode-switch :is(#originalMode, #parallel)[aria-pressed="true"] { box-shadow: none; }
+  #mobileBar .reader-mode-switch:not([data-ink-glide]) :is(#originalMode, #parallel)[aria-pressed="true"]::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 7px; height: 2px; background: var(--desk-ink); pointer-events: none;
+  }
+
+  #pageFormat { font: italic 400 14px/1.4 var(--ink-serif); font-synthesis-style: none; color: var(--muted); }
+  #readText, #placePin, #retranslatePage {
+    border: 0; background: transparent; color: var(--desk-ink); font: 500 12px/1.4 var(--font-sans);
+    text-decoration: underline; text-decoration-color: var(--ink-rule); text-underline-offset: 4px;
+  }
+  #readText:hover, #placePin:hover, #retranslatePage:hover { background: transparent; text-decoration-color: currentColor; }
+  .sample-banner { border-bottom: 0; }
+  .sample-badge, .intake-kind-chip { padding: 0; background: transparent; color: var(--muted); font: italic 400 14px/1.2 var(--ink-serif); font-synthesis-style: none; }
+
+  .headings b { font: 600 15px/1.2 var(--ink-serif); }
+  .headings small { font: italic 400 13px/1.2 var(--ink-serif); font-synthesis-style: none; }
+  #targetLang, #translationMode { background: transparent; color: var(--desk-ink); font-weight: 500; }
+
+  #reader { --ink-sheet: #fff; --ink-sheet-edge: rgb(21 35 155 / 24%); }
+  #reader[data-pdf-theme="sepia"] { --ink-sheet: #f4edd9; --ink-sheet-edge: rgb(96 72 20 / 30%); }
+  #reader[data-pdf-theme="dim"] { --ink-sheet: #d6d6d6; --ink-sheet-edge: rgb(24 30 70 / 32%); }
+  #reader[data-pdf-theme="dark"] { --ink-sheet: #252525; --ink-sheet-edge: rgb(255 255 255 / 18%); }
+  #reader:has(.web-reading-sheet) { --ink-sheet: var(--paper); --ink-sheet-edge: var(--line); }
+  .lane { position: relative; }
+  .lane > div:not(:empty) { border-radius: 1px; }
+  #reader[data-reading-mode="bilingual"] .lane > div:not(:empty) { outline: 0; box-shadow: var(--shadow-sheet); }
+  #reader #original:has(> .pdf-sheet) { box-shadow: var(--ink-stack-read, 0 0 transparent), var(--ink-stack-left, 0 0 transparent), var(--shadow-sheet); }
+  #reader[data-reading-mode="bilingual"] #original:has(> .pdf-sheet) { box-shadow: var(--ink-stack-read, 0 0 transparent), var(--shadow-sheet); }
+  #reader[data-reading-mode="bilingual"] #translated:has(> .pdf-sheet) { box-shadow: var(--ink-stack-left, 0 0 transparent), var(--shadow-sheet); }
+
+  .ink-folio {
+    position: absolute; z-index: -1; inset: auto auto 60px calc(var(--ink-paper-x, 0px) + var(--desk-edge));
+    display: grid; justify-items: start; pointer-events: none; user-select: none; color: rgb(var(--ink-rgb) / 22%);
+  }
+  .ink-folio[data-room="false"], .workspace:has(#selectionDock:not([hidden]), .paper-chat[data-open="true"]) .ink-folio { display: none; }
+  .ink-folio[data-covered="true"] { opacity: 0; }
+  .ink-folio-now {
+    --ink-fit: calc(var(--ink-margin, 0px) - var(--desk-edge) - 28px);
+    font: 300 clamp(0px, calc(var(--ink-fit) / .58), 184px)/.8 var(--ink-serif); letter-spacing: -.04em; font-variant-numeric: lining-nums;
+  }
+  .ink-folio-now[data-digits="2"] { font-size: clamp(0px, calc(var(--ink-fit) / 1.02), 184px); }
+  .ink-folio-now[data-digits="3"], .ink-folio-now[data-digits="4"] { font-size: clamp(0px, calc(var(--ink-fit) / 1.6), 184px); }
+  .ink-folio-of { margin: 12px 0 0 6px; font: italic 400 14px/1 var(--ink-serif); font-synthesis-style: none; color: var(--muted); }
+  .desk-split::after { background: var(--ink-hair); }
+  .desk-split:hover::after, .desk-split:focus-visible::after, .is-resizing .desk-split:focus::after { background: var(--desk-ink); }
+  #loading { border: 0; border-radius: 0; background: transparent; font: italic 400 15px/1.4 var(--ink-serif); font-synthesis-style: none; color: var(--muted); }
+
+  .ink-thread, .ink-place { display: none; }
+  #paperScroll { scroll-timeline: --ink-paper block; }
+  .workspace { timeline-scope: --ink-paper; }
+  #reader[data-reading-mode="source"] .workspace:has(.web-reading-sheet) > .ink-thread {
+    display: block; position: absolute; z-index: 1; pointer-events: none; width: 2px; background: var(--desk-ink);
+    left: calc(var(--ink-paper-x, 0px) + var(--ink-margin, 0px) - 1px); top: var(--ink-paper-y, 0px); height: var(--ink-paper-h, 0px);
+    transform: scaleY(0); transform-origin: 50% 0; animation: ink-thread linear both; animation-timeline: --ink-paper;
+  }
+
+  .pdf-capture-cutout::before {
+    content: ""; position: absolute; inset: -14px; pointer-events: none; --m: #fff;
+    background:
+      linear-gradient(var(--m), var(--m)) 0 14px / 9px 1px, linear-gradient(var(--m), var(--m)) 14px 0 / 1px 9px,
+      linear-gradient(var(--m), var(--m)) 100% 14px / 9px 1px, linear-gradient(var(--m), var(--m)) calc(100% - 14px) 0 / 1px 9px,
+      linear-gradient(var(--m), var(--m)) 0 calc(100% - 14px) / 9px 1px, linear-gradient(var(--m), var(--m)) 14px 100% / 1px 9px,
+      linear-gradient(var(--m), var(--m)) 100% calc(100% - 14px) / 9px 1px, linear-gradient(var(--m), var(--m)) calc(100% - 14px) 100% / 1px 9px;
+    background-repeat: no-repeat;
+  }
+}
+@keyframes ink-thread { to { transform: scaleY(1); } }
