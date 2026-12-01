@@ -281,6 +281,7 @@ test('computeCitationMapLayout produces finite, bounded, non-overlapping SVG coo
       .map(n => ({ source: 'W0', target: n.id, kind: 'cites' }));
     for (const mode of ['timeline', 'network'] as const) {
       const laid = computeCitationMapLayout(nodes, edges, mode, 820, 520);
+      assert.deepEqual(laid, computeCitationMapLayout(nodes, edges, mode, 820, 520));
       assert.equal(laid.length, count);
       for (let i = 0; i < laid.length; i++) {
         const a = laid[i];
@@ -301,6 +302,54 @@ test('computeCitationMapLayout produces finite, bounded, non-overlapping SVG coo
       }
     }
   }
+});
+
+test('computeCitationMapLayout is permutation-invariant across node/edge order and centers single-node graphs', () => {
+  const nodes: GraphNode[] = Array.from({ length: 12 }, (_, i) => ({
+    id: `W${i}`,
+    title: `Paper ${i}`,
+    authors: ['A. Author'],
+    firstAuthor: 'A. Author',
+    lastAuthor: 'A. Author',
+    year: 2018 + (i % 6),
+    citationCount: (i + 1) * 55,
+    source: 'openalex',
+    isSeed: i === 0,
+    direction: i === 0 ? 'seed' : 'earlier'
+  }));
+  const edges: GraphEdge[] = [
+    ...nodes.slice(1).map(n => ({ source: 'W0', target: n.id, kind: 'cites' as const })),
+    { source: 'W1', target: 'W2', kind: 'related', weight: 0.7 },
+    { source: 'W4', target: 'W5', kind: 'related', weight: 0.85 },
+    { source: 'W8', target: 'W9', kind: 'related', weight: 0.6 }
+  ];
+  const byCoord = (list: ReturnType<typeof computeCitationMapLayout>) =>
+    [...list]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, x, y, radius, clusterId }) => ({ id, x, y, radius, clusterId }));
+  const shufNodes = nodes.map((_, idx) => nodes[(idx * 7 + 3) % nodes.length]);
+  const shufEdges = edges.map((_, idx) => edges[(idx * 5 + 2) % edges.length]);
+  for (const mode of ['timeline', 'network'] as const) {
+    const base = computeCitationMapLayout(nodes, edges, mode, 820, 520);
+    const rev = computeCitationMapLayout(
+      [...nodes].reverse(),
+      [...edges].reverse(),
+      mode,
+      820,
+      520
+    );
+    const shuf = computeCitationMapLayout(shufNodes, shufEdges, mode, 820, 520);
+    assert.deepEqual(byCoord(rev), byCoord(base));
+    assert.deepEqual(byCoord(shuf), byCoord(base));
+    assert.deepEqual(
+      rev.map(n => n.id),
+      [...nodes].reverse().map(n => n.id)
+    );
+  }
+  const singleNet = computeCitationMapLayout(nodes.slice(0, 1), [], 'network', 820, 520);
+  const singleTime = computeCitationMapLayout(nodes.slice(0, 1), [], 'timeline', 820, 520);
+  assert.deepEqual([singleNet[0].x, singleNet[0].y], [410, 260]);
+  assert.equal(singleTime[0].x, 410);
 });
 
 test('graph.savePaper deduplicates abstract saves, tags doc_meta, upgrades on oa-pdf, and keeps API keys private', async t => {
@@ -924,6 +973,35 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
     'T'
   );
   assert.deepEqual([...ph.nodeIds], ['T']);
+  assert.deepEqual(detectCitationClusters([], []), []);
+  assert.deepEqual(computeCitationMapLayout([], [], 'network', 800, 500), []);
+  assert.equal(
+    detectCitationClusters(
+      [mk('D1', 'Alpha', 1, 2023), mk('D2', 'Beta', 2, 2024)],
+      [{ source: 'D1', target: 'D1', kind: 'cites' }]
+    ).length,
+    1
+  );
+  const multiSeedNodes = [
+    mk('S1', 'Seed One', 10, 2023, true),
+    mk('S2', 'Seed Two', 10, 2023, true),
+    mk('M1', 'Mid', 5, 2024),
+    mk('T1', 'Target', 5, 2024)
+  ];
+  const multiSeedEdges: GraphEdge[] = [
+    { source: 'S1', target: 'M1', kind: 'cites' },
+    { source: 'M1', target: 'T1', kind: 'cites' },
+    { source: 'S2', target: 'T1', kind: 'cites' },
+    { source: 'S2', target: 'T1', kind: 'related' }
+  ];
+  assert.deepEqual(
+    [...computeShortestPathToSeed(multiSeedNodes, multiSeedEdges, 'T1').nodeIds].sort(),
+    ['S2', 'T1']
+  );
+  assert.deepEqual(
+    computeShortestPathToSeed(multiSeedNodes, multiSeedEdges, 'T1'),
+    computeShortestPathToSeed([...multiSeedNodes].reverse(), [...multiSeedEdges].reverse(), 'T1')
+  );
 });
 
 test('searchAcademicPapers handles blank, direct DOI/arXiv, OpenAlex search with library match, and offline degradation', async () => {
