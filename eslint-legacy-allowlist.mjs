@@ -74,7 +74,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'tests/e2e/book-reading-fixture.ts',
   'tests/e2e/dark-theme-a11y.ts',
   'tests/e2e/discussion-continuity.ts',
-  'tests/e2e/extension-journeys.ts',
   'tests/e2e/helpers/dom-probes.ts',
   'tests/e2e/helpers/fixtures.ts',
   'tests/e2e/helpers/i18n.ts',
@@ -144,15 +143,11 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/shared/tags.ts',
   'src/shared/types.ts',
   'tests/e2e/book-reading-fixture.ts',
-  'tests/e2e/extension-journeys.ts',
   'tests/e2e/helpers/contrast.ts',
   'tests/e2e/helpers/dom-probes.ts',
   'tests/e2e/helpers/fixtures.ts',
   'tests/e2e/helpers/i18n.ts',
   'tests/e2e/host.ts',
-  'tests/e2e/paper-chat.ts',
-  'tests/e2e/reader-selection.ts',
   'tests/e2e/research-citations.ts',
-  'tests/e2e/research-workspace.ts',
-  'tests/e2e/selection-note-discussion.ts'
+  'tests/e2e/research-workspace.ts'
 ];
