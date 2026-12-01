@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { registerPaperReaderTools, type HostToolDefinition } from '../src/server/host-tools.js';
 import { Library } from '../src/server/library.js';
 import { publicResource } from '../src/server/public-resource.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { createServices } from '../src/server/services.js';
 import { migrateDatabase } from '../src/server/sqlite-migrations.js';
+import {
+  bindHostTools,
+  createTempDir,
+  createTestEnv,
+  miniPdf,
+  openDb
+} from './helpers/test-env.js';
 
 const sha = (val: string | Buffer): string => createHash('sha256').update(val).digest('hex');
 const writeJson = (file: string, data: unknown) => writeFile(file, JSON.stringify(data));
@@ -59,21 +64,10 @@ function seedLegacyV3Database(dbPath: string): DatabaseSync {
   return db;
 }
 
-function bindTools(root: string, library: Library): Map<string, HostToolDefinition> {
-  const registered = new Map<string, HostToolDefinition>();
-  const register = (def: HostToolDefinition) => registered.set(def.name, def);
-  registerPaperReaderTools(
-    { inject: (_s, setup) => setup({ tools: { register } }) },
-    { root, library }
-  );
-  return registered;
-}
-
 test('v4 migration imports legacy FS JSON, sidecars, doc_meta, and doc_trash losslessly and drops legacy artifacts', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-v4-migrate-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-v4-migrate-');
 
-  const pdfBytes = Buffer.from('%PDF-1.7\nlegacy active pdf');
+  const pdfBytes = miniPdf('legacy active pdf');
   const pdfId = 'pdf-' + sha(pdfBytes);
   const webId = 'web-' + sha('legacy-active-web');
   const bookId = 'book-' + sha('legacy-active-book');
@@ -356,14 +350,12 @@ test('v4 migration imports legacy FS JSON, sidecars, doc_meta, and doc_trash los
 });
 
 test('re-importing trashed content-addressed doc atomically un-trashes and fills missing metadata', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-reimport-untrash-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  t.after(() => store.close());
-  const library = new Library(root, publicResource, undefined, store);
-  const act = createServices({ root, library, store });
+  const { library, act } = createTestEnv(t, {
+    prefix: 'reader-reimport-untrash-',
+    readResource: publicResource
+  });
 
-  const bytes = Buffer.from('%PDF-1.7\nreimport-payload');
+  const bytes = miniPdf('reimport-payload');
   const first = await library.importPdf('First.pdf', bytes);
   await act('library.triage', { docId: first.id, tags: ['keep-me'], starred: true });
   await act('library.delete', { docId: first.id });
@@ -384,16 +376,12 @@ test('re-importing trashed content-addressed doc atomically un-trashes and fills
 });
 
 test('host-tools performs zero writes on chmod 0444 v4 reader.sqlite and hides soft-deleted docs', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ro-v4-'));
-  const dbPath = path.join(root, 'reader.sqlite');
-  t.after(async () => {
-    await chmod(dbPath, 0o600).catch(() => {});
-    await rm(root, { recursive: true, force: true });
+  const { root, store, act } = createTestEnv(t, {
+    prefix: 'reader-ro-v4-',
+    readResource: publicResource
   });
-
-  const store = new ReaderStore(root);
-  const library = new Library(root, publicResource, undefined, store);
-  const act = createServices({ root, library, store });
+  const dbPath = path.join(root, 'reader.sqlite');
+  t.after(() => chmod(dbPath, 0o600).catch(() => {}));
 
   const active = (
     await act('web.import', {
@@ -423,7 +411,7 @@ test('host-tools performs zero writes on chmod 0444 v4 reader.sqlite and hides s
   const beforeMtime = statSync(dbPath).mtimeMs;
   const beforeFiles = readdirSync(root).sort();
 
-  const tools = bindTools(root, new Library(root, publicResource));
+  const tools = bindHostTools(root, new Library(root, publicResource));
   const runTool = <T>(name: string, args: Record<string, unknown>) =>
     tools.get(name)!.execute(args) as Promise<T>;
   const vis = await runTool<{ pageHits: { docId: string }[] }>('paper_reader_search', {
@@ -456,10 +444,9 @@ test('host-tools performs zero writes on chmod 0444 v4 reader.sqlite and hides s
 });
 
 test('mid-migration failure rolls back already-moved trash blobs cleanly', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-v4-rollback-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-v4-rollback-');
   const now = '2026-01-01T00:00:00.000Z';
-  const bytesA = Buffer.from('%PDF-1.7\nrollback-target-a');
+  const bytesA = miniPdf('rollback-target-a');
   const idA = 'pdf-' + sha(bytesA);
   const idB = 'pdf-' + sha('rollback-trigger-b');
   const trashFileA = path.join(root, 'trash', idA, 'documents', idA + '.pdf');
@@ -485,8 +472,7 @@ test('mid-migration failure rolls back already-moved trash blobs cleanly', async
     db.close();
   }
 
-  const reopen = new DatabaseSync(path.join(root, 'reader.sqlite'));
-  t.after(() => reopen.close());
+  const reopen = openDb(t, root);
   assert.throws(() => migrateDatabase(reopen, root), /inject-v4-fail/);
   assert.equal(existsSync(trashFileA), true);
   assert.equal(Buffer.compare(await readFile(trashFileA), bytesA), 0);

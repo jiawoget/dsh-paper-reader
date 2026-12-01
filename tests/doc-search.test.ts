@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createTempDir } from './helpers/test-env.js';
 import test from 'node:test';
 import type { DocPageHit, DocumentInfo, LibrarySearchHit, Settings } from '../src/shared/types.js';
 import {
@@ -279,7 +279,7 @@ test('library-search rejects stale sequences, syncs rename/delete across all hit
   );
 });
 
-test('reading provenance and translated search coverage format EN/ZH engine, cache state, and partial counts', async () => {
+test('reading provenance and translated search coverage format EN/ZH engine, cache state, and partial counts', async t => {
   const localSettings: Settings = {
     hasApiKey: false,
     aiMode: 'unconfigured',
@@ -380,19 +380,15 @@ test('reading provenance and translated search coverage format EN/ZH engine, cac
     }),
     { text: '3 处匹配 · 已检索 2/16 页译文', partial: true, emptyPartial: false }
   );
-  const tmp = await mkdtemp(path.join(os.tmpdir(), 'tr-meta-'));
-  try {
-    assert.equal(await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese'), 0);
-    await mkdir(path.join(tmp, 'translations', 'pagedattention', 'local'), { recursive: true });
-    for (const file of ['1.json', '4.json', 'note.txt']) {
-      await writeFile(path.join(tmp, 'translations', 'pagedattention', 'local', file), '{}');
-    }
-    assert.equal(
-      await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese', 'local'),
-      2
-    );
-    assert.equal(await cachedTranslationPages(tmp, '../bad', 'Simplified Chinese'), 0);
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
+  const tmp = createTempDir(t, 'tr-meta-');
+  assert.equal(await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese'), 0);
+  await mkdir(path.join(tmp, 'translations', 'pagedattention', 'local'), { recursive: true });
+  for (const file of ['1.json', '4.json', 'note.txt']) {
+    await writeFile(path.join(tmp, 'translations', 'pagedattention', 'local', file), '{}');
   }
+  assert.equal(
+    await cachedTranslationPages(tmp, 'pagedattention', 'Simplified Chinese', 'local'),
+    2
+  );
+  assert.equal(await cachedTranslationPages(tmp, '../bad', 'Simplified Chinese'), 0);
 });

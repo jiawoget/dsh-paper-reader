@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createServices } from '../src/server/services.js';
 import { Library } from '../src/server/library.js';
+import { createTempDir } from './helpers/test-env.js';
 
 const desktop = 'http://127.0.0.1:23119';
 const parent = 'PAPER222';
@@ -17,12 +17,11 @@ function item(key: string, itemType: string, data: Record<string, unknown> = {})
 function instance(id: string) {
   return new Response('{}', { headers: { 'Zotero-API-Version': '3', 'Zotero-Server-ID': id } });
 }
-async function setup(
+function setup(
   t: TestContext,
   handler: (url: URL, options: RequestInit) => Response | Promise<Response>
 ) {
-  const root = await mkdtemp(path.join(tmpdir(), 'zotero-reader-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'zotero-reader-');
   const act = createServices({
     root,
     fetchImpl: (url, options) => Promise.resolve(handler(new URL(String(url)), options ?? {}))

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
@@ -43,16 +42,14 @@ import {
   saveWatchlist
 } from '../src/server/watchlist.js';
 import { buildZip, makeOaWork, mountPluginRoutes } from './helpers/fixtures.js';
+import { createTempDir } from './helpers/test-env.js';
 
 function makeTempEnv(t: TestContext, prefix: string) {
-  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  const root = createTempDir(t, prefix);
   const store = new ReaderStore(root);
+  t.after(() => store.close());
   const library = new Library(root, async () => {
     throw new Error('offline');
-  });
-  t.after(() => {
-    store.close();
-    rmSync(root, { recursive: true, force: true });
   });
   return { root, store, library };
 }

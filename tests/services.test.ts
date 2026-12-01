@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { extractAbstractFromText } from '../src/server/doc-abstract.js';
 import { createServices, type ServiceOptions } from '../src/server/services.js';
 import { Library } from '../src/server/library.js';
+import {
+  createTempDir,
+  makeStreamLlmHost,
+  miniPdf,
+  openAiCompletionResponse,
+  openDb,
+  startLoopbackServer
+} from './helpers/test-env.js';
 
 const passage = {
   docId: 'attention',
@@ -36,8 +41,7 @@ if (process.argv[2] === '--concurrent-note-writer') {
 }
 
 async function setup(t: TestContext, options: Omit<ServiceOptions, 'root'> = {}) {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-reader-ts-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'dsh-reader-ts-');
   return { root, act: createServices({ root, ...options }) };
 }
 
@@ -231,9 +235,7 @@ test('OpenAI-compatible requests include selection and prior conversation, exact
       assert.equal(String(input), 'https://model.example/v1/chat/completions');
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer TEST-KEY');
       bodies.push(String(init?.body));
-      return Response.json({
-        choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }]
-      });
+      return openAiCompletionResponse(reply);
     }
   });
   await act('settings.save', {
@@ -269,7 +271,7 @@ test('OpenAI-compatible requests include selection and prior conversation, exact
 });
 
 test('a loopback model works through HTTP with no invented bearer token', async t => {
-  const server = createServer((req, res) => {
+  const { origin } = await startLoopbackServer(t, (req, res) => {
     assert.equal(req.url, '/v1/chat/completions');
     assert.equal(req.headers.authorization, undefined);
     req.resume();
@@ -278,18 +280,9 @@ test('a loopback model works through HTTP with no invented bearer token', async 
       JSON.stringify({ choices: [{ message: { content: 'Local answer' }, finish_reason: 'stop' }] })
     );
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(
-    () =>
-      new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve()))
-      )
-  );
-  const host = server.address();
-  assert.ok(host && typeof host === 'object');
   const { act } = await setup(t);
   const { settings } = await act('settings.save', {
-    baseUrl: 'http://127.0.0.1:' + host.port + '/v1',
+    baseUrl: origin + '/v1',
     model: 'local-test'
   });
   assert.equal(settings.aiMode, 'api');
@@ -303,21 +296,18 @@ test('a loopback model works through HTTP with no invented bearer token', async 
 test('DSH one-shot requests consume final text and report missing native credentials', async t => {
   let accepted = true;
   let failureCode = 'MISSING_CREDENTIAL';
-  const ctx = {
-    llm: {
-      listProviders: () => [{ id: 'host-provider' }],
-      listModels: async () => [{ id: 'host-model' }],
-      async *stream(request: unknown) {
-        assert.ok(JSON.stringify(request).includes('host-model'));
-        yield { type: 'reasoning-delta', text: 'reasoning' };
-        yield { type: 'text-delta', text: 'Term explained' };
-        yield {
-          type: 'finish',
-          reason: accepted ? { kind: 'stop' } : { kind: 'error', failure: { code: failureCode } }
-        };
-      }
-    }
-  };
+  const ctx = makeStreamLlmHost(
+    async function* (_sys, _payload, _signal, req) {
+      assert.ok(JSON.stringify(req).includes('host-model'));
+      yield { type: 'reasoning-delta', text: 'reasoning' };
+      yield { type: 'text-delta', text: 'Term explained' };
+      yield {
+        type: 'finish',
+        reason: accepted ? { kind: 'stop' } : { kind: 'error', failure: { code: failureCode } }
+      };
+    },
+    { providerId: 'host-provider', models: [{ id: 'host-model' }] }
+  );
   const { act } = await setup(t, { ctx });
   assert.equal((await act('state')).settings.aiMode, 'dsh');
   assert.deepEqual(await act('ai', { mode: 'explain', text: 'pages' }), { text: 'Term explained' });
@@ -488,19 +478,17 @@ test('a Zotero save only succeeds after its per-item response confirms the reque
 
 test('chat.delete validates docId, requestId, and thread inputs', async t => {
   const { act } = await setup(t);
-  await assert.rejects(act('chat.delete', { thread: 'paper' }), { status: 400 });
-  await assert.rejects(act('chat.delete', { docId: 'doc1' }), { status: 400 });
-  await assert.rejects(act('chat.delete', { docId: 'doc1', requestId: 'not-a-uuid' }), {
-    status: 400
-  });
-  await assert.rejects(act('chat.delete', { docId: 'doc1', thread: 'invalid-thread' }), {
-    status: 400
-  });
+  for (const invalid of [
+    { thread: 'paper' },
+    { docId: 'doc1' },
+    { docId: 'doc1', requestId: 'not-a-uuid' },
+    { docId: 'doc1', thread: 'invalid-thread' }
+  ]) {
+    await assert.rejects(act('chat.delete', invalid), { status: 400 });
+  }
   assert.deepEqual(
     await act('chat.delete', { docId: 'doc1', requestId: '11111111-1111-4111-8111-111111111111' }),
-    {
-      deleted: 0
-    }
+    { deleted: 0 }
   );
 });
 
@@ -509,7 +497,7 @@ test('unified createServices wires web.open, library.updateMeta, and library.del
     readResource: async raw => {
       const url = new URL(String(raw));
       if (url.pathname.endsWith('.pdf')) {
-        return { url, type: 'application/pdf', bytes: Buffer.from('%PDF-1.7\nservice-arxiv') };
+        return { url, type: 'application/pdf', bytes: miniPdf('service-arxiv') };
       }
       return {
         url,
@@ -556,7 +544,7 @@ test('unified createServices wires web.open, library.updateMeta, and library.del
 test('canonical documents table repairs legacy/missing schema and powers progress, triage, and cross-library search', async t => {
   const { act, root } = await setup(t);
   await act('state');
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
+  const db = openDb(t, root);
   db.exec('DROP TABLE documents');
   const legacyNoteId = '11111111-1111-4111-8111-111111111111';
   const now = new Date().toISOString();
@@ -628,28 +616,25 @@ test('canonical documents table repairs legacy/missing schema and powers progres
   );
   const liveId = '22222222-2222-4222-8222-222222222222';
   const deadId = '33333333-3333-4333-8333-333333333333';
-  await act('annotation.save', {
-    id: liveId,
+  const markBase = {
     docId: web.doc.id,
     title: web.doc.title,
     page: 1,
     anchor: 'p-1',
     label: 'p. 1',
     sourceUrl: 'http://127.0.0.1/w',
-    kind: 'highlight',
+    kind: 'highlight' as const
+  };
+  await act('annotation.save', {
+    ...markBase,
+    id: liveId,
     color: 'yellow',
     quote: 'sparse attention',
     text: 'live mark note'
   });
   const dead = await act('annotation.save', {
+    ...markBase,
     id: deadId,
-    docId: web.doc.id,
-    title: web.doc.title,
-    page: 1,
-    anchor: 'p-1',
-    label: 'p. 1',
-    sourceUrl: 'http://127.0.0.1/w',
-    kind: 'highlight',
     color: 'green',
     quote: 'tombstone-secret',
     text: 'gone'
@@ -659,30 +644,24 @@ test('canonical documents table repairs legacy/missing schema and powers progres
     id: deadId,
     expectedUpdatedAt: dead.annotation.updatedAt
   });
-  assert.equal(
-    (await act('library.search', { query: 'kv cache' })).hits.some(
-      h => h.kind === 'doc' && h.docId === 'pagedattention'
-    ),
-    true
-  );
-  assert.equal(
-    (await act('library.search', { query: '100%_note \\' })).hits.some(
-      h => h.kind === 'note' && h.id === legacyNoteId
-    ),
-    true
-  );
-  assert.equal(
-    (await act('library.search', { query: 'über' })).hits.some(
-      h => h.kind === 'note' && h.id === legacyNoteId
-    ),
-    true
-  );
-  assert.equal(
-    (await act('library.search', { query: 'sparse attention' })).hits.some(
-      h => h.kind === 'mark' && h.id === liveId && h.quote === 'sparse attention'
-    ),
-    true
-  );
+  for (const [query, match] of [
+    [
+      'kv cache',
+      (h: { kind: string; docId?: string }) => h.kind === 'doc' && h.docId === 'pagedattention'
+    ],
+    [
+      '100%_note \\',
+      (h: { kind: string; id?: string }) => h.kind === 'note' && h.id === legacyNoteId
+    ],
+    ['über', (h: { kind: string; id?: string }) => h.kind === 'note' && h.id === legacyNoteId],
+    [
+      'sparse attention',
+      (h: { kind: string; id?: string; quote?: string }) =>
+        h.kind === 'mark' && h.id === liveId && h.quote === 'sparse attention'
+    ]
+  ] as const) {
+    assert.equal((await act('library.search', { query })).hits.some(match), true);
+  }
   assert.equal((await act('library.search', { query: 'tombstone-secret' })).hits.length, 0);
   for (const jsonKey of ['yellow', 'quote']) {
     assert.equal(
@@ -693,40 +672,31 @@ test('canonical documents table repairs legacy/missing schema and powers progres
 });
 
 test('library.abstract resolves metadata, extracts PagedAttention and web abstracts, persists metadata, and returns none when absent', async t => {
-  assert.equal(
-    extractAbstractFromText(
-      'Title\nAbstract—We design a sparse KV cache kernel for long-context inference.\nIndex Terms—Attention, GPU'
-    ),
-    'We design a sparse KV cache kernel for long-context inference.'
-  );
-  assert.equal(
-    extractAbstractFromText(
-      '论文标题\n摘要：本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。\n关键词：大语言模型'
-    ),
-    '本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。'
-  );
-  assert.equal(
-    extractAbstractFromText(
-      '摘要\n本文研究了大模型长上下文推理的显存调度问题并给出分页算法。\n1 引言\n正文内容。'
-    ),
-    '本文研究了大模型长上下文推理的显存调度问题并给出分页算法。'
-  );
-  assert.equal(
-    extractAbstractFromText(
-      '摘 要\n本研究针对键值缓存碎片化提出轻量级页表管理方案。\n一、绪论\n背景介绍。'
-    ),
-    '本研究针对键值缓存碎片化提出轻量级页表管理方案。'
-  );
-  assert.equal(
-    extractAbstractFromText(
-      'Abstract\n1 Introduction\nAbstract\nReal abstract paragraph after a table of contents header.\n1 Introduction\nBody.'
-    ),
-    'Real abstract paragraph after a table of contents header.'
-  );
-  assert.equal(
-    extractAbstractFromText('Abstract algebra studies groups, rings, and fields in mathematics.'),
-    null
-  );
+  for (const [raw, expected] of [
+    [
+      'Title\nAbstract—We design a sparse KV cache kernel for long-context inference.\nIndex Terms—Attention, GPU',
+      'We design a sparse KV cache kernel for long-context inference.'
+    ],
+    [
+      '论文标题\n摘要：本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。\n关键词：大语言模型',
+      '本文提出了一种高效的分页注意力显存管理方法，显著提升了推理吞吐。'
+    ],
+    [
+      '摘要\n本文研究了大模型长上下文推理的显存调度问题并给出分页算法。\n1 引言\n正文内容。',
+      '本文研究了大模型长上下文推理的显存调度问题并给出分页算法。'
+    ],
+    [
+      '摘 要\n本研究针对键值缓存碎片化提出轻量级页表管理方案。\n一、绪论\n背景介绍。',
+      '本研究针对键值缓存碎片化提出轻量级页表管理方案。'
+    ],
+    [
+      'Abstract\n1 Introduction\nAbstract\nReal abstract paragraph after a table of contents header.\n1 Introduction\nBody.',
+      'Real abstract paragraph after a table of contents header.'
+    ],
+    ['Abstract algebra studies groups, rings, and fields in mathematics.', null]
+  ] as const) {
+    assert.equal(extractAbstractFromText(raw), expected);
+  }
 
   const { act } = await setup(t);
   assert.equal(

@@ -19,10 +19,14 @@ import { sample } from '../src/server/library.js';
 import { sanitizeDocMeta } from '../src/server/library-meta.js';
 import { PAGED_ATTENTION_AUTHORS } from './helpers/fixtures.js';
 
-function assertBalancedBraces(bibtex: string): void {
+function assertBalancedBraces(bibtex: string, ignoreEscapes = false): void {
   let depth = 0;
   for (let i = 0; i < bibtex.length; i++) {
     const ch = bibtex[i];
+    if (ignoreEscapes && ch === '\\') {
+      i++;
+      continue;
+    }
     if (ch === '{') {
       depth++;
     } else if (ch === '}') {
@@ -32,24 +36,7 @@ function assertBalancedBraces(bibtex: string): void {
   }
   assert.equal(depth, 0, `Unbalanced braces (final depth=${depth}) in:\n${bibtex}`);
 }
-
-function assertLatexBalancedBraces(bibtex: string): void {
-  let depth = 0;
-  for (let i = 0; i < bibtex.length; i++) {
-    const ch = bibtex[i];
-    if (ch === '\\') {
-      i++;
-      continue;
-    }
-    if (ch === '{') {
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      assert.ok(depth >= 0, `Unbalanced LaTeX closing brace at index ${i} in:\n${bibtex}`);
-    }
-  }
-  assert.equal(depth, 0, `Unbalanced LaTeX braces (final depth=${depth}) in:\n${bibtex}`);
-}
+const assertLatexBalancedBraces = (bibtex: string) => assertBalancedBraces(bibtex, true);
 
 test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered authors and deterministic citekey', () => {
   const meta = buildCitationMetadata(sample);
@@ -103,16 +90,20 @@ test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered 
 });
 
 test('hasIncompleteAuthors flags legacy shorthand records without fabricating authors and formatCompactAuthors keeps UI concise', () => {
-  assert.equal(hasIncompleteAuthors('Kwon et al.'), true);
-  assert.equal(hasIncompleteAuthors('Smith, Alice, et al.'), true);
-  assert.equal(hasIncompleteAuthors('Kwon and others'), true);
-  assert.equal(hasIncompleteAuthors(['Kwon', 'others']), true);
-  assert.equal(hasIncompleteAuthors('张三等'), true);
-  assert.equal(hasIncompleteAuthors('张三、李四、等'), true);
-  assert.equal(hasIncompleteAuthors(['张三', '等人']), true);
-  assert.equal(hasIncompleteAuthors(PAGED_ATTENTION_AUTHORS), false);
-  assert.equal(hasIncompleteAuthors('Carsten Rother; Alex Metal'), false);
-  assert.equal(hasIncompleteAuthors(undefined), false);
+  for (const [val, expected] of [
+    ['Kwon et al.', true],
+    ['Smith, Alice, et al.', true],
+    ['Kwon and others', true],
+    [['Kwon', 'others'], true],
+    ['张三等', true],
+    ['张三、李四、等', true],
+    [['张三', '等人'], true],
+    [PAGED_ATTENTION_AUTHORS, false],
+    ['Carsten Rother; Alex Metal', false],
+    [undefined, false]
+  ] as const) {
+    assert.equal(hasIncompleteAuthors(val as string | string[] | undefined), expected);
+  }
 
   const legacy: DocumentInfo = {
     id: 'pdf-' + 'f'.repeat(64),
@@ -255,50 +246,45 @@ test('T2-F3-03: RIS normalizes CRLF/LF/CR multiline fields and prevents ER  - or
 });
 
 test('T2-F3-04: extractArxivId parses all URL, DOI, old-style, and bare variants while rejecting non-arXiv inputs', () => {
-  assert.equal(extractArxivId('https://arxiv.org/abs/2309.06180v2'), '2309.06180');
-  assert.equal(extractArxivId('https://arxiv.org/pdf/2309.06180.pdf'), '2309.06180');
-  assert.equal(extractArxivId('https://arxiv.org/pdf/2309.06180v3.pdf'), '2309.06180');
-  assert.equal(extractArxivId('https://arxiv.org/html/2309.06180v1'), '2309.06180');
-  assert.equal(extractArxivId('https://export.arxiv.org/abs/2309.06180'), '2309.06180');
-  assert.equal(extractArxivId(undefined, '10.48550/arXiv.2401.12345'), '2401.12345');
-  assert.equal(extractArxivId('https://doi.org/10.48550/arXiv.2401.12345v2'), '2401.12345');
-  assert.equal(extractArxivId('https://arxiv.org/abs/hep-th/9901001v1'), 'hep-th/9901001');
-  assert.equal(extractArxivId('hep-th/9901001'), 'hep-th/9901001');
-  assert.equal(extractArxivId('arXiv:2309.06180v4'), '2309.06180');
-
-  assert.equal(extractArxivId('https://example.org/abs/2309.06180'), undefined);
-  assert.equal(extractArxivId('https://arxiv.org/search/?query=pagedattention'), undefined);
-  assert.equal(
-    extractArxivId('https://dl.acm.org/doi/10.1145/3600006.3613165', '10.1145/3600006.3613165'),
-    undefined
-  );
-  assert.equal(extractArxivId(undefined, undefined), undefined);
+  for (const [url, doi, expected] of [
+    ['https://arxiv.org/abs/2309.06180v2', undefined, '2309.06180'],
+    ['https://arxiv.org/pdf/2309.06180.pdf', undefined, '2309.06180'],
+    ['https://arxiv.org/pdf/2309.06180v3.pdf', undefined, '2309.06180'],
+    ['https://arxiv.org/html/2309.06180v1', undefined, '2309.06180'],
+    ['https://export.arxiv.org/abs/2309.06180', undefined, '2309.06180'],
+    [undefined, '10.48550/arXiv.2401.12345', '2401.12345'],
+    ['https://doi.org/10.48550/arXiv.2401.12345v2', undefined, '2401.12345'],
+    ['https://arxiv.org/abs/hep-th/9901001v1', undefined, 'hep-th/9901001'],
+    ['hep-th/9901001', undefined, 'hep-th/9901001'],
+    ['arXiv:2309.06180v4', undefined, '2309.06180'],
+    ['https://example.org/abs/2309.06180', undefined, undefined],
+    ['https://arxiv.org/search/?query=pagedattention', undefined, undefined],
+    ['https://dl.acm.org/doi/10.1145/3600006.3613165', '10.1145/3600006.3613165', undefined],
+    [undefined, undefined, undefined]
+  ] as const) {
+    assert.equal(extractArxivId(url, doi), expected);
+  }
 });
 
 test('T2-F3-05: parseAuthors handles et al., semicolons, Last/First, nobiliary particles, and CJK lists cleanly', () => {
-  assert.deepEqual(parseAuthors('Kwon et al.'), ['Kwon et al.']);
-  assert.deepEqual(parseAuthors('Kwon, et al.'), ['Kwon et al.']);
-  assert.deepEqual(parseAuthors('Smith, Alice; Doe, Bob'), ['Smith, Alice', 'Doe, Bob']);
-  assert.deepEqual(parseAuthors('Alice Smith and Bob Jones'), ['Alice Smith', 'Bob Jones']);
-  assert.deepEqual(parseAuthors('Smith, Alice and Doe, Bob'), ['Smith, Alice', 'Doe, Bob']);
-  assert.deepEqual(parseAuthors('Alice Smith, Bob Jones, and Carol Lee'), [
-    'Alice Smith',
-    'Bob Jones',
-    'Carol Lee'
-  ]);
-  assert.deepEqual(parseAuthors('Smith, Alice'), ['Smith, Alice']);
-  assert.deepEqual(parseAuthors('Smith, Alice M.'), ['Smith, Alice M.']);
-  assert.deepEqual(parseAuthors('Smith, Alice, Jr.'), ['Smith, Alice, Jr.']);
-  assert.deepEqual(parseAuthors('van der Waals, Johannes Diderik'), [
-    'van der Waals, Johannes Diderik'
-  ]);
-  assert.deepEqual(parseAuthors('Julie Dahlquist, Rainford Knight'), [
-    'Julie Dahlquist',
-    'Rainford Knight'
-  ]);
-  assert.deepEqual(parseAuthors('张三、李四、王五'), ['张三', '李四', '王五']);
-  assert.deepEqual(parseAuthors('   '), []);
-  assert.deepEqual(parseAuthors(undefined), []);
+  for (const [raw, expected] of [
+    ['Kwon et al.', ['Kwon et al.']],
+    ['Kwon, et al.', ['Kwon et al.']],
+    ['Smith, Alice; Doe, Bob', ['Smith, Alice', 'Doe, Bob']],
+    ['Alice Smith and Bob Jones', ['Alice Smith', 'Bob Jones']],
+    ['Smith, Alice and Doe, Bob', ['Smith, Alice', 'Doe, Bob']],
+    ['Alice Smith, Bob Jones, and Carol Lee', ['Alice Smith', 'Bob Jones', 'Carol Lee']],
+    ['Smith, Alice', ['Smith, Alice']],
+    ['Smith, Alice M.', ['Smith, Alice M.']],
+    ['Smith, Alice, Jr.', ['Smith, Alice, Jr.']],
+    ['van der Waals, Johannes Diderik', ['van der Waals, Johannes Diderik']],
+    ['Julie Dahlquist, Rainford Knight', ['Julie Dahlquist', 'Rainford Knight']],
+    ['张三、李四、王五', ['张三', '李四', '王五']],
+    ['   ', []],
+    [undefined, []]
+  ] as const) {
+    assert.deepEqual(parseAuthors(raw), expected);
+  }
 });
 
 test('T2-F3-06: buildCiteKey folds diacritics and extended Latin and hashes pure CJK deterministically to ASCII [a-z0-9]+', () => {
@@ -498,26 +484,20 @@ test('regression: BibTeX and RIS neutralize trailing backslashes and Unicode lin
 });
 
 test('regression: extractArxivId rejects non-HTTP schemes and spoofed DOI domains while keeping valid variants', () => {
-  assert.equal(extractArxivId('ftp://evil.com/10.48550/arXiv.2401.12345', undefined), undefined);
-  assert.equal(extractArxivId(undefined, 'https://evil.com/10.48550/arXiv.2401.12345'), undefined);
-  assert.equal(extractArxivId('https://evil.com/10.48550/arXiv.2401.12345', undefined), undefined);
-  assert.equal(
-    extractArxivId('https://doi.org/https://doi.org/10.48550/arXiv.2401.12345', undefined),
-    undefined
-  );
-
-  assert.equal(extractArxivId('https://dx.doi.org/10.48550/arXiv.2401.12345'), '2401.12345');
-  assert.equal(
-    extractArxivId(undefined, 'https://doi.org/10.48550/arXiv.2401.12345'),
-    '2401.12345'
-  );
-  assert.equal(
-    extractArxivId(undefined, 'https://dx.doi.org/10.48550/arXiv.2401.12345v2'),
-    '2401.12345'
-  );
-  assert.equal(extractArxivId(undefined, 'doi:10.48550/arXiv.2401.12345'), '2401.12345');
-  assert.equal(extractArxivId('doi:10.48550/arXiv.2401.12345'), '2401.12345');
-  assert.equal(extractArxivId('10.48550/arXiv.2401.12345'), '2401.12345');
+  for (const [url, doi, expected] of [
+    ['ftp://evil.com/10.48550/arXiv.2401.12345', undefined, undefined],
+    [undefined, 'https://evil.com/10.48550/arXiv.2401.12345', undefined],
+    ['https://evil.com/10.48550/arXiv.2401.12345', undefined, undefined],
+    ['https://doi.org/https://doi.org/10.48550/arXiv.2401.12345', undefined, undefined],
+    ['https://dx.doi.org/10.48550/arXiv.2401.12345', undefined, '2401.12345'],
+    [undefined, 'https://doi.org/10.48550/arXiv.2401.12345', '2401.12345'],
+    [undefined, 'https://dx.doi.org/10.48550/arXiv.2401.12345v2', '2401.12345'],
+    [undefined, 'doi:10.48550/arXiv.2401.12345', '2401.12345'],
+    ['doi:10.48550/arXiv.2401.12345', undefined, '2401.12345'],
+    ['10.48550/arXiv.2401.12345', undefined, '2401.12345']
+  ] as const) {
+    assert.equal(extractArxivId(url, doi), expected);
+  }
 });
 
 test('regression: control-character-only title falls back to Untitled and empty optional fields are omitted', () => {

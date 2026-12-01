@@ -1,16 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import type { CreateAbstractInput, DocPageHit, TopicRecord } from '../src/shared/types.js';
 import { abstractDocId } from '../src/server/abstract-library.js';
-import { apply } from '../src/server/index.js';
-import { Library } from '../src/server/library.js';
+import type { Library } from '../src/server/library.js';
 import { extractDocumentPages, extractPdfPages } from '../src/server/pdf-text.js';
-import { ReaderStore } from '../src/server/reader-store.js';
 import {
   buildFtsQuery,
   deleteTopic,
@@ -22,16 +18,21 @@ import {
   searchDocPagesFts,
   segmentFtsText
 } from '../src/server/research-store.js';
-import { createServices } from '../src/server/services.js';
+import { mountPluginRoutes } from './helpers/fixtures.js';
+import {
+  countRows,
+  createTempDir,
+  createTestEnv,
+  hasHttpStatus,
+  miniPdf,
+  openDb,
+  postPluginAction
+} from './helpers/test-env.js';
 
 const samplePdfPath = path.resolve('public/assets/pagedattention.pdf');
 
 test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes across Attach PDF, and rejects corrupt PDFs', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-abstract-upgrade-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { root, store, library, act } = createTestEnv(t, { prefix: 'reader-abstract-upgrade-' });
   const input: CreateAbstractInput = {
     title: 'Once-Weekly Semaglutide in Adults with Overweight or Obesity',
     paperTitle: 'Once-Weekly Semaglutide in Adults with Overweight or Obesity',
@@ -77,9 +78,8 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
   });
 
   await assert.rejects(
-    library.attachPdf(expectedId, Buffer.from('%PDF-1.7\ncorrupt non-pdf body')),
-    (err: unknown) =>
-      err instanceof Error && 'status' in err && (err as { status: number }).status === 400
+    library.attachPdf(expectedId, miniPdf('corrupt non-pdf body')),
+    hasHttpStatus(400)
   );
   assert.equal((await library.get(expectedId)).kind, 'abstract');
   assert.equal(existsSync(path.join(root, 'documents', expectedId + '.pdf')), false);
@@ -138,27 +138,23 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
     false
   );
   await act('library.purgeTrash', { docId: expectedId });
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
-  t.after(() => db.close());
+  const db = openDb(t, root, { readOnly: true });
   for (const [table, col] of [
     ['doc_pages', 'docId'],
     ['doc_pages_fts', 'docId'],
     ['documents', 'id'],
     ['entries', 'docId']
   ] as const) {
-    const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${col}=?`).get(expectedId) as {
-      n: number;
-    };
-    assert.equal(Number(row.n), 0, `${table} should have 0 orphan rows`);
+    assert.equal(
+      countRows(db, `SELECT COUNT(*) AS n FROM ${table} WHERE ${col}=?`, expectedId),
+      0,
+      `${table} should have 0 orphan rows`
+    );
   }
 });
 
 test('server-side PagedAttention extraction and bilingual FTS5 search handle EN, ZH, and special operators', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-fts-search-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { store, act } = createTestEnv(t, { prefix: 'reader-fts-search-' });
 
   assert.equal((await extractPdfPages(await readFile(samplePdfPath))).length, 16);
   const indexed = await act('pages.index', { docId: 'pagedattention', force: true });
@@ -198,10 +194,7 @@ test('server-side PagedAttention extraction and bilingual FTS5 search handle EN,
 });
 
 test('topics CRUD supports list, create, update, and delete', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-topics-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const act = createServices({ root, store });
+  const { store, act } = createTestEnv(t, { prefix: 'reader-topics-' });
   assert.deepEqual((await act('topics.list', {})).topics, []);
   const created: TopicRecord = (
     await act('topics.save', {
@@ -243,32 +236,12 @@ test('topics CRUD supports list, create, update, and delete', async t => {
 });
 
 test('HTTP attach-pdf and import-pdf routes validate inputs, upgrade stubs, and populate FTS5', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-http-attach-'));
-  const prevHome = process.env.PAPER_READER_HOME;
-  process.env.PAPER_READER_HOME = root;
-  t.after(async () => {
-    if (prevHome === undefined) {
-      delete process.env.PAPER_READER_HOME;
-    } else {
-      process.env.PAPER_READER_HOME = prevHome;
-    }
-    await rm(root, { recursive: true, force: true });
-  });
-  const routes = new Map<string, (req: Request) => Promise<Response>>();
-  apply({
-    connection: { fetch: { register: r => routes.set(r.path, r.fetch) } },
-    inject: () => () => {}
-  });
+  const root = createTempDir(t, 'reader-http-attach-');
+  const routes = mountPluginRoutes(t, root);
   const call = (p: string, init: RequestInit) =>
     routes.get(p)!(new Request('http://dsh.internal' + p, init));
   const action = (op: string, payload: Record<string, unknown>) =>
-    routes.get('/api/paper-reader/action')!(
-      new Request('http://dsh.internal/api/paper-reader/action', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ op, payload })
-      })
-    );
+    postPluginAction(routes, op, payload);
   const created = (await (
     await action('library.createAbstract', {
       title: 'Paywalled Trial',

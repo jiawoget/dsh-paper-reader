@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { createTempDir } from './helpers/test-env.js';
 import { test } from 'node:test';
 import { createServices } from '../src/server/services.js';
 import { formatQuestionModelCaption } from '../src/reader/question-model.js';
 import type { QuestionCatalog, QuestionModel } from '../src/shared/types.js';
 
 test('questions use the exact DSH provider, model and opaque effort across restarts and concurrent choices', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-model-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-model-');
   const selected = { provider: 'second', model: 'same-model-id', reasoningEffort: 'deliberate-v2' };
   const first = { provider: 'first', model: selected.model };
   const reasoning = {

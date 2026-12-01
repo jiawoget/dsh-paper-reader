@@ -1,27 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer, type RequestListener } from 'node:http';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { completeOpenAi } from '../src/server/openai-completion.js';
 import { initialSettings, ServiceError } from '../src/server/service-types.js';
 import { createServices } from '../src/server/services.js';
 import { getErrorCode } from '../src/shared/errors.js';
-
-async function startServer(t: TestContext, handler: RequestListener): Promise<number> {
-  const server = createServer(handler);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(
-    () =>
-      new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve()))
-      )
-  );
-  const host = server.address();
-  assert.ok(host && typeof host === 'object');
-  return host.port;
-}
+import {
+  createTempDir,
+  openAiCompletionResponse,
+  startLoopbackServer
+} from './helpers/test-env.js';
 
 function sseResponse(lines: string[]): Response {
   const encoder = new TextEncoder();
@@ -37,11 +24,10 @@ function sseResponse(lines: string[]): Response {
 }
 
 test('OpenAI-compatible SSE streams incremental tokens, handles usage-only chunks without choices, and honors mid-stream abort', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-openai-sse-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-openai-sse-');
   let mode: 'stream' | 'abort' = 'stream';
   let seenBody: Record<string, unknown> | undefined;
-  const port = await startServer(t, async (req, res) => {
+  const { port } = await startLoopbackServer(t, async (req, res) => {
     assert.equal(req.url, '/v1/chat/completions');
     assert.equal(req.headers.authorization, 'Bearer TEST-SSE-KEY');
     const chunks: Buffer[] = [];
@@ -116,7 +102,7 @@ test('OpenAI-compatible SSE streams incremental tokens, handles usage-only chunk
 });
 
 test('OpenAI transport rejects HTTP 302 redirects and enforces SSE answer-length and raw wire-byte caps', async t => {
-  const port = await startServer(t, (_req, res) => {
+  const { port } = await startLoopbackServer(t, (_req, res) => {
     res.writeHead(302, { location: 'http://127.0.0.1:1/redirected' });
     res.end();
   });
@@ -169,8 +155,7 @@ test('OpenAI transport rejects HTTP 302 redirects and enforces SSE answer-length
 });
 
 test('OpenAI transport maps typed LLM error codes and never injects DeepSeek host hardcodes', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-openai-errors-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-openai-errors-');
   let seenBody: Record<string, unknown> | undefined;
   let failureMode: 'ok' | '401' | '429' | 'timeout' | 'network' = 'ok';
   const act = createServices({
@@ -189,9 +174,7 @@ test('OpenAI transport maps typed LLM error codes and never injects DeepSeek hos
       if (failureMode === 'network') {
         throw new Error('ECONNREFUSED');
       }
-      return Response.json({
-        choices: [{ message: { content: 'Clean reply' }, finish_reason: 'stop' }]
-      });
+      return openAiCompletionResponse('Clean reply');
     }
   });
   await act('settings.save', {

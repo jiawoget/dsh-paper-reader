@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { createServices } from '../src/server/services.js';
+import { createTempDir } from './helpers/test-env.js';
 import type { PaperAnnotation } from '../src/shared/annotations.js';
 import {
   ANNOTATION_COLORS,
@@ -34,8 +34,7 @@ const highlight = {
   text: ''
 };
 async function setup(t: TestContext) {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-annotations-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-annotations-');
   return { root, act: createServices({ root }) };
 }
 

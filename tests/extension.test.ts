@@ -1,7 +1,6 @@
 import { strict as assert } from 'node:assert';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { createTempDir } from './helpers/test-env.js';
 import { test } from 'node:test';
 import {
   artifactKindLabel,
@@ -93,8 +92,7 @@ test('isDirectPaperUrl detects direct PDF and arXiv paper URLs while rejecting n
 });
 
 test('capture receipt detects canonical URL, DOI, and arXiv duplicates and reports artifact kind and offline errors', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-capture-receipt-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'dsh-capture-receipt-');
   const documents = new Library(root);
   const deps = {
     documents,

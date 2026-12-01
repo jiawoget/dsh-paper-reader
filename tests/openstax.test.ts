@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createTempDir } from './helpers/test-env.js';
 import test from 'node:test';
 import { openStaxLocation, openStaxUrl } from '../src/shared/openstax.js';
 import { Library } from '../src/server/library.js';
@@ -155,8 +155,7 @@ test('OpenStax chapters keep surrounding text and footnotes when a nested <artic
 });
 
 test('a root resolves the published first section once; a reopened root and book listing need only metadata', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-openstax-root-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'dsh-openstax-root-');
   const calls: string[] = [];
   const library = new Library(root, publisher(calls));
   const [opened, details] = await Promise.all([
@@ -186,8 +185,7 @@ test('a root resolves the published first section once; a reopened root and book
 });
 
 test('deep links download only their section and pin bookmarks, translations and images to that section across restarts', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-openstax-pages-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'dsh-openstax-pages-');
   const calls: string[] = [];
   const library = new Library(root, publisher(calls));
   const opened = await openWebArticle(library, rootUrl + near + '?utm_source=test#fig-00001');
@@ -253,8 +251,7 @@ test('deep links download only their section and pin bookmarks, translations and
 });
 
 test('failed book import leaves no library entry and a failed section load can be retried', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-openstax-retry-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'dsh-openstax-retry-');
   let available = false;
   const source = publisher([]);
   const library = new Library(root, async (url, kind) => {

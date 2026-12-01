@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { DocumentInfo, GraphPaper } from '../src/shared/types.js';
 import { infoTip, researchIcon } from '../src/reader/research/icons.js';
 import {
@@ -152,7 +152,7 @@ const fakeDoc = Object.assign(new EventTarget(), {
 });
 const fakeWin = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 800 });
 
-function installFakeDom(): () => void {
+function installFakeDom(t: TestContext): void {
   const prev = {
     document: globalThis.document,
     window: globalThis.window,
@@ -174,7 +174,7 @@ function installFakeDom(): () => void {
     innerWidth: 1280,
     innerHeight: 800
   });
-  return () => {
+  t.after(() => {
     Object.defineProperty(globalThis, 'navigator', { value: prev.navigator, configurable: true });
     Object.assign(globalThis, {
       document: prev.document,
@@ -184,8 +184,26 @@ function installFakeDom(): () => void {
       innerWidth: prev.innerWidth,
       innerHeight: prev.innerHeight
     });
-  };
+  });
 }
+
+const noop = () => undefined;
+const noopCallbacks: PaperFloatCallbacks = {
+  onRead: noop,
+  onAskAi: noop,
+  onCitations: noop,
+  onCitationMap: noop
+};
+const box = (left: number, top: number, width: number, height: number) => ({
+  left,
+  right: left + width,
+  top,
+  bottom: top + height,
+  width,
+  height
+});
+const makeBoxEl = (tag: string, left: number, top: number, width: number, height: number) =>
+  Object.assign(document.createElement(tag), { rect: box(left, top, width, height) });
 
 const samplePaper = (inLibrary = false): GraphPaper => ({
   id: 'W42',
@@ -201,248 +219,194 @@ const samplePaper = (inLibrary = false): GraphPaper => ({
   ...(inLibrary ? { docId: 'doc-42' } : {})
 });
 
-test('researchIcon uses 24x24 REicon 1.5px stroke frame and infoTip creates accessible tooltip button', () => {
-  const restore = installFakeDom();
-  try {
-    const svg = researchIcon('read');
-    assert.deepEqual(
-      ['width', 'height', 'viewBox', 'stroke-width', 'aria-hidden'].map(k => svg.getAttribute(k)),
-      ['24', '24', '0 0 24 24', '1.5', 'true']
-    );
-    assert.ok((svg.children[0]?.getAttribute('d') ?? '').length > 10);
-    const tip = infoTip('Explains deep search', 'Deep Search');
-    Object.assign(tip, {
-      rect: { left: 300, right: 344, top: 20, bottom: 64, width: 44, height: 44 }
-    });
-    document.body.append(tip);
-    assert.equal(tip.dataset.tip, 'Explains deep search');
-    assert.match(tip.ariaLabel ?? '', /Deep Search/);
-    assert.equal(tip.children.length, 1);
-    assert.equal(tip.getAttribute('aria-expanded'), 'false');
-    Object.assign(globalThis, { innerWidth: 390 });
-    tip.dispatchEvent(new Event('click'));
-    assert.equal(tip.classList.contains('is-open'), true);
-    assert.equal(tip.getAttribute('aria-expanded'), 'true');
-    assert.equal(tip.style.getPropertyValue('--tip-shift'), '-246px');
-    document.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
-    assert.equal(tip.classList.contains('is-open'), false);
-    assert.equal(tip.getAttribute('aria-expanded'), 'false');
-    tip.dispatchEvent(new Event('click'));
-    assert.equal(tip.classList.contains('is-open'), true);
-    document.dispatchEvent(new Event('pointerdown'));
-    assert.equal(tip.classList.contains('is-open'), false);
-    tip.remove();
-  } finally {
-    restore();
-  }
+test('researchIcon uses 24x24 REicon 1.5px stroke frame and infoTip creates accessible tooltip button', t => {
+  installFakeDom(t);
+  const svg = researchIcon('read');
+  assert.deepEqual(
+    ['width', 'height', 'viewBox', 'stroke-width', 'aria-hidden'].map(k => svg.getAttribute(k)),
+    ['24', '24', '0 0 24 24', '1.5', 'true']
+  );
+  assert.ok((svg.children[0]?.getAttribute('d') ?? '').length > 10);
+  const tip = infoTip('Explains deep search', 'Deep Search');
+  Object.assign(tip, { rect: box(300, 20, 44, 44) });
+  document.body.append(tip);
+  assert.equal(tip.dataset.tip, 'Explains deep search');
+  assert.match(tip.ariaLabel ?? '', /Deep Search/);
+  assert.equal(tip.children.length, 1);
+  assert.equal(tip.getAttribute('aria-expanded'), 'false');
+  Object.assign(globalThis, { innerWidth: 390 });
+  tip.dispatchEvent(new Event('click'));
+  assert.equal(tip.classList.contains('is-open'), true);
+  assert.equal(tip.getAttribute('aria-expanded'), 'true');
+  assert.equal(tip.style.getPropertyValue('--tip-shift'), '-246px');
+  document.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+  assert.equal(tip.classList.contains('is-open'), false);
+  assert.equal(tip.getAttribute('aria-expanded'), 'false');
+  tip.dispatchEvent(new Event('click'));
+  assert.equal(tip.classList.contains('is-open'), true);
+  document.dispatchEvent(new Event('pointerdown'));
+  assert.equal(tip.classList.contains('is-open'), false);
+  tip.remove();
 });
 
-test('PaperFloatBar stays hidden at rest, reveals 5 actions for external and 4 for saved papers, clamps bounds, and handles Escape/scroll', async () => {
-  const restore = installFakeDom();
-  try {
-    const host = document.createElement('section');
-    document.body.append(host);
-    const calls: string[] = [];
-    const callbacks: PaperFloatCallbacks = {
-      onRead: t => {
-        calls.push('read:' + (t.doc?.id ?? t.paper?.id));
-      },
-      onAskAi: t => {
-        calls.push('ask:' + (t.doc?.id ?? t.paper?.id));
-      },
-      onCitations: t => {
-        calls.push('cit:' + (t.doc?.id ?? t.paper?.id));
-      },
-      onCitationMap: t => {
-        calls.push('map:' + (t.doc?.id ?? t.paper?.id));
-      },
-      onSave: t => {
-        calls.push('save:' + t.paper?.id);
-        t.inLibrary = true;
-        if (t.paper) {
-          t.paper.inLibrary = true;
-        }
+test('PaperFloatBar stays hidden at rest, reveals 5 actions for external and 4 for saved papers, clamps bounds, and handles Escape/scroll', async t => {
+  installFakeDom(t);
+  const host = document.createElement('section');
+  document.body.append(host);
+  const calls: string[] = [];
+  const rec = (name: string) => (target: PaperFloatTarget) => {
+    calls.push(name + ':' + (target.doc?.id ?? target.paper?.id));
+  };
+  const bar = new PaperFloatBar(host, {
+    onRead: rec('read'),
+    onAskAi: rec('ask'),
+    onCitations: rec('cit'),
+    onCitationMap: rec('map'),
+    onSave: target => {
+      calls.push('save:' + target.paper?.id);
+      target.inLibrary = true;
+      if (target.paper) {
+        target.paper.inLibrary = true;
       }
-    };
-    const bar = new PaperFloatBar(host, callbacks);
-    const barBtns = [...bar.root.children] as HTMLButtonElement[];
-    assert.equal(bar.root.hidden, true);
-    assert.equal(bar.root.classList.contains('is-visible'), false);
+    }
+  });
+  const barBtns = [...bar.root.children] as HTMLButtonElement[];
+  assert.equal(bar.root.hidden, true);
+  assert.equal(bar.root.classList.contains('is-visible'), false);
 
-    const extCard = document.createElement('article');
-    Object.assign(extCard, {
-      rect: { left: 1120, right: 1278, top: 10, bottom: 80, width: 158, height: 70 }
-    });
-    host.append(extCard);
-    bar.attach(extCard, { paper: samplePaper(false) });
-    assert.equal(extCard.dataset.paperFloat, '1');
-    assert.equal(extCard.children.length, 0);
+  const extCard = makeBoxEl('article', 1120, 10, 158, 70);
+  host.append(extCard);
+  bar.attach(extCard, { paper: samplePaper(false) });
+  assert.equal(extCard.dataset.paperFloat, '1');
+  assert.equal(extCard.children.length, 0);
 
-    bar.showFor(extCard);
-    assert.equal(bar.root.hidden, false);
-    assert.deepEqual(
-      barBtns.filter(b => !b.hidden).map(b => b.dataset.action),
-      ['read', 'ask-ai', 'citations', 'citation-map', 'save']
-    );
-    assert.equal(bar.root.style.left, '872px');
-    assert.equal(bar.root.style.top, '18px');
+  bar.showFor(extCard);
+  assert.equal(bar.root.hidden, false);
+  assert.deepEqual(
+    barBtns.filter(b => !b.hidden).map(b => b.dataset.action),
+    ['read', 'ask-ai', 'citations', 'citation-map', 'save']
+  );
+  assert.equal(bar.root.style.left, '872px');
+  assert.equal(bar.root.style.top, '18px');
 
-    const saveBtn = barBtns.find(b => b.dataset.action === 'save')!;
-    saveBtn.dispatchEvent(new Event('click'));
-    await Promise.resolve();
-    assert.deepEqual(calls, ['save:W42']);
-    assert.equal(saveBtn.hidden, true);
+  const saveBtn = barBtns.find(b => b.dataset.action === 'save')!;
+  saveBtn.dispatchEvent(new Event('click'));
+  await Promise.resolve();
+  assert.deepEqual(calls, ['save:W42']);
+  assert.equal(saveBtn.hidden, true);
 
-    const libRow = document.createElement('div');
-    const doc: DocumentInfo = { id: 'doc-1', title: 'Attention', kind: 'pdf', defaultPage: 1 };
-    Object.assign(libRow, {
-      rect: { left: 60, right: 440, top: 220, bottom: 330, width: 380, height: 110 }
-    });
-    host.append(libRow);
-    bar.attach(libRow, { doc, inLibrary: true });
-    bar.showFor(libRow);
-    assert.deepEqual(
-      barBtns.filter(b => !b.hidden).map(b => b.dataset.action),
-      ['read', 'ask-ai', 'citations', 'citation-map']
-    );
-    assert.equal(bar.root.style.left, '448px');
-    assert.equal(bar.root.style.top, '228px');
-    Object.assign(globalThis, { innerWidth: 390 });
-    bar.showFor(libRow);
-    assert.equal(bar.root.style.top, '');
-    assert.equal(bar.root.style.left, '');
-    Object.assign(globalThis, { innerWidth: 1280 });
-    bar.showFor(libRow);
+  const libRow = makeBoxEl('div', 60, 220, 380, 110);
+  const doc: DocumentInfo = { id: 'doc-1', title: 'Attention', kind: 'pdf', defaultPage: 1 };
+  host.append(libRow);
+  bar.attach(libRow, { doc, inLibrary: true });
+  bar.showFor(libRow);
+  assert.deepEqual(
+    barBtns.filter(b => !b.hidden).map(b => b.dataset.action),
+    ['read', 'ask-ai', 'citations', 'citation-map']
+  );
+  assert.equal(bar.root.style.left, '448px');
+  assert.equal(bar.root.style.top, '228px');
+  Object.assign(globalThis, { innerWidth: 390 });
+  bar.showFor(libRow);
+  assert.equal(bar.root.style.top, '');
+  assert.equal(bar.root.style.left, '');
+  Object.assign(globalThis, { innerWidth: 1280 });
+  bar.showFor(libRow);
 
-    barBtns.find(b => b.dataset.action === 'ask-ai')!.dispatchEvent(new Event('click'));
-    await Promise.resolve();
-    assert.deepEqual(calls, ['save:W42', 'ask:doc-1']);
-    assert.equal(bar.root.hidden, true);
+  barBtns.find(b => b.dataset.action === 'ask-ai')!.dispatchEvent(new Event('click'));
+  await Promise.resolve();
+  assert.deepEqual(calls, ['save:W42', 'ask:doc-1']);
+  assert.equal(bar.root.hidden, true);
 
-    bar.showFor(libRow);
-    host.dispatchEvent(new Event('scroll'));
-    assert.equal(bar.root.hidden, true);
-    bar.showFor(libRow);
-    barBtns[0].focus();
-    host.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
-    assert.equal(bar.root.hidden, true);
-    assert.strictEqual(document.activeElement, libRow);
-    bar.destroy();
-    assert.equal(bar.root.parentElement, null);
-  } finally {
-    restore();
-  }
+  bar.showFor(libRow);
+  host.dispatchEvent(new Event('scroll'));
+  assert.equal(bar.root.hidden, true);
+  bar.showFor(libRow);
+  barBtns[0].focus();
+  host.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+  assert.equal(bar.root.hidden, true);
+  assert.strictEqual(document.activeElement, libRow);
+  bar.destroy();
+  assert.equal(bar.root.parentElement, null);
 });
 
-test('PaperFloatBar outside placement never overlaps hovered row across wide, compact, and narrow viewports', () => {
-  const restore = installFakeDom();
-  try {
-    const host = document.createElement('section');
-    document.body.append(host);
-    const noop = () => undefined;
-    const bar = new PaperFloatBar(
-      host,
-      { onRead: noop, onAskAi: noop, onCitations: noop, onCitationMap: noop },
-      { placement: 'outside' }
-    );
-    Object.defineProperty(bar.root, 'offsetWidth', {
-      get: () => (bar.root.classList.contains('is-compact') ? 150 : 320)
-    });
-    const row = document.createElement('div');
-    const doc: DocumentInfo = { id: 'd1', title: 'P', kind: 'pdf', defaultPage: 1 };
-    host.append(row);
-    bar.attach(row, { doc, inLibrary: true });
-    Object.assign(globalThis, { innerWidth: 1440, innerHeight: 900 });
-    Object.assign(row, {
-      rect: { left: 387, right: 1053, top: 200, bottom: 256, width: 666, height: 56 }
-    });
+test('PaperFloatBar outside placement never overlaps hovered row across wide, compact, and narrow viewports', t => {
+  installFakeDom(t);
+  const host = document.createElement('section');
+  document.body.append(host);
+  const bar = new PaperFloatBar(host, noopCallbacks, { placement: 'outside' });
+  Object.defineProperty(bar.root, 'offsetWidth', {
+    get: () => (bar.root.classList.contains('is-compact') ? 150 : 320)
+  });
+  const row = document.createElement('div');
+  const doc: DocumentInfo = { id: 'd1', title: 'P', kind: 'pdf', defaultPage: 1 };
+  host.append(row);
+  bar.attach(row, { doc, inLibrary: true });
+  for (const [iw, ih, left, top, compact, expLeft, expTop] of [
+    [1440, 900, 387, 200, false, '1061px', '210px'],
+    [1024, 768, 179, 200, true, '853px', '210px'],
+    [800, 768, 67, 200, null, null, '160px'],
+    [800, 768, 67, 20, null, null, '80px']
+  ] as const) {
+    Object.assign(globalThis, { innerWidth: iw, innerHeight: ih });
+    Object.assign(row, { rect: box(left, top, 666, 56) });
     bar.showFor(row);
-    assert.equal(bar.root.classList.contains('is-compact'), false);
-    assert.equal(bar.root.style.left, '1061px');
-    assert.equal(bar.root.style.top, '210px');
-    Object.assign(globalThis, { innerWidth: 1024, innerHeight: 768 });
-    Object.assign(row, {
-      rect: { left: 179, right: 845, top: 200, bottom: 256, width: 666, height: 56 }
-    });
-    bar.showFor(row);
-    assert.equal(bar.root.classList.contains('is-compact'), true);
-    assert.equal(bar.root.style.left, '853px');
-    assert.equal(bar.root.style.top, '210px');
-    Object.assign(globalThis, { innerWidth: 800, innerHeight: 768 });
-    Object.assign(row, {
-      rect: { left: 67, right: 733, top: 200, bottom: 256, width: 666, height: 56 }
-    });
-    bar.showFor(row);
-    assert.equal(bar.root.style.top, '160px');
-    Object.assign(row, {
-      rect: { left: 67, right: 733, top: 20, bottom: 76, width: 666, height: 56 }
-    });
-    bar.showFor(row);
-    assert.equal(bar.root.style.top, '80px');
-    bar.destroy();
-  } finally {
-    restore();
+    if (compact !== null) {
+      assert.equal(bar.root.classList.contains('is-compact'), compact);
+    }
+    if (expLeft !== null) {
+      assert.equal(bar.root.style.left, expLeft);
+    }
+    assert.equal(bar.root.style.top, expTop);
   }
+  bar.destroy();
 });
 
-test('PaperFloatBar isolates busy target on mid-save hover and hides after busy when pointer leaves', async () => {
-  const restore = installFakeDom();
-  try {
-    const host = document.createElement('section');
-    document.body.append(host);
-    let resolveSave!: () => void;
-    const bar = new PaperFloatBar(host, {
-      onRead: () => undefined,
-      onAskAi: () => undefined,
-      onCitations: () => undefined,
-      onCitationMap: () => undefined,
-      onSave: t =>
-        new Promise<void>(r => {
-          resolveSave = () => {
-            t.inLibrary = true;
-            if (t.paper) {
-              t.paper.inLibrary = true;
-            }
-            r();
-          };
-        })
-    });
-    const cardA = document.createElement('article');
-    const cardB = document.createElement('article');
-    Object.assign(cardA, {
-      rect: { left: 40, right: 640, top: 80, bottom: 200, width: 600, height: 120 }
-    });
-    Object.assign(cardB, {
-      rect: { left: 40, right: 640, top: 220, bottom: 340, width: 600, height: 120 }
-    });
-    host.append(cardA, cardB);
-    bar.attach(cardA, { paper: samplePaper(false) });
-    bar.attach(cardB, {
-      doc: { id: 'doc-b', title: 'B', kind: 'pdf', defaultPage: 1 },
-      inLibrary: true
-    });
-    bar.showFor(cardA);
-    assert.equal(bar.root.style.top, '160px');
-    const saveBtn = ([...bar.root.children] as HTMLButtonElement[]).find(
-      b => b.dataset.action === 'save'
-    )!;
-    saveBtn.dispatchEvent(new Event('click'));
-    assert.equal(saveBtn.disabled, true);
-    bar.showFor(cardB);
-    assert.equal(bar.root.style.top, '160px');
-    assert.equal(saveBtn.hidden, false);
-    host.dispatchEvent(
-      Object.assign(new Event('pointerout'), { relatedTarget: cardB, pointerType: 'mouse' })
-    );
-    await new Promise(r => setTimeout(r, 220));
-    assert.equal(bar.root.hidden, false);
-    resolveSave();
-    await new Promise(r => setTimeout(r, 10));
-    assert.equal(bar.root.hidden, true);
-    bar.destroy();
-  } finally {
-    restore();
-  }
+test('PaperFloatBar isolates busy target on mid-save hover and hides after busy when pointer leaves', async t => {
+  installFakeDom(t);
+  const host = document.createElement('section');
+  document.body.append(host);
+  let resolveSave!: () => void;
+  const bar = new PaperFloatBar(host, {
+    ...noopCallbacks,
+    onSave: target =>
+      new Promise<void>(r => {
+        resolveSave = () => {
+          target.inLibrary = true;
+          if (target.paper) {
+            target.paper.inLibrary = true;
+          }
+          r();
+        };
+      })
+  });
+  const cardA = makeBoxEl('article', 40, 80, 600, 120);
+  const cardB = makeBoxEl('article', 40, 220, 600, 120);
+  host.append(cardA, cardB);
+  bar.attach(cardA, { paper: samplePaper(false) });
+  bar.attach(cardB, {
+    doc: { id: 'doc-b', title: 'B', kind: 'pdf', defaultPage: 1 },
+    inLibrary: true
+  });
+  bar.showFor(cardA);
+  assert.equal(bar.root.style.top, '160px');
+  const saveBtn = ([...bar.root.children] as HTMLButtonElement[]).find(
+    b => b.dataset.action === 'save'
+  )!;
+  saveBtn.dispatchEvent(new Event('click'));
+  assert.equal(saveBtn.disabled, true);
+  bar.showFor(cardB);
+  assert.equal(bar.root.style.top, '160px');
+  assert.equal(saveBtn.hidden, false);
+  host.dispatchEvent(
+    Object.assign(new Event('pointerout'), { relatedTarget: cardB, pointerType: 'mouse' })
+  );
+  await new Promise(r => setTimeout(r, 220));
+  assert.equal(bar.root.hidden, false);
+  resolveSave();
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(bar.root.hidden, true);
+  bar.destroy();
 });
 
 test('createWorkspaceFloatCallbacks routes Read, Ask AI, Citations, and Citation Map targets cleanly', async () => {

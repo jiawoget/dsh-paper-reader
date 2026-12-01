@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createServices } from '../src/server/services.js';
 import { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
+import { createTempDir, miniPdf } from './helpers/test-env.js';
 
 const paper = {
   docId: 'paper',
@@ -23,11 +23,29 @@ const passage = {
 };
 
 async function setup(t: TestContext) {
-  const root = await mkdtemp(path.join(tmpdir(), 'paper-notebook-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'paper-notebook-');
   const vaultPath = path.join(root, 'Research & notes');
   await mkdir(vaultPath);
   return { root, vaultPath, act: createServices({ root }) };
+}
+
+function docRequest(doc: { id: string; title: string }) {
+  return {
+    docId: doc.id,
+    title: doc.title,
+    sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id)
+  };
+}
+
+async function openVaultDoc(
+  act: ReturnType<typeof createServices>,
+  vaultPath: string,
+  doc: { id: string; title: string }
+) {
+  const request = docRequest(doc);
+  await act('settings.save', { vaultPath });
+  const book = await act('notebook.get', request);
+  return { request, book };
 }
 
 test('the notebook preserves old reader notes and inline insertion order across edits and restart', async t => {
@@ -626,13 +644,7 @@ test('PDF exports include free writing and an independently openable vault PDF a
   const { root, act, vaultPath } = await setup(t);
   const bytes = Buffer.from('%PDF-1.7 test paper');
   const doc = await new Library(root).importPdf('Collected papers.pdf', bytes);
-  const request = {
-    docId: doc.id,
-    title: doc.title,
-    sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id)
-  };
-  await act('settings.save', { vaultPath });
-  const book = await act('notebook.get', request);
+  const { request, book } = await openVaultDoc(act, vaultPath, doc);
   const exact = request.sourceUrl + '&anchor=p6-b1&quote=proof';
   await act('notebook.write', {
     ...request,
@@ -658,13 +670,7 @@ test('a standalone legacy reference amid free writing retains a usable citation 
     title: 'An article',
     paragraphs: ['Read this.']
   });
-  const request = {
-    docId: doc.id,
-    title: doc.title,
-    sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id)
-  };
-  await act('settings.save', { vaultPath });
-  const book = await act('notebook.get', request);
+  const { request, book } = await openVaultDoc(act, vaultPath, doc);
   const definition = '[p1-0123abcd]: <' + request.sourceUrl + '&anchor=p-1&quote=Read+this.>';
   const markdown = 'A thought\n' + definition + '\nAnother thought.\n';
   const saved = await act('notebook.write', {
@@ -698,7 +704,7 @@ test('edits to a publisher URL in the vault retain the author’s link and note 
 
 test('non-book obsidian.export writes YAML frontmatter and marks non-destructively while excluding tombstones', async t => {
   const { root, act, vaultPath } = await setup(t);
-  const bytes = Buffer.from('%PDF-1.7 marks export');
+  const bytes = miniPdf('marks export');
   const doc = await new Library(root).importPdf(
     'PagedAttention.pdf',
     bytes,
@@ -710,62 +716,43 @@ test('non-book obsidian.export writes YAML frontmatter and marks non-destructive
       venue: 'SOSP'
     }
   );
-  const request = {
-    docId: doc.id,
-    title: doc.title,
-    sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id)
-  };
   await act('settings.save', { vaultPath });
-  const live = (
-    await act('annotation.save', {
-      ...request,
-      id: randomUUID(),
-      page: 6,
-      anchor: 'p6-b1',
-      label: 'Block table',
-      kind: 'highlight',
-      color: 'green',
-      quote: 'Logical KV blocks',
-      text: 'Key mechanism'
-    })
-  ).annotation;
-  const dead = (
-    await act('annotation.save', {
-      ...request,
-      id: randomUUID(),
-      page: 6,
-      anchor: 'p6-b2',
-      label: 'Removed',
-      kind: 'highlight',
+  const request = docRequest(doc);
+  const saveMark = (extra: Record<string, unknown>) =>
+    act('annotation.save', { ...request, id: randomUUID(), ...extra }).then(r => r.annotation);
+  const live = await saveMark({
+    page: 6,
+    anchor: 'p6-b1',
+    label: 'Block table',
+    kind: 'highlight',
+    color: 'green',
+    quote: 'Logical KV blocks',
+    text: 'Key mechanism'
+  });
+  const dead = await saveMark({
+    page: 6,
+    anchor: 'p6-b2',
+    label: 'Removed',
+    kind: 'highlight',
+    color: 'purple',
+    quote: 'Should vanish',
+    text: 'Gone'
+  });
+  for (const [anchor, x, text] of [
+    ['point-100000-200000', 0.1, 'Verify sharing'],
+    ['point-200000-200000', 0.2, '   ']
+  ] as const) {
+    await saveMark({
+      page: 7,
+      anchor,
+      label: 'Page note',
+      kind: 'pin',
       color: 'purple',
-      quote: 'Should vanish',
-      text: 'Gone'
-    })
-  ).annotation;
-  await act('annotation.save', {
-    ...request,
-    id: randomUUID(),
-    page: 7,
-    anchor: 'point-100000-200000',
-    label: 'Page note',
-    kind: 'pin',
-    color: 'purple',
-    point: { x: 0.1, y: 0.2 },
-    quote: '',
-    text: 'Verify sharing'
-  });
-  await act('annotation.save', {
-    ...request,
-    id: randomUUID(),
-    page: 7,
-    anchor: 'point-200000-200000',
-    label: 'Page note',
-    kind: 'pin',
-    color: 'purple',
-    point: { x: 0.2, y: 0.2 },
-    quote: '',
-    text: '   '
-  });
+      point: { x, y: 0.2 },
+      quote: '',
+      text
+    });
+  }
   await act('annotation.delete', { docId: doc.id, id: dead.id, expectedUpdatedAt: dead.updatedAt });
   const exported = await act('obsidian.export', request);
   assert.equal(exported.annotations, 2);

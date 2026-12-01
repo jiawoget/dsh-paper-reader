@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
 import type { BookPlace } from '../src/shared/book-place.js';
 import { ReaderStore } from '../src/server/reader-store.js';
+import { createTempDir } from './helpers/test-env.js';
 
-test('book positions survive a new reader and an older tab finishing its save later', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'book-position-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+test('book positions survive a new reader and an older tab finishing its save later', t => {
+  const root = createTempDir(t, 'book-position-');
   const id = 'book-' + 'a'.repeat(64);
   const other = 'book-' + 'b'.repeat(64);
   const store = new ReaderStore(root);

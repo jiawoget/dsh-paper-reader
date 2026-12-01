@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { createServices } from '../src/server/services.js';
+import { createTempDir } from './helpers/test-env.js';
 import { readArticleLocation, readArticleRegion } from '../src/shared/article-region.js';
 
 const prefix = 'data:image/png;base64,';
@@ -24,11 +23,7 @@ const capture = {
 };
 const webId = 'web-' + 'b'.repeat(64);
 
-async function dataDirectory(t: TestContext): Promise<string> {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-article-capture-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return root;
-}
+const dataDirectory = (t: TestContext): string => createTempDir(t, 'reader-article-capture-');
 
 test('reopening an article screenshot returns the original pixels and text after later captures', async t => {
   const root = await dataDirectory(t);

@@ -1,29 +1,17 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { unchangedArticleBlock } from '../src/reader/article-content.js';
 import { importLocalFile } from '../src/server/file-import.js';
-import { Library } from '../src/server/library.js';
 import { parseMarkdownArticle } from '../src/server/markdown-article.js';
 import { parseYamlFrontmatter } from '../src/shared/yaml-frontmatter.js';
 import { HTML_LIMIT } from '../src/server/public-resource.js';
-import { ReaderStore } from '../src/server/reader-store.js';
-import { createServices } from '../src/server/services.js';
 import { mountPluginRoutes } from './helpers/fixtures.js';
-
-function makeLocalDeps(root: string) {
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  return { library, store, act: createServices({ root, library, store }) };
-}
+import { createTestEnv } from './helpers/test-env.js';
 
 test('small local Markdown extracts frontmatter, heading slugs, KaTeX math, verbatim code, tables, and escapes XSS', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-local-md-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const { library, store, act } = makeLocalDeps(root);
+  const { library, store, act } = createTestEnv(t, { prefix: 'paper-reader-local-md-' });
 
   const md = `---
 title: "FlashAttention Study Notes"
@@ -118,9 +106,7 @@ Third overview body.`;
 });
 
 test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anchors, indexes FTS, and cascades delete', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-large-md-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const { library, store, act } = makeLocalDeps(root);
+  const { root, library, store, act } = createTestEnv(t, { prefix: 'paper-reader-large-md-' });
 
   const lines = [
     '---',
@@ -204,9 +190,7 @@ test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anc
 });
 
 test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, and HTTP import-file enforces 413/415', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-local-html-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const { library, store, act } = makeLocalDeps(root);
+  const { root, library, store, act } = createTestEnv(t, { prefix: 'paper-reader-local-html-' });
 
   const filler =
     'Streaming multiprocessor warp scheduling coalesced transactions shared memory banks. '.repeat(
@@ -311,9 +295,7 @@ test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, a
 });
 
 test('local Markdown and HTML preserve external http(s) links/images, local #anchor with <base>, and %PDF- prose', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-local-links-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const { library, store } = makeLocalDeps(root);
+  const { library, store } = createTestEnv(t, { prefix: 'paper-reader-local-links-' });
 
   const md =
     '# PDF Notes\n\nEvery PDF starts with `%PDF-1.7`. See [good](https://example.com/ok), [xss](javascript:alert(1)), [data](data:text/html,hi), and [file](file:///etc/passwd).\n\n![pic](https://example.com/pic.png)\n\n![bad](data:image/png;base64,AA==)\n';

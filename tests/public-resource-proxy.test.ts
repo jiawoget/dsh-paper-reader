@@ -76,7 +76,7 @@ async function createSelfSignedCert(): Promise<{ key: Buffer; cert: Buffer }> {
     );
     return { key: await readFile(keyPath), cert: await readFile(certPath) };
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }
 

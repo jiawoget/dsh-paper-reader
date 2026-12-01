@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -31,13 +30,27 @@ import {
   syncLocalTranslationSettings
 } from '../src/reader/translation-recovery.js';
 import { LOCAL_MODEL_INSTALL_COMMAND, type Settings } from '../src/shared/types.js';
+import { createTempDir, miniPdf, openAiCompletionResponse, withEnv } from './helpers/test-env.js';
 
 const sentence = 'The library has forty-seven books on the blue shelf.';
 const blocks = [{ id: 'prose', text: sentence }];
-async function temporary(t: TestContext): Promise<string> {
-  const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-local-mt-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return root;
+const temporary = (t: TestContext): string => createTempDir(t, 'paper-reader-local-mt-');
+
+async function seedPdfCache(
+  t: TestContext,
+  title: string,
+  payload: string,
+  entries: Record<string, string>
+) {
+  const root = temporary(t);
+  const library = new Library(root);
+  const doc = await library.importPdf(title, miniPdf(payload));
+  const dir = path.join(root, 'translations', doc.id);
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, '1.json');
+  const original = JSON.stringify(entries);
+  await writeFile(file, original);
+  return { root, library, doc, file, original };
 }
 
 test('English prose echoes are detected without rejecting names, references, symbols or identifiers', () => {
@@ -86,14 +99,10 @@ test('decoder loops are distinguished from decimal precision, dot leaders, equat
 });
 
 test('a rejected PDF echo cannot replace a cached paragraph, and a later successful translation repairs it', async t => {
-  const root = await temporary(t);
-  const library = new Library(root);
-  const doc = await library.importPdf('Example', Buffer.from('%PDF-1.7\nactual cache test'));
-  const directory = path.join(root, 'translations', doc.id);
-  await mkdir(directory, { recursive: true });
-  const file = path.join(directory, '1.json');
-  const original = JSON.stringify({ prose: sentence, name: 'Kwon' });
-  await writeFile(file, original);
+  const { library, doc, file, original } = await seedPdfCache(t, 'Example', 'actual cache test', {
+    prose: sentence,
+    name: 'Kwon'
+  });
   await assert.rejects(
     library.translate(doc.id, 1, blocks, async () => ({ prose: sentence })),
     { status: 502 }
@@ -108,12 +117,6 @@ test('a rejected PDF echo cannot replace a cached paragraph, and a later success
 });
 
 test('old PDF clients only receive usable cache entries and can repair repeated decoder output', async t => {
-  const root = await temporary(t);
-  const library = new Library(root);
-  const doc = await library.importPdf('Cache repair', Buffer.from('%PDF-1.7\nlegacy page cache'));
-  const directory = path.join(root, 'translations', doc.id);
-  await mkdir(directory, { recursive: true });
-  const file = path.join(directory, '1.json');
   const good = {
     formula: 'P(x) = f(x₁, …, xₙ)；A₁, A₂, A₃',
     numbers: '0.0000000001',
@@ -125,8 +128,12 @@ test('old PDF clients only receive usable cache entries and can repair repeated 
     second: '结果见图四。' + '、'.repeat(120),
     third: '得到更好的解。' + ' 土'.repeat(60)
   };
-  const original = JSON.stringify({ ...good, ...broken });
-  await writeFile(file, original);
+  const { library, doc, file, original } = await seedPdfCache(
+    t,
+    'Cache repair',
+    'legacy page cache',
+    { ...good, ...broken }
+  );
   assert.deepEqual(await library.translations(doc.id, 1), good);
   const missing = Object.keys(broken).map(id => ({ id, text: sentence }));
   await assert.rejects(
@@ -149,19 +156,16 @@ test('old PDF clients only receive usable cache entries and can repair repeated 
 });
 
 test('reopening a cached page repairs a doubled decoder stutter while preserving valid entries', async t => {
-  const root = await temporary(t);
-  const library = new Library(root);
-  const doc = await library.importPdf('Research', Buffer.from('%PDF-1.7\nlegacy scientific title'));
-  const directory = path.join(root, 'translations', doc.id);
-  await mkdir(directory, { recursive: true });
   const heading = 'Conclusions';
-  const corrupt = '结论结论';
   const valid = {
     summary: '实验结果稳定。',
     laughter: '哈哈哈',
     validRedup: '研究研究'
   };
-  await writeFile(path.join(directory, '1.json'), JSON.stringify({ heading: corrupt, ...valid }));
+  const { root, library, doc } = await seedPdfCache(t, 'Research', 'legacy scientific title', {
+    heading: '结论结论',
+    ...valid
+  });
   assert.deepEqual(await library.translations(doc.id, 1), valid);
   const corrected = '结论';
   const all = [
@@ -181,16 +185,9 @@ test('reopening a cached page repairs a doubled decoder stutter while preserving
 test('an explicitly configured provider keeps its own errors and the reader rejects unchanged English paragraphs', async t => {
   let answer = sentence;
   const act = createServices({
-    root: await temporary(t),
+    root: temporary(t),
     fetchImpl: async () =>
-      Response.json({
-        choices: [
-          {
-            message: { content: JSON.stringify({ translations: { prose: answer } }) },
-            finish_reason: 'stop'
-          }
-        ]
-      })
+      openAiCompletionResponse(JSON.stringify({ translations: { prose: answer } }))
   });
   await act('settings.save', { baseUrl: 'http://127.0.0.1:8123/v1', model: 'fixture' });
   await assert.rejects(act('ai.blocks', { blocks }), { status: 502 });
@@ -455,18 +452,16 @@ test('hasDecoderRepetition catches short 2-repeat stutters without flagging legi
 });
 
 test('offline cache versioning and user glossary scoping invalidate stale entries and stay consistent on reopen', async t => {
-  const root = await temporary(t);
-  const library = new Library(root);
-  const doc = await library.importPdf(
-    'Replication.pdf',
-    Buffer.from('%PDF-1.7\nreplication cache test')
-  );
-  const dir = path.join(root, 'translations', doc.id);
-  await mkdir(dir, { recursive: true });
   const untranslated = 'A fixed pseudorandom seed makes a simulation reproducible.';
-  await writeFile(
-    path.join(dir, '1.json'),
-    JSON.stringify({ h1: '复制复制', p1: untranslated, ok: '实验结果稳定。' })
+  const { root, library, doc } = await seedPdfCache(
+    t,
+    'Replication.pdf',
+    'replication cache test',
+    {
+      h1: '复制复制',
+      p1: untranslated,
+      ok: '实验结果稳定。'
+    }
   );
   assert.deepEqual(await library.translations(doc.id, 1), {
     p1: untranslated,
@@ -547,18 +542,12 @@ test('offline cache versioning and user glossary scoping invalidate stale entrie
 });
 
 test('local translation diagnostics expose structured metadata and circuit-break repeated 503 storms until retry or online LLM switch', async t => {
-  const missingDir = path.join(await temporary(t), 'missing-weights');
-  const prevEnv = process.env.PAPER_READER_MT_MODEL_DIR;
+  const missingDir = path.join(temporary(t), 'missing-weights');
+  withEnv(t, 'PAPER_READER_MT_MODEL_DIR', missingDir);
   t.after(() => {
-    if (prevEnv === undefined) {
-      delete process.env.PAPER_READER_MT_MODEL_DIR;
-    } else {
-      process.env.PAPER_READER_MT_MODEL_DIR = prevEnv;
-    }
     resetLocalTranslationState();
     clearLocalTranslationFailure();
   });
-  process.env.PAPER_READER_MT_MODEL_DIR = missingDir;
   resetLocalTranslationState();
   const diag = localTranslationDiagnostic(missingDir);
   assert.deepEqual(

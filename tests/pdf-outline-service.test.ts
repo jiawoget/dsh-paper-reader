@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { Library } from '../src/server/library.js';
 import { createServices } from '../src/server/services.js';
+import {
+  createTempDir,
+  makeStreamLlmHost,
+  miniPdf,
+  openAiCompletionResponse as reply,
+  yieldText
+} from './helpers/test-env.js';
 
-async function libraryFor(t: TestContext) {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-pdf-outline-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+function libraryFor(t: TestContext) {
+  const root = createTempDir(t, 'reader-pdf-outline-');
   return { root, library: new Library(root) };
 }
 
@@ -20,17 +23,11 @@ const pages = [
   }
 ];
 
-function reply(content: string) {
-  return Response.json({
-    choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }]
-  });
-}
-
 test('the selected source line fixes each destination, simultaneous readers share generation, and contents survive a restart by PDF identity', async t => {
-  const { root, library } = await libraryFor(t);
-  const bytes = Buffer.from('%PDF-1.7\noutline storage fixture');
+  const { root, library } = libraryFor(t);
+  const bytes = miniPdf('outline storage fixture');
   const doc = await library.importPdf('Study.pdf', bytes);
-  const other = await library.importPdf('Study.pdf', Buffer.from('%PDF-1.7\nother study'));
+  const other = await library.importPdf('Study.pdf', miniPdf('other study'));
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let requests = 0;
@@ -81,8 +78,8 @@ test('the selected source line fixes each destination, simultaneous readers shar
 });
 
 test('long PDFs cover the middle and last pages in bounded calls and a failed later chunk leaves the whole outline retryable', async t => {
-  const { root, library } = await libraryFor(t);
-  const doc = await library.importPdf('Long report.pdf', Buffer.from('%PDF-1.7\nlong report'));
+  const { root, library } = libraryFor(t);
+  const doc = await library.importPdf('Long report.pdf', miniPdf('long report'));
   const total = 117;
   const longPages = Array.from({ length: total }, (_, index) => ({
     page: index + 1,
@@ -141,9 +138,9 @@ test('long PDFs cover the middle and last pages in bounded calls and a failed la
 });
 
 test('invalid page evidence, non-PDF identities, scanned PDFs and missing models produce actionable errors without saved contents', async t => {
-  const { root, library } = await libraryFor(t);
+  const { root, library } = libraryFor(t);
   const act = createServices({ root });
-  const docId = (await library.importPdf('Notes.pdf', Buffer.from('%PDF-1.7\nnotes'))).id;
+  const docId = (await library.importPdf('Notes.pdf', miniPdf('notes'))).id;
   const article = await library.importWeb({
     url: 'https://example.org',
     paragraphs: ['Article body.']
@@ -174,31 +171,24 @@ test('invalid page evidence, non-PDF identities, scanned PDFs and missing models
 });
 
 test('a DSH model can generate contents after returning malformed or empty output for an earlier attempt', async t => {
-  const { root, library } = await libraryFor(t);
-  const docId = (await library.importPdf('DSH.pdf', Buffer.from('%PDF-1.7\nDSH'))).id;
+  const { root, library } = libraryFor(t);
+  const docId = (await library.importPdf('DSH.pdf', miniPdf('DSH'))).id;
   let answer = 'broken JSON';
   const act = createServices({
     root,
-    ctx: {
-      llm: {
-        listProviders: () => [{ id: 'lab' }],
-        listModels: () => [{ id: 'text-model', inputModalities: ['text'] }],
-        async *stream(request: {
-          provider: string;
-          model: string;
-          messages: { content: { text: string }[] }[];
-        }) {
-          assert.equal(request.provider, 'lab');
-          assert.equal(request.model, 'text-model');
-          assert.equal(
-            JSON.parse(request.messages[0].content[0].text).pages[0].lines[0].text,
-            '1 Introduction'
-          );
-          yield { type: 'text-delta', text: answer };
-          yield { type: 'finish', reason: { kind: 'stop' } };
-        }
-      }
-    }
+    ctx: makeStreamLlmHost(
+      (_sys, payload, _signal, req) => {
+        const meta = req as { provider?: string; model?: string };
+        assert.equal(meta.provider, 'lab');
+        assert.equal(meta.model, 'text-model');
+        assert.equal(
+          (payload.pages as { lines: { text: string }[] }[])[0].lines[0].text,
+          '1 Introduction'
+        );
+        return yieldText(answer);
+      },
+      { providerId: 'lab', models: [{ id: 'text-model', inputModalities: ['text'] }] }
+    )
   });
   const input = { docId, pages, pageCount: 2 };
   for (const invalid of [

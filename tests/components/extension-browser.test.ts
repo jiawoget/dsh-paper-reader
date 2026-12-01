@@ -1,14 +1,14 @@
 import { strict as assert } from 'node:assert';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { cp, readFile } from 'node:fs/promises';
+import type { RequestListener } from 'node:http';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
 import { cardElement, clickCard, openToolbar, until } from '../e2e/extension-controls.js';
 import { findBrowserExecutable } from '../e2e/host.js';
+import { createTempDir, startLoopbackServer } from '../helpers/test-env.js';
 import type { PageView, SelectionHit } from '../../src/shared/types.js';
 import type { renderArticle } from '../../src/reader/article-view.js';
 
@@ -17,6 +17,60 @@ const executablePath = findBrowserExecutable();
 const skip = executablePath
   ? false
   : 'Set PAPER_READER_TEST_BROWSER to run the Chromium integration tests.';
+
+async function launchExtensionFixture(
+  t: TestContext,
+  prefix: string,
+  handler: RequestListener,
+  opts?: { signInFirst?: boolean }
+) {
+  const work = createTempDir(t, prefix);
+  const extension = path.join(work, 'extension');
+  await cp(path.join(root, 'extension'), extension, { recursive: true });
+  await build({
+    entryPoints: ['popup', 'background', 'content'].map(name =>
+      path.join(root, 'src/extension', name + '.ts')
+    ),
+    bundle: true,
+    outdir: extension,
+    format: 'iife',
+    target: 'chrome120'
+  });
+  const { port, origin } = await startLoopbackServer(t, handler);
+  const sourceUrl = 'http://reader-fixture.test:' + port + '/paper';
+  const context = await chromium.launchPersistentContext(path.join(work, 'profile'), {
+    executablePath,
+    headless: true,
+    ignoreDefaultArgs: ['--disable-extensions'],
+    args: [
+      '--enable-unsafe-extension-debugging',
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP reader-fixture.test 127.0.0.1'
+    ]
+  });
+  t.after(() => context.close());
+  if (opts?.signInFirst) {
+    await context.pages()[0].goto(origin);
+  }
+  const cdp = await context.browser()!.newBrowserCDPSession();
+  const { id } = await cdp.send('Extensions.loadUnpacked', { path: extension });
+  const page = await context.newPage();
+  await page.goto(sourceUrl);
+  return { context, dsh: context.pages()[0], page, id, port, origin, sourceUrl };
+}
+
+async function enableAndSelectTerm(
+  page: Parameters<typeof openToolbar>[0],
+  popup: Awaited<ReturnType<typeof openToolbar>>
+) {
+  await popup.click('#toggle');
+  await popup.detach();
+  await page.locator('#term').dblclick();
+  await until(
+    async () => (await cardElement(page, 'h2'))?.text === 'homograph',
+    'No card at the selected word'
+  );
+}
 
 test(
   'web source and translated selections keep matching paragraph IDs after translation and restoration',
@@ -260,19 +314,6 @@ test(
   'a signed-in DSH tab receives user-requested lookups, and saving a quote captures its exact paragraph',
   { skip, timeout: 40000 },
   async t => {
-    const work = await mkdtemp(path.join(tmpdir(), 'dsh-reader-browser-'));
-    t.after(() => rm(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }));
-    const extension = path.join(work, 'extension');
-    await cp(path.join(root, 'extension'), extension, { recursive: true });
-    await build({
-      entryPoints: ['popup', 'background', 'content'].map(name =>
-        path.join(root, 'src/extension', name + '.ts')
-      ),
-      bundle: true,
-      outdir: extension,
-      format: 'iife',
-      target: 'chrome120'
-    });
     interface Operation {
       op: string;
       payload: Record<string, unknown>;
@@ -281,86 +322,74 @@ test(
     let online = false;
     let providerDenied = false;
     let origin = '';
-    const server = createServer(async (req, res) => {
-      if (req.method === 'POST') {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) {
-          chunks.push(Buffer.from(chunk));
-        }
-        const operation: Operation = JSON.parse(Buffer.concat(chunks).toString());
-        res.setHeader('content-type', 'application/json');
-        if (req.headers.origin !== origin || !req.headers.cookie?.includes('test-signin=active')) {
-          res.writeHead(403);
-          res.end('{"error":"Sign in"}');
-          return;
-        }
-        records.push(operation);
-        if (operation.op === 'ai' && !online) {
-          res.writeHead(503);
-          res.end('{"error":"Configure a model first."}');
-        } else if (operation.op === 'ai' && providerDenied) {
-          res.writeHead(403);
-          res.end(
-            '{"error":"Model service denied access. Check the API key and its permissions.","code":"LLM_AUTH_FAILED"}'
-          );
-        } else if (operation.op === 'ai') {
-          res.end('{"text":"A sample definition."}');
-        } else if (operation.op === 'web.import') {
-          res.end(JSON.stringify({ doc: { id: 'web-53', ...operation.payload } }));
-        } else if (operation.op === 'web.open') {
-          res.end(
-            JSON.stringify({ doc: { id: 'pdf-99', kind: 'pdf', title: 'Direct.pdf' }, page: 1 })
-          );
-        } else {
-          res.end('{}');
-        }
-        return;
-      }
-      if (req.url === '/paper.pdf') {
-        const pdfBytes = await readFile(path.join(root, 'public/assets/pagedattention.pdf'));
-        res.writeHead(200, {
-          'content-type': 'application/pdf',
-          'content-disposition': 'inline; filename="paper.pdf"'
-        });
-        res.end(pdfBytes);
-        return;
-      }
-      res.setHeader('content-type', 'text/html; charset=utf-8');
-      if (req.url === '/paper') {
+    const respondOp = (op: Operation, res: Parameters<RequestListener>[1]) => {
+      if (op.op === 'ai' && !online) {
+        res.writeHead(503);
+        res.end('{"error":"Configure a model first."}');
+      } else if (op.op === 'ai' && providerDenied) {
+        res.writeHead(403);
         res.end(
-          '<title>Page selection fixture</title><nav>Menu</nav><article><h1>Source paper</h1><p>A first paragraph.</p><p>The <b id="term">homograph</b> changes in context.</p><p hidden>Invisible</p></article>'
+          '{"error":"Model service denied access. Check the API key and its permissions.","code":"LLM_AUTH_FAILED"}'
+        );
+      } else if (op.op === 'ai') {
+        res.end('{"text":"A sample definition."}');
+      } else if (op.op === 'web.import') {
+        res.end(JSON.stringify({ doc: { id: 'web-53', ...op.payload } }));
+      } else if (op.op === 'web.open') {
+        res.end(
+          JSON.stringify({ doc: { id: 'pdf-99', kind: 'pdf', title: 'Direct.pdf' }, page: 1 })
         );
       } else {
-        res.setHeader('set-cookie', 'test-signin=active; HttpOnly; SameSite=Strict; Path=/');
-        res.end('<title>Local DSH</title>Signed in');
+        res.end('{}');
       }
-    });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    t.after(() => {
-      server.close();
-      server.closeAllConnections();
-    });
-    const address = server.address();
-    assert.ok(typeof address === 'object' && address);
-    origin = 'http://127.0.0.1:' + address.port;
-    const sourceUrl = 'http://reader-fixture.test:' + address.port + '/paper';
-    const context = await chromium.launchPersistentContext(path.join(work, 'profile'), {
-      executablePath,
-      headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        '--enable-unsafe-extension-debugging',
-        '--no-proxy-server',
-        '--host-resolver-rules=MAP reader-fixture.test 127.0.0.1'
-      ]
-    });
-    try {
-      const dsh = context.pages()[0];
-      await dsh.goto(origin);
-      const cdp = await context.browser()!.newBrowserCDPSession();
-      const { id } = await cdp.send('Extensions.loadUnpacked', { path: extension });
-      const page = await context.newPage();
-      await page.goto(sourceUrl);
+    };
+    const fixture = await launchExtensionFixture(
+      t,
+      'dsh-reader-browser-',
+      async (req, res) => {
+        if (req.method === 'POST') {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.from(chunk));
+          }
+          const operation: Operation = JSON.parse(Buffer.concat(chunks).toString());
+          res.setHeader('content-type', 'application/json');
+          if (
+            req.headers.origin !== origin ||
+            !req.headers.cookie?.includes('test-signin=active')
+          ) {
+            res.writeHead(403);
+            res.end('{"error":"Sign in"}');
+            return;
+          }
+          records.push(operation);
+          respondOp(operation, res);
+          return;
+        }
+        if (req.url === '/paper.pdf') {
+          const pdfBytes = await readFile(path.join(root, 'public/assets/pagedattention.pdf'));
+          res.writeHead(200, {
+            'content-type': 'application/pdf',
+            'content-disposition': 'inline; filename="paper.pdf"'
+          });
+          res.end(pdfBytes);
+          return;
+        }
+        res.setHeader('content-type', 'text/html; charset=utf-8');
+        if (req.url === '/paper') {
+          res.end(
+            '<title>Page selection fixture</title><nav>Menu</nav><article><h1>Source paper</h1><p>A first paragraph.</p><p>The <b id="term">homograph</b> changes in context.</p><p hidden>Invisible</p></article>'
+          );
+        } else {
+          res.setHeader('set-cookie', 'test-signin=active; HttpOnly; SameSite=Strict; Path=/');
+          res.end('<title>Local DSH</title>Signed in');
+        }
+      },
+      { signInFirst: true }
+    );
+    origin = fixture.origin;
+    const { context, dsh, page, id, port, sourceUrl } = fixture;
+    {
       const popup = await openToolbar(page, id);
       await popup.click('summary');
       await popup.evaluate(value => {
@@ -376,13 +405,7 @@ test(
           ),
         'The popup did not save the port'
       );
-      await popup.click('#toggle');
-      await popup.detach();
-      await page.locator('#term').dblclick();
-      await until(
-        async () => (await cardElement(page, 'h2'))?.text === 'homograph',
-        'No card at the selected word'
-      );
+      await enableAndSelectTerm(page, popup);
       assert.equal(records.length, 0);
       const card = await page.locator('[data-dsh-paper-reader]').boundingBox();
       const selected = await page.locator('#term').boundingBox();
@@ -507,7 +530,7 @@ test(
       assert.equal(await readBadge(silentPopup), '✓');
       await silentPopup.detach();
       const pdfTab = await context.newPage();
-      const pdfUrl = 'http://reader-fixture.test:' + address.port + '/paper.pdf';
+      const pdfUrl = 'http://reader-fixture.test:' + port + '/paper.pdf';
       await pdfTab.goto(pdfUrl);
       const pdfSavePopup = await openToolbar(pdfTab, id);
       const pagesBeforePdfSave = context.pages().length;
@@ -537,8 +560,6 @@ test(
         await pdfOpened
       ).waitForURL(origin + '/api/paper-reader/app/index.html?doc=pdf-99&page=1');
       await pdfReadPopup.detach();
-    } finally {
-      await context.close();
     }
   }
 );
@@ -547,106 +568,64 @@ test(
   'extension selection card ignores IME Escape cancellation in textarea and dismisses on normal Escape',
   { skip, timeout: 30000 },
   async t => {
-    const work = await mkdtemp(path.join(tmpdir(), 'dsh-reader-ext-ime-'));
-    t.after(() => rm(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }));
-    const extension = path.join(work, 'extension');
-    await cp(path.join(root, 'extension'), extension, { recursive: true });
-    await build({
-      entryPoints: ['popup', 'background', 'content'].map(name =>
-        path.join(root, 'src/extension', name + '.ts')
-      ),
-      bundle: true,
-      outdir: extension,
-      format: 'iife',
-      target: 'chrome120'
-    });
-    const server = createServer((_req, res) => {
-      res.setHeader('content-type', 'text/html; charset=utf-8');
-      res.end(
-        '<title>IME fixture</title><article><h1>IME test</h1><p>Select <b id="term">homograph</b> for IME check.</p></article>'
-      );
-    });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    t.after(() => {
-      server.close();
-      server.closeAllConnections();
-    });
-    const address = server.address();
-    assert.ok(typeof address === 'object' && address);
-    const sourceUrl = 'http://reader-fixture.test:' + address.port + '/paper';
-    const context = await chromium.launchPersistentContext(path.join(work, 'profile'), {
-      executablePath,
-      headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        '--enable-unsafe-extension-debugging',
-        '--no-proxy-server',
-        '--host-resolver-rules=MAP reader-fixture.test 127.0.0.1'
-      ]
-    });
-    try {
-      const browserCdp = await context.browser()!.newBrowserCDPSession();
-      const { id } = await browserCdp.send('Extensions.loadUnpacked', { path: extension });
-      const page = await context.newPage();
-      await page.goto(sourceUrl);
-      const popup = await openToolbar(page, id);
-      await popup.click('#toggle');
-      await popup.detach();
-
-      await page.locator('#term').dblclick();
-      await until(
-        async () => (await cardElement(page, 'h2'))?.text === 'homograph',
-        'No card at the selected word'
-      );
-      await clickCard(page, '[data-do="followup"]');
-      await clickCard(page, 'textarea');
-      assert.equal(await page.locator('[data-dsh-paper-reader]').count(), 1);
-
-      const pageCdp = await context.newCDPSession(page);
-      try {
-        await pageCdp.send('Input.imeSetComposition', {
-          text: 'nihao',
-          selectionStart: 5,
-          selectionEnd: 5
-        });
-        await pageCdp.send('Input.dispatchKeyEvent', {
-          type: 'rawKeyDown',
-          key: 'Escape',
-          code: 'Escape',
-          windowsVirtualKeyCode: 27,
-          nativeVirtualKeyCode: 27
-        });
-        await pageCdp.send('Input.imeSetComposition', {
-          text: '',
-          selectionStart: 0,
-          selectionEnd: 0
-        });
-        await pageCdp.send('Input.dispatchKeyEvent', {
-          type: 'keyUp',
-          key: 'Escape',
-          code: 'Escape',
-          windowsVirtualKeyCode: 27,
-          nativeVirtualKeyCode: 27
-        });
-      } finally {
-        await pageCdp.detach();
+    const { context, page, id } = await launchExtensionFixture(
+      t,
+      'dsh-reader-ext-ime-',
+      (_req, res) => {
+        res.setHeader('content-type', 'text/html; charset=utf-8');
+        res.end(
+          '<title>IME fixture</title><article><h1>IME test</h1><p>Select <b id="term">homograph</b> for IME check.</p></article>'
+        );
       }
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      assert.equal(
-        await page.locator('[data-dsh-paper-reader]').count(),
-        1,
-        'IME Escape cancellation must not dismiss the extension card'
-      );
+    );
+    const popup = await openToolbar(page, id);
+    await enableAndSelectTerm(page, popup);
+    await clickCard(page, '[data-do="followup"]');
+    await clickCard(page, 'textarea');
+    assert.equal(await page.locator('[data-dsh-paper-reader]').count(), 1);
 
-      await page.keyboard.press('Escape');
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      assert.equal(
-        await page.locator('[data-dsh-paper-reader]').count(),
-        0,
-        'Normal Escape must dismiss the extension card'
-      );
+    const pageCdp = await context.newCDPSession(page);
+    try {
+      await pageCdp.send('Input.imeSetComposition', {
+        text: 'nihao',
+        selectionStart: 5,
+        selectionEnd: 5
+      });
+      await pageCdp.send('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        key: 'Escape',
+        code: 'Escape',
+        windowsVirtualKeyCode: 27,
+        nativeVirtualKeyCode: 27
+      });
+      await pageCdp.send('Input.imeSetComposition', {
+        text: '',
+        selectionStart: 0,
+        selectionEnd: 0
+      });
+      await pageCdp.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'Escape',
+        code: 'Escape',
+        windowsVirtualKeyCode: 27,
+        nativeVirtualKeyCode: 27
+      });
     } finally {
-      await context.close();
+      await pageCdp.detach();
     }
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(
+      await page.locator('[data-dsh-paper-reader]').count(),
+      1,
+      'IME Escape cancellation must not dismiss the extension card'
+    );
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(
+      await page.locator('[data-dsh-paper-reader]').count(),
+      0,
+      'Normal Escape must dismiss the extension card'
+    );
   }
 );

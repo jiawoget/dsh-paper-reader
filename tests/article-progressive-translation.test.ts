@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
+import { createTempDir } from './helpers/test-env.js';
 import {
   AUTO_TRANSLATE_MAX_BLOCKS,
   AUTO_TRANSLATE_MAX_CHARS,
@@ -130,8 +128,7 @@ test('canTranslateDocument honors configured LLM and local Simplified Chinese ac
 });
 
 test('translation.page merges partial batches incrementally into disk cache and preserves chunk 1 on mid-flight inter-chunk abort', async t => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'paper-reader-prog-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = createTempDir(t, 'paper-reader-prog-');
   let callCount = 0;
   const midAbort = new AbortController();
   const act = createServices({

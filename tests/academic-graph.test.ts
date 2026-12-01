@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import {
   computeClusterHulls,
   computeShortestPathToSeed,
@@ -40,23 +38,16 @@ import {
   type GraphContext
 } from '../src/server/academic-graph.js';
 import { analyzeCitations, reclassifyCitation } from '../src/server/citation-stance.js';
-import { Library } from '../src/server/library.js';
 import { ReaderModel } from '../src/server/reader-model.js';
-import { ReaderStore } from '../src/server/reader-store.js';
-import {
-  ensureResearchSchema,
-  getGraphCache,
-  setGraphCache
-} from '../src/server/research-store.js';
+import { getGraphCache, setGraphCache } from '../src/server/research-store.js';
 import { ServiceError } from '../src/server/service-types.js';
-import { createServices } from '../src/server/services.js';
-import { makeOaWork } from './helpers/fixtures.js';
+import { makeGraphNode, makeOaWork } from './helpers/fixtures.js';
+import {
+  createMemoryResearchDb,
+  createTestEnv,
+  jsonResponse as jsonRes
+} from './helpers/test-env.js';
 
-const jsonRes = (body: unknown, status = 200, headers?: Record<string, string>) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', ...headers }
-  });
 const makeOa = (
   id: string,
   title: string,
@@ -83,11 +74,11 @@ test('reconstructInvertedAbstract handles multi-position words, punctuation, and
   );
 });
 
-test('exploreCitationGraph batches 60 OpenAlex refs in <=2 requests and ranks Earlier by co-citation intersection', async () => {
-  const db = new DatabaseSync(':memory:');
-  ensureResearchSchema(db);
+test('exploreCitationGraph batches 60 OpenAlex refs in <=2 requests and ranks Earlier by co-citation intersection', async t => {
+  const db = createMemoryResearchDb(t);
   const refsA = Array.from({ length: 60 }, (_, i) => `W${1000 + i}`);
   const batchUrls: string[] = [];
+  const citeScores: Record<string, number> = { W1000: 9000, W1009: 500 };
   const fetchFn: typeof fetch = async input => {
     const url = String(input);
     if (url.includes('/works/W1?')) {
@@ -103,9 +94,7 @@ test('exploreCitationGraph batches 60 OpenAlex refs in <=2 requests and ranks Ea
         .split('|')
         .filter(Boolean);
       return jsonRes({
-        results: ids.map(id =>
-          makeOa(id, `Ref ${id}`, 2019, id === 'W1000' ? 9000 : id === 'W1009' ? 500 : 100)
-        )
+        results: ids.map(id => makeOa(id, `Ref ${id}`, 2019, citeScores[id] ?? 100))
       });
     }
     return jsonRes({}, 404);
@@ -143,9 +132,8 @@ test('exploreCitationGraph batches 60 OpenAlex refs in <=2 requests and ranks Ea
   }
 });
 
-test('429 retry-after backoff succeeds; persistent failures use stale SQLite cache and graceful degradation', async () => {
-  const db = new DatabaseSync(':memory:');
-  ensureResearchSchema(db);
+test('429 retry-after backoff succeeds; persistent failures use stale SQLite cache and graceful degradation', async t => {
+  const db = createMemoryResearchDb(t);
   const sleeps: number[] = [];
   let calls = 0;
   const ctx: GraphContext = {
@@ -264,18 +252,17 @@ test('429 retry-after backoff succeeds; persistent failures use stale SQLite cac
 
 test('computeCitationMapLayout produces finite, bounded, non-overlapping SVG coordinates for 1..45 nodes', () => {
   for (const count of [1, 12, 45]) {
-    const nodes: GraphNode[] = Array.from({ length: count }, (_, i) => ({
-      id: `W${i}`,
-      title: `Paper ${i}`,
-      authors: ['A. Author'],
-      firstAuthor: 'A. Author',
-      lastAuthor: 'A. Author',
-      year: 2018 + (i % 7),
-      citationCount: (i + 1) * 40,
-      source: 'openalex',
-      isSeed: i === 0,
-      direction: i === 0 ? 'seed' : 'earlier'
-    }));
+    const nodes: GraphNode[] = Array.from({ length: count }, (_, i) =>
+      makeGraphNode(`W${i}`, i === 0, {
+        openAlexId: undefined,
+        authors: ['A. Author'],
+        firstAuthor: 'A. Author',
+        lastAuthor: 'A. Author',
+        year: 2018 + (i % 7),
+        citationCount: (i + 1) * 40,
+        direction: i === 0 ? 'seed' : 'earlier'
+      })
+    );
     const edges: GraphEdge[] = nodes
       .slice(1)
       .map(n => ({ source: 'W0', target: n.id, kind: 'cites' }));
@@ -305,18 +292,17 @@ test('computeCitationMapLayout produces finite, bounded, non-overlapping SVG coo
 });
 
 test('computeCitationMapLayout is permutation-invariant across node/edge order and centers single-node graphs', () => {
-  const nodes: GraphNode[] = Array.from({ length: 12 }, (_, i) => ({
-    id: `W${i}`,
-    title: `Paper ${i}`,
-    authors: ['A. Author'],
-    firstAuthor: 'A. Author',
-    lastAuthor: 'A. Author',
-    year: 2018 + (i % 6),
-    citationCount: (i + 1) * 55,
-    source: 'openalex',
-    isSeed: i === 0,
-    direction: i === 0 ? 'seed' : 'earlier'
-  }));
+  const nodes: GraphNode[] = Array.from({ length: 12 }, (_, i) =>
+    makeGraphNode(`W${i}`, i === 0, {
+      openAlexId: undefined,
+      authors: ['A. Author'],
+      firstAuthor: 'A. Author',
+      lastAuthor: 'A. Author',
+      year: 2018 + (i % 6),
+      citationCount: (i + 1) * 55,
+      direction: i === 0 ? 'seed' : 'earlier'
+    })
+  );
   const edges: GraphEdge[] = [
     ...nodes.slice(1).map(n => ({ source: 'W0', target: n.id, kind: 'cites' as const })),
     { source: 'W1', target: 'W2', kind: 'related', weight: 0.7 },
@@ -353,21 +339,13 @@ test('computeCitationMapLayout is permutation-invariant across node/edge order a
 });
 
 test('graph.savePaper deduplicates abstract saves, tags doc_meta, upgrades on oa-pdf, and keeps API keys private', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-graph-save-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
   const pdfBytes = await readFile(path.resolve('public/assets/pagedattention.pdf'));
   const readResource = async (url: unknown) => ({
     url: new URL(String(url)),
     type: 'application/pdf',
     bytes: pdfBytes
   });
-  const act = createServices({
-    root,
-    library: new Library(root, readResource, id => store.deleteDocument(id)),
-    store,
-    readResource
-  });
+  const { act } = createTestEnv(t, { prefix: 'reader-graph-save-', readResource });
   const saved = await act('settings.save', {
     openAlexEmail: 'user@example.edu',
     openAlexApiKey: 'oa-secret',
@@ -454,9 +432,8 @@ test('buildCitationGraphEdges creates direct DAG edges, bibliographic coupling/c
   );
 });
 
-test('exploreCitationGraph returns inter-paper citation edges in later mode and enriches S2 similar via one OA DOI batch', async () => {
-  const db = new DatabaseSync(':memory:');
-  ensureResearchSchema(db);
+test('exploreCitationGraph returns inter-paper citation edges in later mode and enriches S2 similar via one OA DOI batch', async t => {
+  const db = createMemoryResearchDb(t);
   let doiBatchCalls = 0;
   const fetchFn: typeof fetch = async input => {
     const url = String(input);
@@ -576,9 +553,6 @@ test('computeCitationMapLayout timeline mode orders Y by log10(citations + 1) wi
 });
 
 test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI lookup, and paywall abstract fallback', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-smart-import-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
   const pdfBytes = await readFile(path.resolve('public/assets/pagedattention.pdf'));
   const fetched: string[] = [];
   const readResource = async (raw: unknown) => {
@@ -661,12 +635,7 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
     }
     throw Object.assign(new Error('HTTP 404'), { status: 502 });
   };
-  const act = createServices({
-    root,
-    library: new Library(root, readResource, id => store.deleteDocument(id)),
-    store,
-    readResource
-  });
+  const { act } = createTestEnv(t, { prefix: 'reader-smart-import-', readResource });
 
   assert.equal((await act('state')).settings.arxivFormat, 'html');
   await assert.rejects(act('settings.save', { arxivFormat: 'epub' }), { status: 400 });
@@ -675,20 +644,39 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
   assert.equal((await act('state')).settings.arxivFormat, 'pdf');
   await act('settings.save', { arxivFormat: 'html' });
 
-  const arxivPaper: GraphPaper = {
-    id: 'W-AX1',
-    title: 'Lean4Agent: Formal Modeling',
-    authors: ['Jane Doe', 'John Roe'],
-    firstAuthor: 'Jane Doe',
-    lastAuthor: 'John Roe',
-    year: 2026,
-    venue: 'arXiv',
-    arxivId: '2606.06523v3',
-    oaPdfUrl: 'https://arxiv.org/pdf/2606.06523v3.pdf',
-    url: 'https://arxiv.org/abs/2606.06523v3',
-    abstract: 'Formal workflow verification.',
-    source: 'arxiv'
+  const mkPaper = (
+    id: string,
+    title: string,
+    author: string | string[],
+    year: number,
+    extra: Partial<GraphPaper> = {}
+  ): GraphPaper => {
+    const authors = Array.isArray(author) ? author : [author];
+    return {
+      id,
+      title,
+      authors,
+      firstAuthor: authors[0],
+      lastAuthor: authors.at(-1)!,
+      year,
+      source: 'openalex',
+      ...extra
+    };
   };
+  const arxivPaper = mkPaper(
+    'W-AX1',
+    'Lean4Agent: Formal Modeling',
+    ['Jane Doe', 'John Roe'],
+    2026,
+    {
+      venue: 'arXiv',
+      arxivId: '2606.06523v3',
+      oaPdfUrl: 'https://arxiv.org/pdf/2606.06523v3.pdf',
+      url: 'https://arxiv.org/abs/2606.06523v3',
+      abstract: 'Formal workflow verification.',
+      source: 'arxiv'
+    }
+  );
   const axHtml = await act('graph.savePaper', { paper: arxivPaper });
   assert.equal(axHtml.mode, 'oa-html');
   assert.equal(axHtml.doc.kind, 'web');
@@ -702,65 +690,37 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
   assert.equal(axPdf.doc.kind, 'pdf');
   assert.equal(axPdf.arxivFallback, undefined);
 
-  const oldArxiv: GraphPaper = {
-    id: 'W-AX2',
-    title: 'Older Pre-LaTeXML Paper',
-    authors: ['Woosuk Kwon'],
-    firstAuthor: 'Woosuk Kwon',
-    lastAuthor: 'Woosuk Kwon',
-    year: 2023,
+  const oldArxiv = mkPaper('W-AX2', 'Older Pre-LaTeXML Paper', 'Woosuk Kwon', 2023, {
     arxivId: '2309.06180',
-    oaPdfUrl: 'https://arxiv.org/pdf/2309.06180.pdf',
-    source: 'openalex'
-  };
+    oaPdfUrl: 'https://arxiv.org/pdf/2309.06180.pdf'
+  });
   const axFallback = await act('graph.savePaper', { paper: oldArxiv });
   assert.equal(axFallback.mode, 'oa-pdf');
   assert.equal(axFallback.doc.kind, 'pdf');
   assert.equal(axFallback.arxivFallback, 'html-to-pdf');
 
-  const directOa: GraphPaper = {
-    id: 'W-OA1',
-    title: 'Direct OA Full Text',
-    authors: ['Ada Lovelace'],
-    firstAuthor: 'Ada Lovelace',
-    lastAuthor: 'Ada Lovelace',
-    year: 2024,
+  const directOa = mkPaper('W-OA1', 'Direct OA Full Text', 'Ada Lovelace', 2024, {
     venue: 'ICML',
-    oaPdfUrl: 'https://repo.example/open.pdf',
-    source: 'openalex'
-  };
+    oaPdfUrl: 'https://repo.example/open.pdf'
+  });
   const oaRes = await act('graph.savePaper', { paper: directOa });
   assert.equal(oaRes.mode, 'oa-pdf');
   assert.equal(oaRes.doc.kind, 'pdf');
   assert.equal(oaRes.attachPdfSuggested, undefined);
 
-  const doiOa: GraphPaper = {
-    id: 'W-DOI1',
-    title: 'DOI Discovered OA Paper',
-    authors: ['Grace Hopper'],
-    firstAuthor: 'Grace Hopper',
-    lastAuthor: 'Grace Hopper',
-    year: 2025,
-    doi: '10.1000/oa-doi',
-    source: 'openalex'
-  };
+  const doiOa = mkPaper('W-DOI1', 'DOI Discovered OA Paper', 'Grace Hopper', 2025, {
+    doi: '10.1000/oa-doi'
+  });
   const doiRes = await act('graph.savePaper', { paper: doiOa });
   assert.equal(doiRes.mode, 'oa-pdf');
   assert.equal(doiRes.doc.kind, 'pdf');
   assert.equal(doiRes.attachPdfSuggested, undefined);
 
-  const paywalled: GraphPaper = {
-    id: 'W-PAY1',
-    title: 'Paywalled Journal Paper',
-    authors: ['Alan Turing'],
-    firstAuthor: 'Alan Turing',
-    lastAuthor: 'Alan Turing',
-    year: 2024,
+  const paywalled = mkPaper('W-PAY1', 'Paywalled Journal Paper', 'Alan Turing', 2024, {
     venue: 'Closed Journal',
     doi: '10.1000/paywalled',
-    abstract: 'Closed-access study abstract.',
-    source: 'openalex'
-  };
+    abstract: 'Closed-access study abstract.'
+  });
   const payRes = await act('graph.savePaper', { paper: paywalled });
   assert.equal(payRes.mode, 'abstract');
   assert.equal(payRes.doc.kind, 'abstract');
@@ -768,18 +728,18 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
   assert.equal(payRes.attachPdfSuggested, true);
 
   fetched.length = 0;
-  const oaArxivUrlPaper: GraphPaper = {
-    id: 'W-AX-OA',
-    title: 'Venue Paper With arXiv OA PDF',
-    authors: ['Linus Torvalds'],
-    firstAuthor: 'Linus Torvalds',
-    lastAuthor: 'Linus Torvalds',
-    year: 2026,
-    doi: '10.1145/3600006.3613165',
-    url: 'https://dl.acm.org/doi/10.1145/3600006.3613165',
-    oaPdfUrl: 'https://arxiv.org/pdf/2606.06524v2.pdf',
-    source: 's2'
-  };
+  const oaArxivUrlPaper = mkPaper(
+    'W-AX-OA',
+    'Venue Paper With arXiv OA PDF',
+    'Linus Torvalds',
+    2026,
+    {
+      doi: '10.1145/3600006.3613165',
+      url: 'https://dl.acm.org/doi/10.1145/3600006.3613165',
+      oaPdfUrl: 'https://arxiv.org/pdf/2606.06524v2.pdf',
+      source: 's2'
+    }
+  );
   const oaArxivRes = await act('graph.savePaper', { paper: oaArxivUrlPaper });
   assert.equal(oaArxivRes.mode, 'oa-html');
   assert.equal(oaArxivRes.doc.kind, 'web');
@@ -787,18 +747,11 @@ test('graph.savePaper mode=auto handles arXiv HTML/PDF/404-fallback, OA PDF, DOI
   assert.deepEqual(fetched, ['https://arxiv.org/html/2606.06524v2']);
 
   fetched.length = 0;
-  const nonArxivVerPaper: GraphPaper = {
-    id: 'W-AX-VER',
-    title: 'Repo URL Ending In Version',
-    authors: ['Ken Thompson'],
-    firstAuthor: 'Ken Thompson',
-    lastAuthor: 'Ken Thompson',
-    year: 2025,
+  const nonArxivVerPaper = mkPaper('W-AX-VER', 'Repo URL Ending In Version', 'Ken Thompson', 2025, {
     arxivId: '2501.00001',
     url: 'https://github.com/org/model-v9',
-    oaPdfUrl: 'https://arxiv.org/pdf/2501.00001.pdf',
-    source: 'openalex'
-  };
+    oaPdfUrl: 'https://arxiv.org/pdf/2501.00001.pdf'
+  });
   const nonArxivVerRes = await act('graph.savePaper', { paper: nonArxivVerPaper });
   assert.equal(nonArxivVerRes.mode, 'oa-html');
   assert.equal(nonArxivVerRes.doc.kind, 'web');
@@ -845,18 +798,17 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
     year: number,
     isSeed = false,
     topic?: string
-  ): GraphNode => ({
-    id,
-    title,
-    authors: ['A. Researcher'],
-    firstAuthor: 'A. Researcher',
-    lastAuthor: 'A. Researcher',
-    year,
-    citationCount,
-    source: 'openalex',
-    isSeed,
-    topic
-  });
+  ): GraphNode =>
+    makeGraphNode(id, isSeed, {
+      openAlexId: undefined,
+      title,
+      authors: ['A. Researcher'],
+      firstAuthor: 'A. Researcher',
+      lastAuthor: 'A. Researcher',
+      year,
+      citationCount,
+      topic
+    });
   const nodes: GraphNode[] = [
     mk('S0', 'PagedAttention KV Cache Serving', 4000, 2023, true, 'KV Cache Serving'),
     mk('A1', 'Paged KV Cache Block Allocation', 800, 2024, false, 'KV Cache Serving'),
@@ -1004,9 +956,8 @@ test('citation clustering, labels, shortest path to seed, backbone edges, hulls,
   );
 });
 
-test('searchAcademicPapers handles blank, direct DOI/arXiv, OpenAlex search with library match, and offline degradation', async () => {
-  const db = new DatabaseSync(':memory:');
-  ensureResearchSchema(db);
+test('searchAcademicPapers handles blank, direct DOI/arXiv, OpenAlex search with library match, and offline degradation', async t => {
+  const db = createMemoryResearchDb(t);
   const docs: DocumentInfo[] = [
     {
       id: 'doc-lib',
@@ -1206,10 +1157,7 @@ test('citations workbench recent list dedupes, caps, parses corrupt JSON, and pa
 });
 
 test('analyzeCitations resolves canonical keys/metadata for PMID, OpenAlex ID, and raw queries and preserves them on cache hits', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-cit-canon-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
+  const { store, library } = createTestEnv(t, { prefix: 'reader-cit-canon-' });
   const s2Cit = (id: string, title: string) => ({
     data: [
       {
