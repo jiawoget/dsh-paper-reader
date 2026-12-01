@@ -70,7 +70,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'src/shared/review-types.ts',
   'src/shared/tags.ts',
   'tests/e2e/book-reading-fixture.ts',
-  'tests/e2e/dark-theme-a11y.ts',
   'tests/e2e/helpers/dom-probes.ts',
   'tests/e2e/helpers/fixtures.ts',
   'tests/e2e/helpers/i18n.ts',
@@ -80,7 +79,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'tests/e2e/question-model-fixture.mjs',
   'tests/e2e/research-citations.ts',
   'tests/e2e/research-workspace.ts',
-  'tests/e2e/tier4-real-world.ts',
   'tests/field-trends.test.ts'
 ];
 
