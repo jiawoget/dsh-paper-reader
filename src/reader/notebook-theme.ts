@@ -29,7 +29,8 @@ export const notebookCmTheme = EditorView.theme({
   '.cm-activeLine': {
     background: 'transparent'
   },
-  '&.cm-focused .cm-activeLine': {
+  // COMPAT: .cm-selectionLayer paints behind .cm-content, so --active-line yields to selection.
+  '&.cm-focused:not(:has(.cm-selectionBackground)) .cm-activeLine': {
     background: 'var(--active-line)'
   },
   '& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
