@@ -211,36 +211,12 @@
   background: rgb(110 67 168 / 16%);
 }
 .pdf-capture-actions {
-  position: fixed;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  max-width: calc(100vw - 16px);
-  gap: 4px;
-  padding: 5px;
   background: var(--paper);
-  color: var(--desk-ink);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-popover);
 }
-.pdf-capture-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-.pdf-capture-tools {
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
-}
-.pdf-capture-actions .btn {
-  min-height: 32px;
-  min-width: 24px;
-  padding-inline: 10px;
-}
 @media (pointer: coarse), (max-width: 700px) {
-  .pdf-capture-actions .btn,
   .pdf-status-action {
     min-height: 44px;
     min-width: 44px;
@@ -523,84 +499,13 @@
     transition: box-shadow 150ms ease;
   }
 }
-.figure-pin-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  pointer-events: none;
-  isolation: isolate;
-  overflow: hidden;
-}
 .figure-pin-card {
-  position: absolute;
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  width: min(300px, calc(100% - 16px));
-  max-height: min(340px, 46dvh);
   background: var(--paper);
-  color: var(--desk-ink);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
 }
-.figure-pin-card[data-zoomed='true'] {
-  width: min(540px, calc(100% - 16px));
-  max-height: min(62dvh, 520px);
-}
-.figure-pin-card[data-collapsed='true'] {
-  max-height: none;
-}
-.figure-pin-head {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 6px;
-  background: var(--surface-sunken);
-  border-bottom: 1px solid var(--line);
-  cursor: move;
-  touch-action: none;
-  user-select: none;
-}
-.figure-pin-card[data-collapsed='true'] .figure-pin-head {
-  border-bottom: 0;
-}
-.figure-pin-jump {
-  flex: 0 1 auto;
-  min-width: 28px;
-  min-height: 28px;
-  padding: 2px 4px;
-  font-weight: 620;
-  text-align: start;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.figure-pin-head .icon-btn {
-  flex: none;
-  min-width: 28px;
-  min-height: 28px;
-  color: var(--desk-ink);
-}
-.figure-pin-zoom {
-  margin-left: auto;
-}
-.figure-pin-zoom[aria-pressed='true'] {
-  background: var(--lavender);
-  color: var(--purple);
-}
-.figure-pin-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding: 6px;
-  background: var(--surface-sunken);
-}
 .figure-pin-body img {
-  display: block;
-  width: 100%;
-  height: auto;
-  background: #fff;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
@@ -609,13 +514,5 @@
   .passage-pick {
     min-height: 44px;
     min-width: 44px;
-  }
-  .figure-pin-card[data-zoomed='true'] {
-    width: calc(100% - 16px);
-    max-height: min(50dvh, 360px);
-  }
-  .figure-pin-card :is(.figure-pin-jump, .icon-btn) {
-    min-width: 44px;
-    min-height: 44px;
   }
 }

@@ -1,8 +1,18 @@
 import type { ReadingSide, RegionAction, RegionIntent, SelectionHit } from '../shared/types.js';
-import { activateAfterTouchDrag, button, el, message, readerLabel as label, toast } from './ui.js';
+import { mountRegionCaptureActions } from './region-capture-actions.js';
+import { el, message, readerLabel as label, toast } from './ui.js';
 
 type Point = { x: number; y: number };
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(n, high));
+const EMPTY_HIT = (page: number): SelectionHit => ({
+  id: '',
+  text: '',
+  context: '',
+  page,
+  rect: new DOMRect(),
+  side: 'source',
+  label: ''
+});
 
 interface RegionSurface {
   outer: HTMLElement;
@@ -28,30 +38,9 @@ export class RegionPicker {
   private readonly cutout = el('div', 'pdf-capture-cutout');
   private readonly cursor = el('i', 'pdf-capture-cursor');
   private readonly marker = el('button', 'pdf-region-marker');
-  private readonly actions = el('div', 'pdf-capture-actions');
-  private readonly ask = button(label('Ask', '提问'), () => this.submit('ask'), 'btn primary');
-  private readonly follow = button(
-    label('Ask in this discussion', '接着问'),
-    () => this.submit('continue'),
-    'btn primary'
-  );
-  private readonly explain = button(label('Explain', '解释'), () => this.submit('explain'), 'btn');
-  private readonly note = button(label('Write note', '记笔记'), () => this.submit('note'), 'btn');
-  private readonly pin = button(label('Pin', '钉选'), () => this.submit('pin'), 'btn', 'pin');
-  private readonly copyPng = button(
-    label('Copy PNG', '复制 PNG'),
-    () => this.submit('copy'),
-    'btn'
-  );
-  private readonly savePng = button(
-    label('Save PNG', '保存 PNG'),
-    () => this.submit('save'),
-    'btn',
-    'import'
-  );
-  private readonly cancelBtn = button(label('Cancel', '取消'), () => this.cancel(), 'btn');
+  private actionsBar?: ReturnType<typeof mountRegionCaptureActions>;
   private startPoint?: Point;
-  private keyboard?: { x: number; y: number };
+  private keyboard?: Point;
   private pointer?: number;
   private selected = '';
   private pending?: AbortController;
@@ -64,24 +53,26 @@ export class RegionPicker {
     private deliver?: RegionAction,
     private canContinue?: (anchor: string) => boolean
   ) {
-    this.marker.type = 'button';
-    this.marker.hidden = this.surface.hidden = this.cutout.hidden = this.cursor.hidden = true;
-    this.marker.tabIndex = -1;
-    this.marker.ariaLabel = this.marker.title = label(
-      'Continue this screenshot discussion',
-      '继续问这张截图'
-    );
+    const reopenLabel = label('Continue this screenshot discussion', '继续问这张截图');
+    Object.assign(this.marker, {
+      type: 'button',
+      hidden: true,
+      tabIndex: -1,
+      ariaLabel: reopenLabel,
+      title: reopenLabel
+    });
     this.marker.addEventListener(
       'click',
-      event => {
-        event.stopPropagation();
+      e => {
+        e.stopPropagation();
         if (this.marker.dataset.reopen === 'true') {
-          void this.submit('reopen').catch(error => toast(message(error)));
+          void this.submit('reopen').catch(err => toast(message(err)));
         }
       },
       { signal }
     );
     this.sheet.plane.append(this.marker);
+    this.surface.hidden = this.cutout.hidden = this.cursor.hidden = true;
     this.surface.tabIndex = 0;
     this.surface.setAttribute('role', 'group');
     this.surface.ariaLabel = label(
@@ -90,88 +81,8 @@ export class RegionPicker {
     );
     this.surface.append(this.cutout, this.cursor);
     this.sheet.outer.append(this.surface);
-    this.actions.setAttribute('role', 'group');
-    this.actions.ariaLabel = label('Screenshot actions', '截图操作');
-    const primaryRow = el('div', 'pdf-capture-row');
-    const toolsRow = el('div', 'pdf-capture-row pdf-capture-tools');
-    primaryRow.append(this.follow, this.explain, this.ask, this.note);
-    toolsRow.append(this.pin, this.copyPng, this.savePng, this.cancelBtn);
-    this.actions.append(primaryRow, toolsRow);
-    for (const control of [
-      this.follow,
-      this.explain,
-      this.ask,
-      this.note,
-      this.pin,
-      this.copyPng,
-      this.savePng,
-      this.cancelBtn
-    ]) {
-      activateAfterTouchDrag(control);
-    }
-    this.surface.addEventListener(
-      'pointerdown',
-      event => {
-        if (!event.isPrimary || event.button !== 0) {
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        this.reset();
-        this.pointer = event.pointerId;
-        this.surface.setPointerCapture(event.pointerId);
-        this.startPoint = this.point(event.clientX, event.clientY);
-      },
-      { signal }
-    );
-    this.surface.addEventListener(
-      'pointermove',
-      event => {
-        if (this.pointer !== event.pointerId || !this.startPoint) {
-          return;
-        }
-        this.draw(this.point(event.clientX, event.clientY));
-      },
-      { signal }
-    );
-    this.surface.addEventListener(
-      'pointerup',
-      event => {
-        if (this.pointer !== event.pointerId) {
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        this.draw(this.point(event.clientX, event.clientY));
-        this.pointer = undefined;
-        this.finishBox();
-      },
-      { signal }
-    );
-    this.surface.addEventListener(
-      'lostpointercapture',
-      () => {
-        if (this.pointer !== undefined) {
-          this.reset();
-        }
-      },
-      { signal }
-    );
-    this.surface.addEventListener('click', event => event.stopPropagation(), { signal });
-    this.surface.addEventListener('keydown', event => this.keydown(event), { signal });
-    window.addEventListener(
-      'resize',
-      () => {
-        this.syncCutout();
-        this.positionActions();
-      },
-      { signal }
-    );
-    document.addEventListener('scroll', () => this.positionActions(), {
-      capture: true,
-      passive: true,
-      signal
-    });
+    this.bindSurfaceEvents(signal);
+    window.addEventListener('resize', () => this.syncCutout(), { signal });
     signal.addEventListener(
       'abort',
       () => {
@@ -181,6 +92,46 @@ export class RegionPicker {
       },
       { once: true }
     );
+  }
+
+  private bindSurfaceEvents(signal: AbortSignal): void {
+    const on = <K extends keyof HTMLElementEventMap>(
+      type: K,
+      fn: (event: HTMLElementEventMap[K]) => void
+    ) => this.surface.addEventListener(type, fn, { signal });
+    on('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      this.reset();
+      this.pointer = e.pointerId;
+      this.surface.setPointerCapture(e.pointerId);
+      this.startPoint = this.point(e.clientX, e.clientY);
+    });
+    on('pointermove', e => {
+      if (this.pointer === e.pointerId && this.startPoint) {
+        this.draw(this.point(e.clientX, e.clientY));
+      }
+    });
+    on('pointerup', e => {
+      if (this.pointer !== e.pointerId) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      this.draw(this.point(e.clientX, e.clientY));
+      this.pointer = undefined;
+      this.finishBox();
+    });
+    on('lostpointercapture', () => {
+      if (this.pointer !== undefined) {
+        this.reset();
+      }
+    });
+    on('click', e => e.stopPropagation());
+    on('keydown', e => this.keydown(e));
   }
 
   begin(attach = false): void {
@@ -198,18 +149,7 @@ export class RegionPicker {
 
   private cancel(): void {
     this.end();
-    void this.deliver?.(
-      {
-        id: '',
-        text: '',
-        context: '',
-        page: this.page,
-        rect: new DOMRect(),
-        side: 'source',
-        label: ''
-      },
-      'cancel'
-    );
+    void this.deliver?.(EMPTY_HIT(this.page), 'cancel');
   }
 
   async reopen(id: string, receive?: RegionAction): Promise<void> {
@@ -226,7 +166,8 @@ export class RegionPicker {
     this.cursor.hidden = true;
     this.cutout.hidden = true;
     delete this.surface.dataset.hasBox;
-    this.actions.remove();
+    this.actionsBar?.unmount();
+    this.actionsBar = undefined;
     this.mark();
   }
 
@@ -270,7 +211,7 @@ export class RegionPicker {
       width: (rect.width / plane.width) * 100 + '%',
       height: (rect.height / plane.height) * 100 + '%'
     });
-    this.positionActions();
+    this.actionsBar?.reposition();
   }
 
   private syncCutout(rect = this.selected ? this.rect(this.selected) : null): void {
@@ -301,41 +242,34 @@ export class RegionPicker {
       void this.submit('continue').catch(error => toast(message(error)));
       return;
     }
-    const follow = this.canContinue?.(this.selected) === true;
-    this.follow.hidden = !follow;
-    this.ask.classList.toggle('primary', !follow);
-    this.ask.textContent = follow ? label('Ask separately', '单独提问') : label('Ask', '提问');
-    document.body.append(this.actions);
-    this.positionActions();
-    (follow ? this.follow : this.ask).focus({ preventScroll: true });
-  }
-
-  private positionActions(): void {
-    if (!this.actions.isConnected) {
-      return;
-    }
-    const r = this.rect(this.selected);
-    if (!r) {
-      return;
-    }
-    const frame = this.sheet.outer.closest('#paperScroll')?.getBoundingClientRect();
-    const margin = 6;
-    const top = Math.max(margin, frame?.top ?? 0);
-    const bottom = Math.min(innerHeight, frame?.bottom ?? innerHeight) - margin;
-    const width = this.actions.offsetWidth;
-    const height = this.actions.offsetHeight;
-    this.actions.style.left =
-      clamp(r.right - width, margin, Math.max(margin, innerWidth - width - margin)) + 'px';
-    this.actions.style.top =
-      clamp(
-        r.bottom + margin + height <= bottom ? r.bottom + margin : r.top - margin - height,
-        top,
-        Math.max(top, bottom - height)
-      ) + 'px';
+    this.actionsBar?.unmount();
+    this.actionsBar = mountRegionCaptureActions({
+      outer: this.sheet.outer,
+      getRect: () => this.rect(this.selected),
+      canFollow: this.canContinue?.(this.selected) === true,
+      onAction: intent => this.submit(intent),
+      onCancel: () => this.cancel()
+    });
   }
 
   private keydown(event: KeyboardEvent): void {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(event.key)) {
+    if (event.key === 'Escape' && !event.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancel();
+      return;
+    }
+    const step = event.shiftKey ? 32 : 8;
+    const deltas: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+      Enter: [0, 0],
+      ' ': [0, 0]
+    };
+    const delta = deltas[event.key];
+    if (!delta) {
       return;
     }
     event.preventDefault();
@@ -350,21 +284,8 @@ export class RegionPicker {
       x: left + (right - left) / 3,
       y: top + (bottom - top) / 3
     });
-    const step = event.shiftKey ? 32 : 8;
-    if (event.key === 'ArrowLeft') {
-      cursor.x -= step;
-    }
-    if (event.key === 'ArrowRight') {
-      cursor.x += step;
-    }
-    if (event.key === 'ArrowUp') {
-      cursor.y -= step;
-    }
-    if (event.key === 'ArrowDown') {
-      cursor.y += step;
-    }
-    cursor.x = clamp(cursor.x, left, right);
-    cursor.y = clamp(cursor.y, top, bottom);
+    cursor.x = clamp(cursor.x + delta[0], left, right);
+    cursor.y = clamp(cursor.y + delta[1], top, bottom);
     this.cursor.hidden = false;
     this.cursor.style.left = cursor.x - bounds.x + 'px';
     this.cursor.style.top = cursor.y - bounds.y + 'px';
@@ -389,7 +310,7 @@ export class RegionPicker {
       !rect ||
       !deliver ||
       this.pending ||
-      (!this.attach && !this.actions.isConnected && this.marker.dataset.reopen !== 'true')
+      (!this.attach && !this.actionsBar && this.marker.dataset.reopen !== 'true')
     ) {
       return;
     }

@@ -95,12 +95,12 @@ export function articleRegionPicker(
         if (first === undefined || last === undefined) {
           return null;
         }
-        const side =
-          location.side === 'both'
-            ? original.offsetWidth
-              ? 'source'
-              : 'translation'
-            : location.side;
+        let side: ReadingSide;
+        if (location.side === 'both') {
+          side = original.offsetWidth ? 'source' : 'translation';
+        } else {
+          side = location.side;
+        }
         const frame = (location.side === 'both' ? pages : sheets[side]).getBoundingClientRect();
         if (!frame.width || !sheets[side].offsetWidth) {
           return null;
@@ -126,12 +126,14 @@ export function articleRegionPicker(
         }
         const crop = await captureArticleArea(pages, rect, signal);
         signal.throwIfAborted();
-        const name =
-          location.side === 'both'
-            ? label('Bilingual screenshot', '双语截图')
-            : side === 'translation'
-              ? label('Translation screenshot', '译文截图')
-              : label('Original screenshot', '原文截图');
+        let name: string;
+        if (location.side === 'both') {
+          name = label('Bilingual screenshot', '双语截图');
+        } else if (side === 'translation') {
+          name = label('Translation screenshot', '译文截图');
+        } else {
+          name = label('Original screenshot', '原文截图');
+        }
         const section = doc.book?.sections[page - 1]?.title ?? doc.title;
         const caption = section.slice(0, 450) + ' · ' + name;
         const { anchor } = await api('article.capture.save', {
