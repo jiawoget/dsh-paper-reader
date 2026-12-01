@@ -1,46 +1,46 @@
 {
-  "generatedAt": "2026-12-01T03:57:48.071Z",
+  "generatedAt": "2026-12-01T20:21:01.212Z",
   "source": {
     "src": {
-      "files": 235,
-      "loc": 82146,
-      "statements": 40004,
-      "astNodes": 508179
+      "files": 322,
+      "loc": 86043,
+      "statements": 37600,
+      "astNodes": 536402
     },
     "public": {
-      "files": 26,
-      "loc": 16769,
-      "statements": 12883,
-      "astNodes": 76247
+      "files": 20,
+      "loc": 7764,
+      "statements": 5736,
+      "astNodes": 38939
     },
     "scripts": {
       "files": 5,
-      "loc": 679,
-      "statements": 319,
-      "astNodes": 4402
+      "loc": 731,
+      "statements": 356,
+      "astNodes": 4836
     },
     "tests": {
-      "files": 118,
-      "loc": 55971,
-      "statements": 25583,
-      "astNodes": 396786
+      "files": 179,
+      "loc": 59663,
+      "statements": 27521,
+      "astNodes": 419246
     },
     "total": {
-      "files": 384,
-      "loc": 155565,
-      "statements": 78789,
-      "astNodes": 985614
+      "files": 526,
+      "loc": 154201,
+      "statements": 71213,
+      "astNodes": 999423
     }
   },
   "bundlesGzipBytes": {
-    "server/index.js": 202167,
-    "server/workers": 7827,
+    "server/index.js": 209484,
+    "server/workers": 6660,
     "client.js": 554,
-    "web/app.js": 124205,
-    "web/chunks-code": 518436,
-    "web/chunks-all": 558757,
-    "web/reader.bundle.css": 54908,
-    "extension/*": 24444,
-    "total": 972862
+    "web/app.js": 123328,
+    "web/chunks-code": 632634,
+    "web/chunks-all": 632634,
+    "web/reader.bundle.css": 45230,
+    "extension/*": 26974,
+    "total": 1044864
   }
 }

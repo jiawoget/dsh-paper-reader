@@ -144,13 +144,13 @@ export const researchText = {
     ),
   translationGuidanceLocalOnly: (lang: string) =>
     t(
-      `Offline translation supports Simplified Chinese only. Connect a model for ${lang}.`,
-      `离线翻译仅支持简体中文，请在连接设置中配置模型以翻译为${lang}。`
+      `The built-in offline translator only supports Simplified Chinese. Connect a translation model in Connections to translate into ${lang}.`,
+      `内置离线翻译仅支持简体中文。请在连接设置中配置翻译模型以翻译为${lang}。`
     ),
   translationGuidanceConnect: (lang: string) =>
     t(
-      `Connect a model in Connections to translate into ${lang}.`,
-      `请在连接设置中配置模型以翻译为${lang}。`
+      `Connect a translation model in Connections to translate into ${lang}.`,
+      `请连接翻译模型以将本页翻译为${lang}。`
     ),
   openFile: () => t('Open file', '打开文件'),
   openFileHint: () =>

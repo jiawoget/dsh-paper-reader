@@ -1,115 +1,124 @@
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
-const DEFAULT_SUITES = [
-  'test:extension',
-  'test:extension-journeys',
-  'test:browser',
-  'test:integrations',
-  'test:reader-selection',
-  'test:passage-links',
-  'test:reading-layout',
-  'test:reading-modes',
-  'test:annotations',
-  'test:selection-note-draft',
-  'test:selection-note-discussion',
-  'test:discussion-excerpt',
-  'test:notebook-scenarios',
-  'test:region-discussion',
-  'test:article-capture',
-  'test:discussion-continuity',
-  'test:discussion-recovery',
-  'test:reading-a-question',
-  'test:reader-journey-edges',
-  'test:paper-chat',
-  'test:zotero-desktop',
-  'test:web-zotero',
-  'test:book-reading',
-  'test:sidebar-contents',
-  'test:target-language',
-  'test:citation-export',
-  'test:dark-theme-a11y',
-  'test:shortcuts-i18n',
-  'test:collections-delete-hygiene',
-  'test:tier3-cross-feature',
-  'test:tier4-real-world',
-  'test:research-workspace',
-  'test:research-citations'
-];
+const NPM_BIN = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
-interface SuiteResult {
-  suite: string;
-  ok: boolean;
-  ms: number;
-  output: string;
-}
-
-function runSuite(suite: string): Promise<SuiteResult> {
-  const started = Date.now();
-  return new Promise(resolve => {
-    const child = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', suite], {
-      cwd: process.cwd(),
-      env: process.env,
-      windowsHide: true
-    });
-    let output = '';
-    const append = (chunk: Buffer) => {
-      output = (output + chunk.toString('utf8')).slice(-32_768);
-    };
-    child.stdout.on('data', append);
-    child.stderr.on('data', append);
-    child.once('error', error =>
-      resolve({ suite, ok: false, ms: Date.now() - started, output: String(error) })
-    );
-    child.once('close', code =>
-      resolve({ suite, ok: code === 0, ms: Date.now() - started, output })
-    );
-  });
-}
-
-async function main(): Promise<void> {
-  const args = process.argv.slice(2);
+function parseArgs(argv: string[]): { limit: number; selected: string[] } {
   let concurrency = Number(process.env.E2E_CONCURRENCY || 4);
   const selected: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if ((args[i] === '--concurrency' || args[i] === '-c') && args[i + 1]) {
-      concurrency = Number(args[++i]);
-    } else if (args[i] !== '--') {
-      selected.push(args[i]);
+  for (let i = 0; i < argv.length; i++) {
+    if ((argv[i] === '--concurrency' || argv[i] === '-c') && argv[i + 1]) {
+      concurrency = Number(argv[++i]);
+    } else if (argv[i] !== '--') {
+      selected.push(argv[i]);
     }
   }
-  const suites = selected.length > 0 ? selected : DEFAULT_SUITES;
   const limit = Math.max(
     1,
     Math.min(8, Number.isFinite(concurrency) ? Math.floor(concurrency) : 4)
   );
-  const started = Date.now();
-  let next = 0;
-  const failures: SuiteResult[] = [];
-  const worker = async () => {
-    while (next < suites.length) {
-      const suite = suites[next++];
-      const result = await runSuite(suite);
-      const sec = (result.ms / 1000).toFixed(1);
-      console.log(`${result.ok ? 'PASS' : 'FAIL'} ${suite} (${sec}s)`);
-      if (!result.ok) {
-        failures.push(result);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, suites.length) }, worker));
-  const totalSec = ((Date.now() - started) / 1000).toFixed(1);
-  if (failures.length > 0) {
-    for (const fail of failures) {
-      console.error(`\n--- ${fail.suite} ---\n${fail.output.trim()}`);
-    }
-    console.error(
-      `\nE2E FAILED: ${suites.length - failures.length}/${suites.length} passed (${failures.length} failed) in ${totalSec}s [concurrency=${limit}]`
-    );
-    process.exit(1);
+  return { limit, selected };
+}
+
+function runNpm(args: string[]): Promise<number> {
+  return new Promise(resolve => {
+    const npmExec = process.env.npm_execpath;
+    const child = npmExec
+      ? spawn(process.execPath, [npmExec, ...args], {
+          cwd: process.cwd(),
+          env: process.env,
+          stdio: 'inherit',
+          windowsHide: true
+        })
+      : spawn(NPM_BIN, args, {
+          cwd: process.cwd(),
+          env: process.env,
+          shell: process.platform === 'win32',
+          stdio: 'inherit',
+          windowsHide: true
+        });
+    child.once('error', error => {
+      console.error(error);
+      resolve(1);
+    });
+    child.once('close', code => resolve(code ?? 1));
+  });
+}
+
+function loadScripts(): Record<string, string> {
+  const pkgPath = path.join(process.cwd(), 'package.json');
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { scripts?: Record<string, string> };
+  return pkg.scripts ?? {};
+}
+
+function plainPlaywrightSpecs(command: string | undefined): string[] | null {
+  if (!command?.startsWith('playwright test ')) {
+    return null;
   }
-  console.log(
-    `E2E PASS: ${suites.length}/${suites.length} passed in ${totalSec}s [concurrency=${limit}]`
-  );
+  const tokens = command.slice('playwright test '.length).trim().split(/\s+/).filter(Boolean);
+  return tokens.length > 0 && tokens.every(token => token.endsWith('.spec.ts')) ? tokens : null;
+}
+
+function resolveTargets(selected: string[]): { specs: string[]; fallbackSuites: string[] } {
+  const scripts = loadScripts();
+  const specs = new Set<string>();
+  const fallbackSuites = new Set<string>();
+  for (const item of selected) {
+    if (item.endsWith('.spec.ts')) {
+      specs.add(item);
+      continue;
+    }
+    const resolved = plainPlaywrightSpecs(scripts[item]);
+    if (resolved) {
+      resolved.forEach(spec => specs.add(spec));
+    } else {
+      fallbackSuites.add(item);
+    }
+  }
+  return { specs: [...specs], fallbackSuites: [...fallbackSuites] };
+}
+
+async function runFullSuite(limit: number): Promise<number> {
+  const browserCode = await runNpm(['exec', '--', 'tsx', 'tests/browser.ts']);
+  if (browserCode !== 0) {
+    return browserCode;
+  }
+  return runNpm(['exec', '--', 'playwright', 'test', '--workers', String(limit)]);
+}
+
+async function runSelectedSuites(limit: number, selected: string[]): Promise<number> {
+  const { specs, fallbackSuites } = resolveTargets(selected);
+  let failed = false;
+  if (specs.length > 0) {
+    const code = await runNpm([
+      'exec',
+      '--',
+      'playwright',
+      'test',
+      '--workers',
+      String(limit),
+      ...specs
+    ]);
+    failed = code !== 0;
+  }
+  for (const suite of fallbackSuites) {
+    if ((await runNpm(['run', suite])) !== 0) {
+      failed = true;
+    }
+  }
+  return failed ? 1 : 0;
+}
+
+async function main(): Promise<void> {
+  const { limit, selected } = parseArgs(process.argv.slice(2));
+  const started = Date.now();
+  const code =
+    selected.length === 0 ? await runFullSuite(limit) : await runSelectedSuites(limit, selected);
+  const sec = ((Date.now() - started) / 1000).toFixed(1);
+  const label = selected.length === 0 ? 'browser + all specs' : `${selected.length} target(s)`;
+  console.log(`E2E ${code === 0 ? 'PASS' : 'FAIL'} (${label}) in ${sec}s [workers=${limit}]`);
+  process.exit(code);
 }
 
 main();
