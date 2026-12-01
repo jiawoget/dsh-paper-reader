@@ -8,7 +8,7 @@ import {
 } from '../src/reader/pdf/region-geometry.js';
 import * as geometry from '../src/reader/pdf/region-geometry.js';
 import { box } from '../src/reader/pdf/model.js';
-import { serializePageRender } from '../src/reader/pdf/raster.js';
+import { serializePageRender, watchDevicePixelRatio } from '../src/reader/pdf/raster.js';
 import { pngDataUrlToBlob, regionPngFilename } from '../src/reader/region-png.js';
 
 const figurePassages = [
@@ -137,4 +137,50 @@ test('serializePageRender queues same-page renders serially and releases cleanly
   gate.resolve();
   assert.deepEqual(await Promise.all([first, second]), ['one', 'two']);
   assert.deepEqual(order, ['a1-start', 'b1', 'a1-end', 'a2']);
+});
+
+test('watchDevicePixelRatio re-arms matchMedia on DPR change and cleans up without polling', () => {
+  const prevWindow = globalThis.window;
+  assert.doesNotThrow(() => watchDevicePixelRatio(() => undefined)());
+
+  let dpr = 1;
+  const queries: string[] = [];
+  const active = new Map<string, Set<() => void>>();
+  const mockWindow = {
+    get devicePixelRatio() {
+      return dpr;
+    },
+    matchMedia(query: string) {
+      queries.push(query);
+      const listeners = new Set<() => void>();
+      active.set(query, listeners);
+      return {
+        addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn)
+      };
+    }
+  };
+  Object.defineProperty(globalThis, 'window', { value: mockWindow, configurable: true });
+  try {
+    const ac = new AbortController();
+    let changes = 0;
+    const dispose = watchDevicePixelRatio(() => changes++, ac.signal);
+    assert.deepEqual(queries, ['(resolution: 1dppx)']);
+    assert.equal(active.get('(resolution: 1dppx)')?.size, 1);
+
+    dpr = 2;
+    for (const fn of [...(active.get('(resolution: 1dppx)') ?? [])]) {
+      fn();
+    }
+    assert.equal(changes, 1);
+    assert.equal(active.get('(resolution: 1dppx)')?.size, 0);
+    assert.deepEqual(queries, ['(resolution: 1dppx)', '(resolution: 2dppx)']);
+    assert.equal(active.get('(resolution: 2dppx)')?.size, 1);
+
+    dispose();
+    assert.equal(active.get('(resolution: 2dppx)')?.size, 0);
+    ac.abort();
+  } finally {
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true });
+  }
 });

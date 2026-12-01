@@ -10,6 +10,7 @@ import {
   mountSkinHost,
   notifySkinHighlight,
   notifySkinPage,
+  notifySkinSelectionCard,
   notifySkinSheetMounted,
   onSkinChange,
   registerSheetSnapshot,
@@ -18,6 +19,7 @@ import {
   runSkinLayoutTransition,
   selectSkin
 } from '../src/reader/skin/host.js';
+import { pictureOf } from '../src/reader/skin/ink-stage.js';
 import { inkSkin } from '../src/reader/skin/skins/ink.js';
 import type { SheetSnapshot, SkinDefinition, SkinPageState } from '../src/reader/skin/types.js';
 
@@ -49,21 +51,44 @@ function createDomStub(initialSkin = '') {
   };
 }
 
-describe('pluggable multi-skin host', () => {
-  test('supports N skins, clean unmount before mount, exact docId replay, and fallback on unknown stored ID', () => {
-    const prevDoc = globalThis.document;
-    const prevStorage = globalThis.localStorage;
-    const prevMatchMedia = globalThis.matchMedia;
-    const dom = createDomStub();
-    const storage = createStorageMock({ 'reader.skin': 'nonexistent-skin' });
-    Object.defineProperty(globalThis, 'document', { value: dom, configurable: true });
-    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
-    Object.defineProperty(globalThis, 'matchMedia', {
-      value: () => ({ matches: false }),
-      configurable: true
-    });
+async function withGlobals<T>(
+  overrides: Record<string, unknown>,
+  run: () => T | Promise<T>
+): Promise<T> {
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries(overrides)) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  try {
+    return await run();
+  } finally {
+    for (const [key, desc] of previous) {
+      if (desc) {
+        Object.defineProperty(globalThis, key, desc);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    }
+  }
+}
 
-    try {
+function withSkinGlobals<T>(
+  initialSkin: string,
+  initialStorage: Record<string, string>,
+  run: (dom: ReturnType<typeof createDomStub>, storage: ReturnType<typeof createStorageMock>) => T
+): Promise<T> {
+  const dom = createDomStub(initialSkin);
+  const storage = createStorageMock(initialStorage);
+  return withGlobals(
+    { document: dom, localStorage: storage, matchMedia: () => ({ matches: false }) },
+    () => run(dom, storage)
+  );
+}
+
+describe('pluggable multi-skin host', () => {
+  test('supports N skins, clean unmount before mount, exact docId replay, and fallback on unknown stored ID', async () => {
+    await withSkinGlobals('', { 'reader.skin': 'nonexistent-skin' }, (dom, storage) => {
       const events: string[] = [];
       const pagesSeen: SkinPageState[] = [];
       const sheetsSeen: string[] = [];
@@ -173,7 +198,7 @@ describe('pluggable multi-skin host', () => {
       const fakeEl = {} as HTMLElement;
       const fakeSnap = { boxWidth: 100, boxHeight: 200 } as SheetSnapshot;
       registerSheetSnapshot(fakeEl, fakeSnap);
-      registerSkinGlideTrack(fakeEl, '.active');
+      const unregisterTrack = registerSkinGlideTrack(fakeEl, '.active');
       notifySkinSheetMounted(fakeEl, undefined, fakeEl);
       let updated = false;
       runSkinLayoutTransition(
@@ -189,18 +214,12 @@ describe('pluggable multi-skin host', () => {
       assert.deepEqual(highlightsSeen, ['green']);
       assert.equal(events.at(-1), 'sepia:glide:.active');
 
+      unregisterTrack();
       assert.equal(selectSkin('classic'), true);
       assert.equal(activeSkin()?.id, 'classic');
       assert.equal(events.at(-1), 'sepia:unmount');
       unsub();
-    } finally {
-      Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true });
-      Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true });
-      Object.defineProperty(globalThis, 'matchMedia', {
-        value: prevMatchMedia,
-        configurable: true
-      });
-    }
+    });
   });
 
   test('inkSkin unmount cancels paused develop() animations and cleans .ink-stroke nodes', () => {
@@ -258,6 +277,101 @@ describe('pluggable multi-skin host', () => {
     } finally {
       Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true });
     }
+  });
+
+  test('host replays onSelectionCard on mount and prunes unregistered/disconnected glide tracks', async () => {
+    await withSkinGlobals('classic', { 'reader.skin': 'classic' }, () => {
+      const cardEvents: string[] = [];
+      const trackEvents: string[] = [];
+      let mountedTrackCount = -1;
+      const probeSkin: SkinDefinition = {
+        id: 'probe-skin',
+        label: () => 'Probe',
+        hooks: () => ({
+          mount: rt => {
+            mountedTrackCount = rt.glideTracks().length;
+          },
+          onSelectionCard: (open, rect) => cardEvents.push(`${open}:${rect ? rect.left : 'none'}`),
+          onGlideTrackUnregistered: el => trackEvents.push(`unreg:${el.id}`)
+        })
+      };
+      registerSkin({ id: 'classic', label: () => 'Classic' });
+      registerSkin(probeSkin);
+      mountSkinHost();
+
+      const liveTrack = { id: 'live', isConnected: true } as HTMLElement;
+      const deadTrack = { id: 'dead', isConnected: true } as HTMLElement;
+      const unregLive = registerSkinGlideTrack(liveTrack, '.a');
+      registerSkinGlideTrack(deadTrack, '.b');
+      Object.assign(deadTrack, { isConnected: false });
+
+      const floatingRect = { left: 24, top: 40, right: 200, bottom: 160 } as DOMRect;
+      notifySkinSelectionCard(true, floatingRect);
+      assert.equal(selectSkin('probe-skin'), true);
+      assert.equal(mountedTrackCount, 1);
+      assert.deepEqual(cardEvents, ['true:24']);
+
+      notifySkinSelectionCard(false);
+      assert.deepEqual(cardEvents, ['true:24', 'false:none']);
+
+      unregLive();
+      assert.deepEqual(trackEvents, ['unreg:live']);
+      assert.equal(selectSkin('classic'), true);
+    });
+  });
+
+  test('pictureOf cancels pending rAF on abort, closes late bitmap, and skips stale dropped callback', async () => {
+    const cancelledFrames: number[] = [];
+    const bitmapDeferred = Promise.withResolvers<ImageBitmap>();
+    let removed = false;
+    let bitmapClosed = false;
+    let droppedCalls = 0;
+    const makeEl = () => ({
+      className: '',
+      style: {} as Record<string, string>,
+      width: 0,
+      height: 0,
+      isConnected: true,
+      append() {},
+      remove() {
+        removed = true;
+      },
+      getContext: () => null
+    });
+    await withGlobals(
+      {
+        document: { createElement: makeEl },
+        getComputedStyle: () => ({ backgroundColor: '#fff', filter: 'none' }),
+        requestAnimationFrame: () => 42,
+        cancelAnimationFrame: (id: number) => cancelledFrames.push(id),
+        createImageBitmap: () => bitmapDeferred.promise
+      },
+      async () => {
+        const ac = new AbortController();
+        const fakeEl = {} as HTMLElement;
+        const snap: SheetSnapshot = {
+          raster: { width: 400 } as HTMLCanvasElement,
+          boxWidth: 400,
+          boxHeight: 600,
+          plane: { left: 0, top: 0, width: 400, height: 600 },
+          stage: fakeEl,
+          ready: Promise.resolve()
+        };
+        assert.ok(pictureOf(snap, fakeEl, () => droppedCalls++, ac.signal));
+        ac.abort();
+        assert.deepEqual(cancelledFrames, [42]);
+        assert.equal(removed, true);
+        bitmapDeferred.resolve({
+          close() {
+            bitmapClosed = true;
+          }
+        } as ImageBitmap);
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(bitmapClosed, true);
+        assert.equal(droppedCalls, 0);
+      }
+    );
   });
 });
 
