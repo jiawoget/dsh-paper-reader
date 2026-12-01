@@ -710,11 +710,14 @@ test('warm translation worker recovers from crashes and updates load_failed diag
 
 test('warm translation worker terminates wedged jobs on timeout or abort without killing active peers when queued jobs abort', async t => {
   const workerPath = await writeMockTranslationWorker(t);
-  const worker = createLocalTranslationWorker({ workerPath, timeoutMs: 80 });
+  const worker = createLocalTranslationWorker({ workerPath, timeoutMs: 5_000 });
   t.after(() => worker.dispose());
-  await assert.rejects(worker.translate([{ id: 'a', text: '__HANG__' }], '/fake/model'), {
-    status: 503
-  });
+  await assert.rejects(
+    worker.translate([{ id: 'a', text: '__HANG__' }], '/fake/model', [], { timeoutMs: 120 }),
+    {
+      status: 503
+    }
+  );
   const afterTimeout = await worker.translate([{ id: 'b', text: 'alive' }], '/fake/model');
   assert.match(afterTimeout.b, /^\d+:1:alive$/);
 
