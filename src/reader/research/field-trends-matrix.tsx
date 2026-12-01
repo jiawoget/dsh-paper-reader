@@ -151,6 +151,28 @@ function handleGridKey(event: KeyboardEvent): void {
   next?.focus();
 }
 
+const HEAT_CLS: Record<string, string> = {
+  '0': 'bg-[var(--ft-h0-bg)] text-[var(--ft-h0-ink)]',
+  '1': 'bg-[var(--ft-h1-bg)] text-[var(--ft-h1-ink)]',
+  '2': 'bg-[var(--ft-h2-bg)] text-[var(--ft-h2-ink)]',
+  '3': 'bg-[var(--ft-h3-bg)] text-[var(--ft-h3-ink)]',
+  '4': 'bg-[var(--ft-h4-bg)] text-[var(--ft-h4-ink)]',
+  neg: 'bg-[var(--ft-neg-bg)] text-[var(--ft-neg-ink)]'
+};
+const CELL_BASE =
+  'ft-cell flex items-center justify-center w-full min-w-[58px] min-h-9 max-[700px]:min-w-[52px] max-[700px]:min-h-11 px-1.5 py-1 rounded-sm border text-xs tabular-nums whitespace-nowrap hover:border-purple aria-pressed:border-focus-ring aria-pressed:shadow-[0_0_0_2px_var(--focus-ring)] motion-safe:transition-colors motion-safe:duration-150';
+
+function trendCellClass(heat: string, missing: boolean, lowBase: boolean, isYtd: boolean): string {
+  if (missing) {
+    return `${CELL_BASE} bg-surface-sunken text-muted border-warn-border border-dashed font-medium`;
+  }
+  if (lowBase) {
+    return `${CELL_BASE} bg-[var(--ft-low-bg)] text-[var(--ft-low-ink)] border-border-strong border-dashed font-medium`;
+  }
+  const bd = isYtd ? 'border-border-strong border-dotted' : 'border-transparent';
+  return `${CELL_BASE} ${HEAT_CLS[heat] ?? HEAT_CLS['0']} font-[650] ${bd}`;
+}
+
 export function FieldTrendsMatrix(p: { store: FieldTrendsStore; rows: readonly TrendTopicRow[] }) {
   const { store, rows } = p;
   const s = store.ui.value;
@@ -236,6 +258,8 @@ export function FieldTrendsMatrix(p: { store: FieldTrendsStore; rows: readonly T
               } else if (hasMissingPriorYoy(row, cell, s.metric)) {
                 label = `${row.topicName}, ${cell.year}: ${researchText.missingPriorYoy()}`;
               }
+              const heat = cellHeatLevel(cell, s.metric, maxVal);
+              const lowBase = s.metric === 'growth' && cell.lowBase;
               return (
                 <td
                   key={cell.year}
@@ -243,14 +267,14 @@ export function FieldTrendsMatrix(p: { store: FieldTrendsStore; rows: readonly T
                 >
                   <button
                     type="button"
-                    class="ft-cell flex items-center justify-center w-full min-w-[58px] min-h-9 max-[700px]:min-w-[52px] max-[700px]:min-h-11 px-1.5 py-1 rounded-sm text-xs tabular-nums whitespace-nowrap"
+                    class={trendCellClass(heat, missing, lowBase, cell.isYtd)}
                     data-topic-id={row.topicId}
                     data-year={String(cell.year)}
                     data-row={String(rIdx)}
                     data-col={String(cIdx)}
                     data-status={status}
-                    data-heat={cellHeatLevel(cell, s.metric, maxVal)}
-                    data-low-base={String(s.metric === 'growth' && cell.lowBase)}
+                    data-heat={heat}
+                    data-low-base={String(lowBase)}
                     data-ytd={String(cell.isYtd)}
                     aria-pressed={yn(`${row.topicId}:${cell.year}` === selKey)}
                     aria-label={label}

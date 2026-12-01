@@ -82,14 +82,20 @@ export function createDegradedInfoButton(
       }
     });
   }
-  const wrap = el('span', 'ds-degraded-wrap');
-  const btn = el('button', 'icon-btn ds-degraded-info');
+  const wrap = el('span', 'ds-degraded-wrap relative inline-flex items-center flex-none');
+  const btn = el(
+    'button',
+    'icon-btn ds-degraded-info min-w-6 h-6 mobile:min-w-11 mobile:min-h-11 rounded-pill text-muted hover:text-purple hover:bg-lavender focus-visible:text-purple focus-visible:bg-lavender aria-expanded:text-purple aria-expanded:bg-lavender motion-safe:transition-colors motion-safe:duration-150'
+  );
   btn.type = 'button';
   btn.setAttribute('aria-expanded', 'false');
   btn.setAttribute('aria-haspopup', 'dialog');
   btn.ariaLabel = btn.title = t('Data source status', '数据源状态说明');
   btn.append(researchIcon('info', 20));
-  const pop = el('div', 'ds-degraded-pop');
+  const pop = el(
+    'div',
+    'ds-degraded-pop absolute start-[var(--pop-shift,0)] top-[calc(100%+4px)] z-35 w-[min(300px,calc(100vw-24px))] box-border px-4 py-3 border border-line rounded-md bg-surface-popover text-desk-ink shadow-popover grid gap-3 before:content-[""] before:absolute before:inset-x-0 before:-top-2 before:h-2'
+  );
   pop.setAttribute('role', 'dialog');
   pop.hidden = true;
   const hasS2 = uniq.includes('s2');
@@ -100,7 +106,7 @@ export function createDegradedInfoButton(
         `Semantic Scholar 免密钥公共池触发 429 限流，已启用备用数据源。${others.length ? `其余降级源：${others.join('、')}。` : ''}填入免费个人 API 密钥可提高速率上限。`
       )
     : formatDegradedSources(uniq);
-  pop.append(el('p', 'ds-degraded-text', note));
+  pop.append(el('p', 'ds-degraded-text m-0 text-xs leading-[1.5] text-muted', note));
   let pinned = false;
   const close = (refocus = false) => {
     pinned = false;
@@ -135,7 +141,7 @@ export function createDegradedInfoButton(
   if (onOpenAcademicSettings) {
     pop.append(
       mkBtn(
-        'btn ds-degraded-settings',
+        'btn ds-degraded-settings justify-self-start text-xs text-purple border-[var(--quote-border)] bg-lavender',
         t('Settings → Academic APIs', '设置 → 学术图谱 API'),
         () => {
           close();

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useCallback, useEffect, useRef } from 'preact/hooks';
 import type { GraphPaper } from '../../shared/types.js';
 import { api } from '../ui.js';
 import { SvgIcon } from '../ui-kit/icon.js';
@@ -11,6 +11,8 @@ import { PaperPicker, type PaperPickerExternalItem } from './paper-picker.js';
 
 const ICO = 'text-muted group-hover:text-purple group-aria-expanded:text-purple';
 const TRUNC = 'block flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap';
+const WB_PICKER_CLS =
+  'pp-picker cit-wb-picker start-auto end-0 w-[min(400px,calc(100vw-24px))] max-[700px]:start-0 max-[700px]:end-auto max-[700px]:w-[calc(100vw-16px)] max-[700px]:max-w-[376px]';
 
 const extMeta = (p: GraphPaper) => {
   const auth = p.authors.length > 1 ? `${p.authors[0]} et al.` : (p.authors[0] ?? '');
@@ -32,6 +34,26 @@ const pickExternal = (store: CitationsStore, item: PaperPickerExternalItem) => {
   );
 };
 
+async function searchExternalPapers(query: string, sig: AbortSignal) {
+  try {
+    const res = await api('graph.search', { query, limit: 8 }, false, sig);
+    const items = res.papers.map(paper => ({
+      id: paper.id,
+      title: paper.title,
+      meta: extMeta(paper),
+      paper
+    }));
+    return !items.length && res.degraded.length
+      ? { items, note: rt.pickerExternalDegraded() }
+      : { items };
+  } catch (err) {
+    if (sig.aborted || isAbortError(err)) {
+      throw err;
+    }
+    return { items: [], note: rt.pickerExternalDegraded() };
+  }
+}
+
 export function CitationsWorkbenchPicker({
   store,
   label
@@ -41,59 +63,8 @@ export function CitationsWorkbenchPicker({
 }) {
   const s = store.ui.value;
   const wrapRef = useRef<HTMLDivElement>(null);
-  const hostRef = useRef<HTMLSpanElement>(null);
-  const pickerRef = useRef<PaperPicker | null>(null);
 
-  useLayoutEffect(() => {
-    const picker = new PaperPicker({
-      docs: () => store.ui.value.docs,
-      selectedDocId: () => store.ui.value.target.docId,
-      currentReadingDocId: () => store.shell?.activeDocId() || '',
-      ariaLabel: rt.citationsSearchLabel(),
-      searchAriaLabel: rt.citationsSearchLabel(),
-      placeholder: rt.citationsSearchPlaceholder(),
-      pickerClass:
-        'pp-picker cit-wb-picker start-auto end-0 w-[min(400px,calc(100vw-24px))] max-[700px]:start-0 max-[700px]:end-auto max-[700px]:w-[calc(100vw-16px)] max-[700px]:max-w-[376px]',
-      searchClass: 'pp-search cit-wb-search',
-      listClass: 'pp-list cit-wb-list',
-      optionClass: 'pp-opt',
-      onSelectDoc: d =>
-        store.selectTarget(M.emptyCitationTarget(d.id), { title: d.paperTitle || d.title }),
-      onSelectExternal: item => pickExternal(store, item),
-      onSubmitRaw: (q, hasOpts) => {
-        const hit = M.parseDirectCitationTarget(q, store.ui.value.docs);
-        if (hit || (!hasOpts && q.length >= 3)) {
-          store.selectTarget(
-            hit ?? { ...M.emptyCitationTarget(), query: q },
-            hit ? undefined : { title: q }
-          );
-          return true;
-        }
-        return false;
-      },
-      externalSearch: async (query, sig) => {
-        try {
-          const res = await api('graph.search', { query, limit: 8 }, false, sig);
-          const items = res.papers.map(paper => ({
-            id: paper.id,
-            title: paper.title,
-            meta: extMeta(paper),
-            paper
-          }));
-          return !items.length && res.degraded.length
-            ? { items, note: rt.pickerExternalDegraded() }
-            : { items };
-        } catch (err) {
-          if (sig.aborted || isAbortError(err)) {
-            throw err;
-          }
-          return { items: [], note: rt.pickerExternalDegraded() };
-        }
-      },
-      onClose: refocus => store.setOverlay('pickerOpen', false, refocus)
-    });
-    pickerRef.current = picker;
-    hostRef.current?.replaceChildren(picker.root);
+  useEffect(() => {
     const onDown = (e: Event) => {
       if (
         store.ui.value.pickerOpen &&
@@ -103,27 +74,10 @@ export function CitationsWorkbenchPicker({
       }
     };
     document.addEventListener('pointerdown', onDown);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      picker.dispose();
-      pickerRef.current = null;
-      hostRef.current?.replaceChildren();
-    };
+    return () => document.removeEventListener('pointerdown', onDown);
   }, [store]);
 
-  useLayoutEffect(() => {
-    const picker = pickerRef.current;
-    if (picker) {
-      if (s.pickerOpen) {
-        picker.open();
-      } else {
-        picker.close();
-      }
-    }
-  }, [s.pickerOpen]);
-
-  useLayoutEffect(() => pickerRef.current?.refresh(), [s.docs, s.target.docId]);
-
+  const extSearch = useCallback(searchExternalPapers, []);
   const setBtn = (el: HTMLButtonElement | null) => {
     store.refs.trigger = el ?? undefined;
   };
@@ -149,7 +103,36 @@ export function CitationsWorkbenchPicker({
           ▾
         </span>
       </button>
-      <span ref={hostRef} class="contents" />
+      <PaperPicker
+        open={s.pickerOpen}
+        docs={s.docs}
+        selectedDocId={s.target.docId}
+        currentReadingDocId={store.shell?.activeDocId() || ''}
+        ariaLabel={rt.citationsSearchLabel()}
+        searchAriaLabel={rt.citationsSearchLabel()}
+        placeholder={rt.citationsSearchPlaceholder()}
+        pickerClass={WB_PICKER_CLS}
+        searchClass="pp-search cit-wb-search"
+        listClass="pp-list cit-wb-list"
+        optionClass="pp-opt"
+        onSelectDoc={d =>
+          store.selectTarget(M.emptyCitationTarget(d.id), { title: d.paperTitle || d.title })
+        }
+        onSelectExternal={item => pickExternal(store, item)}
+        onSubmitRaw={(q, hasOpts) => {
+          const hit = M.parseDirectCitationTarget(q, store.ui.value.docs);
+          if (hit || (!hasOpts && q.length >= 3)) {
+            store.selectTarget(
+              hit ?? { ...M.emptyCitationTarget(), query: q },
+              hit ? undefined : { title: q }
+            );
+            return true;
+          }
+          return false;
+        }}
+        externalSearch={extSearch}
+        onClose={refocus => store.setOverlay('pickerOpen', false, refocus)}
+      />
     </div>
   );
 }

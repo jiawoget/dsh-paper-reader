@@ -8,6 +8,7 @@ import { DeepSearchStore } from './deep-search-state.js';
 import { infoTip } from './icons.js';
 import { researchViewName } from './labels.js';
 import type { ResearchViewModule } from './state.js';
+import { WatchlistDrawer } from './watchlist-drawer.js';
 
 const VIEWS = {
   scoping: DeepSearchScoping,
@@ -26,11 +27,10 @@ function DeepSearchApp({ store }: { store: DeepSearchStore }) {
   const s = store.ui.value;
   const tipRef = useRef<HTMLSpanElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const wlRef = useRef<HTMLDivElement>(null);
   const title = researchViewName('deep-search');
 
   useLayoutEffect(() => {
-    const [tipHost, wlHost, wl] = [tipRef.current, wlRef.current, store.watchlist];
+    const tipHost = tipRef.current;
     if (tipHost) {
       tipHost.replaceChildren(
         infoTip(
@@ -43,13 +43,9 @@ function DeepSearchApp({ store }: { store: DeepSearchStore }) {
       );
     }
     store.setBodyEl(bodyRef.current);
-    if (wlHost && wl) {
-      wlHost.replaceChildren(wl.backdrop, wl.root);
-    }
     return () => {
       store.setBodyEl(null);
       tipHost?.replaceChildren();
-      wlHost?.replaceChildren();
     };
   }, [store, title]);
 
@@ -89,7 +85,7 @@ function DeepSearchApp({ store }: { store: DeepSearchStore }) {
       <div ref={bodyRef} class={L.body}>
         <Body store={store} />
       </div>
-      <div ref={wlRef} class="contents" />
+      {store.watchlist && <WatchlistDrawer store={store.watchlist} />}
     </section>
   );
 }

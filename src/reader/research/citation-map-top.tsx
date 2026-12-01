@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { readerLabel as t } from '../ui.js';
 import { clipText, CM_CAP, CM_DIR_TEXT, CM_DIRS, yn } from './citation-edge-list.js';
 import type { CitationMapStore } from './citation-map-state.js';
@@ -14,29 +14,9 @@ export function CitationMapTop({ store }: { store: CitationMapStore }) {
   const step = store.currentStep();
   const nodes = step?.result.nodes ?? [];
   const seedWrapRef = useRef<HTMLDivElement>(null);
-  const pickerHostRef = useRef<HTMLSpanElement>(null);
-  const pickerRef = useRef<PaperPicker | null>(null);
   const crumbsRef = useRef<HTMLElement>(null);
 
-  useLayoutEffect(() => {
-    const host = pickerHostRef.current;
-    const picker = new PaperPicker({
-      docs: () => store.ui.value.docs,
-      selectedDocId: () => store.ui.value.seedDocId,
-      currentReadingDocId: () => store.shell?.activeDocId() || '',
-      ariaLabel: t('Choose library seed paper', '选择本地种子文献'),
-      pickerClass: 'pp-picker cm-seed-picker',
-      searchClass: 'pp-search cm-seed-search',
-      listClass: 'pp-list cm-seed-list',
-      optionClass: 'cm-seed-opt',
-      onSelectDoc: d => {
-        store.patch({ seedDocId: d.id, seedQuery: '', seedPickerOpen: false });
-        void store.exploreSeed(store.currentStep()?.direction ?? 'later', d.id, '');
-      },
-      onClose: refocus => store.closeSeedPicker(refocus)
-    });
-    pickerRef.current = picker;
-    host?.replaceChildren(picker.root);
+  useEffect(() => {
     const onOutside = (ev: Event) => {
       const outside = !(ev.target instanceof Node && seedWrapRef.current?.contains(ev.target));
       if (store.ui.value.seedPickerOpen && seedWrapRef.current && outside) {
@@ -44,22 +24,9 @@ export function CitationMapTop({ store }: { store: CitationMapStore }) {
       }
     };
     document.addEventListener('pointerdown', onOutside);
-    return () => {
-      document.removeEventListener('pointerdown', onOutside);
-      picker.dispose();
-      pickerRef.current = null;
-      host?.replaceChildren();
-    };
+    return () => document.removeEventListener('pointerdown', onOutside);
   }, [store]);
 
-  useEffect(() => {
-    if (s.seedPickerOpen) {
-      pickerRef.current?.open();
-    } else {
-      pickerRef.current?.close();
-    }
-  }, [s.seedPickerOpen]);
-  useEffect(() => pickerRef.current?.refresh(), [s.docs, s.seedDocId]);
   useEffect(() => {
     if (crumbsRef.current) {
       crumbsRef.current.scrollLeft = crumbsRef.current.scrollWidth;
@@ -106,7 +73,22 @@ export function CitationMapTop({ store }: { store: CitationMapStore }) {
               {t('Change', '切换')}
             </button>
           </div>
-          <span ref={pickerHostRef} class="contents" />
+          <PaperPicker
+            open={s.seedPickerOpen}
+            docs={s.docs}
+            selectedDocId={s.seedDocId}
+            currentReadingDocId={store.shell?.activeDocId() || ''}
+            ariaLabel={t('Choose library seed paper', '选择本地种子文献')}
+            pickerClass="pp-picker cm-seed-picker"
+            searchClass="pp-search cm-seed-search"
+            listClass="pp-list cm-seed-list"
+            optionClass="cm-seed-opt"
+            onSelectDoc={d => {
+              store.patch({ seedDocId: d.id, seedQuery: '', seedPickerOpen: false });
+              void store.exploreSeed(store.currentStep()?.direction ?? 'later', d.id, '');
+            }}
+            onClose={refocus => store.closeSeedPicker(refocus)}
+          />
         </div>
         <input
           type="search"
