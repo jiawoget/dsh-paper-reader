@@ -354,25 +354,31 @@ test('chat.delete removes single exchanges and threads across restarts and exclu
   assert.deepEqual((await reopened('chat.history', { docId: 'doc1' })).exchanges, []);
 });
 
-test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throughput while flagging uninspected pages', async t => {
+test('crop_only isolates history and whole-paper retrieval surfaces requested figures while flagging uninspected pages', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-grounding-'));
   t.after(() => rm(root, { recursive: true, force: true }));
+  const pageText = (page: number): string => {
+    if (page === 4) {
+      return (
+        'Method details. '.repeat(260) +
+        '\nFigure 4: Benchmark comparison in samples/s across baseline and proposed methods.'
+      );
+    }
+    if (page === 10) {
+      return 'Figure 13(a): Evaluation error 30.42 ms vs 13.62 ms.';
+    }
+    return 'Background system details. '.repeat(60);
+  };
   const longPages = Array.from({ length: 120 }, (_, i) => ({
     page: i + 1,
-    text:
-      i === 0
-        ? 'Abstract. '.repeat(260) +
-          '\nFigure 1: Throughput comparison in tokens/s across vLLM and FasterTransformer.'
-        : i === 9
-          ? 'Figure 13(a): Request rate 30.42 req/s vs 13.62 req/s.'
-          : 'Background system details. '.repeat(60)
+    text: pageText(i + 1)
   }));
   assert.ok(
     paperEvidence(
-      'PagedAttention',
+      'Distributed Systems Paper',
       longPages,
-      'Is there a token/s throughput figure? Check Fig 1.'
-    ).excerpts.some(e => e.page === 1 && /Figure 1:.*tokens\/s/.test(e.text))
+      'Is there a sample/s benchmark figure? Check Fig 4.'
+    ).excerpts.some(e => e.page === 4 && /Figure 4:.*samples\/s/.test(e.text))
   );
   const calls: { system: string; data: Record<string, unknown> }[] = [];
   const service = createServices({
@@ -386,7 +392,10 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
       });
       return Response.json({
         choices: [
-          { message: { content: 'Figure 1 shows throughput (p. 1).' }, finish_reason: 'stop' }
+          {
+            message: { content: 'Figure 4 shows benchmark results (p. 4).' },
+            finish_reason: 'stop'
+          }
         ]
       });
     }
@@ -396,7 +405,7 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC';
   const cropSource = {
     docId: 'pa',
-    title: 'PagedAttention',
+    title: 'Distributed Systems Paper',
     page: 10,
     anchor: 'region-10-10-50-50',
     label: 'Page 10 · Fig. 13(a)',
@@ -438,10 +447,10 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
   try {
     replaceDocPages(db, 'pa', [
       {
-        page: 1,
-        text: 'Figure 1: vLLM achieves higher throughput (tokens/s) than FasterTransformer.'
+        page: 4,
+        text: 'Figure 4: Benchmark comparison in samples/s across baseline and proposed methods.'
       },
-      { page: 10, text: 'Figure 13(a): 30.42 req/s vs 13.62 req/s.' }
+      { page: 10, text: 'Figure 13(a): 30.42 ms vs 13.62 ms.' }
     ]);
   } finally {
     db.close();
@@ -449,9 +458,9 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
   await service('chat.ask', {
     docId: 'pa',
     requestId: randomUUID(),
-    question: 'Does the paper have a token/s throughput figure?',
+    question: 'Does the paper have a sample/s benchmark figure?',
     paper: {
-      title: 'PagedAttention',
+      title: 'Distributed Systems Paper',
       pageCount: 16,
       partial: true,
       excerpts: [{ page: 10, text: 'Figure 13(a): 30.42 vs 13.62.' }]
@@ -459,11 +468,11 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
   });
   assert.deepEqual(
     (calls[1].data.paper as { excerpts: { page: number }[] }).excerpts.map(e => e.page),
-    [1, 10]
+    [4, 10]
   );
   assert.match(
     calls[1].system,
-    /partial page excerpts \(p\. 1, p\. 10; 2 of 16 pages\); uninspected pages exist.*Not shown in the inspected pages\/crop \(p\. 1, p\. 10\); other pages were not checked\./
+    /partial page excerpts \(p\. 4, p\. 10; 2 of 16 pages\); uninspected pages exist.*Not shown in the inspected pages\/crop \(p\. 4, p\. 10\); other pages were not checked\./
   );
   const saved = (await createServices({ root })('chat.history', { docId: 'pa' })).exchanges;
   assert.equal(saved[0].evidenceScope, 'crop_only');
@@ -471,6 +480,6 @@ test('crop_only isolates history and whole-paper retrieval surfaces Fig 1 throug
     pageCount: 16,
     pagesUsed: 2,
     partial: true,
-    inspectedPages: [1, 10]
+    inspectedPages: [4, 10]
   });
 });

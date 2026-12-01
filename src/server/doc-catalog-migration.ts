@@ -186,7 +186,7 @@ function insertCatalogRow(
     defaultPage,
     createdAt,
     ...(meta ?? DEFAULT_META),
-    id === sample.id ? 1 : 0,
+    doc.isSample === true ? 1 : 0,
     deletedAt,
     deletedCountsJson
   ];
@@ -276,7 +276,7 @@ function replayLegacyTrashRow(
   movedBlobs: [string, string][]
 ): void {
   const id = String(row.doc_id ?? '');
-  if (!id || id === sample.id || db.prepare('SELECT 1 FROM documents WHERE id=?').get(id)) {
+  if (!id || db.prepare('SELECT 1 FROM documents WHERE id=?').get(id)) {
     return;
   }
   const deletedAt = String(row.deleted_at ?? new Date().toISOString());
@@ -295,6 +295,9 @@ function replayLegacyTrashRow(
     kind: String(row.kind ?? 'pdf'),
     createdAt: deletedAt
   };
+  if (doc.isSample === true) {
+    return;
+  }
   moveTrashBlobs(root, trashDir, id, movedBlobs);
   const snapMeta = snap.tables?.doc_meta?.[0];
   const meta = snapMeta ? parseLegacyMeta(snapMeta) : legacyMeta.get(id);

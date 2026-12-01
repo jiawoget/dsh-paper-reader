@@ -17,7 +17,7 @@ type Row = Record<string, SQLOutputValue>;
 const VALID_STATUSES = new Set<DocStatus>(['unread', 'reading', 'done']);
 const VALID_KINDS = new Set<DocumentInfo['kind']>(['pdf', 'web', 'abstract']);
 const DOC_COLS =
-  'id,kind,title,url,paper_title,authors,author_list_json,venue,year,doi,publisher,book_json,default_page,created_at,status,starred,tags_json,last_opened_at,last_page,page_count,scroll_fraction';
+  'id,kind,title,url,paper_title,authors,author_list_json,venue,year,doi,publisher,book_json,default_page,created_at,status,starred,tags_json,last_opened_at,last_page,page_count,scroll_fraction,is_sample';
 const STR_COLS = [
   ['url', 'url'],
   ['paperTitle', 'paper_title'],
@@ -40,6 +40,9 @@ export const whereActiveDoc = (db: DatabaseSync, col: string): string =>
 export const isSoftDeletedDoc = (db: DatabaseSync, id: string): boolean =>
   hasDocumentsTable(db) &&
   Boolean(db.prepare('SELECT 1 FROM documents WHERE id=? AND deleted_at IS NOT NULL').get(id));
+export const isSampleDoc = (db: DatabaseSync, id: string): boolean =>
+  hasDocumentsTable(db) &&
+  Boolean(db.prepare('SELECT 1 FROM documents WHERE id=? AND is_sample=1').get(id));
 export const hasDocCatalogSchema = (db: DatabaseSync): boolean =>
   Number(
     db
@@ -156,7 +159,8 @@ function decodeDocumentRow(row: Row, includeAbstract: boolean): DocumentInfo {
     id: String(row.id ?? ''),
     kind: kindRaw as DocumentInfo['kind'],
     title: String(row.title ?? ''),
-    defaultPage: typeof row.default_page === 'number' ? row.default_page : 1
+    defaultPage: typeof row.default_page === 'number' ? row.default_page : 1,
+    ...(row.is_sample === 1 ? { isSample: true } : {})
   };
   for (const [prop, col] of STR_COLS) {
     const val = optStr(row[col]);
@@ -296,13 +300,17 @@ export function upsertDocument(
   return getDocument(db, doc.id);
 }
 
-export function renameDocument(db: DatabaseSync, id: string, title: string): DocumentInfo {
-  if (
-    !db.prepare('UPDATE documents SET title=? WHERE id=? AND deleted_at IS NULL').run(title, id)
-      .changes
-  ) {
+function updateActiveDoc(db: DatabaseSync, setClause: string, params: SQLInputValue[]): void {
+  const { changes } = db
+    .prepare(`UPDATE documents SET ${setClause} WHERE id=? AND deleted_at IS NULL`)
+    .run(...params);
+  if (!changes) {
     throw new ServiceError(404, 'This document has not been imported.');
   }
+}
+
+export function renameDocument(db: DatabaseSync, id: string, title: string): DocumentInfo {
+  updateActiveDoc(db, 'title=?', [title, id]);
   return getDocument(db, id);
 }
 
@@ -313,24 +321,19 @@ export function updateDocumentMeta(
 ): DocumentInfo {
   const saved: Record<string, unknown> = { ...getDocument(db, id) };
   applyMetaPatch(saved, input);
-  if (
-    !db
-      .prepare(
-        'UPDATE documents SET paper_title=?,authors=?,author_list_json=?,venue=?,year=?,doi=?,publisher=?,abstract=? WHERE id=? AND deleted_at IS NULL'
-      )
-      .run(...bindDocMetaTuple(saved), id).changes
-  ) {
-    throw new ServiceError(404, 'This document has not been imported.');
-  }
+  updateActiveDoc(
+    db,
+    'paper_title=?,authors=?,author_list_json=?,venue=?,year=?,doi=?,publisher=?,abstract=?',
+    [...bindDocMetaTuple(saved), id]
+  );
   return getDocument(db, id);
 }
 
 export function writeDocumentMeta(db: DatabaseSync, docId: string, meta: DocMeta): DocMeta {
-  const res = db
-    .prepare(
-      'UPDATE documents SET status=?,starred=?,tags_json=?,last_opened_at=?,last_page=?,page_count=?,scroll_fraction=? WHERE id=? AND deleted_at IS NULL'
-    )
-    .run(
+  updateActiveDoc(
+    db,
+    'status=?,starred=?,tags_json=?,last_opened_at=?,last_page=?,page_count=?,scroll_fraction=?',
+    [
       meta.status,
       meta.starred ? 1 : 0,
       JSON.stringify(meta.tags),
@@ -339,9 +342,7 @@ export function writeDocumentMeta(db: DatabaseSync, docId: string, meta: DocMeta
       meta.pageCount ?? null,
       meta.scrollFraction ?? null,
       docId
-    );
-  if (!res.changes) {
-    throw new ServiceError(404, 'This document has not been imported.');
-  }
+    ]
+  );
   return meta;
 }

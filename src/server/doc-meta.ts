@@ -298,6 +298,7 @@ export async function suggestDocTags(
 export async function bulkDeleteDocuments(
   library: {
     hasSync(id: unknown): boolean;
+    isSampleSync(id: unknown): boolean;
     delete(id: unknown): Promise<{ id: string; deleted: boolean }>;
   },
   rawDocIds: unknown
@@ -306,7 +307,7 @@ export async function bulkDeleteDocuments(
   const deletedIds: string[] = [];
   const skippedIds: string[] = [];
   for (const id of docIds) {
-    if (id === 'pagedattention' || !library.hasSync(id)) {
+    if (library.isSampleSync(id) || !library.hasSync(id)) {
       skippedIds.push(id);
       continue;
     }

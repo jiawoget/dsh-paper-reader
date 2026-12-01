@@ -30,6 +30,7 @@ import {
   type NotebookRecords,
   type StoredNotebook
 } from './reader-store.js';
+import { zDocId, zMutableDocId } from './rpc-schema.js';
 import {
   address,
   pageNumber,
@@ -288,8 +289,6 @@ function requestDocument(
   );
 }
 
-const storedDocId = /^(?:pdf|web|book|abs)-[a-f0-9]{64}$/;
-
 export class PaperNotebooks {
   constructor(
     private readonly database: ReaderStore,
@@ -299,9 +298,10 @@ export class PaperNotebooks {
 
   private async sources(id: unknown, fallback?: unknown): Promise<VaultSources> {
     let metadata: DocumentInfo | undefined;
-    if (typeof id === 'string' && (id === 'pagedattention' || storedDocId.test(id))) {
+    const parsed = zDocId.safeParse(id);
+    if (parsed.success) {
       try {
-        metadata = await this.library.get(id);
+        metadata = await this.library.get(parsed.data);
       } catch (error) {
         if ((error as { status?: number })?.status !== 404) {
           throw error;
@@ -326,7 +326,7 @@ export class PaperNotebooks {
   }
 
   private assertActiveStoredDoc(id: unknown, sources: VaultSources): void {
-    if (typeof id === 'string' && storedDocId.test(id) && !sources.doc) {
+    if (zMutableDocId.safeParse(id).success && !sources.doc) {
       throw new ServiceError(404, 'This document has not been imported.');
     }
   }

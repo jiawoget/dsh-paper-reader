@@ -100,7 +100,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'src/server/zotero-connection.ts',
   'src/server/zotero.ts',
   'src/shared/academic-intake.ts',
-  'src/shared/chat-grounding.ts',
   'src/shared/citation-authors.ts',
   'src/shared/citation-bulk.ts',
   'src/shared/citation-coverage.ts',
@@ -209,7 +208,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/reader/ui.ts',
   'src/reader/zotero-browser.ts',
   'src/server/academic-graph.ts',
-  'src/server/capture-receipt.ts',
   'src/server/citation-stance.ts',
   'src/server/deep-search.ts',
   'src/server/doc-resources-discover.ts',
@@ -231,7 +229,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/server/zotero-connection.ts',
   'src/server/zotero.ts',
   'src/shared/academic-intake.ts',
-  'src/shared/chat-grounding.ts',
   'src/shared/citation-bulk.ts',
   'src/shared/citation-coverage.ts',
   'src/shared/citation-export.ts',
@@ -264,7 +261,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'tests/e2e/selection-note-discussion.ts',
   'tests/host-tools.test.ts',
   'tests/large-html-sharding.test.ts',
-  'tests/paper-discussion.test.ts',
   'tests/research-tool-denominators.test.ts',
   'tests/review-table.test.ts'
 ];

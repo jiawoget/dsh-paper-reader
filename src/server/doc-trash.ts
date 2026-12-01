@@ -10,11 +10,11 @@ import type {
   TrashedDocument
 } from '../shared/types.js';
 import { recordDiagnostic } from './diagnostics.js';
-import { activeDocClause, getDocument } from './doc-catalog.js';
+import { activeDocClause, getDocument, isSampleDoc } from './doc-catalog.js';
 import { listDocMeta } from './doc-meta.js';
-import { docBlobRels, sample } from './library-base.js';
+import { docBlobRels } from './library-base.js';
 import { deleteResearchDocument } from './research-store.js';
-import { isObject, ServiceError, zMutableDocId, type Input } from './rpc-schema.js';
+import { isObject, ServiceError, zDocId, type Input } from './rpc-schema.js';
 import type { DbStorePort } from './service-types.js';
 import { DOC_PREFIX_TABLES, DOC_SIMPLE_TABLES } from './sqlite-migrations.js';
 
@@ -29,17 +29,13 @@ export async function removeDocBlobs(root: string, id: string): Promise<void> {
   );
 }
 
-function readDocId(input: Input, allowSample = false): string {
-  const raw = input.docId ?? input.id;
-  if (raw === sample.id) {
-    if (allowSample) {
-      return raw;
-    }
-    throw new ServiceError(400, 'The bundled sample paper cannot be deleted.');
-  }
-  const parsed = zMutableDocId.safeParse(raw);
+function readDocId(store: DbStorePort, input: Input, allowSample = false): string {
+  const parsed = zDocId.safeParse(input.docId ?? input.id);
   if (!parsed.success) {
     throw new ServiceError(404, 'Invalid document ID.');
+  }
+  if (!allowSample && store.withDb(false, db => isSampleDoc(db, parsed.data))) {
+    throw new ServiceError(400, 'The bundled sample paper cannot be deleted.');
   }
   return parsed.data;
 }
@@ -48,7 +44,7 @@ const countQuery = (db: DatabaseSync, sql: string, ...params: SQLInputValue[]): 
   Number((db.prepare(sql).get(...params) as { n?: number } | undefined)?.n ?? 0);
 
 export function cascadeDeleteDocRows(db: DatabaseSync, docId: string): void {
-  if (!docId || docId === sample.id) {
+  if (!docId || isSampleDoc(db, docId)) {
     return;
   }
   const prefix = docId + '\u001f';
@@ -101,7 +97,7 @@ function computeDeleteCounts(db: DatabaseSync, docId: string): DocDeleteCounts {
 }
 
 function deletePreview(deps: TrashDeps, input: Input): DocDeletePreview {
-  const docId = readDocId(input, true);
+  const docId = readDocId(deps.store, input, true);
   return deps.store.withDb(false, db => {
     const doc = getDocument(db, docId);
     return { docId: doc.id, title: doc.title, ...computeDeleteCounts(db, doc.id) };
@@ -112,7 +108,7 @@ export async function deleteDocumentWithTrash(
   deps: TrashDeps,
   input: Input
 ): Promise<DocDeleteResult> {
-  const docId = readDocId(input);
+  const docId = readDocId(deps.store, input);
   if (input.permanent !== undefined && typeof input.permanent !== 'boolean') {
     throw new ServiceError(400, 'Invalid permanent option.');
   }
@@ -191,7 +187,7 @@ function listTrashDocuments(store: DbStorePort): TrashedDocument[] {
 }
 
 function restoreTrashedDocument(deps: TrashDeps, input: Input): { ok: true; doc: DocumentInfo } {
-  const docId = readDocId(input);
+  const docId = readDocId(deps.store, input);
   const doc = deps.store.withDb(true, db => {
     const row = db.prepare('SELECT deleted_at FROM documents WHERE id=?').get(docId);
     if (!row) {
@@ -212,7 +208,8 @@ async function purgeTrashDocuments(
   deps: TrashDeps,
   input: Input
 ): Promise<{ ok: true; purged: number }> {
-  const singleId = input.docId !== undefined || input.id !== undefined ? readDocId(input) : null;
+  const singleId =
+    input.docId !== undefined || input.id !== undefined ? readDocId(deps.store, input) : null;
   const purgedIds = deps.store.withDb(true, db => {
     const rows = singleId
       ? db.prepare('SELECT id FROM documents WHERE id=? AND deleted_at IS NOT NULL').all(singleId)

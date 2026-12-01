@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parseLlmJson } from '../shared/academic-utils.js';
 import { parseTargetLanguage } from '../shared/languages.js';
 import type { ArxivFormat, LocalTranslationDiagnostic, QuestionModel } from '../shared/types.js';
+import { sample } from './library-base.js';
 
 export type Input = Record<string, unknown>;
 type JsonRecord = Record<string, unknown>;
@@ -123,7 +124,7 @@ export const zBoolFlag = (error: string) => z.boolean({ error }).default(false);
 export const zMutableDocId = z
   .string({ error: 'Invalid document ID.' })
   .regex(DOC_ID_RE, 'Invalid document ID.');
-export const zDocId = z.union([z.literal('pagedattention'), zMutableDocId], {
+export const zDocId = z.union([z.literal(sample.id), zMutableDocId], {
   error: 'Invalid document ID.'
 });
 

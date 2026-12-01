@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Library } from '../src/server/library.js';
+import { ReaderStore } from '../src/server/reader-store.js';
+import { createServices } from '../src/server/services.js';
 
 test('web snapshots keep paragraph links after reopening and after source edits', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-library-'));
@@ -254,4 +256,41 @@ test('importPdf enriches missing metadata on duplicate bytes and updateMeta vali
   assert.equal(finalDoc.title, 'Concurrent.pdf');
   assert.equal(finalDoc.authors, 'Concurrent Author');
   assert.equal(finalDoc.venue, 'OSDI');
+});
+
+test('generic is_sample flag exposes isSample and protects any sample document across library, trash, bulkDelete, and store', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-generic-sample-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id), store);
+  const svc = createServices({ root });
+
+  const bundled = await library.get('pagedattention');
+  assert.equal(bundled.isSample, true);
+
+  const imported = await library.importPdf('CustomSample.pdf', Buffer.from('%PDF-1.7\ncustom'));
+  assert.equal(imported.isSample, undefined);
+
+  store.withDb(true, db => {
+    db.prepare('UPDATE documents SET is_sample = 1 WHERE id = ?').run(imported.id);
+  });
+
+  assert.equal((await library.get(imported.id)).isSample, true);
+  assert.equal((await library.list()).find(d => d.id === imported.id)?.isSample, true);
+  assert.equal((await library.bytes(imported.id)).toString(), '%PDF-1.7\ncustom');
+
+  await assert.rejects(library.rename(imported.id, 'Other.pdf'), { status: 400 });
+  await assert.rejects(library.updateMeta({ id: imported.id, paperTitle: 'No' }), { status: 400 });
+  await assert.rejects(library.delete(imported.id), { status: 400 });
+  await assert.rejects(() => svc('library.delete', { docId: imported.id }), { status: 400 });
+  await assert.rejects(() => svc('library.delete', { docId: imported.id, permanent: true }), {
+    status: 400
+  });
+  assert.deepEqual(await svc('library.bulkDelete', { docIds: [imported.id] }), {
+    deletedIds: [],
+    skippedIds: [imported.id]
+  });
+
+  store.deleteDocument(imported.id);
+  assert.equal(library.hasSync(imported.id), true);
 });

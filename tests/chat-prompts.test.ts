@@ -14,6 +14,7 @@ import {
 } from '../src/reader/chat-prompts.js';
 import { markdownPassageLabel } from '../src/reader/passage-links.js';
 import {
+  createPageScorer,
   formatInspectedPages,
   groundingPrompt,
   noteSourceAnchor,
@@ -192,4 +193,26 @@ test('groundingPrompt prohibits unsupported whole-paper negatives and provenance
   );
   const anchor = noteSourceAnchor(source, { isScreenshot: true, zh: false });
   assert.equal(markdownPassageLabel(anchor.place, anchor.caption), 'p. 10 · Fig. 13(a)');
+});
+
+test('createPageScorer scores figures, tables, and metrics uniformly without page-1 or domain bias', () => {
+  const genericChartScorer = createPageScorer('Compare the benchmark chart metrics across methods');
+  assert.equal(
+    genericChartScorer(1, 'Figure 1: Benchmark results across datasets.'),
+    genericChartScorer(5, 'Figure 5: Benchmark results across datasets.')
+  );
+  assert.ok(genericChartScorer(5, 'Figure 5: Benchmark results across datasets.') > 0);
+
+  const explicitFigScorer = createPageScorer('Explain Figure 4 accuracy metrics');
+  assert.ok(
+    explicitFigScorer(4, 'Figure 4: Accuracy comparison across baselines.') >
+      explicitFigScorer(1, 'Figure 1: Overview of throughput speedup in tokens/s.')
+  );
+
+  const servingOnlyScorer = createPageScorer('throughput speedup tokens/s');
+  assert.equal(servingOnlyScorer(1, 'Figure 1: System architecture overview.'), 0);
+
+  const zhMetricScorer = createPageScorer('图表指标对比');
+  assert.equal(zhMetricScorer(1, '图 1：实验结果'), zhMetricScorer(7, '图 7：实验结果'));
+  assert.ok(zhMetricScorer(7, '图 7：实验结果') > 0);
 });
