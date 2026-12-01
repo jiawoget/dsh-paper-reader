@@ -1,5 +1,11 @@
 import { answerMarkdown } from './answer-markdown.js';
+import { enhanceCitationProse } from './citation-registry.js';
 import { button, copyText, el, readerLabel as label, toast } from './ui.js';
+
+function setAnswerHtml(node: HTMLElement, text: string, maxPage?: number): void {
+  node.innerHTML = answerMarkdown(text, maxPage);
+  enhanceCitationProse(node);
+}
 
 interface StreamSlot {
   mount(opts: {
@@ -56,7 +62,7 @@ export function createStreamSlot(
       return;
     }
     const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 32;
-    target.innerHTML = answerMarkdown(latest, maxPage?.() ?? 0);
+    setAnswerHtml(target, latest, maxPage?.() ?? 0);
     rendered = latest;
     lastRender = performance.now();
     if (atBottom) {
@@ -83,7 +89,7 @@ export function createStreamSlot(
       latest = rendered = opts.streamText || '';
       lastRender = -intervalMs;
       if (opts.streamText) {
-        body.innerHTML = answerMarkdown(opts.streamText, maxPage?.() ?? 0);
+        setAnswerHtml(body, opts.streamText, maxPage?.() ?? 0);
       } else {
         body.append(el('p', 'chat-stream-wait', opts.waitingText));
       }
@@ -282,7 +288,7 @@ export function renderAnswerRow(opts: {
       body.dataset[k] = v;
     }
   }
-  body.innerHTML = answerMarkdown(opts.content, opts.maxPage);
+  setAnswerHtml(body, opts.content, opts.maxPage);
   row.append(el('span', opts.speakerClass, opts.speakerText));
   if (opts.quote) {
     row.append(el('blockquote', opts.quote.css, opts.quote.text));
@@ -309,7 +315,7 @@ export function renderStoppedReply(opts: {
   const body = el('div', 'chat-stopped-body');
   const bar = el('div', 'chat-stopped-bar');
   body.dir = 'auto';
-  body.innerHTML = answerMarkdown(opts.answer, opts.maxPage);
+  setAnswerHtml(body, opts.answer, opts.maxPage);
   bar.setAttribute('role', 'status');
   bar.append(
     el('span', 'chat-stopped-label', label('Generation stopped', '已停止生成')),

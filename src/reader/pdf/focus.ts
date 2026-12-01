@@ -1,3 +1,4 @@
+import { syncPdfPlane } from '../citation-registry.js';
 import type { Box, PageLayout, Passage } from './model.js';
 import type { Sheet } from './paper.js';
 import { readerLabel } from '../ui.js';
@@ -216,6 +217,7 @@ export class PdfFocus {
     }
     this.changed(this.id, label, this.effective, degraded);
     this.repaint(previous !== this.effective);
+    syncPdfPlane(this.target.plane);
     const scroller = this.target.outer.parentElement;
     if (column && entry && scroller) {
       const rect = entry.target.getBoundingClientRect();

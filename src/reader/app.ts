@@ -45,7 +45,7 @@ import {
   type SidebarTab
 } from './reader-chrome.js';
 import { formatIntakeToast } from './first-run.js';
-import { installCitationPreviews } from './citation-preview.js';
+import { installCitationRegistry } from './citation-registry.js';
 import type { PdfDocument, PdfPageView } from './pdf-view.js';
 import { loadPdfView } from './pdf-loader.js';
 import { notesPanel, readingPackBar } from './notes-panel.js';
@@ -283,7 +283,7 @@ class Reader implements ReaderPort {
 
   async start(): Promise<void> {
     mountToastHost();
-    installCitationPreviews(() => this.pdf, {
+    installCitationRegistry(() => this.pdf, {
       jumpToPage: page => this.navigate(this.doc.id, page),
       openDocument: opened => this.openDocument(opened)
     });

@@ -13,6 +13,7 @@ import type { PdfOutlineEntry, PdfOutlinePage } from '../shared/pdf-outline.js';
 import { clipToText, textRange } from './quote-range.js';
 import { ambiguousQuote, restoreSelection } from './saved-selection.js';
 import { annotationLayoutChanged, withAnnotationSurface } from './annotation-layer.js';
+import { registerPdfPlane, syncPdfPlane } from './citation-registry.js';
 import {
   DEFAULT_TARGET_LANGUAGE,
   targetLanguageBcp47,
@@ -255,6 +256,8 @@ function mount(input: MountedPage): PdfPageView {
   }
   source.attach(options.sourceEl, sharedGrid ? 1 : factor);
   target.attach(options.translationEl, sharedGrid ? 1 : factor);
+  registerPdfPlane(source.plane, signal);
+  registerPdfPlane(target.plane, signal);
   const reading = pageText(
     layout.passages,
     options.onSelect &&
@@ -431,6 +434,7 @@ function mount(input: MountedPage): PdfPageView {
       options.onTranslationState?.();
     }
     annotationLayoutChanged(source.outer);
+    syncPdfPlane(target.plane);
   }
   setTranslations(options.translations ?? {});
   function resolve(id: string, quote?: string): PlacedPassage | undefined {
@@ -794,6 +798,8 @@ function mount(input: MountedPage): PdfPageView {
     }
     raster.schedule();
     annotationLayoutChanged(source.outer);
+    syncPdfPlane(source.plane);
+    syncPdfPlane(target.plane);
   }
   focus = new PdfFocus(
     layout,

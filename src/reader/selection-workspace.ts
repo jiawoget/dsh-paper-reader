@@ -5,6 +5,7 @@ import {
   highlightDotAriaLabel
 } from './annotation-colors.js';
 import type { DiscussionRef } from './discussion-drafts.js';
+import { enhanceCitationProse } from './citation-registry.js';
 import { insertNotebookPassage } from './notebook-loader.js';
 import { SelectionChat, type ChatState } from './selection-chat.js';
 import { chatSource, selectionKey, type SelectionContext } from './selection-context.js';
@@ -53,6 +54,7 @@ export function passagePreview(selection: string): HTMLElement {
   quotation.dir = 'auto';
   section.append(quotation);
   if (short === selection) {
+    enhanceCitationProse(quotation);
     return section;
   }
   const more = el('button', 'selection-disclosure');
@@ -61,6 +63,7 @@ export function passagePreview(selection: string): HTMLElement {
   more.append(icon('next', 14));
   const expand = (open: boolean) => {
     quotation.textContent = open ? selection : short;
+    enhanceCitationProse(quotation);
     more.setAttribute('aria-expanded', String(open));
     more.ariaLabel = more.title = open
       ? label('Show less', '收起')
