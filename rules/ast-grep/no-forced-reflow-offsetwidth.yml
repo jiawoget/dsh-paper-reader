@@ -4,7 +4,6 @@ severity: error
 message: "Avoid forced synchronous layout reflow via 'void el.offsetWidth/offsetHeight'."
 ignores:
   - "src/reader/ui.ts"
-  - "src/reader/research/deep-search-view.ts"
 rule:
   any:
     - pattern: void $EL.offsetWidth

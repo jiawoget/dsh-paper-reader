@@ -46,6 +46,8 @@ export interface ResearchViewModule {
   onDocumentMutated?(docId: string, deleted?: boolean): void;
 }
 
+export type ResearchViewLoader = () => Promise<ResearchViewModule>;
+
 export interface ResearchWorkspaceHost {
   activeDocId: () => string;
   prepareOpen: () => void;

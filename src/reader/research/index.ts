@@ -1,18 +1,22 @@
-import { createCitationMapView } from './citation-map-view.js';
-import { createCitationsView } from './citations-view.js';
-import { createDeepSearchView } from './deep-search-view.js';
-import { createFieldTrendsView } from './field-trends-view.js';
-import { createLibraryChatView } from './library-chat-view.js';
-import { createReviewTableView } from './review-table-view.js';
-import type { ResearchViewModule } from './state.js';
+import type { ResearchViewId } from './labels.js';
+import type { ResearchViewLoader } from './state.js';
+
+const VIEW_LOADERS: Record<ResearchViewId, ResearchViewLoader> = {
+  'deep-search': () => import('./deep-search-view.js').then(m => m.createDeepSearchView()),
+  'citation-map': () => import('./citation-map-view.js').then(m => m.createCitationMapView()),
+  citations: () => import('./citations-view.js').then(m => m.createCitationsView()),
+  'field-trends': () => import('./field-trends-view.js').then(m => m.createFieldTrendsView()),
+  'library-chat': () => import('./library-chat-view.js').then(m => m.createLibraryChatView()),
+  'review-table': () => import('./review-table-view.js').then(m => m.createReviewTableView())
+};
 
 export function registerResearchViews(workspace: {
-  registerView(view: ResearchViewModule): void;
+  registerView(id: ResearchViewId, loader: ResearchViewLoader): void;
 }): void {
-  workspace.registerView(createDeepSearchView());
-  workspace.registerView(createCitationMapView());
-  workspace.registerView(createCitationsView());
-  workspace.registerView(createFieldTrendsView());
-  workspace.registerView(createLibraryChatView());
-  workspace.registerView(createReviewTableView());
+  for (const [id, loader] of Object.entries(VIEW_LOADERS) as [
+    ResearchViewId,
+    ResearchViewLoader
+  ][]) {
+    workspace.registerView(id, loader);
+  }
 }
