@@ -1,4 +1,4 @@
-import type { DocumentInfo, PaperEvidence } from '../shared/types.js';
+import type { ChatRequest, DocumentInfo, PaperEvidence } from '../shared/types.js';
 import { createPageScorer } from '../shared/chat-grounding.js';
 import type { PdfDocument } from './pdf-view.js';
 
@@ -6,7 +6,7 @@ export type PaperPage = PaperEvidence['excerpts'][number];
 const paperCache = new WeakMap<PdfDocument, Promise<PaperPage[]>>();
 const budget = 96_000;
 
-export function needsEnglishSearch(pages: PaperPage[], question: string): boolean {
+function needsEnglishSearch(pages: PaperPage[], question: string): boolean {
   if (
     !/\p{Script=Han}/u.test(question) ||
     pages.reduce((sum, p) => sum + p.text.length, 0) <= budget
@@ -125,4 +125,35 @@ export function paperEvidence(title: string, pages: PaperPage[], query: string):
       .sort((a, b) => a - b)
       .map(i => ({ page: chunks[i].page, text: chunks[i].text }))
   };
+}
+
+export async function gatherPaperEvidence(
+  doc: DocumentInfo,
+  pdf: PdfDocument | undefined,
+  req: Pick<ChatRequest, 'question' | 'source'>,
+  recentQuestions: readonly string[],
+  expandSearch: (question: string) => Promise<string>
+): Promise<PaperEvidence> {
+  const pages = await readPaper(doc, pdf);
+  const exp = needsEnglishSearch(pages, req.question)
+    ? await expandSearch(req.question).catch(() => '')
+    : '';
+  const query = [
+    req.question,
+    exp,
+    req.source?.selected,
+    req.source?.original,
+    ...recentQuestions
+  ].join(' ');
+  const sec = doc.sectionPage && doc.book?.sections[doc.sectionPage - 1];
+  const paper = paperEvidence(
+    sec ? `${doc.title} · ${sec.title}` : doc.paperTitle || doc.title,
+    pages,
+    query
+  );
+  if (doc.book) {
+    paper.partial = true;
+    paper.pageCount = doc.book.sections.length;
+  }
+  return paper;
 }

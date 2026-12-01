@@ -1,4 +1,5 @@
 import { answerMarkdown } from './answer-markdown.js';
+import { createRafThrottle } from './chat/use-chat-stream.js';
 import { enhanceCitationProse } from './citation-registry.js';
 import { button, copyText, el, readerLabel as label, toast } from './ui.js';
 
@@ -53,41 +54,26 @@ export function createStreamSlot(
   let target: HTMLElement | undefined;
   let latest = '';
   let rendered = '';
-  let lastRender = -intervalMs;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let raf = 0;
-  const paint = () => {
-    raf = 0;
+  const throttle = createRafThrottle(() => {
     if (!target || latest === rendered) {
       return;
     }
     const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 32;
     setAnswerHtml(target, latest, maxPage?.() ?? 0);
     rendered = latest;
-    lastRender = performance.now();
     if (atBottom) {
       log.scrollTop = log.scrollHeight;
     }
-  };
-  const stop = () => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-    if (raf) {
-      cancelAnimationFrame(raf);
-      raf = 0;
-    }
-  };
+  }, intervalMs);
+
   return {
     mount(opts) {
-      stop();
+      throttle.reset();
       const row = el('div', opts.rowClass + ' is-streaming');
       const body = el('div', 'chat-stream-body');
       body.dir = 'auto';
       target = body;
       latest = rendered = opts.streamText || '';
-      lastRender = -intervalMs;
       if (opts.streamText) {
         setAnswerHtml(body, opts.streamText, maxPage?.() ?? 0);
       } else {
@@ -98,26 +84,16 @@ export function createStreamSlot(
     },
     push(text) {
       latest = text;
-      if (!target || raf || timer !== undefined) {
-        return;
-      }
-      const wait = intervalMs - (performance.now() - lastRender);
-      if (wait <= 0) {
-        raf = requestAnimationFrame(paint);
-      } else {
-        timer = setTimeout(() => {
-          timer = undefined;
-          raf = requestAnimationFrame(paint);
-        }, wait);
+      if (target) {
+        throttle.schedule();
       }
     },
     finish() {
-      stop();
-      paint();
+      throttle.finish();
       target = undefined;
     },
     cancel() {
-      stop();
+      throttle.stop();
       target = undefined;
     }
   };
@@ -150,7 +126,7 @@ export function bindChatComposer(
   canSubmit: () => boolean
 ): void {
   textarea.onkeydown = event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       if (canSubmit()) {
         form.requestSubmit();
@@ -203,7 +179,7 @@ export function renderChatNotice(
   }
 }
 
-export function copyAnswerButton(text: string): HTMLButtonElement {
+function copyAnswerButton(text: string): HTMLButtonElement {
   return button(
     label('Copy', '复制'),
     async () => {
@@ -324,67 +300,4 @@ export function renderStoppedReply(opts: {
   );
   row.append(el('span', opts.speakerClass, opts.speakerText), body, bar);
   return row;
-}
-
-export function createClearChatControl(onClear: () => Promise<void>) {
-  const root = el('div', 'chat-clear-group');
-  let confirming = false;
-  let busy = false;
-  let visible = false;
-  const syncView = () => {
-    root.hidden = !visible;
-    clearBtn.hidden = confirming;
-    confirmBtn.hidden = cancelBtn.hidden = !confirming;
-    clearBtn.disabled = confirmBtn.disabled = cancelBtn.disabled = busy;
-  };
-  const clearBtn = button(
-    label('Clear chat', '清空对话'),
-    () => {
-      confirming = true;
-      syncView();
-      confirmBtn.focus({ preventScroll: true });
-    },
-    'text-btn chat-clear-btn'
-  );
-  const confirmBtn = button(
-    label('Confirm clear', '确认清空'),
-    async () => {
-      busy = true;
-      syncView();
-      try {
-        await onClear();
-        confirming = false;
-      } finally {
-        busy = false;
-        syncView();
-      }
-    },
-    'text-btn chat-delete-btn'
-  );
-  const cancelBtn = button(
-    label('Cancel', '取消'),
-    () => {
-      confirming = false;
-      syncView();
-      clearBtn.focus({ preventScroll: true });
-    },
-    'text-btn'
-  );
-  root.append(clearBtn, confirmBtn, cancelBtn);
-  syncView();
-  return {
-    root,
-    sync(show: boolean, pending = false) {
-      visible = show;
-      busy = pending;
-      if (!show) {
-        confirming = false;
-      }
-      syncView();
-    },
-    reset() {
-      confirming = false;
-      syncView();
-    }
-  };
 }

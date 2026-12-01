@@ -284,3 +284,58 @@ export function buildCrossPaperNote(
     sources
   };
 }
+
+export function prepareTurnScope(
+  selectedDocs: readonly DocumentInfo[],
+  maxScope: number,
+  question: string,
+  preset?: LibraryChatPreset
+) {
+  const scopeIds = canonicalScopeDocIds(selectedDocs.map(d => d.id));
+  const eff = selectedDocs.slice(0, maxScope);
+  const usedIds = eff.map(d => d.id);
+  const absIds = eff.filter(d => d.kind === 'abstract').map(d => d.id);
+  const fallback: LibraryChatSource[] = eff.map(d => ({
+    docId: d.id,
+    kind: d.kind === 'abstract' ? 'abstract' : 'fulltext',
+    title: d.paperTitle || d.title
+  }));
+  const truncatedCount = Math.max(0, selectedDocs.length - maxScope);
+  const base = {
+    id: crypto.randomUUID(),
+    question,
+    preset,
+    usedDocIds: usedIds,
+    usedAbstractOnlyIds: absIds,
+    scopeDocIds: canonicalScopeDocIds(usedIds),
+    sources: fallback
+  };
+  return {
+    scopeIds,
+    usedIds,
+    makeCompleted(res: {
+      answer: string;
+      citations?: LibraryCitationRef[];
+      usedDocIds?: string[];
+      usedAbstractOnlyIds?: string[];
+      scopeDocIds?: string[];
+      sources?: LibraryChatSource[];
+      truncatedCount?: number;
+    }): ChatTurn {
+      const used = res.usedDocIds ?? usedIds;
+      return {
+        ...base,
+        answer: res.answer,
+        citations: res.citations ?? [],
+        usedDocIds: used,
+        usedAbstractOnlyIds: res.usedAbstractOnlyIds ?? absIds,
+        scopeDocIds: canonicalScopeDocIds(res.scopeDocIds ?? used),
+        sources: res.sources ?? fallback,
+        truncatedCount: res.truncatedCount ?? 0
+      };
+    },
+    makeStopped(answer: string): ChatTurn {
+      return { ...base, answer, citations: [], truncatedCount, stopped: true };
+    }
+  };
+}
