@@ -148,6 +148,7 @@ export function parseOpenStaxPage(
     .replace(/;$/, '');
   const state: unknown = JSON.parse(json);
   const content = isRecord(state) && state.content;
+  const bookContent = find(dom, node => htmlTree.attr(node, 'data-book-content') === 'true');
   if (
     !isRecord(content) ||
     !isRecord(content.book) ||
@@ -155,7 +156,7 @@ export function parseOpenStaxPage(
     !isRecord(content.params) ||
     !isRecord(content.params.page) ||
     content.params.page.slug !== section ||
-    !find(dom, node => htmlTree.attr(node, 'data-book-content') === 'true')
+    !bookContent
   ) {
     fail('OpenStax did not return the requested book section.', 502);
   }
@@ -165,7 +166,9 @@ export function parseOpenStaxPage(
   if (!title) {
     fail('The OpenStax book title is missing.', 502);
   }
-  const { article } = extractArticle(dom, htmlTree, url, title);
+  const sectionRoot =
+    find(dom, node => htmlTree.attr(node, 'id') === 'main-content') ?? bookContent;
+  const { article } = extractArticle(sectionRoot, htmlTree, url, title);
   const attribution = find(
     dom,
     node =>

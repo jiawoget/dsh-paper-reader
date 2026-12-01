@@ -1,5 +1,4 @@
 import { normalizeDoi } from './academic-utils.js';
-import { openStaxLocation } from './openstax.js';
 
 type ArticleKind =
   | 'p'
@@ -32,11 +31,7 @@ export interface ArticleBlock {
   cells?: string[][];
 }
 export type ArticleLayout = Record<string, ArticleBlock>;
-export interface WebArticle {
-  url: string;
-  title: string;
-  paragraphs: string[];
-  articleLayout?: ArticleLayout;
+export interface ArticleMeta {
   paperTitle?: string;
   authors?: string;
   venue?: string;
@@ -45,6 +40,12 @@ export interface WebArticle {
   publisher?: string;
   abstract?: string;
   pdfUrl?: string;
+}
+export interface WebArticle extends ArticleMeta {
+  url: string;
+  title: string;
+  paragraphs: string[];
+  articleLayout?: ArticleLayout;
 }
 
 export function articleUrl(value: string | undefined, base?: string): URL | undefined {
@@ -89,7 +90,283 @@ const blocks = new Set(
     ' '
   )
 );
+const headMetaTags = new Set(['base', 'title', 'meta']);
+const documentRootTags = new Set(['#document', 'html', 'body']);
+const metaAuthorKeys = ['citation_author', 'dc.creator', 'dcterms.creator'] as const;
+const metaAbstractKeys = [
+  'citation_abstract',
+  'dcterms.abstract',
+  'dc.description',
+  'description',
+  'og:description'
+] as const;
+const metaDoiKeys = ['citation_doi', 'dc.identifier'] as const;
+const metaDateKeys = [
+  'citation_publication_date',
+  'citation_date',
+  'citation_online_date',
+  'dc.date',
+  'dcterms.issued',
+  'article:published_time'
+] as const;
+const metaAuthorKeySet = new Set<string>(metaAuthorKeys);
+const metaAbstractKeySet = new Set<string>(metaAbstractKeys);
+const metaDoiKeySet = new Set<string>(metaDoiKeys);
+const metaDateKeySet = new Set<string>(metaDateKeys);
+
 const clean = (value: string): string => value.replace(/\s+/g, ' ').trim();
+const nodeClasses = <N>(node: N, tree: ArticleTree<N>): string[] =>
+  (tree.attr(node, 'class') || '').toLowerCase().split(/\s+/);
+
+function isIgnoredAttr<N>(node: N, tree: ArticleTree<N>, found: string[]): boolean {
+  const editable = tree.attr(node, 'contenteditable');
+  return (
+    excludedRoles.has((tree.attr(node, 'role') || '').toLowerCase()) ||
+    excludedIds.has((tree.attr(node, 'id') || '').toLowerCase()) ||
+    tree.attr(node, 'hidden') !== null ||
+    tree.attr(node, 'inert') !== null ||
+    tree.attr(node, 'aria-hidden') === 'true' ||
+    tree.attr(node, 'data-dsh-paper-reader') !== null ||
+    (editable !== null && editable !== 'false') ||
+    found.some(c => excludedClassRe.test(c)) ||
+    /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(
+      tree.attr(node, 'style') || ''
+    ) ||
+    Boolean(tree.invisible?.(node))
+  );
+}
+
+const isExcluded = <N>(node: N, tree: ArticleTree<N>): boolean =>
+  excludedTags.has(tree.tag(node)) || isIgnoredAttr(node, tree, nodeClasses(node, tree));
+
+const isGraphicNode = <N>(node: N, tree: ArticleTree<N>): boolean =>
+  tree.tag(node) === 'img' ||
+  (tree.tag(node) === 'object' && (tree.attr(node, 'type') || '').startsWith('image/'));
+
+function resolveGraphic<N>(
+  node: N,
+  tree: ArticleTree<N>,
+  base: string
+): { url: string; alt: string } | undefined {
+  if (!isGraphicNode(node, tree)) {
+    return undefined;
+  }
+  const rawSrc =
+    tree.attr(node, 'data-src') ||
+    tree.attr(node, tree.tag(node) === 'object' ? 'data' : 'src') ||
+    '';
+  const src = articleUrl(rawSrc, base);
+  if (
+    !src ||
+    tree.attr(node, 'role') === 'presentation' ||
+    ['0', '1'].includes(tree.attr(node, 'width') || '') ||
+    ['0', '1'].includes(tree.attr(node, 'height') || '')
+  ) {
+    return undefined;
+  }
+  return { url: src.href, alt: clean(tree.attr(node, 'alt') || '').slice(0, 1024) };
+}
+
+// WHY: Publishers often wrap figure images in a zoom/lightbox <button>; traverse only pure media wrappers.
+function isMediaWrapperButton<N>(
+  button: N,
+  tree: ArticleTree<N>,
+  base: string,
+  inFigure: boolean
+): boolean {
+  let hasMedia = false;
+  let hasAltMedia = false;
+  let hasVisibleText = false;
+  const scan = (node: N, depth: number): void => {
+    if (depth > 8 || hasVisibleText) {
+      return;
+    }
+    const name = tree.tag(node);
+    if (name === '#text') {
+      hasVisibleText = Boolean(clean(tree.text(node)));
+      return;
+    }
+    if (name === 'source' || isExcluded(node, tree)) {
+      return;
+    }
+    const graphic = resolveGraphic(node, tree, base);
+    if (graphic) {
+      hasMedia = true;
+      hasAltMedia = hasAltMedia || Boolean(graphic.alt);
+      return;
+    }
+    for (const child of tree.children(node)) {
+      scan(child, depth + 1);
+    }
+  };
+  for (const child of tree.children(button)) {
+    scan(child, 1);
+  }
+  return !hasVisibleText && hasMedia && (inFigure || hasAltMedia);
+}
+
+function articleRootRank<N>(node: N, tree: ArticleTree<N>, found: string[]): number {
+  const name = tree.tag(node);
+  if (name === 'article') {
+    return 5;
+  }
+  if (tree.attr(node, 'itemprop') === 'articleBody' || found.includes('article')) {
+    return 4;
+  }
+  if (name === 'main' || tree.attr(node, 'role') === 'main') {
+    return 3;
+  }
+  return name === 'body' ? 1 : 0;
+}
+
+function createMetaCollector<N>(tree: ArticleTree<N>) {
+  const single = new Map<string, string>();
+  const lists = new Map<string, string[]>();
+  const first = (...keys: string[]) => keys.map(k => single.get(k)).find(Boolean);
+
+  function collect(node: N): void {
+    const key = (tree.attr(node, 'name') || tree.attr(node, 'property') || '').trim().toLowerCase();
+    const raw = tree.attr(node, 'content');
+    if (!key || !raw) {
+      return;
+    }
+    const value = metaAbstractKeySet.has(key)
+      ? raw
+          .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+          .replace(/\r\n?/g, '\n')
+          .trim()
+      : clean(raw);
+    if (!value) {
+      return;
+    }
+    if (metaAuthorKeySet.has(key)) {
+      const list = lists.get(key) ?? [];
+      if (!list.some(entry => entry.toLowerCase() === value.toLowerCase())) {
+        list.push(value);
+      }
+      lists.set(key, list);
+      return;
+    }
+    if (single.has(key)) {
+      return;
+    }
+    if (metaDoiKeySet.has(key)) {
+      const doi = normalizeDoi(value, { strict: true });
+      if (doi) {
+        single.set(key, doi);
+      }
+      return;
+    }
+    if (metaDateKeySet.has(key)) {
+      const year = value.match(/(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/)?.[1];
+      if (year) {
+        single.set(key, year);
+      }
+      return;
+    }
+    single.set(key, value);
+  }
+
+  function finish(base: string): ArticleMeta {
+    const authorList = metaAuthorKeys.map(k => lists.get(k)).find(list => list?.length);
+    const fields: [keyof ArticleMeta, string | undefined][] = [
+      ['paperTitle', first('citation_title', 'dc.title')],
+      ['authors', authorList?.length ? authorList.join('; ') : first('author')],
+      [
+        'venue',
+        first(
+          'citation_journal_title',
+          'citation_conference_title',
+          'citation_inbook_title',
+          'citation_book_title',
+          'citation_technical_report_institution'
+        )
+      ],
+      ['year', first(...metaDateKeys)],
+      ['doi', first(...metaDoiKeys)],
+      ['publisher', first('citation_publisher', 'dc.publisher', 'dcterms.publisher')],
+      ['abstract', first(...metaAbstractKeys)],
+      ['pdfUrl', articleUrl(first('citation_pdf_url'), base)?.href]
+    ];
+    const meta: ArticleMeta = {};
+    for (const [k, v] of fields) {
+      if (v) {
+        meta[k] = v;
+      }
+    }
+    return meta;
+  }
+
+  return { collect, finish };
+}
+
+function scanDocument<N>(
+  root: N,
+  tree: ArticleTree<N>,
+  address: string,
+  fallbackTitle: string,
+  findRoot = true
+): { articleRoot: N; base: string; pageTitle: string; meta: ArticleMeta } {
+  const { tag, attr, children } = tree;
+  const collector = createMetaCollector(tree);
+  // WHY: Pre-scoped element roots (e.g. a book chapter container) must not be overridden by nested <article> callouts.
+  const searchRoot = findRoot && documentRootTags.has(tag(root));
+  let articleRoot = root;
+  let rank = 0;
+  let documentBase: string | undefined;
+  let pageTitle = fallbackTitle;
+
+  function considerRoot(node: N): void {
+    if (!searchRoot) {
+      return;
+    }
+    const candidate = articleRootRank(node, tree, nodeClasses(node, tree));
+    if (candidate > rank) {
+      rank = candidate;
+      articleRoot = node;
+    }
+  }
+
+  function find(node: N, depth: number): void {
+    const name = tag(node);
+    if (depth > 150 || name === '#text') {
+      return;
+    }
+    if (name === 'base' && !documentBase) {
+      documentBase = articleUrl(attr(node, 'href') || '', address)?.href;
+    }
+    if (name === 'title' && !pageTitle) {
+      pageTitle = clean(tree.text(node));
+    }
+    if (name === 'meta') {
+      collector.collect(node);
+      return;
+    }
+    if (name === 'head') {
+      for (const child of children(node)) {
+        if (headMetaTags.has(tag(child))) {
+          find(child, depth + 1);
+        }
+      }
+      return;
+    }
+    if (isExcluded(node, tree)) {
+      return;
+    }
+    considerRoot(node);
+    for (const child of children(node)) {
+      find(child, depth + 1);
+    }
+  }
+
+  find(root, 0);
+  const base = documentBase || address;
+  return { articleRoot, base, pageTitle, meta: collector.finish(base) };
+}
+
+export function extractArticleMeta<N>(root: N, tree: ArticleTree<N>, address: string): ArticleMeta {
+  return scanDocument(root, tree, address, '', false).meta;
+}
 
 function splitLines(text: string, limit: number): string[] {
   const chunks: string[] = [];
@@ -150,6 +427,126 @@ function splitTableRows(cells: string[][], limit: number): string[][][] {
   return groups;
 }
 
+function plainText<N>(node: N, tree: ArticleTree<N>, depth = 0): string {
+  const name = tree.tag(node);
+  if (depth > 150 || name === 'annotation' || name === 'annotation-xml') {
+    return '';
+  }
+  if (name === '#text') {
+    return tree.text(node);
+  }
+  if (isExcluded(node, tree)) {
+    return '';
+  }
+  if (name === 'br') {
+    return '\n';
+  }
+  return Array.from(tree.children(node), child => plainText(child, tree, depth + 1)).join('');
+}
+
+function extractTableCells<N>(tableNode: N, tree: ArticleTree<N>): string[][] {
+  const cells: string[][] = [];
+  const collectRows = (row: N): void => {
+    const name = tree.tag(row);
+    if (name === 'tr') {
+      const values = Array.from(tree.children(row))
+        .filter(cell => ['th', 'td'].includes(tree.tag(cell)))
+        .map(cell => clean(plainText(cell, tree)));
+      if (values.some(Boolean)) {
+        cells.push(values);
+      }
+      return;
+    }
+    if (['tbody', 'thead', 'tfoot', 'table'].includes(name)) {
+      for (const child of tree.children(row)) {
+        collectRows(child);
+      }
+    }
+  };
+  collectRows(tableNode);
+  return cells;
+}
+
+function resolveBlockKind(name: string, found: string[], kind: ArticleKind): ArticleKind {
+  if (/^h[1-6]$/.test(name)) {
+    return name as ArticleKind;
+  }
+  if (name === 'figcaption') {
+    return 'caption';
+  }
+  if (name === 'blockquote') {
+    return 'quote';
+  }
+  if (name === 'li') {
+    return 'list';
+  }
+  if (
+    found.includes('ltx_equation') ||
+    found.includes('ltx_eqn_row') ||
+    ((name === 'div' || name === 'p') && found.includes('math'))
+  ) {
+    return 'equation';
+  }
+  return found.includes('ltx_authors') || found.includes('author') ? 'byline' : kind;
+}
+
+function resolveInlineSpan<N>(
+  node: N,
+  name: string,
+  address: string,
+  base: string,
+  tree: ArticleTree<N>,
+  current: Pick<ArticleSpan, 'kind' | 'value'> | undefined
+): Pick<ArticleSpan, 'kind' | 'value'> | undefined {
+  if (name === 'a') {
+    const href = tree.attr(node, 'href') || '';
+    const localAnchor = href.startsWith('#') && href.length > 1 && href.length <= 256;
+    const link = !address && localAnchor ? undefined : articleUrl(href, base);
+    if (link) {
+      return { kind: 'link', value: link.href };
+    }
+    return localAnchor ? { kind: 'link', value: href } : current;
+  }
+  if (current) {
+    return current;
+  }
+  if (name === 'b' || name === 'strong') {
+    return { kind: 'strong' };
+  }
+  if (name === 'code') {
+    return { kind: 'code' };
+  }
+  return name === 'em' || name === 'i' ? { kind: 'em' } : undefined;
+}
+
+function resolveArticleTitle(
+  title: string,
+  pageTitle: string,
+  paperTitle: string | undefined,
+  h1Count: number,
+  address: string
+): string {
+  if (h1Count > 1 && !paperTitle && pageTitle) {
+    if (title && pageTitle.toLowerCase().startsWith(title.toLowerCase())) {
+      const tail = pageTitle
+        .slice(title.length)
+        .match(/^(?:\s*:\s+|\s+-\s+|\s*[—–|]\s*)(.+)$/)?.[1]
+        ?.trim();
+      if (tail) {
+        return tail;
+      }
+    }
+    return pageTitle;
+  }
+  return title || paperTitle || pageTitle || articleUrl(address)?.hostname || 'Document';
+}
+
+const isHeadingPermalink = <N>(node: N, kind: ArticleKind, tree: ArticleTree<N>): boolean =>
+  tree.tag(node) === 'a' &&
+  /^h[1-6]$/.test(kind) &&
+  Boolean(tree.attr(node, 'href')?.startsWith('#')) &&
+  /^[#¶§🔗]+$/u.test(clean(plainText(node, tree)));
+
 export function extractArticle<N>(
   root: N,
   tree: ArticleTree<N>,
@@ -162,187 +559,7 @@ export function extractArticle<N>(
   const maxBlocks = limits?.maxBlocks ?? 4000;
   const maxChars = limits?.maxChars ?? 1_000_000;
   const maxBlockChars = limits?.maxBlockChars ?? 24_000;
-  const bookSection = Boolean(openStaxLocation(address)?.section);
-  const classes = (node: N) => (attr(node, 'class') || '').toLowerCase().split(/\s+/);
-  function excluded(node: N): boolean {
-    const name = tag(node);
-    const role = (attr(node, 'role') || '').toLowerCase();
-    const id = (attr(node, 'id') || '').toLowerCase();
-    // OpenStax places the figure itself inside its zoom button.
-    const imageButton =
-      bookSection && name === 'button' && classes(node).includes('image-button-wrapper');
-    return (
-      (excludedTags.has(name) && !imageButton) ||
-      excludedRoles.has(role) ||
-      excludedIds.has(id) ||
-      attr(node, 'hidden') !== null ||
-      attr(node, 'inert') !== null ||
-      attr(node, 'aria-hidden') === 'true' ||
-      attr(node, 'data-dsh-paper-reader') !== null ||
-      (attr(node, 'contenteditable') !== null && attr(node, 'contenteditable') !== 'false') ||
-      classes(node).some(c => excludedClassRe.test(c)) ||
-      /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(
-        attr(node, 'style') || ''
-      ) ||
-      Boolean(tree.invisible?.(node))
-    );
-  }
-  // Prefer the publisher's article over site navigation and related-post lists.
-  let articleRoot = root;
-  let rank = 0;
-  let documentBase: string | undefined;
-  let pageTitle = fallbackTitle;
-  const researchBlog = articleUrl(address)?.hostname === 'research.google';
-  let storyHeader: N | undefined;
-  let storySummary: N | undefined;
-  let storyBody: N | undefined;
-  const coverImages = new Set<N>();
-  const figureDescriptions = new Set<string>();
-  const metaSingle = new Map<string, string>();
-  const metaLists = new Map<string, string[]>();
-  const metaAuthorKeys = new Set(['citation_author', 'dc.creator', 'dcterms.creator']);
-  const metaAbstractKeys = new Set([
-    'citation_abstract',
-    'dcterms.abstract',
-    'dc.description',
-    'description',
-    'og:description'
-  ]);
-  const metaDoiKeys = new Set(['citation_doi', 'dc.identifier']);
-  const metaDateKeys = new Set([
-    'citation_publication_date',
-    'citation_date',
-    'citation_online_date',
-    'dc.date',
-    'dcterms.issued',
-    'article:published_time'
-  ]);
-  function collectMeta(node: N): void {
-    const rawKey = attr(node, 'name') || attr(node, 'property');
-    const rawContent = attr(node, 'content');
-    if (!rawKey || !rawContent) {
-      return;
-    }
-    const key = rawKey.trim().toLowerCase();
-    if (!key) {
-      return;
-    }
-    const value = metaAbstractKeys.has(key)
-      ? rawContent
-          .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-          .replace(/\r\n?/g, '\n')
-          .trim()
-      : clean(rawContent);
-    if (!value) {
-      return;
-    }
-    if (metaAuthorKeys.has(key)) {
-      const list = metaLists.get(key) ?? [];
-      if (!list.some(entry => entry.toLowerCase() === value.toLowerCase())) {
-        list.push(value);
-      }
-      metaLists.set(key, list);
-      return;
-    }
-    if (metaSingle.has(key)) {
-      return;
-    }
-    if (metaDoiKeys.has(key)) {
-      const doi = normalizeDoi(value, { strict: true });
-      if (doi) {
-        metaSingle.set(key, doi);
-      }
-      return;
-    }
-    if (metaDateKeys.has(key)) {
-      const year = value.match(/(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/)?.[1];
-      if (year) {
-        metaSingle.set(key, year);
-      }
-      return;
-    }
-    metaSingle.set(key, value);
-  }
-  function firstMeta(...keys: string[]): string | undefined {
-    for (const key of keys) {
-      const value = metaSingle.get(key);
-      if (value) {
-        return value;
-      }
-    }
-    return undefined;
-  }
-  function find(node: N, depth: number, storyPart?: 'header' | 'body'): void {
-    if (depth > 150 || tag(node) === '#text') {
-      return;
-    }
-    const name = tag(node);
-    if (name === 'base' && !documentBase) {
-      documentBase = articleUrl(attr(node, 'href') || '', address)?.href;
-    }
-    if (name === 'title' && !pageTitle) {
-      pageTitle = clean(tree.text(node));
-    }
-    if (name === 'meta') {
-      collectMeta(node);
-      return;
-    }
-    if (name === 'head') {
-      for (const child of children(node)) {
-        const childName = tag(child);
-        if (childName === 'base' || childName === 'title' || childName === 'meta') {
-          find(child, depth + 1, storyPart);
-        }
-      }
-      return;
-    }
-    if (excluded(node)) {
-      return;
-    }
-    if (researchBlog) {
-      const names = classes(node);
-      if (names.includes('basic-hero') && names.includes('bhoig')) {
-        storyHeader = node;
-        storyPart = 'header';
-      }
-      if (names.includes('blog-summary')) {
-        storySummary = node;
-      }
-      if (names.includes('blog-detail-wrapper')) {
-        storyBody = node;
-        storyPart = 'body';
-      }
-      if (name === 'img' && storyPart === 'header') {
-        coverImages.add(node);
-      }
-      if (name === 'img' && storyPart === 'body' && attr(node, 'alt')) {
-        figureDescriptions.add(attr(node, 'alt')!);
-      }
-    }
-    const candidate =
-      bookSection && attr(node, 'id') === 'main-content'
-        ? 7
-        : bookSection && attr(node, 'data-book-content') === 'true'
-          ? 6
-          : name === 'article'
-            ? 5
-            : attr(node, 'itemprop') === 'articleBody' || classes(node).includes('article')
-              ? 4
-              : name === 'main' || attr(node, 'role') === 'main'
-                ? 3
-                : name === 'body'
-                  ? 1
-                  : 0;
-    if (candidate > rank) {
-      rank = candidate;
-      articleRoot = node;
-    }
-    for (const child of children(node)) {
-      find(child, depth + 1, storyPart);
-    }
-  }
-  find(root, 0);
-  const base = documentBase || address;
+  const { articleRoot, base, pageTitle, meta } = scanDocument(root, tree, address, fallbackTitle);
   const paragraphs: string[] = [];
   const layout: ArticleLayout = {};
   let ids: string[] = [];
@@ -353,6 +570,7 @@ export function extractArticle<N>(
   let title = '';
   let current: ArticleKind = 'p';
   let total = 0;
+
   function add(text: string, info: ArticleBlock, spans: ArticleSpan[] = []): void {
     if (!text.trim()) {
       return;
@@ -377,13 +595,12 @@ export function extractArticle<N>(
     }
     if (info.kind === 'h1') {
       h1Count++;
-      if (!title) {
-        title = text;
-      }
+      title = title || text;
     }
     ids = [];
     containsPick = false;
   }
+
   function flush(): void {
     let value = '';
     let space = false;
@@ -409,69 +626,36 @@ export function extractArticle<N>(
     add(value, { kind: current }, spans);
     parts = [];
   }
-  function plain(node: N, depth = 0): string {
-    const name = tag(node);
-    if (depth > 150) {
-      return '';
-    }
-    if (name === '#text') {
-      return tree.text(node);
-    }
-    if (name === 'annotation' || name === 'annotation-xml' || excluded(node)) {
-      return '';
-    }
-    if (name === 'br') {
-      return '\n';
-    }
-    return Array.from(children(node), child => plain(child, depth + 1)).join('');
-  }
-  function visit(
-    node: N,
-    kind: ArticleKind,
-    inline: Pick<ArticleSpan, 'kind' | 'value'> | undefined,
-    depth: number
-  ): void {
-    if (depth > 150) {
+
+  function emitPre(node: N): void {
+    const code = plainText(node, tree)
+      .replace(/^\n|\n$/g, '')
+      .trimEnd();
+    if (!code.trim()) {
       return;
     }
-    const name = tag(node);
-    if (name === '#text') {
-      if (node === picked) {
-        containsPick = true;
+    const limit = Math.min(maxBlockChars, 20_000);
+    for (const chunk of code.length <= limit ? [code] : splitLines(code, limit)) {
+      if (chunk.trim()) {
+        add(chunk, { kind: 'pre' });
       }
-      parts.push({ text: tree.text(node), span: inline });
+    }
+  }
+
+  function emitTable(node: N): void {
+    const cells = extractTableCells(node, tree);
+    if (!cells.length) {
       return;
     }
-    if (excluded(node)) {
-      return;
+    for (const group of splitTableRows(cells, Math.min(maxBlockChars, 20_000))) {
+      const text = group.map(row => row.join('\t')).join('\n');
+      if (text.trim()) {
+        add(text, { kind: 'table', cells: group });
+      }
     }
-    const found = classes(node);
-    if (coverImages.has(node) && figureDescriptions.has(attr(node, 'alt') || '')) {
-      return;
-    }
-    // Some blogs inject a paragraph sign into each heading after load for copying permalinks.
-    if (
-      name === 'a' &&
-      /^h[1-6]$/.test(kind) &&
-      attr(node, 'href')?.startsWith('#') &&
-      /^[#¶§🔗]+$/u.test(clean(plain(node)))
-    ) {
-      return;
-    }
-    // A linked masthead beside a second h1, as on The Go Blog, belongs to the publication.
-    if (
-      name === 'h1' &&
-      found.includes('small') &&
-      Array.from(children(node)).some(child => tag(child) === 'a')
-    ) {
-      return;
-    }
-    const block = blocks.has(name);
-    const graphic =
-      name === 'img' || (name === 'object' && (attr(node, 'type') || '').startsWith('image/'));
-    if (block || graphic || name === 'table') {
-      flush();
-    }
+  }
+
+  function recordNodeMeta(node: N, name: string, found: string[]): void {
     const id = attr(node, 'id');
     const anchorName = name === 'a' ? attr(node, 'name') : null;
     if (id && id.length <= 256) {
@@ -482,147 +666,101 @@ export function extractArticle<N>(
     }
     if (node === picked) {
       containsPick = true;
-    }
-    if (
+    } else if (
       picked !== undefined &&
       (name === 'pre' || name === 'table' || name === 'math') &&
-      tree.contains?.(node, picked)
+      tree.contains?.(node, picked) &&
+      (name !== 'table' || !found.some(c => /ltx_eqn|ltx_equation/.test(c)))
     ) {
-      // Ordinary tables and code are each saved as one block. Equation tables keep one anchor per row.
-      if (name !== 'table' || !found.some(c => /ltx_eqn|ltx_equation/.test(c))) {
-        containsPick = true;
-      }
+      containsPick = true;
     }
+  }
+
+  function visitLeaf(
+    node: N,
+    name: string,
+    found: string[],
+    inline: Pick<ArticleSpan, 'kind' | 'value'> | undefined
+  ): boolean {
     if (name === 'br') {
       parts.push({ text: ' ' });
-      return;
+      return true;
     }
-    if (graphic) {
-      const src = articleUrl(
-        attr(node, 'data-src') || attr(node, name === 'object' ? 'data' : 'src') || '',
-        base
-      );
-      if (
-        src &&
-        attr(node, 'role') !== 'presentation' &&
-        !['0', '1'].includes(attr(node, 'width') || '') &&
-        !['0', '1'].includes(attr(node, 'height') || '')
-      ) {
-        const alt = clean(attr(node, 'alt') || '').slice(0, 1024);
-        add(alt || 'Illustration', { kind: 'image', image: { url: src.href, alt } });
+    if (isGraphicNode(node, tree)) {
+      const graphic = resolveGraphic(node, tree, base);
+      if (graphic) {
+        add(graphic.alt || 'Illustration', { kind: 'image', image: graphic });
       }
-      return;
-    }
-    if (name === 'pre') {
-      const code = plain(node)
-        .replace(/^\n|\n$/g, '')
-        .trimEnd();
-      if (code.trim()) {
-        const limit = Math.min(maxBlockChars, 20_000);
-        if (code.length <= limit) {
-          add(code, { kind: 'pre' });
-        } else {
-          for (const chunk of splitLines(code, limit)) {
-            if (chunk.trim()) {
-              add(chunk, { kind: 'pre' });
-            }
-          }
-        }
-      }
-      return;
+      return true;
     }
     if (name === 'math') {
       const tex = attr(node, 'alttext')?.trim();
       parts.push({
-        text: clean(plain(node)) || tex || '',
+        text: clean(plainText(node, tree)) || tex || '',
         span: tex && tex.length <= 4096 ? { kind: 'math', value: tex } : inline
       });
-      return;
+      return true;
+    }
+    if (name === 'pre') {
+      emitPre(node);
+      return true;
     }
     if (name === 'table' && !found.some(c => /ltx_eqn|ltx_equation/.test(c))) {
-      const cells: string[][] = [];
-      function rows(row: N): void {
-        if (tag(row) === 'tr') {
-          const values = Array.from(children(row))
-            .filter(cell => ['th', 'td'].includes(tag(cell)))
-            .map(cell => clean(plain(cell)));
-          if (values.some(Boolean)) {
-            cells.push(values);
-          }
-        } else if (['tbody', 'thead', 'tfoot', 'table'].includes(tag(row))) {
-          for (const child of children(row)) {
-            rows(child);
-          }
-        }
-      }
-      rows(node);
-      if (cells.length) {
-        const limit = Math.min(maxBlockChars, 20_000);
-        for (const group of splitTableRows(cells, limit)) {
-          const text = group.map(row => row.join('\t')).join('\n');
-          if (text.trim()) {
-            add(text, { kind: 'table', cells: group });
-          }
-        }
-      }
+      emitTable(node);
+      return true;
+    }
+    return false;
+  }
+
+  function visit(
+    node: N,
+    kind: ArticleKind,
+    inline: Pick<ArticleSpan, 'kind' | 'value'> | undefined,
+    depth: number,
+    inFigure: boolean
+  ): void {
+    if (depth > 150) {
       return;
     }
-    let next = kind;
-    if (/^h[1-6]$/.test(name)) {
-      next = name as ArticleKind;
-    } else if (
-      name === 'figcaption' ||
-      (researchBlog && name === 'div' && found.includes('caption'))
-    ) {
-      next = 'caption';
-    } else if (name === 'blockquote') {
-      next = 'quote';
-    } else if (name === 'li') {
-      next = 'list';
-    } else if (
-      found.includes('ltx_equation') ||
-      found.includes('ltx_eqn_row') ||
-      ((name === 'div' || name === 'p') && found.includes('math'))
-    ) {
-      next = 'equation';
-    } else if (found.includes('ltx_authors') || found.includes('author')) {
-      next = 'byline';
+    const name = tag(node);
+    if (name === '#text') {
+      containsPick = containsPick || node === picked;
+      parts.push({ text: tree.text(node), span: inline });
+      return;
     }
-    if (name === 'a') {
-      const href = attr(node, 'href') || '';
-      const localAnchor = href.startsWith('#') && href.length > 1 && href.length <= 256;
-      const link = !address && localAnchor ? undefined : articleUrl(href, base);
-      if (link) {
-        inline = { kind: 'link', value: link.href };
-      } else if (localAnchor) {
-        inline = { kind: 'link', value: href };
-      }
-    } else if (!inline && ['code', 'em', 'strong', 'b', 'i'].includes(name)) {
-      inline = {
-        kind: name === 'b' || name === 'strong' ? 'strong' : name === 'code' ? 'code' : 'em'
-      };
+    const found = nodeClasses(node, tree);
+    const skip =
+      isIgnoredAttr(node, tree, found) ||
+      (name === 'button'
+        ? !isMediaWrapperButton(node, tree, base, inFigure)
+        : excludedTags.has(name));
+    if (skip || isHeadingPermalink(node, kind, tree)) {
+      return;
     }
+    const block = blocks.has(name);
+    if (block || isGraphicNode(node, tree) || name === 'table') {
+      flush();
+    }
+    recordNodeMeta(node, name, found);
+    if (visitLeaf(node, name, found, inline)) {
+      return;
+    }
+    const next = resolveBlockKind(name, found, kind);
+    const nextInline = resolveInlineSpan(node, name, address, base, tree, inline);
     const previous = current;
     if (block) {
       current = next;
     }
     for (const child of children(node)) {
-      visit(child, next, inline, depth + 1);
+      visit(child, next, nextInline, depth + 1, inFigure || name === 'figure');
     }
     if (block) {
       flush();
       current = previous;
     }
   }
-  if (storyHeader && storyBody) {
-    visit(storyHeader, 'p', undefined, 0);
-    if (storySummary) {
-      visit(storySummary, 'p', undefined, 0);
-    }
-    visit(storyBody, 'p', undefined, 0);
-  } else {
-    visit(articleRoot, 'p', undefined, 0);
-  }
+
+  visit(articleRoot, 'p', undefined, 0, false);
   flush();
   if (!paragraphs.length) {
     throw new Error(
@@ -631,62 +769,13 @@ export function extractArticle<N>(
         : 'No readable text was found in this document.'
     );
   }
-  const paperTitle = firstMeta('citation_title', 'dc.title');
-  const authorList =
-    metaLists.get('citation_author') ??
-    metaLists.get('dc.creator') ??
-    metaLists.get('dcterms.creator');
-  const authors = authorList?.length ? authorList.join('; ') : firstMeta('author');
-  const venue = firstMeta(
-    'citation_journal_title',
-    'citation_conference_title',
-    'citation_inbook_title',
-    'citation_book_title',
-    'citation_technical_report_institution'
-  );
-  const year = firstMeta(
-    'citation_publication_date',
-    'citation_date',
-    'citation_online_date',
-    'dc.date',
-    'dcterms.issued',
-    'article:published_time'
-  );
-  const doi = firstMeta('citation_doi', 'dc.identifier');
-  const publisher = firstMeta('citation_publisher', 'dc.publisher', 'dcterms.publisher');
-  const abstract = firstMeta(
-    'citation_abstract',
-    'dcterms.abstract',
-    'dc.description',
-    'description',
-    'og:description'
-  );
-  const pdfUrl = articleUrl(firstMeta('citation_pdf_url'), base)?.href;
-  const titleTail =
-    title && pageTitle.toLowerCase().startsWith(title.toLowerCase())
-      ? pageTitle
-          .slice(title.length)
-          .match(/^(?:\s*:\s+|\s+-\s+|\s*[—–|]\s*)(.+)$/)?.[1]
-          ?.trim()
-      : '';
-  const resolvedTitle =
-    h1Count > 1 && !paperTitle && pageTitle
-      ? titleTail || pageTitle
-      : title || paperTitle || pageTitle || articleUrl(address)?.hostname || 'Document';
   return {
     article: {
       url: address,
-      title: resolvedTitle,
+      title: resolveArticleTitle(title, pageTitle, meta.paperTitle, h1Count, address),
       paragraphs,
       articleLayout: layout,
-      ...(paperTitle ? { paperTitle } : {}),
-      ...(authors ? { authors } : {}),
-      ...(venue ? { venue } : {}),
-      ...(year ? { year } : {}),
-      ...(doi ? { doi } : {}),
-      ...(publisher ? { publisher } : {}),
-      ...(abstract ? { abstract } : {}),
-      ...(pdfUrl ? { pdfUrl } : {})
+      ...meta
     },
     index: pickedIndex
   };

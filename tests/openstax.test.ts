@@ -137,6 +137,23 @@ test('OpenStax sections retain source anchors, wrapped figures, footnotes, autho
   );
 });
 
+test('OpenStax chapters keep surrounding text and footnotes when a nested <article> callout appears', () => {
+  const htmlWithCallout = sectionHtml(near).replace(
+    '</section></div>',
+    '<article class="callout"><h3>Inset Case Study</h3><p>Cash flow example.</p></article></section></div>'
+  );
+  const { article } = parseOpenStaxPage(htmlWithCallout, slug, near, false);
+  assert.ok(article.paragraphs.includes('Section ' + near));
+  assert.ok(article.paragraphs.includes('A passage in ' + near + '.'));
+  assert.ok(article.paragraphs.includes('Inset Case Study'));
+  assert.ok(article.paragraphs.includes('Cash flow example.'));
+  assert.ok(article.paragraphs.includes('Source note.'));
+  const footnoteEntry = Object.values(article.articleLayout ?? {}).find(block =>
+    block.ids?.includes('foot-00001')
+  );
+  assert.ok(footnoteEntry);
+});
+
 test('a root resolves the published first section once; a reopened root and book listing need only metadata', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'dsh-openstax-root-'));
   t.after(() => rm(root, { recursive: true, force: true }));
