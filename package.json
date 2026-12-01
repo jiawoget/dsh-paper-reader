@@ -93,8 +93,8 @@
     "test:collections-delete-hygiene": "playwright test tests/e2e/collections-delete-hygiene.spec.ts",
     "test:tier3-cross-feature": "playwright test tests/e2e/tier3-reader-media.spec.ts tests/e2e/tier3-library-triage.spec.ts tests/e2e/tier3-research-guards.spec.ts",
     "test:tier4-real-world": "playwright test tests/e2e/tier4-shell-mobile.spec.ts tests/e2e/tier4-scholar-workflows.spec.ts tests/e2e/tier4-books-isolation.spec.ts tests/e2e/tier4-extension-lifecycle.spec.ts",
-    "test:research-workspace": "tsx tests/e2e/research-workspace.ts",
-    "test:research-citations": "tsx tests/e2e/research-citations.ts",
+    "test:research-workspace": "playwright test tests/e2e/research-workspace-shell.spec.ts tests/e2e/research-citation-map.spec.ts tests/e2e/research-field-trends.spec.ts tests/e2e/research-library-chat.spec.ts tests/e2e/research-review-table.spec.ts tests/e2e/research-deep-search.spec.ts",
+    "test:research-citations": "playwright test tests/e2e/research-citations-workbench.spec.ts tests/e2e/research-citations-crossview.spec.ts tests/e2e/research-review-triage.spec.ts tests/e2e/research-citations-i18n.spec.ts",
     "test:e2e": "tsx scripts/run-e2e.ts",
     "start": "dsh web --patch ./paper-reader.patch.yml --host 127.0.0.1 --port 29812"
   },
