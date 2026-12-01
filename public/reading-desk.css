@@ -1916,8 +1916,7 @@
     padding: 4px 14px;
     justify-content: flex-start;
   }
-  #returnDiscussion,
-  body > #toast {
+  #returnDiscussion {
     bottom: calc(58px + env(safe-area-inset-bottom));
   }
   #mobileBar .reader-mode-switch :is(.mode-full, .mode-narrow) {

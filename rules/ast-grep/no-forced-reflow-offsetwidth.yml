@@ -9,3 +9,12 @@ rule:
   any:
     - pattern: void $EL.offsetWidth
     - pattern: void $EL.offsetHeight
+---
+id: no-forced-reflow-offsetwidth-tsx
+language: Tsx
+severity: error
+message: "Avoid forced synchronous layout reflow via 'void el.offsetWidth/offsetHeight'."
+rule:
+  any:
+    - pattern: void $EL.offsetWidth
+    - pattern: void $EL.offsetHeight

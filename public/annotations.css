@@ -280,19 +280,6 @@
 .annotation-popover .field {
   margin: 8px 0;
 }
-#toast .toast-action {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0 6px;
-  margin-left: 10px;
-  color: inherit;
-  background: transparent;
-  text-decoration: underline;
-  border: 0;
-  font: inherit;
-  cursor: pointer;
-}
 #placePin[aria-pressed='true'] {
   border-color: var(--purple);
   color: var(--purple);
@@ -316,8 +303,7 @@
   .annotation-swatch,
   .annotation-empty .text-btn,
   .annotation-editor :is(.icon-btn, .source-chip, .btn, .text-btn),
-  .annotation-error :is(.btn, .text-btn),
-  #toast .toast-action {
+  .annotation-error :is(.btn, .text-btn) {
     min-width: 44px;
     min-height: 44px;
   }

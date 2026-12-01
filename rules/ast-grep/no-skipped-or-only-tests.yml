@@ -20,3 +20,26 @@ rule:
     - pattern: "it($NAME, { $$$BEFORE, skip: true, $$$AFTER }, $$$REST)"
     - pattern: "it($NAME, { $$$BEFORE, only: true, $$$AFTER }, $$$REST)"
     - pattern: "it($NAME, { $$$BEFORE, todo: true, $$$AFTER }, $$$REST)"
+---
+id: no-skipped-or-only-tests-tsx
+language: Tsx
+severity: error
+message: "Do not commit skipped, focused, or todo tests (.skip / .only / .todo)."
+files:
+  - "tests/**/*.tsx"
+rule:
+  any:
+    - pattern: "test.skip($$$ARGS)"
+    - pattern: "test.only($$$ARGS)"
+    - pattern: "test.todo($$$ARGS)"
+    - pattern: "it.skip($$$ARGS)"
+    - pattern: "it.only($$$ARGS)"
+    - pattern: "it.todo($$$ARGS)"
+    - pattern: "describe.skip($$$ARGS)"
+    - pattern: "describe.only($$$ARGS)"
+    - pattern: "test($NAME, { $$$BEFORE, skip: true, $$$AFTER }, $$$REST)"
+    - pattern: "test($NAME, { $$$BEFORE, only: true, $$$AFTER }, $$$REST)"
+    - pattern: "test($NAME, { $$$BEFORE, todo: true, $$$AFTER }, $$$REST)"
+    - pattern: "it($NAME, { $$$BEFORE, skip: true, $$$AFTER }, $$$REST)"
+    - pattern: "it($NAME, { $$$BEFORE, only: true, $$$AFTER }, $$$REST)"
+    - pattern: "it($NAME, { $$$BEFORE, todo: true, $$$AFTER }, $$$REST)"

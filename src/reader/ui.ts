@@ -15,8 +15,9 @@ import type { DiscussionRef } from './discussion-drafts.js';
 import { message, zoteroStatusText } from './error-messages.js';
 import type { ResearchOpenContext, ResearchViewId } from './research/view-types.js';
 import { syncThemeColorMeta } from './shell-a11y.js';
+import { showToast } from './ui-kit/toast.js';
 
-export { message, zoteroStatusText };
+export { message, showToast as toast, zoteroStatusText };
 
 export interface ReaderPort {
   doc: DocumentInfo;
@@ -144,48 +145,6 @@ export function icon(name: Glyph, size = 16): SVGSVGElement {
   svg.append(line);
   return svg;
 }
-let timer: ReturnType<typeof setTimeout> | undefined;
-export function toast(
-  text: string,
-  action?: { label: string; run: () => unknown } | readonly { label: string; run: () => unknown }[]
-): void {
-  const node = byId('toast');
-  const openDialog = document.querySelector<HTMLDialogElement>('dialog[open]');
-  if (openDialog && node.parentElement !== openDialog) {
-    openDialog.addEventListener(
-      'close',
-      () => {
-        if (node.parentElement === openDialog) {
-          document.body.append(node);
-        }
-      },
-      { once: true }
-    );
-  }
-  (openDialog ?? document.body).append(node);
-  clearTimeout(timer);
-  node.textContent = text;
-  node.hidden = false;
-  const actions = [action ?? []].flat();
-  for (const item of actions) {
-    node.append(
-      button(
-        item.label,
-        async () => {
-          node.hidden = true;
-          await item.run();
-        },
-        'toast-action'
-      )
-    );
-  }
-  timer = setTimeout(
-    () => {
-      node.hidden = true;
-    },
-    actions.length ? 10000 : 5500
-  );
-}
 export function button(
   label: string,
   fn: () => unknown,
@@ -203,7 +162,7 @@ export function button(
     try {
       await fn();
     } catch (error) {
-      toast(message(error));
+      showToast(message(error));
     } finally {
       node.disabled = false;
     }

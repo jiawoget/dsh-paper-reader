@@ -3,7 +3,7 @@
   "minTokens": 50,
   "threshold": 0.52,
   "gitignore": true,
-  "format": ["typescript"],
+  "format": ["typescript", "tsx"],
   "reporters": ["console"],
   "ignore": ["**/node_modules/**", "dist/**", "public/**", ".impeccable/**", "tests/fixtures/**"]
 }

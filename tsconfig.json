@@ -19,13 +19,17 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
     "allowJs": false,
     "noEmit": true,
     "forceConsistentCasingInFileNames": true
   },
   "include": [
     "src/**/*.ts",
+    "src/**/*.tsx",
     "tests/**/*.ts",
+    "tests/**/*.tsx",
     "scripts/**/*.ts",
     "playwright.config.ts"
   ]

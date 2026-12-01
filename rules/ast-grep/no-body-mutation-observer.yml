@@ -9,3 +9,12 @@ rule:
   any:
     - pattern: $OBS.observe(document.body, $$$OPTS)
     - pattern: $OBS.observe($WIN.document.body, $$$OPTS)
+---
+id: no-body-mutation-observer-tsx
+language: Tsx
+severity: error
+message: "Do not attach MutationObserver to document.body; observe a scoped container or explicit hook."
+rule:
+  any:
+    - pattern: $OBS.observe(document.body, $$$OPTS)
+    - pattern: $OBS.observe($WIN.document.body, $$$OPTS)

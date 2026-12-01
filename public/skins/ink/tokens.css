@@ -117,6 +117,7 @@
   --pin-hover: #d8dffa;
   --toast-bg: #15239b;
   --toast-ink: #ffffff;
+  --toast-shadow: var(--shadow-popover);
   --scrollbar-thumb: #c1c9ee;
   --backdrop: rgb(14 24 112 / 26%);
   --shadow-subtle: 0 1px 2px rgb(var(--ink-rgb) / 12%);

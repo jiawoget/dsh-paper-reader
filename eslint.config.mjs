@@ -16,8 +16,8 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     files: [
-      'src/**/*.ts',
-      'tests/**/*.ts',
+      'src/**/*.{ts,tsx}',
+      'tests/**/*.{ts,tsx}',
       'scripts/**/*.ts',
       'playwright.config.ts',
       'public/skin-init.js',

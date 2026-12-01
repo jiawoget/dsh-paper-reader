@@ -7,3 +7,13 @@ rule:
     - pattern: new Function($$$ARGS)
     - pattern: eval($$$ARGS)
     - pattern: (0, eval)($$$ARGS)
+---
+id: no-new-function-eval-tsx
+language: Tsx
+severity: error
+message: "Avoid dynamic code execution via eval() or new Function()."
+rule:
+  any:
+    - pattern: new Function($$$ARGS)
+    - pattern: eval($$$ARGS)
+    - pattern: (0, eval)($$$ARGS)

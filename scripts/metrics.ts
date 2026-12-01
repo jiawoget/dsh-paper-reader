@@ -124,7 +124,8 @@ function measureBucket(root: string, files: string[], lang: Lang): BucketMetrics
   for (const rel of files) {
     const text = readFileSync(path.join(root, rel), 'utf8');
     loc += lineCount(text);
-    const parsed = countAst(parse(lang, text).root(), stmtKinds);
+    const fileLang = rel.endsWith('.tsx') ? Lang.Tsx : lang;
+    const parsed = countAst(parse(fileLang, text).root(), stmtKinds);
     statements += parsed.statements;
     astNodes += parsed.astNodes;
   }
@@ -217,10 +218,10 @@ function printMarkdown(current: MetricsSnapshot, baseline?: MetricsSnapshot): vo
 function main(): void {
   const args = new Set(process.argv.slice(2));
   const root = process.cwd();
-  const src = measureBucket(root, walk(root, 'src', ['.ts']), Lang.TypeScript);
+  const src = measureBucket(root, walk(root, 'src', ['.ts', '.tsx']), Lang.TypeScript);
   const pub = measureBucket(root, walk(root, 'public', ['.css']), Lang.Css);
   const scripts = measureBucket(root, walk(root, 'scripts', ['.ts']), Lang.TypeScript);
-  const tests = measureBucket(root, walk(root, 'tests', ['.ts', '.mjs']), Lang.TypeScript);
+  const tests = measureBucket(root, walk(root, 'tests', ['.ts', '.tsx', '.mjs']), Lang.TypeScript);
   const snapshot: MetricsSnapshot = {
     generatedAt: new Date().toISOString(),
     source: { src, public: pub, scripts, tests, total: sumBuckets([src, pub, scripts, tests]) },

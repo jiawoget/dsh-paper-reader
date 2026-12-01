@@ -92,6 +92,7 @@ import { ResearchWorkspace } from './research/workspace-shell.js';
 import { bindReaderControls, type ReaderBindingsHandle } from './reader-bindings.js';
 import { ReaderCapture } from './reader-capture.js';
 import { ReaderTranslation } from './reader-translation.js';
+import { mountToastHost } from './ui-kit/toast.js';
 
 function needsTranslation(anchor: string, target?: TranslatedLocator): boolean {
   const side = readArticleRegion(anchor)?.side;
@@ -281,6 +282,7 @@ class Reader implements ReaderPort {
   });
 
   async start(): Promise<void> {
+    mountToastHost();
     installCitationPreviews(() => this.pdf, {
       jumpToPage: page => this.navigate(this.doc.id, page),
       openDocument: opened => this.openDocument(opened)

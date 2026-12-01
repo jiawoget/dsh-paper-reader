@@ -30,6 +30,29 @@ export default {
       rules: {
         'declaration-no-important': null
       }
+    },
+    {
+      files: ['public/tailwind.css'],
+      rules: {
+        'at-rule-no-unknown': [
+          true,
+          {
+            ignoreAtRules: [
+              'theme',
+              'source',
+              'utility',
+              'variant',
+              'custom-variant',
+              'slot',
+              'plugin',
+              'apply',
+              'reference'
+            ]
+          }
+        ],
+        'import-notation': null,
+        'custom-property-pattern': null
+      }
     }
   ]
 };

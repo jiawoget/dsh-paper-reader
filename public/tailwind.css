@@ -1,0 +1,77 @@
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@custom-variant mobile {
+  @media (pointer: coarse), (max-width: 700px), (max-width: 900px) and (max-height: 520px) {
+    @slot;
+  }
+}
+
+@theme {
+  /* WHY: reader.css sets :root font-size to 14px; fixing --spacing at 4px avoids 3.5px rem drift. */
+  --spacing: 4px;
+  --font-sans:
+    'Geist', -apple-system, blinkmacsystemfont, 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-pill: 40px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 24px;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-desk-shell: var(--desk-shell);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-tint: var(--surface-tint);
+  --color-surface-popover: var(--surface-popover);
+  --color-desk-ink: var(--desk-ink);
+  --color-muted: var(--muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-purple: var(--purple);
+  --color-purple-hover: var(--purple-hover);
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-solid-hover: var(--accent-solid-hover);
+  --color-accent-on-solid: var(--accent-on-solid);
+  --color-lavender: var(--lavender);
+  --color-lavender-strong: var(--lavender-strong);
+  --color-line: var(--line);
+  --color-border-strong: var(--border-strong);
+  --color-focus-ring: var(--focus-ring);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-border: var(--danger-border);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-border: var(--warn-border);
+  --color-warn-surface: var(--warn-surface);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-toast-bg: var(--toast-bg);
+  --color-toast-ink: var(--toast-ink);
+  --color-backdrop: var(--backdrop);
+}
+
+@utility shadow-subtle {
+  box-shadow: var(--shadow-subtle);
+}
+
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+@utility shadow-popover {
+  box-shadow: var(--shadow-popover);
+}
+
+@utility shadow-dialog {
+  box-shadow: var(--shadow-dialog);
+}

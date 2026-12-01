@@ -28,11 +28,11 @@
   @keyframes ink-toast {
     from {
       opacity: 0;
-      transform: translate(-50%, 18px);
+      transform: translateY(18px);
     }
     to {
       opacity: 1;
-      transform: translateX(-50%);
+      transform: translateY(0);
     }
   }
   @keyframes ink-dry {
@@ -193,7 +193,7 @@
     .headings {
       animation: ink-appear 0.32s var(--ink-ease-out) backwards;
     }
-    #toast:not([hidden]) {
+    #toast:popover-open {
       animation: ink-toast 0.4s var(--ink-ease-out) backwards;
     }
 
