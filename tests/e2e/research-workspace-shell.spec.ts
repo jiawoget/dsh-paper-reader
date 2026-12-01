@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Locator, Page } from '@playwright/test';
-import { test } from './fixtures.js';
+import { expect, test } from './fixtures.js';
 import { assertMobileChromeBudget, assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertNoZhEnglishLeaks, collectChromeStrings } from './helpers/i18n.js';
 import { openResearchDesk } from './helpers/reader.js';
@@ -249,7 +249,7 @@ async function verifyZhWorkspaceSixViews(zhPage: Page): Promise<void> {
       .locator('.rw-collapse-btn .rw-label')
       .evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)
   );
-  assert.equal(await zhPage.locator('.ds-example-chip').count(), 1);
+  await expect(zhPage.locator('.ds-example-chip')).toHaveCount(1);
   await zhPage.locator('.ds-wl-btn').click();
   await zhPage.locator('.wl-drawer').waitFor({ state: 'visible' });
   assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Deep Search & Watchlist', [

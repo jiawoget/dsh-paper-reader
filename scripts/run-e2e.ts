@@ -23,13 +23,25 @@ function parseArgs(argv: string[]): { limit: number; selected: string[] } {
 
 function runNpm(args: string[]): Promise<number> {
   return new Promise(resolve => {
-    const child = spawn(NPM_BIN, args, {
-      cwd: process.cwd(),
-      env: process.env,
-      stdio: 'inherit',
-      windowsHide: true
+    const npmExec = process.env.npm_execpath;
+    const child = npmExec
+      ? spawn(process.execPath, [npmExec, ...args], {
+          cwd: process.cwd(),
+          env: process.env,
+          stdio: 'inherit',
+          windowsHide: true
+        })
+      : spawn(NPM_BIN, args, {
+          cwd: process.cwd(),
+          env: process.env,
+          shell: process.platform === 'win32',
+          stdio: 'inherit',
+          windowsHide: true
+        });
+    child.once('error', error => {
+      console.error(error);
+      resolve(1);
     });
-    child.once('error', () => resolve(1));
     child.once('close', code => resolve(code ?? 1));
   });
 }
@@ -44,14 +56,14 @@ function plainPlaywrightSpecs(command: string | undefined): string[] | null {
   if (!command?.startsWith('playwright test ')) {
     return null;
   }
-  const tokens = command.slice('playwright test '.length).trim().split(/\s+/);
-  return tokens.length > 0 && tokens.every(token => !token.startsWith('-')) ? tokens : null;
+  const tokens = command.slice('playwright test '.length).trim().split(/\s+/).filter(Boolean);
+  return tokens.length > 0 && tokens.every(token => token.endsWith('.spec.ts')) ? tokens : null;
 }
 
 function resolveTargets(selected: string[]): { specs: string[]; fallbackSuites: string[] } {
   const scripts = loadScripts();
   const specs = new Set<string>();
-  const fallbackSuites: string[] = [];
+  const fallbackSuites = new Set<string>();
   for (const item of selected) {
     if (item.endsWith('.spec.ts')) {
       specs.add(item);
@@ -61,10 +73,10 @@ function resolveTargets(selected: string[]): { specs: string[]; fallbackSuites: 
     if (resolved) {
       resolved.forEach(spec => specs.add(spec));
     } else {
-      fallbackSuites.push(item);
+      fallbackSuites.add(item);
     }
   }
-  return { specs: [...specs], fallbackSuites };
+  return { specs: [...specs], fallbackSuites: [...fallbackSuites] };
 }
 
 async function runFullSuite(limit: number): Promise<number> {

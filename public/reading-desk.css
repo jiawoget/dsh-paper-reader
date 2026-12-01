@@ -1113,9 +1113,6 @@
     display: grid;
     grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
     gap: 4px 8px;
-    & #mobileBar {
-      display: contents;
-    }
     & .toolbar {
       grid-column: 1 / -1;
       grid-row: 2;
@@ -1128,6 +1125,9 @@
     & .reader-mode-switch {
       margin-inline-start: auto;
     }
+  }
+  :where(.topbar:has(#returnWorkspace:not([hidden]))) #mobileBar {
+    display: contents;
   }
   #library {
     grid-row: 1;
@@ -1714,7 +1714,7 @@
     display: inline;
     font-weight: 400;
   }
-  .topbar #mobileBar {
+  #mobileBar {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 6;

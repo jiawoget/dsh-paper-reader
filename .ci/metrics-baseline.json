@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T20:14:36.012Z",
+  "generatedAt": "2026-12-01T20:21:01.212Z",
   "source": {
     "src": {
       "files": 322,
@@ -11,13 +11,13 @@
       "files": 20,
       "loc": 7764,
       "statements": 5736,
-      "astNodes": 38928
+      "astNodes": 38939
     },
     "scripts": {
       "files": 5,
-      "loc": 719,
-      "statements": 353,
-      "astNodes": 4770
+      "loc": 731,
+      "statements": 356,
+      "astNodes": 4836
     },
     "tests": {
       "files": 179,
@@ -27,9 +27,9 @@
     },
     "total": {
       "files": 526,
-      "loc": 154189,
-      "statements": 71210,
-      "astNodes": 999346
+      "loc": 154201,
+      "statements": 71213,
+      "astNodes": 999423
     }
   },
   "bundlesGzipBytes": {
@@ -39,8 +39,8 @@
     "web/app.js": 123328,
     "web/chunks-code": 632634,
     "web/chunks-all": 632634,
-    "web/reader.bundle.css": 45227,
+    "web/reader.bundle.css": 45230,
     "extension/*": 26974,
-    "total": 1044861
+    "total": 1044864
   }
 }
