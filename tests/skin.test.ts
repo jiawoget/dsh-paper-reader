@@ -18,6 +18,7 @@ import {
   runSkinLayoutTransition,
   selectSkin
 } from '../src/reader/skin/host.js';
+import { inkSkin } from '../src/reader/skin/skins/ink.js';
 import type { SheetSnapshot, SkinDefinition, SkinPageState } from '../src/reader/skin/types.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -66,6 +67,7 @@ describe('pluggable multi-skin host', () => {
       const highlightsSeen: string[] = [];
       let layoutHandled = false;
       let deferredApply: (() => void) | undefined;
+      let deferredSignal: AbortSignal | undefined;
 
       const skinA: SkinDefinition = {
         id: DEFAULT_SKIN_ID,
@@ -74,9 +76,10 @@ describe('pluggable multi-skin host', () => {
           mount: () => events.push('ink:mount'),
           unmount: () => events.push('ink:unmount'),
           onPageChange: s => pagesSeen.push(s),
-          onTransitionTo: (next, apply) => {
+          onTransitionTo: (next, apply, signal) => {
             events.push(`ink:transition->${next.id}`);
             deferredApply = apply;
+            deferredSignal = signal;
             return true;
           }
         })
@@ -130,7 +133,22 @@ describe('pluggable multi-skin host', () => {
 
       const notified: string[] = [];
       const unsub = onSkinChange(skin => notified.push(skin.id));
+      assert.equal(selectSkin('classic'), true);
+      const staleClassicApply = deferredApply!;
+      const staleClassicSignal = deferredSignal!;
+      assert.equal(staleClassicSignal.aborted, false);
+      assert.equal(selectSkin(DEFAULT_SKIN_ID), true);
+      assert.equal(staleClassicSignal.aborted, true);
+      staleClassicApply();
+      assert.equal(activeSkin()?.id, DEFAULT_SKIN_ID);
+      assert.deepEqual(notified, []);
+
+      assert.equal(selectSkin('classic'), true);
+      const supersededApply = deferredApply!;
+      const supersededSignal = deferredSignal!;
       assert.equal(selectSkin('sepia-mock'), true);
+      assert.equal(supersededSignal.aborted, true);
+      supersededApply();
       assert.equal(activeSkin()?.id, DEFAULT_SKIN_ID);
       assert.ok(deferredApply);
       deferredApply();
@@ -138,7 +156,14 @@ describe('pluggable multi-skin host', () => {
       assert.equal(storage.getItem('reader.skin'), 'sepia-mock');
       assert.equal(dom.documentElement.dataset.skin, 'sepia-mock');
       assert.deepEqual(notified, ['sepia-mock']);
-      assert.deepEqual(events, ['ink:mount', 'ink:transition->sepia-mock', 'ink:unmount', 'sepia:mount:sepia-mock:0']);
+      assert.deepEqual(events, [
+        'ink:mount',
+        'ink:transition->classic',
+        'ink:transition->classic',
+        'ink:transition->sepia-mock',
+        'ink:unmount',
+        'sepia:mount:sepia-mock:0'
+      ]);
       assert.deepEqual(pagesSeen.at(-1), { docId: 'paper-2', page: 2, pages: 12 });
 
       const fakeEl = {} as HTMLElement;
@@ -168,6 +193,63 @@ describe('pluggable multi-skin host', () => {
       Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true });
       Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true });
       Object.defineProperty(globalThis, 'matchMedia', { value: prevMatchMedia, configurable: true });
+    }
+  });
+
+  test('inkSkin unmount cancels paused develop() animations and cleans .ink-stroke nodes', () => {
+    const prevDoc = globalThis.document;
+    const removedStrokes: string[] = [];
+    const dom = {
+      ...createDomStub('ink'),
+      getElementById: () => null,
+      querySelectorAll: (sel: string) =>
+        sel === '.ink-stroke' ? [{ remove: () => removedStrokes.push('stroke') }] : []
+    };
+    Object.defineProperty(globalThis, 'document', { value: dom, configurable: true });
+    try {
+      let cancelled = false;
+      let paused = false;
+      let played = false;
+      const neverReady = new Promise<void>(() => {});
+      const fakeSheet = Object.assign({} as HTMLElement, {
+        isConnected: true,
+        getClientRects: () => ({ length: 1 }) as DOMRectList,
+        animate: () => ({
+          pause: () => {
+            paused = true;
+          },
+          play: () => {
+            played = true;
+          },
+          cancel: () => {
+            cancelled = true;
+          },
+          finished: new Promise<void>(() => {})
+        })
+      });
+      const fakeSnap: SheetSnapshot = {
+        raster: { width: 1 } as HTMLCanvasElement,
+        boxWidth: 400,
+        boxHeight: 600,
+        plane: { left: 0, top: 0, width: 400, height: 600 },
+        stage: fakeSheet,
+        ready: neverReady
+      };
+      const hooks = inkSkin.hooks!();
+      hooks.mount?.({
+        activeId: 'ink',
+        reducedMotion: false,
+        snapshotOf: s => (s === fakeSheet ? fakeSnap : undefined),
+        glideTracks: () => []
+      });
+      hooks.onSheetMounted?.({} as HTMLElement, undefined, fakeSheet);
+      assert.equal(paused, true);
+      assert.equal(played, false);
+      hooks.unmount?.();
+      assert.equal(cancelled, true);
+      assert.deepEqual(removedStrokes, ['stroke']);
+    } finally {
+      Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true });
     }
   });
 });

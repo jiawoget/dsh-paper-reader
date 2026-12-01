@@ -35,8 +35,17 @@ export function pictureOf(
     dropped?.();
   };
   createImageBitmap(raster).then(bitmap => {
-    if (shown) drop();
-    else print.getContext('bitmaprenderer')?.transferFromImageBitmap(bitmap);
+    if (shown || !picture.isConnected) {
+      bitmap.close();
+      drop();
+      return;
+    }
+    const ctx = print.getContext('bitmaprenderer');
+    if (ctx) ctx.transferFromImageBitmap(bitmap);
+    else {
+      bitmap.close();
+      drop();
+    }
   }, drop);
   return picture;
 }
@@ -74,7 +83,8 @@ export function removeStage(): void {
 export function runInkFlip(
   update: () => void,
   hosts: () => (HTMLElement | null)[],
-  snapshotOf: (sheet: HTMLElement) => SheetSnapshot | undefined
+  snapshotOf: (sheet: HTMLElement) => SheetSnapshot | undefined,
+  trackAnimation?: (anim: Animation) => void
 ): void {
   const before = hosts().map(host => {
     const sheet = host?.querySelector<HTMLElement>(':scope > .pdf-sheet');
@@ -91,7 +101,8 @@ export function runInkFlip(
     let hidden: Animation | undefined;
     const picture = pictureOf(snapshotOf(sheet), sheet, () => hidden?.cancel());
     if (!picture) {
-      host.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+      const fade = host.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+      trackAnimation?.(fade);
       continue;
     }
     picture.style.transformOrigin = '0 0';
@@ -100,24 +111,45 @@ export function runInkFlip(
     const timing = { duration: FLIGHT_MS, easing: INK_EASE };
     const start = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`;
     hidden = host.animate([{ opacity: 0 }, { opacity: 0 }], timing);
+    trackAnimation?.(hidden);
     const land = () => picture.remove();
-    picture.animate([{ transform: start }, { transform: 'none' }], timing).finished.then(land, land);
+    const flight = picture.animate([{ transform: start }, { transform: 'none' }], timing);
+    trackAnimation?.(flight);
+    flight.finished.then(land, land);
   }
 }
 
-export function runInkWash(apply: () => void): void {
+export function runInkWash(apply: () => void, signal?: AbortSignal): void {
+  if (signal?.aborted) return;
   const wash = document.createElement('div');
   wash.className = 'ink-wash';
   wash.setAttribute('aria-hidden', 'true');
   document.body.append(wash);
   const flood = [{ clipPath: 'circle(0 at 100% 0)' }, { clipPath: 'circle(150vmax at 100% 0)' }];
   const ebb = [{ clipPath: 'circle(150vmax at 0 100%)' }, { clipPath: 'circle(0 at 0 100%)' }];
-  const clear = () => wash.remove();
-  const recede = () => {
-    apply();
-    wash.animate(ebb, { duration: 560, easing: INK_EASE, fill: 'forwards' }).finished.then(clear, clear);
+  let current: Animation | undefined;
+  const clear = () => {
+    signal?.removeEventListener('abort', onAbort);
+    wash.remove();
   };
-  wash
-    .animate(flood, { duration: 380, easing: 'cubic-bezier(.5, 0, .75, .5)', fill: 'forwards' })
-    .finished.then(recede, recede);
+  const onAbort = () => {
+    current?.cancel();
+    clear();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const recede = () => {
+    if (signal?.aborted) {
+      clear();
+      return;
+    }
+    apply();
+    if (signal?.aborted) {
+      clear();
+      return;
+    }
+    current = wash.animate(ebb, { duration: 560, easing: INK_EASE, fill: 'forwards' });
+    current.finished.then(clear, clear);
+  };
+  current = wash.animate(flood, { duration: 380, easing: 'cubic-bezier(.5, 0, .75, .5)', fill: 'forwards' });
+  current.finished.then(recede, clear);
 }

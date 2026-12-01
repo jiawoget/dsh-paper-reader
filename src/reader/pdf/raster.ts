@@ -71,6 +71,10 @@ export class PageRaster {
     this.ready = new Promise<void>(resolve => {
       this.resolveReady = resolve;
     });
+    if (signal.aborted) {
+      this.resolveReady();
+      return;
+    }
     signal.addEventListener(
       'abort',
       () => {

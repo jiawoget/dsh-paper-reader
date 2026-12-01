@@ -26,17 +26,17 @@ function lines(range: Range): DOMRect[] {
 }
 
 // WHY: the CSS Highlight API cannot animate, so a translucent stroke plays over the committed lines and lifts.
-export function animateHighlightStroke(range: Range, color: string): void {
-  if (range.collapsed || !range.startContainer.isConnected) return;
+export function animateHighlightStroke(range: Range, color: string, signal?: AbortSignal): void {
+  if (signal?.aborted || range.collapsed || !range.startContainer.isConnected) return;
   const rows = lines(range);
-  const from = range.startContainer.parentElement;
+  const from = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
   const surface = from?.closest<HTMLElement>('.pdf-sheet, .web-reading-sheet');
   if (!surface || !rows.length || rows.length > MAX_LINES) return;
   const ink = getComputedStyle(surface).getPropertyValue('--hl-' + (color || 'yellow'));
   // WHY: beside the print's text layer the stroke blends inside the sheet's existing blend group without a full-window layer.
   const plane = from?.closest<HTMLElement>('.pdf-native-text')?.parentElement;
   const frame = plane?.getBoundingClientRect();
-  const scale = plane && frame ? frame.width / plane.offsetWidth : 0;
+  const scale = plane && frame && plane.offsetWidth > 0 ? frame.width / plane.offsetWidth : 0;
   const each = Math.min(170, 520 / rows.length);
   rows.forEach((row, index) => {
     const stroke = document.createElement('div');
@@ -54,20 +54,28 @@ export function animateHighlightStroke(range: Range, color: string): void {
       stroke.style.height = row.height + 'px';
       onStage(stroke, row);
     }
-    stroke.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], {
+    const draw = stroke.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], {
       duration: each,
       delay: index * each,
       easing: 'ease-out',
       fill: 'both'
     });
-    const lift = () => stroke.remove();
-    stroke
-      .animate([{ opacity: plane ? 1 : 0.5 }, { opacity: 0 }], {
-        duration: 320,
-        delay: rows.length * each + 80,
-        easing: 'ease-in',
-        fill: 'both'
-      })
-      .finished.then(lift, lift);
+    const fade = stroke.animate([{ opacity: plane ? 1 : 0.5 }, { opacity: 0 }], {
+      duration: 320,
+      delay: rows.length * each + 80,
+      easing: 'ease-in',
+      fill: 'both'
+    });
+    const lift = () => {
+      signal?.removeEventListener('abort', onAbort);
+      stroke.remove();
+    };
+    const onAbort = () => {
+      draw.cancel();
+      fade.cancel();
+      lift();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    fade.finished.then(lift, lift);
   });
 }

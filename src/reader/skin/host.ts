@@ -13,6 +13,7 @@ let active: SkinDefinition | undefined;
 let activeHooks: SkinHooks | undefined;
 let mounted = false;
 let lastPage: SkinPageState | undefined;
+let pendingTransition: AbortController | undefined;
 
 const isReducedMotion = (): boolean =>
   (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) ||
@@ -77,17 +78,32 @@ export function activeSkin(): SkinDefinition | undefined {
   return active ?? resolveSkin(readStoredSkinId());
 }
 
+function cancelPendingTransition(): void {
+  pendingTransition?.abort();
+  pendingTransition = undefined;
+}
+
 export function selectSkin(id: string): boolean {
   const next = registry.get(id);
   if (!next) return false;
+  cancelPendingTransition();
   if (active?.id === next.id && mounted) return true;
-  const apply = () => applySkin(next, true);
-  if (activeHooks?.onTransitionTo?.(next, apply) === true) return true;
+  const controller = new AbortController();
+  pendingTransition = controller;
+  let applied = false;
+  const apply = () => {
+    if (applied || controller.signal.aborted) return;
+    applied = true;
+    if (pendingTransition === controller) pendingTransition = undefined;
+    applySkin(next, true);
+  };
+  if (activeHooks?.onTransitionTo?.(next, apply, controller.signal) === true) return true;
   apply();
   return true;
 }
 
 export function mountSkinHost(): void {
+  cancelPendingTransition();
   mounted = true;
   const resolved = resolveSkin(readStoredSkinId());
   if (resolved) applySkin(resolved, false);

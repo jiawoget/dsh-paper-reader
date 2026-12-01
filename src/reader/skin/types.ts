@@ -39,7 +39,7 @@ export interface SkinHooks {
   onLayoutTransition?(update: () => void, hosts: () => (HTMLElement | null)[]): boolean;
   onHighlightCommit?(range: Range, color: string): void;
   onGlideTrackRegistered?(track: GlideTrack): void;
-  onTransitionTo?(next: SkinDefinition, apply: () => void): boolean;
+  onTransitionTo?(next: SkinDefinition, apply: () => void, signal: AbortSignal): boolean;
 }
 
 export interface SkinDefinition {
