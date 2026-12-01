@@ -155,7 +155,12 @@ export class CitationMapStore {
   };
   setMode = (mode: GraphViewMode): void => {
     if (this.ui.value.mode !== mode) {
-      this.patch({ ...CLEAR, mode, graphVersion: this.ui.value.graphVersion + 1 });
+      this.patch({
+        hoveredId: null,
+        hoveredEdgeKey: null,
+        mode,
+        graphVersion: this.ui.value.graphVersion + 1
+      });
     }
   };
   selectNode = (selectedId: string | null, extra?: Partial<CmUiState>): void => {
@@ -170,10 +175,7 @@ export class CitationMapStore {
     if (edgesOpen && step) {
       step.selectedId = null;
     }
-    const clear = edgesOpen
-      ? { selectedId: null }
-      : { hoveredEdgeKey: null, selectedEdgeKey: null };
-    this.patch({ edgesOpen, ...clear });
+    this.patch({ edgesOpen, ...(edgesOpen ? { selectedId: null } : { hoveredEdgeKey: null }) });
     if (!edgesOpen && refocus) {
       const desk = this.ui.value.graphCollapsed ? '.cm-show-graph' : '.cm-edges-toggle';
       this.focusEl(matchMedia('(max-width: 700px)').matches ? '.cm-mobile-edges' : desk);
