@@ -1,5 +1,4 @@
 import { maxPreviousMaterials } from '../shared/types.js';
-import { boundedResponseText } from './provider-http.js';
 import { isObject, ServiceError, stringValue, type Input } from './service-types.js';
 
 const prefix = 'data:image/png;base64,';
@@ -167,7 +166,7 @@ export async function readPreviousMaterial(
   return material;
 }
 
-export function imageInputRejected(error: unknown): boolean {
+function imageInputRejected(error: unknown): boolean {
   const code = isObject(error) && typeof error.code === 'string' ? error.code.toLowerCase() : '';
   if (
     [
@@ -218,6 +217,14 @@ export function imageInputRejected(error: unknown): boolean {
   );
 }
 
+export function rejectsImageInput(hasImages: boolean, status: unknown, detail: unknown): boolean {
+  return (
+    hasImages &&
+    (status === undefined || [400, 404, 415, 422].includes(Number(status))) &&
+    imageInputRejected(detail)
+  );
+}
+
 export function checkRegionAnswer(text: string, images: readonly RegionImage[]): string {
   // A misconfigured endpoint may echo its input into an answer destined for the notebook.
   if (
@@ -230,23 +237,4 @@ export function checkRegionAnswer(text: string, images: readonly RegionImage[]):
     );
   }
   return text;
-}
-
-export async function responseRejectsImage(response: Response): Promise<boolean> {
-  if (![400, 404, 415, 422].includes(response.status)) {
-    return false;
-  }
-  let raw: string;
-  try {
-    raw = await boundedResponseText(response, 16 * 1024);
-  } catch {
-    return false;
-  }
-  let body: unknown;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    return imageInputRejected(raw);
-  }
-  return imageInputRejected(isObject(body) ? (body.error ?? body.detail ?? body) : body);
 }

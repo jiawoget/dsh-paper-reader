@@ -205,7 +205,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/server/markdown-article.ts',
   'src/server/notebook-markdown.ts',
   'src/server/openstax.ts',
-  'src/server/reader-model.ts',
   'src/server/reader-store.ts',
   'src/server/region-image.ts',
   'src/server/research-store.ts',

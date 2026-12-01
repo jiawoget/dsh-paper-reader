@@ -2,6 +2,11 @@ import { ServiceError, isObject } from './service-types.js';
 
 export type Fetcher = typeof globalThis.fetch;
 
+export const canceledError = (): ServiceError =>
+  new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
+export const tooLongError = (): ServiceError =>
+  new ServiceError(502, 'The model response is too long. Try a shorter question.');
+
 export function isAbortError(err: unknown, signal?: AbortSignal): boolean {
   // INVARIANT: Match user cancellation only — never TimeoutError (upstream timeouts degrade instead of aborting).
   return (
@@ -13,12 +18,12 @@ export function isAbortError(err: unknown, signal?: AbortSignal): boolean {
 
 export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
-    return Promise.reject(new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED'));
+    return Promise.reject(canceledError());
   }
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timer);
-      reject(new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED'));
+      reject(canceledError());
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -59,7 +64,7 @@ export async function send(
     );
   } catch (error) {
     if (signal?.aborted) {
-      throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
+      throw canceledError();
     }
     if (isObject(error) && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
       throw new ServiceError(
