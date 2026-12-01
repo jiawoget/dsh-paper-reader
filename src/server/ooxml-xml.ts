@@ -1,18 +1,12 @@
-import { XMLParser } from 'fast-xml-parser';
 import { posix } from 'node:path';
 import type { ArticleBlock, ArticleLayout } from '../shared/web-article.js';
-import { fail, hash, isRecord } from './library-base.js';
+import { fail, hash } from './library-base.js';
+import { collect, first, normSpace, parseXml, type XmlNode } from './xml-tree.js';
 import { openZip, type ZipArchive } from './zip-reader.js';
 
 export interface LocalMediaAsset {
   mime: string;
   bytes: Buffer;
-}
-export interface XmlNode {
-  tag: string;
-  attrs: Record<string, string>;
-  children: XmlNode[];
-  text: string;
 }
 export type OoxmlPackage = ReturnType<typeof openOoxml>;
 export type BlockCollector = ReturnType<OoxmlPackage['collector']>;
@@ -28,94 +22,12 @@ const RASTER_MIMES: readonly [string, string, RegExp][] = [
 ];
 const RUN_TAGS = { a: new Set(['a:t', 'a:br', 'a:tab']), w: new Set(['w:t', 'w:br', 'w:tab']) };
 const RUN_SEP: Record<string, string> = { 'a:br': '\n', 'w:br': '\n', 'a:tab': ' ', 'w:tab': ' ' };
-const xmlParser = new XMLParser({
-  preserveOrder: true,
-  ignoreAttributes: false,
-  attributeNamePrefix: '',
-  parseTagValue: false,
-  trimValues: false,
-  ignoreDeclaration: true,
-  htmlEntities: true,
-  maxNestedTags: 256,
-  processEntities: { maxTotalExpansions: 200_000, maxExpandedLength: MAX_CHARS }
-});
-const cleanLine = (raw: string): string => raw.replace(/\s+/g, ' ').trim();
 export const isWordDel = (n: XmlNode): boolean => n.tag === 'w:del';
-
-type XmlInput = XmlNode | readonly XmlNode[] | undefined;
-
-function toNodes(raw: unknown): XmlNode[] {
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  const out: XmlNode[] = [];
-  for (const item of raw) {
-    if (!isRecord(item)) {
-      continue;
-    }
-    const tag = Object.keys(item).find(k => k !== ':@' && k !== '#text');
-    const body = tag ? item[tag] : undefined;
-    if (!tag || !Array.isArray(body)) {
-      continue;
-    }
-    const attrs: Record<string, string> = {};
-    if (isRecord(item[':@'])) {
-      Object.assign(attrs, item[':@']);
-    }
-    const text = body
-      .map(c => (isRecord(c) && typeof c['#text'] === 'string' ? c['#text'] : ''))
-      .join('');
-    out.push({ tag, attrs, children: toNodes(body), text });
-  }
-  return out;
-}
-
-function parseXml(xml: string | undefined): XmlNode[] {
-  if (!xml) {
-    return [];
-  }
-  // SECURITY: OOXML (ECMA-376 Part 2 §9.1.4) forbids DOCTYPE; fast-xml-parser clamps
-  // maxEntityCount/maxEntitySize to >= 1, so reject DOCTYPE explicitly before parsing.
-  if (/<!DOCTYPE\b/i.test(xml)) {
-    fail('This document contains invalid XML.', 400);
-  }
-  try {
-    return toNodes(xmlParser.parse(xml));
-  } catch {
-    fail('This document contains invalid XML.', 400);
-  }
-}
-
-export function collect(
-  root: XmlInput,
-  match: string | ReadonlySet<string>,
-  skip?: (n: XmlNode) => boolean,
-  descend = true,
-  out: XmlNode[] = []
-): XmlNode[] {
-  if (!root) {
-    return out;
-  }
-  const nodes = 'children' in root ? root.children : root;
-  for (const n of nodes) {
-    if (skip?.(n)) {
-      continue;
-    }
-    const hit = typeof match === 'string' ? n.tag === match : match.has(n.tag);
-    if (hit) {
-      out.push(n);
-    }
-    if (!hit || descend) {
-      collect(n.children, match, skip, descend, out);
-    }
-  }
-  return out;
-}
-
-export const first = (root: XmlInput, tag: string) => collect(root, tag, undefined, false)[0];
+const readXml = (raw?: string) =>
+  parseXml(raw, () => fail('This document contains invalid XML.', 400));
 
 export function extractRuns(
-  root: XmlInput,
+  root: XmlNode | readonly XmlNode[] | undefined,
   prefix: 'a' | 'w',
   multiline = false,
   skip?: (n: XmlNode) => boolean
@@ -123,14 +35,14 @@ export function extractRuns(
   const out = collect(root, RUN_TAGS[prefix], skip, false)
     .map(n => RUN_SEP[n.tag] ?? n.text)
     .join('');
-  return multiline ? out.split('\n').map(cleanLine).filter(Boolean).join('\n') : cleanLine(out);
+  return multiline ? out.split('\n').map(normSpace).filter(Boolean).join('\n') : normSpace(out);
 }
 
 function readRels(archive: ZipArchive, partPath: string): RelMap {
   const dir = posix.dirname(partPath);
   const relsFile = posix.join(dir, '_rels', posix.basename(partPath) + '.rels');
   const out: RelMap = new Map();
-  for (const { attrs: a } of collect(parseXml(archive.readText(relsFile)), 'Relationship')) {
+  for (const { attrs: a } of collect(readXml(archive.readText(relsFile)), 'Relationship')) {
     const t = a.Target ?? '';
     if (!a.Id || !t || /^external$/i.test(a.TargetMode ?? '')) {
       continue;
@@ -208,10 +120,10 @@ export function openOoxml(bytes: Buffer) {
   const archive = openZip(bytes);
   const media = new Map<string, LocalMediaAsset>();
   const urls = new Map<string, string>();
-  const xml = (partPath?: string) => (partPath ? parseXml(archive.readText(partPath)) : []);
+  const xml = (partPath?: string) => (partPath ? readXml(archive.readText(partPath)) : []);
   const coreRoots = xml('docProps/core.xml');
-  const title = cleanLine(first(coreRoots, 'dc:title')?.text ?? '').slice(0, 250);
-  const authors = cleanLine(first(coreRoots, 'dc:creator')?.text ?? '').slice(0, 300);
+  const title = normSpace(first(coreRoots, 'dc:title')?.text ?? '').slice(0, 250);
+  const authors = normSpace(first(coreRoots, 'dc:creator')?.text ?? '').slice(0, 300);
   const mediaUrl = (entry: string): string | undefined => {
     let url = urls.get(entry);
     if (!url) {
@@ -250,7 +162,7 @@ export function openOoxml(bytes: Buffer) {
           const entry = rels.get(blip?.attrs['r:embed'] ?? '')?.target;
           const url = entry ? mediaUrl(entry) : undefined;
           if (url) {
-            const alt = cleanLine(altEl?.attrs.descr || altEl?.attrs.name || '').slice(0, 1024);
+            const alt = normSpace(altEl?.attrs.descr || altEl?.attrs.name || '').slice(0, 1024);
             add(alt || fallback, { kind: 'image', image: { url, alt } });
           }
         }

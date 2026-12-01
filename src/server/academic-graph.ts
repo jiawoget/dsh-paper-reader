@@ -26,6 +26,7 @@ import {
   type Input,
   type PrivateSettings
 } from './service-types.js';
+import { collect, decodeXmlText, first, parseXml, xmlText } from './xml-tree.js';
 
 export interface GraphContext {
   withDb: <T>(writer: boolean, run: (db: DatabaseSync) => T) => T;
@@ -86,16 +87,6 @@ export function paperIdentityKeys(p: GraphPaper): string[] {
 }
 export const paperCanonKey = (p: GraphPaper): string =>
   paperIdentityKeys(p)[0] ?? 'title:' + normTitle(p.title);
-const XML_ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
-const decodeXml = (s: string) =>
-  s
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, c: string) =>
-      c.replace(/[&<>]/g, ch => (ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : '&gt;'))
-    )
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&(amp|lt|gt|quot|#39);/g, (_, k: string) => XML_ENT[k])
-    .replace(/\s+/g, ' ')
-    .trim();
 export const s2Headers = (s?: Partial<PrivateSettings>, json = false): Record<string, string> => ({
   ...(json ? { 'Content-Type': 'application/json' } : {}),
   ...(s?.semanticScholarApiKey ? { 'x-api-key': s.semanticScholarApiKey } : {})
@@ -412,13 +403,13 @@ export function parseEpmcItem(raw: unknown): GraphPaper | undefined {
   const year = Number(raw.pubYear);
   const cited = Number(raw.citedByCount);
   return makePaper({
-    title: decodeXml(str(raw.title)!),
+    title: decodeXmlText(str(raw.title)!),
     authors,
     year: Number.isFinite(year) && year > 1800 ? year : undefined,
     venue: str(raw.journalTitle),
     doi: normalizeDoi(raw.doi),
     pmid: cleanPmid(raw.pmid) ?? cleanPmid(raw.id),
-    abstract: str(raw.abstractText) ? decodeXml(str(raw.abstractText)!) : undefined,
+    abstract: str(raw.abstractText) ? decodeXmlText(str(raw.abstractText)!) : undefined,
     citationCount: Number.isFinite(cited) ? cited : undefined,
     workType: str(raw.pubType),
     oaPdfUrl: isObject(pdf) ? str(pdf.url) : undefined,
@@ -426,39 +417,38 @@ export function parseEpmcItem(raw: unknown): GraphPaper | undefined {
   });
 }
 export function parseArxivEntries(xml: string): { paper: GraphPaper; publishedDate?: string }[] {
-  const out: { paper: GraphPaper; publishedDate?: string }[] = [];
-  for (const m of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
-    const entry = m[1];
-    const tag = (n: string) =>
-      new RegExp(`<${n}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${n}>`, 'i').exec(entry)?.[1] ?? '';
-    const idUrl = decodeXml(tag('id'));
-    const title = decodeXml(tag('title'));
+  return collect(parseXml(xml), 'entry', undefined, false).flatMap(entry => {
+    const tag = (n: string) => xmlText(entry.children.find(c => c.tag === n));
+    const idUrl = tag('id');
+    const title = tag('title');
     const arxivId = extractArxivId(idUrl);
     const pub = tag('published');
-    const authors = [...entry.matchAll(/<author\b[^>]*>\s*<name\b[^>]*>([\s\S]*?)<\/name>/gi)]
-      .map(a => decodeXml(a[1]))
+    const authors = entry.children
+      .filter(c => c.tag === 'author')
+      .map(a => xmlText(first(a, 'name')))
       .filter(Boolean);
     const year = Number(/(\d{4})/.exec(pub)?.[1]);
     if (!title || /arxiv\.org\/api\/errors/i.test(idUrl) || (!authors.length && !arxivId)) {
-      continue;
+      return [];
     }
-    out.push({
-      paper: makePaper({
-        title,
-        authors,
-        year: Number.isFinite(year) && year > 1900 ? year : undefined,
-        venue: 'arXiv',
-        doi: normalizeDoi(decodeXml(tag('arxiv:doi'))),
-        arxivId,
-        abstract: decodeXml(tag('summary')) || undefined,
-        workType: 'preprint',
-        url: idUrl,
-        source: 'arxiv'
-      }),
-      publishedDate: /(\d{4}-\d{2}-\d{2})/.exec(pub)?.[1]
-    });
-  }
-  return out;
+    return [
+      {
+        paper: makePaper({
+          title,
+          authors,
+          year: Number.isFinite(year) && year > 1900 ? year : undefined,
+          venue: 'arXiv',
+          doi: normalizeDoi(tag('arxiv:doi')),
+          arxivId,
+          abstract: tag('summary') || undefined,
+          workType: 'preprint',
+          url: idUrl,
+          source: 'arxiv'
+        }),
+        publishedDate: /(\d{4}-\d{2}-\d{2})/.exec(pub)?.[1]
+      }
+    ];
+  });
 }
 
 async function fetchOpenAlexByIds(

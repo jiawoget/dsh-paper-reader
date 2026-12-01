@@ -51,6 +51,7 @@ import {
   upsertCitationStances
 } from './research-store.js';
 import { isObject, readQuestionModel, ServiceError, single, type Input } from './service-types.js';
+import { collect, normSpace, parseXml, xmlText, type XmlNode } from './xml-tree.js';
 
 interface CitationClassifyItem {
   id: string;
@@ -107,7 +108,6 @@ const STANCE_SYSTEM =
   'Tie-breaking: if a snippet mentions/uses the cited work AND points out a limitation, bottleneck, overhead, failure, safety risk, or inferior outcome, ALWAYS classify as contrasting. ' +
   'Return ONLY valid JSON: {"results":[{"idx":0,"stance":"supporting|extending|contrasting|mentioning","rationale":"one concise sentence grounded in the snippet","section":"Introduction|Methods|Results|Discussion|Unknown"}]}.';
 
-const normSpace = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const parseYear = (raw?: string): number | undefined => {
   const y = Number(raw?.match(/\b(19|20)\d{2}\b/)?.[0]);
@@ -128,16 +128,6 @@ const isSelfCitation = (a: readonly string[], b: readonly string[]): boolean => 
   const setA = new Set(a.map(normSurname).filter(s => s.length >= 3));
   return setA.size > 0 && b.some(x => setA.has(normSurname(x)));
 };
-const stripXml = (s: string): string =>
-  normSpace(
-    s
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;|&apos;/g, "'")
-  );
 
 export function buildSciteUrl(doi?: string, title?: string): string {
   const cleaned = normalizeDoi(doi, { strict: true });
@@ -444,70 +434,59 @@ export function scanLocalBackCitations(
   }
   return out;
 }
-function extractEpmcXmlContext(
+const JATS_SCAN_TAGS = new Set(['sec', 'title', 'p']);
+const matchJatsRef = (
+  n: XmlNode,
+  pmid: string,
+  doiLow: string,
+  surRe: RegExp | undefined,
+  yr: string
+) => {
+  const txt = n.attrs.id ? xmlText(n) : '';
+  return Boolean(
+    txt &&
+    ((pmid && txt.includes(pmid)) ||
+      (doiLow && txt.toLowerCase().includes(doiLow)) ||
+      (surRe && yr && surRe.test(txt) && txt.includes(yr)))
+  );
+};
+const paraContext = (p: XmlNode, rid: string): string => {
+  const hit = collect(p, 'xref', undefined, false).find(x =>
+    (x.attrs.rid ?? '').toLowerCase().split(/\s+/).includes(rid)
+  );
+  const marked = hit ? xmlText(p, hit) : '';
+  return marked ? extractSnippet(marked.replace('\0', ''), marked.indexOf('\0'), 8) : '';
+};
+const nextJatsSection = (cur: CitationSection, n: XmlNode): CitationSection => {
+  const mapped = mapHeadingToSection(n.tag === 'sec' ? (n.attrs['sec-type'] ?? '') : xmlText(n));
+  return mapped !== 'Unknown' ? mapped : cur;
+};
+export function extractEpmcXmlContext(
   xml: string,
   pmid: string,
   doi: string | undefined,
   surname: string,
   year?: number
 ): { context: string; section: CitationSection } | undefined {
-  let rid = '';
-  for (const m of xml.matchAll(/<ref\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/ref>/gi)) {
-    if (
-      (pmid && m[2].includes(pmid)) ||
-      (doi && m[2].toLowerCase().includes(doi.toLowerCase())) ||
-      (surname.length >= 3 &&
-        year &&
-        new RegExp(`\\b${escapeRe(surname)}\\b`, 'i').test(m[2]) &&
-        m[2].includes(String(year)))
-    ) {
-      rid = m[1];
-      break;
+  const roots = parseXml(xml);
+  const surRe = surname.length >= 3 ? new RegExp(`\\b${escapeRe(surname)}\\b`, 'i') : undefined;
+  const rid = collect(roots, 'ref', undefined, false)
+    .find(n => matchJatsRef(n, pmid, doi?.toLowerCase() ?? '', surRe, year ? String(year) : ''))
+    ?.attrs.id.toLowerCase();
+  let sec: CitationSection = 'Unknown';
+  for (const n of rid
+    ? collect(roots, JATS_SCAN_TAGS, n => n.tag === 'back' || n.tag === 'caption')
+    : []) {
+    if (n.tag !== 'p') {
+      sec = nextJatsSection(sec, n);
+      continue;
+    }
+    const context = paraContext(n, rid!);
+    if (context.length >= MIN_CONTEXT_LEN) {
+      return { context, section: sec !== 'Unknown' ? sec : mapHeadingToSection(context) };
     }
   }
-  const xm = rid
-    ? new RegExp(
-        `<xref\\b[^>]*\\brid="(?:[^"]*\\s)?${escapeRe(rid)}(?:\\s[^"]*)?"[^>]*>`,
-        'i'
-      ).exec(xml)
-    : null;
-  if (!xm) {
-    return undefined;
-  }
-  const xIdx = xm.index;
-  const prevClose = xml.lastIndexOf('</p>', xIdx);
-  const scanFrom = Math.max(prevClose >= 0 ? prevClose + 4 : 0, xIdx - 8000);
-  const openP = [...xml.slice(scanFrom, xIdx).matchAll(/<p(?:\s[^>]*)?>/gi)].at(-1);
-  const closeRel = openP ? xml.slice(xIdx, xIdx + 8000).search(/<\/p>/i) : -1;
-  if (!openP || closeRel < 0) {
-    return undefined;
-  }
-  const pStart = scanFrom + openP.index!;
-  const bodyStart = pStart + openP[0].length;
-  const raw = xml.slice(bodyStart, xIdx + closeRel);
-  const beforeP = xml.slice(Math.max(0, pStart - 8000), pStart);
-  const secMatches = [
-    ...beforeP.matchAll(
-      /<sec\b[^>]*>(?:\s*<label[^>]*>[\s\S]{0,40}?<\/label>)?\s*<title[^>]*>([\s\S]{1,120}?)<\/title>/gi
-    )
-  ];
-  const sec =
-    (secMatches.length
-      ? secMatches
-      : [...beforeP.matchAll(/<title[^>]*>([\s\S]{1,120}?)<\/title>/gi)]
-    )
-      .map(m => mapHeadingToSection(stripXml(m[1])))
-      .filter(s => s !== 'Unknown')
-      .at(-1) ?? 'Unknown';
-  const clean = stripXml(raw);
-  const context = extractSnippet(
-    clean,
-    Math.min(stripXml(raw.slice(0, xIdx - bodyStart)).length, Math.max(0, clean.length - 1)),
-    8
-  );
-  return context.length >= MIN_CONTEXT_LEN
-    ? { context, section: sec !== 'Unknown' ? sec : mapHeadingToSection(context) }
-    : undefined;
+  return undefined;
 }
 async function fetchExternalCitations(
   target: TargetMeta,
