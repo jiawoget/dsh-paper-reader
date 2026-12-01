@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { parseGlossary } from '../src/shared/glossary.js';
 import {
   hasDecoderRepetition,
@@ -11,6 +14,7 @@ import {
 } from '../src/shared/translation-quality.js';
 import { Library } from '../src/server/library.js';
 import {
+  createLocalTranslationWorker,
   localTranslationAvailable,
   localTranslationCacheScope,
   localTranslationDiagnostic,
@@ -608,4 +612,165 @@ test('local translation diagnostics expose structured metadata and circuit-break
   };
   syncLocalTranslationSettings(online);
   assert.equal(activeLocalDiagnostic(online, 'Simplified Chinese'), undefined);
+});
+
+const execFileAsync = promisify(execFile);
+
+async function writeMockTranslationWorker(t: TestContext): Promise<string> {
+  const dir = await temporary(t);
+  const scriptPath = path.join(dir, 'mock-mt-worker.mjs');
+  await writeFile(
+    scriptPath,
+    [
+      "import { parentPort, threadId } from 'node:worker_threads';",
+      'let count = 0;',
+      'let busy = false;',
+      "parentPort.on('message', async req => {",
+      '  if (busy) {',
+      "    parentPort.postMessage({ id: req.id, ok: false, code: 'translation_failed', error: 'overlap' });",
+      '    return;',
+      '  }',
+      '  busy = true;',
+      '  const first = req.paragraphs?.[0]?.text ?? "";',
+      "  if (first === '__CRASH__') {",
+      '    process.exit(1);',
+      '  }',
+      "  if (first === '__HANG__') {",
+      '    return;',
+      '  }',
+      "  if (first === '__DELAY__') {",
+      '    await new Promise(resolve => setTimeout(resolve, 80));',
+      '  }',
+      '  count += 1;',
+      '  const translations = {};',
+      '  for (const item of req.paragraphs) {',
+      '    translations[item.id] = `${threadId}:${count}:${item.text}`;',
+      '  }',
+      '  busy = false;',
+      '  parentPort.postMessage({ id: req.id, ok: true, translations });',
+      '});'
+    ].join('\n')
+  );
+  return scriptPath;
+}
+
+test('warm translation worker reuses a single thread across sequential and serialized concurrent batches', async t => {
+  const workerPath = await writeMockTranslationWorker(t);
+  const worker = createLocalTranslationWorker({ workerPath });
+  t.after(() => worker.dispose());
+  const first = await worker.translate([{ id: 'a', text: 'one' }], '/fake/model');
+  const second = await worker.translate([{ id: 'b', text: 'two' }], '/fake/model');
+  const [third, fourth] = await Promise.all([
+    worker.translate([{ id: 'c', text: '__DELAY__' }], '/fake/model'),
+    worker.translate([{ id: 'd', text: 'four' }], '/fake/model')
+  ]);
+  const [tid1, c1] = first.a.split(':');
+  const [tid2, c2] = second.b.split(':');
+  const [tid3, c3] = third.c.split(':');
+  const [tid4, c4] = fourth.d.split(':');
+  assert.equal(tid2, tid1);
+  assert.equal(tid3, tid1);
+  assert.equal(tid4, tid1);
+  assert.deepEqual([c1, c2, c3, c4], ['1', '2', '3', '4']);
+});
+
+test('warm translation worker recovers from crashes and updates load_failed diagnostics cleanly', async t => {
+  const workerPath = await writeMockTranslationWorker(t);
+  const worker = createLocalTranslationWorker({ workerPath });
+  t.after(() => worker.dispose());
+  const initial = await worker.translate([{ id: 'a', text: 'ok' }], '/fake/model');
+  const [tid1] = initial.a.split(':');
+  await assert.rejects(
+    worker.translate([{ id: 'b', text: '__CRASH__' }], '/fake/model'),
+    (err: unknown) => {
+      const e = err as { status?: number; diagnostic?: { kind?: string; modelDir?: string } };
+      return (
+        e.status === 503 &&
+        e.diagnostic?.kind === 'load_failed' &&
+        e.diagnostic.modelDir === '/fake/model'
+      );
+    }
+  );
+  assert.equal(worker.diagnostic('/fake/model')?.kind, 'load_failed');
+  const recovered = await worker.translate([{ id: 'c', text: 'back' }], '/fake/model');
+  const [tid2, count2] = recovered.c.split(':');
+  assert.notEqual(tid2, tid1);
+  assert.equal(count2, '1');
+  assert.equal(worker.diagnostic('/fake/model'), undefined);
+
+  const realWorker = createLocalTranslationWorker();
+  t.after(() => realWorker.dispose());
+  const missingDir = path.join(await temporary(t), 'no-weights');
+  await assert.rejects(realWorker.translate([{ id: 'p', text: 'hello' }], missingDir), {
+    status: 503,
+    message: /model could not load/
+  });
+  assert.equal(realWorker.diagnostic(missingDir)?.kind, 'load_failed');
+});
+
+test('warm translation worker terminates wedged jobs on timeout or abort without killing active peers when queued jobs abort', async t => {
+  const workerPath = await writeMockTranslationWorker(t);
+  const worker = createLocalTranslationWorker({ workerPath, timeoutMs: 5_000 });
+  t.after(() => worker.dispose());
+  await assert.rejects(
+    worker.translate([{ id: 'a', text: '__HANG__' }], '/fake/model', [], { timeoutMs: 120 }),
+    {
+      status: 503
+    }
+  );
+  const afterTimeout = await worker.translate([{ id: 'b', text: 'alive' }], '/fake/model');
+  assert.match(afterTimeout.b, /^\d+:1:alive$/);
+
+  const activeAbort = new AbortController();
+  setTimeout(() => activeAbort.abort(), 30);
+  await assert.rejects(
+    worker.translate([{ id: 'c', text: '__HANG__' }], '/fake/model', [], {
+      signal: activeAbort.signal,
+      timeoutMs: 5_000
+    }),
+    { status: 499 }
+  );
+  assert.equal(worker.diagnostic('/fake/model'), undefined);
+  const afterAbort = await worker.translate([{ id: 'd', text: 'resumed' }], '/fake/model');
+  const [tidBefore] = afterAbort.d.split(':');
+
+  const queuedAbort = new AbortController();
+  const activeJob = worker.translate([{ id: 'e', text: '__DELAY__' }], '/fake/model', [], {
+    timeoutMs: 5_000
+  });
+  const queuedJob = worker.translate([{ id: 'f', text: 'queued' }], '/fake/model', [], {
+    signal: queuedAbort.signal,
+    timeoutMs: 5_000
+  });
+  queuedAbort.abort();
+  await assert.rejects(queuedJob, { status: 499 });
+  const activeResult = await activeJob;
+  assert.equal(activeResult.e.split(':')[0], tidBefore);
+});
+
+test('warm translation worker reclaims idle threads after TTL and does not block Node exit', async t => {
+  const workerPath = await writeMockTranslationWorker(t);
+  const worker = createLocalTranslationWorker({ workerPath, idleTtlMs: 80 });
+  t.after(() => worker.dispose());
+  const first = await worker.translate([{ id: 'a', text: 'warm' }], '/fake/model');
+  const [tid1] = first.a.split(':');
+  await new Promise(resolve => setTimeout(resolve, 150));
+  const second = await worker.translate([{ id: 'b', text: 'respawned' }], '/fake/model');
+  const [tid2, count2] = second.b.split(':');
+  assert.notEqual(tid2, tid1);
+  assert.equal(count2, '1');
+
+  const modUrl = pathToFileURL(path.resolve('src/server/local-translation.ts')).href;
+  const probeScript = [
+    `import { createLocalTranslationWorker } from ${JSON.stringify(modUrl)};`,
+    `const worker = createLocalTranslationWorker({ workerPath: ${JSON.stringify(workerPath)} });`,
+    `const res = await worker.translate([{ id: 'p', text: 'exit-check' }], '/fake/model');`,
+    `process.stdout.write(res.p);`
+  ].join('\n');
+  const { stdout } = await execFileAsync(
+    process.execPath,
+    ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', probeScript],
+    { timeout: 5_000, encoding: 'utf8' }
+  );
+  assert.match(stdout, /^\d+:1:exit-check$/);
 });

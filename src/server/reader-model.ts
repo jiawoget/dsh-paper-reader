@@ -785,7 +785,8 @@ export class ReaderModel {
       const translations = await translateLocally(
         blocks,
         undefined,
-        parseGlossary(settings.glossary)
+        parseGlossary(settings.glossary),
+        { signal: streamOptions?.signal }
       );
       for (const { id, text } of blocks) {
         const problem = translationQualityError(text, translations[id]);
