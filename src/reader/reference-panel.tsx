@@ -204,11 +204,20 @@ function ReferencePanel({ app, doc }: { app: ui.ReaderPort; doc: DocumentInfo })
       <DocResourcesPanel docId={doc.id} onOpenDoc={id => void app.navigate(id)} />
       {app.openResearchWorkspace && (
         <>
-          <section class="ref-graph-triggers" aria-label={mapTitle}>
-            <h3>{mapTitle}</h3>
-            <div class="ref-graph-actions">
+          <section
+            class="ref-graph-triggers my-3 pt-2.5 border-0 border-t border-line"
+            aria-label={mapTitle}
+          >
+            <h3 class="text-xs font-[650] text-muted m-0 mb-2">{mapTitle}</h3>
+            <div class="ref-graph-actions flex flex-wrap gap-1.5">
               {DIRS.map(d => (
-                <button key={d} type="button" class="btn" data-graph-dir={d} onClick={openMap(d)}>
+                <button
+                  key={d}
+                  type="button"
+                  class="btn mobile:min-h-11 mobile:min-w-11"
+                  data-graph-dir={d}
+                  onClick={openMap(d)}
+                >
                   {d[0].toUpperCase() + d.slice(1)}
                 </button>
               ))}

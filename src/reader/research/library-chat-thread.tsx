@@ -66,8 +66,13 @@ function matchCitation(item: string, refs: readonly LibraryCitationRef[]) {
   });
 }
 
+const CITE_BASE =
+  'lc-cite inline-flex items-center min-w-6 min-h-6 px-1.5 py-px mx-px rounded-sm text-xs font-semibold hover:underline focus-visible:underline motion-safe:transition-colors motion-safe:duration-150';
+const citeCls = (kind: string) =>
+  `${CITE_BASE} ${kind === 'abstract' ? 'bg-warn-bg text-warn border border-warn-border' : 'bg-lavender text-purple hover:bg-lavender-strong focus-visible:bg-lavender-strong'}`;
+
 function makeCiteBtn(turnId: string, ref: LibraryCitationRef, text: string): HTMLButtonElement {
-  const btn = el('button', 'lc-cite', text);
+  const btn = el('button', citeCls(ref.kind), text);
   btn.type = 'button';
   Object.assign(btn.dataset, { turnId, citeKey: ref.key, kind: ref.kind });
   btn.ariaLabel = `${ref.title}, ${citeBadge(ref)}`;
@@ -233,7 +238,7 @@ export function LibraryChatTurn({ store, turn }: { store: LibraryChatStore; turn
               <button
                 key={ref.key}
                 type="button"
-                class="lc-cite"
+                class={citeCls(ref.kind)}
                 data-turn-id={turn.id}
                 data-cite-key={ref.key}
                 data-kind={ref.kind}

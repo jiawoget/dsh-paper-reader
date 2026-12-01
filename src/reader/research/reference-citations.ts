@@ -44,28 +44,45 @@ export function mountReferenceCitations(
   }
   const openCitations = (stance?: CitationStance) =>
     app.openResearchWorkspace?.('citations', { docId: doc.id, ...(stance ? { stance } : {}) });
-  const section = el('section', 'ref-cit-box');
+  const section = el('section', 'ref-cit-box my-3 pt-2.5 border-0 border-t border-line');
   section.setAttribute('aria-label', researchViewName('citations'));
-  const head = el('div', 'ref-cit-head');
-  const heading = el('h3', '', researchViewName('citations'));
-  const localTag = el('span', 'ref-cit-local');
+  const head = el('div', 'ref-cit-head flex items-center justify-between gap-1.5 mb-2');
+  const heading = el('h3', 'text-xs font-[650] text-muted m-0', researchViewName('citations'));
+  const localTag = el(
+    'span',
+    'ref-cit-local px-[7px] py-px rounded-pill text-[11px] font-[650] bg-[var(--cit-sup-bg)] text-[var(--cit-sup-ink)] border border-[var(--cit-sup-bd)] whitespace-nowrap'
+  );
   localTag.hidden = true;
   head.append(heading, localTag);
   const body = el('div', 'ref-cit-body');
-  const actions = el('div', 'ref-cit-actions');
-  const allBtn = mkBtn('btn ref-cit-all', t('⤢ All citations', '⤢ 查看全部引用分析'), () =>
-    openCitations()
+  const actions = el('div', 'ref-cit-actions flex flex-wrap gap-1.5');
+  const allBtn = mkBtn(
+    'btn ref-cit-all mobile:min-h-11 mobile:min-w-11',
+    t('⤢ All citations', '⤢ 查看全部引用分析'),
+    () => openCitations()
   );
-  const sciteLink = el('a', 'btn ref-cit-scite', 'Scite ↗');
+  const sciteLink = el(
+    'a',
+    'btn ref-cit-scite inline-flex items-center justify-center no-underline whitespace-nowrap mobile:min-h-11 mobile:min-w-11',
+    'Scite ↗'
+  );
   sciteLink.target = '_blank';
   sciteLink.rel = 'noopener noreferrer';
   sciteLink.ariaLabel = t('Open Scite report', '打开 Scite 报告');
   sciteLink.hidden = true;
   actions.append(allBtn, sciteLink);
-  body.append(el('p', 'ref-cit-loading', t('Checking citations…', '正在检查引用…')));
+  body.append(
+    el(
+      'p',
+      'ref-cit-loading m-0 mb-2 text-xs text-muted',
+      t('Checking citations…', '正在检查引用…')
+    )
+  );
   section.append(head, body, actions);
   parent.append(section);
 
+  const pillCls =
+    'ref-cit-pill inline-flex items-center min-h-[26px] min-w-6 mobile:min-h-11 mobile:min-w-11 px-2 py-0.5 rounded-pill border data-[pending=true]:border-dashed text-xs font-semibold tabular-nums hover:border-purple motion-safe:transition-colors motion-safe:duration-150';
   const renderSummary = (summary: CitationSummary) => {
     const { tallies } = summary;
     const zh = isZhLocale();
@@ -82,9 +99,9 @@ export function mountReferenceCitations(
     if (href) {
       sciteLink.href = href;
     }
-    const row = el('div', 'ref-cit-tallies');
+    const row = el('div', 'ref-cit-tallies flex flex-wrap gap-1.5 mb-2');
     const totalBtn = mkBtn(
-      'ref-cit-pill',
+      pillCls,
       t(`Total ${tallies.citationStatements}`, `总计 ${tallies.citationStatements}`),
       () => openCitations()
     );
@@ -98,7 +115,7 @@ export function mountReferenceCitations(
       const count = tallies[item.key];
       const disp = formatStanceCount(item.key, count, cov, zh);
       const btn = mkBtn(
-        `ref-cit-pill${!disp.pending && count === 0 ? ' is-zero' : ''}`,
+        `${pillCls}${!disp.pending && count === 0 ? ' is-zero' : ''}`,
         `${item.icon} ${t(item.en, item.zh)} ${disp.text}`,
         () => openCitations(count > 0 ? item.key : undefined)
       );

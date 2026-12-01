@@ -278,10 +278,12 @@ export function DocumentRow({
         >
           <SvgIcon d={fmt.docIconPath(doc)} size={18} />
           <span class="library-row-text">
-            <span class="library-row-heading">
+            <span class="library-row-heading flex items-center flex-wrap gap-1.5">
               <strong>{doc.title}</strong>
               {doc.kind === 'abstract' && (
-                <span class="library-kind-badge">{abstractOnlyLabel()}</span>
+                <span class="library-kind-badge inline-flex items-center px-2 py-0.5 rounded-pill text-xs font-semibold leading-[1.4] bg-warn-bg text-warn border border-warn-border">
+                  {abstractOnlyLabel()}
+                </span>
               )}
               {pending > 0 && (
                 <span class={C.dot} aria-label={badgeTip} title={badgeTip}>

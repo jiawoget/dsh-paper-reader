@@ -29,8 +29,9 @@ export async function attachPdfToAbstract(
   );
 }
 
-const ImportGlyph = ({ size }: { size: number }) => (
+const ImportGlyph = ({ size, cls }: { size: number; cls?: string }) => (
   <svg
+    class={cls}
     width={size}
     height={size}
     viewBox="0 0 24 24"
@@ -85,9 +86,12 @@ function AbstractAttachZone({ onAttach }: { onAttach: (file: File) => Promise<vo
       void submitFile(files[0]);
     }
   }
+  const dropCls = dragging
+    ? 'border-purple bg-surface-tint'
+    : 'border-border-strong bg-surface-sunken';
   return (
     <section
-      class="abstract-attach-zone"
+      class={`abstract-attach-zone mt-6 px-[18px] py-5 border-2 border-dashed rounded-md flex flex-col items-center text-center gap-2 text-desk-ink motion-safe:transition-colors motion-safe:duration-150 ${dropCls}`}
       aria-label={label('Attach PDF', '附加 PDF')}
       data-drop={dragging ? 'active' : undefined}
       onDragOver={e => {
@@ -106,11 +110,11 @@ function AbstractAttachZone({ onAttach }: { onAttach: (file: File) => Promise<vo
       }}
       onDrop={handleDrop}
     >
-      <ImportGlyph size={22} />
-      <strong class="abstract-attach-title">
+      <ImportGlyph size={22} cls="text-purple" />
+      <strong class="abstract-attach-title text-sm font-[650]">
         {label('Attach PDF for full-text reading', '附加 PDF 以阅读与检索全文')}
       </strong>
-      <p class="abstract-attach-hint">
+      <p class="abstract-attach-hint max-w-[440px] text-muted text-[13px] leading-[1.5] text-balance">
         {label(
           'Drop a PDF here (up to 80 MB) or choose a file. Tags, notes, and metadata are preserved.',
           '拖入 PDF（最大 80 MB）或点击选择文件。标签、笔记与元数据将完整保留。'
@@ -118,7 +122,7 @@ function AbstractAttachZone({ onAttach }: { onAttach: (file: File) => Promise<vo
       </p>
       <button
         type="button"
-        class="btn primary"
+        class="btn primary mobile:min-h-11 mobile:min-w-11"
         disabled={busy}
         onClick={() => inputRef.current?.click()}
       >
@@ -137,7 +141,11 @@ function AbstractAttachZone({ onAttach }: { onAttach: (file: File) => Promise<vo
           }
         }}
       />
-      <p class="abstract-attach-error" role="alert" hidden={!error}>
+      <p
+        class="abstract-attach-error mt-1 px-3 py-2 rounded-sm border border-danger-border bg-danger-bg text-danger text-[13px] leading-[1.45]"
+        role="alert"
+        hidden={!error}
+      >
         {error}
       </p>
     </section>
@@ -163,11 +171,15 @@ function AbstractSheet({
   const doi = doc.doi?.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, '').trim();
   const web = safeWeb(doc.url);
   const showWeb = Boolean(web) && (!doi || !web!.toLowerCase().includes(doi.toLowerCase()));
-  const ext = { class: 'external', target: '_blank', rel: 'noopener noreferrer' } as const;
+  const ext = {
+    class: 'external inline-flex items-center min-h-6 min-w-6 mobile:min-h-11 mobile:min-w-11',
+    target: '_blank',
+    rel: 'noopener noreferrer'
+  } as const;
   return (
     <>
       <header class="abstract-header">
-        <div class="abstract-badge-row">
+        <div class="abstract-badge-row flex items-center gap-2 flex-wrap">
           <span class="abstract-badge">{abstractOnlyLabel()}</span>
         </div>
         <h1 class="abstract-title abstract-block" data-anchor="abs-title">
@@ -175,7 +187,7 @@ function AbstractSheet({
         </h1>
         {meta.length > 0 && <p class="abstract-byline">{meta.join(' · ')}</p>}
         {(doi || showWeb) && (
-          <div class="abstract-links">
+          <div class="abstract-links flex flex-wrap gap-3">
             {doi && (
               <a {...ext} href={'https://doi.org/' + encodeURIComponent(doi).replace(/%2F/gi, '/')}>
                 {`DOI: ${doi} ↗`}
@@ -198,7 +210,7 @@ function AbstractSheet({
             </p>
           ))
         ) : (
-          <p class="abstract-empty">
+          <p class="abstract-empty text-muted text-sm italic">
             {label('No abstract text was imported for this record.', '此文献条目暂无摘要文本。')}
           </p>
         )}

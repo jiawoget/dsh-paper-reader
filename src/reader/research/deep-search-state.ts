@@ -26,14 +26,14 @@ import {
   saveGraphPaper
 } from './paper-intake.js';
 import { asSavedState, type ResearchOpenContext, type ResearchShellContext } from './state.js';
-import { WatchlistDrawer } from './watchlist-drawer.js';
+import { WatchlistStore } from './watchlist-state.js';
 
 export class DeepSearchStore {
   readonly ui = signal<DsUiState>(emptyUi());
   readonly tel = signal<TelemetryState>(emptyTel());
   readonly jump = signal<{ rank: number; seq: number } | null>(null);
   shell?: ResearchShellContext;
-  watchlist?: WatchlistDrawer;
+  watchlist?: WatchlistStore;
   bodyEl?: HTMLElement;
   private readonly req = createRequestGuard();
   private mounted = false;
@@ -296,7 +296,7 @@ export class DeepSearchStore {
           : { wlOpen: false }
       );
     }
-    this.watchlist = new WatchlistDrawer({
+    this.watchlist = new WatchlistStore({
       shell: () => this.shell,
       currentQuery: () =>
         (this.ui.value.mode === 'results' ? this.ui.value.result?.query : '') ||
