@@ -30,6 +30,7 @@
   --lavender: #edf4fc;
   --lavender-strong: #dcebfa;
   --line: #e2e5ec;
+  --popover-border: 1px solid var(--line);
   --border-strong: #7c8294;
   --focus-ring: #0066cc;
   --selection-bg: #d4e6fb;

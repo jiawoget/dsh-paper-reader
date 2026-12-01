@@ -123,7 +123,8 @@
   .return-workspace-close {
     color: var(--desk-ink);
   }
-  .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::after {
+  .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::after,
+  .ui-info-tooltip {
     border: 0;
     font: italic 400 14px/1.45 var(--ink-serif);
     font-synthesis-style: none;

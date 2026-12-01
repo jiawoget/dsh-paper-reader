@@ -4,6 +4,7 @@ import { abstractOnlyLabel } from './abstract-attach.js';
 import { showSectionControls } from './book-navigation.js';
 import { initSkipLink, isTouchOrNarrowViewport } from './shell-a11y.js';
 import { notifySkinPage } from './skin/host.js';
+import { bindPopoverLifecycle } from './ui-kit/floating.js';
 import {
   byId,
   el,
@@ -26,9 +27,10 @@ interface ReaderChromeHooks {
 }
 export const openLibraryLabel = () => label('Open library', '打开资料库');
 
-export function initReaderChrome(
-  hooks: ReaderChromeHooks
-): (id: string, fn: () => unknown) => void {
+export function initReaderChrome(hooks: ReaderChromeHooks): {
+  click: (id: string, fn: () => unknown) => void;
+  openPageJump: () => boolean;
+} {
   document.documentElement.lang = /^zh(?:-|$)/i.test(navigator.language) ? 'zh-CN' : 'en';
   syncTheme();
   initSkipLink(label('Skip to content', '跳到正文'));
@@ -137,40 +139,32 @@ export function initReaderChrome(
   click('prev', () => hooks.onStepPage(-1));
   click('next', () => hooks.onStepPage(1));
   const jump = byId<HTMLFormElement>('pageJump');
+  const pageCountBtn = byId<HTMLButtonElement>('pageCount');
   const input = byId<HTMLInputElement>('pageNumber');
-  jump.addEventListener('beforetoggle', event => {
-    if (event.newState === 'open') {
+  bindPopoverLifecycle(pageCountBtn, jump, {
+    placement: 'bottom-start',
+    offset: 6,
+    padding: 8,
+    syncAriaExpanded: false,
+    onBeforeOpen: () => {
       input.value = String(hooks.getPage());
+    },
+    onOpen: () => {
+      if (!isTouchOrNarrowViewport()) {
+        input.focus({ preventScroll: true });
+        input.select();
+      }
     }
   });
-  jump.addEventListener('toggle', () => {
-    if (!jump.matches(':popover-open')) {
-      return;
+  const openPageJump = (): boolean => {
+    if (pageCountBtn.disabled || Boolean(pageCountBtn.closest('[hidden]'))) {
+      return false;
     }
-    const anchor = byId('pageCount').getBoundingClientRect();
-    const below = anchor.bottom + 6 + jump.offsetHeight <= innerHeight - 8;
-    jump.style.top =
-      Math.max(
-        8,
-        Math.min(
-          innerHeight - jump.offsetHeight - 8,
-          below ? anchor.bottom + 6 : anchor.top - jump.offsetHeight - 6
-        )
-      ) + 'px';
-    jump.style.left = Math.max(8, Math.min(anchor.left, innerWidth - jump.offsetWidth - 8)) + 'px';
-    if (!isTouchOrNarrowViewport()) {
-      input.focus({ preventScroll: true });
-      input.select();
-    }
-  });
-  jump.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !jump.matches(':popover-open')) {
-      return;
-    }
-    event.preventDefault();
-    jump.hidePopover();
-    byId('pageCount').focus({ preventScroll: true });
-  });
+    jump.showPopover();
+    input.focus({ preventScroll: true });
+    input.select();
+    return true;
+  };
   jump.addEventListener('submit', event => {
     event.preventDefault();
     jump.hidePopover();
@@ -184,7 +178,7 @@ export function initReaderChrome(
       hooks.onCloseMenu();
     }
   });
-  return click;
+  return { click, openPageJump };
 }
 
 export const SIDEBAR_TABS = {
