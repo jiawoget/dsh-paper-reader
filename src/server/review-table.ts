@@ -46,6 +46,7 @@ import {
   getReviewCell,
   isReviewPreset as isPreset,
   listReviewCells as listTableCells,
+  listReviewTables,
   upsertReviewTable as upsertTable,
   writeReviewCell as writeCell
 } from './review-store.js';
@@ -134,12 +135,7 @@ function ensureTable(
   store: ReaderStore,
   tableId?: string
 ): { table: ReviewTable; tables: ReviewTable[] } {
-  let tables = store.withDb(false, db =>
-    db
-      .prepare('SELECT * FROM extraction_tables ORDER BY updated_at DESC, id ASC')
-      .all()
-      .map(decodeTable)
-  );
+  let tables = store.withDb(false, listReviewTables);
   if (!tables.length) {
     const seeded: ReviewTable = {
       id: DEFAULT_TABLE_ID,

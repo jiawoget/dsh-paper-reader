@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
-import { parseLlmJson } from '../shared/academic-utils.js';
+import { z } from 'zod';
 import type { PaperAnnotation } from '../shared/annotations.js';
 import {
   collectLibraryTags,
@@ -13,7 +13,15 @@ import type { Library } from './library.js';
 import { isAbortError } from './provider-http.js';
 import type { ReaderModel, StreamOptions } from './reader-model.js';
 import { getDocPages, listTopics } from './research-store.js';
-import { pageNumber, ServiceError, single, type DbStorePort, type Input } from './service-types.js';
+import {
+  parseLlmJsonAs,
+  parseRpcInput,
+  zFiniteNumber,
+  zPageNumber,
+  zSingleLine,
+  type Input
+} from './rpc-schema.js';
+import type { DbStorePort } from './service-types.js';
 
 type Row = Record<string, SQLOutputValue>;
 type AnnContent = Omit<PaperAnnotation, 'id' | 'docId' | 'createdAt' | 'updatedAt'>;
@@ -23,8 +31,66 @@ export const docMetaSchema = `CREATE TABLE IF NOT EXISTS doc_meta(
   tags TEXT NOT NULL DEFAULT '[]', lastOpenedAt INTEGER, lastPage INTEGER, pageCount INTEGER, scrollFraction REAL
 ) STRICT`;
 
-const isStatus = (value: unknown): value is DocStatus =>
-  value === 'unread' || value === 'reading' || value === 'done';
+const TAGS_ERR = 'Tags must be an array of strings.';
+const zDocStatus = z.enum(['unread', 'reading', 'done'] as const satisfies readonly DocStatus[], {
+  error: 'Choose unread, reading, or done.'
+});
+const zTagArray = (allowInternal: boolean) =>
+  z
+    .array(z.string({ error: TAGS_ERR }), { error: TAGS_ERR })
+    .max(50, TAGS_ERR)
+    .transform(tags =>
+      allowInternal
+        ? normalizeTagList(tags)
+        : normalizeTagList(tags).filter(tag => !isInternalTag(tag))
+    );
+
+const docProgressSchema = z.object({
+  docId: zSingleLine('document ID', 512),
+  lastPage: zPageNumber.optional(),
+  pageCount: zPageNumber.optional(),
+  scrollFraction: zFiniteNumber('Scroll fraction must be a finite number.')
+    .transform(v => Math.max(0, Math.min(1, v)))
+    .optional()
+});
+
+const triageFields = {
+  status: zDocStatus.optional(),
+  starred: z.boolean({ error: 'Starred must be a boolean.' }).optional(),
+  addTags: zTagArray(false).optional(),
+  removeTags: zTagArray(false).optional()
+};
+
+const docTriageSchema = z.object({
+  docId: zSingleLine('document ID', 512),
+  ...triageFields,
+  tags: zTagArray(true).optional()
+});
+
+const bulkDocIdsSchema = (required: boolean) => {
+  const err = required ? 'Select between 1 and 5000 documents.' : 'Invalid document filter.';
+  return z
+    .array(zSingleLine('document ID', 512), { error: err })
+    .min(required ? 1 : 0, err)
+    .max(5000, err)
+    .transform(ids => [...new Set(ids)]);
+};
+
+const bulkTriageSchema = z
+  .object({
+    docIds: bulkDocIdsSchema(true),
+    ...triageFields
+  })
+  .refine(
+    v =>
+      v.status !== undefined ||
+      v.starred !== undefined ||
+      v.addTags !== undefined ||
+      v.removeTags !== undefined,
+    'Provide tags, status, or starred to update.'
+  );
+
+const suggestedTagsSchema = z.object({ tags: z.array(z.unknown()) });
 
 function decodeMeta(row: Row): DocMeta {
   let tags: string[] = [];
@@ -36,8 +102,9 @@ function decodeMeta(row: Row): DocMeta {
       }
     } catch {}
   }
+  const statusParsed = zDocStatus.safeParse(row.status);
   return {
-    status: isStatus(row.status) ? row.status : 'unread',
+    status: statusParsed.success ? statusParsed.data : 'unread',
     starred: row.starred === 1,
     tags,
     ...(typeof row.lastOpenedAt === 'number' && { lastOpenedAt: row.lastOpenedAt }),
@@ -80,16 +147,7 @@ function upsertMeta(db: DatabaseSync, docId: string, meta: DocMeta): DocMeta {
 }
 
 export function saveDocProgress(db: DatabaseSync, input: Input): DocMeta {
-  const docId = single(input.docId, 'document ID', 512, true);
-  const lastPage = input.lastPage === undefined ? undefined : pageNumber(input.lastPage);
-  const pageCount = input.pageCount === undefined ? undefined : pageNumber(input.pageCount);
-  let scrollFraction: number | undefined;
-  if (input.scrollFraction !== undefined) {
-    if (typeof input.scrollFraction !== 'number' || !Number.isFinite(input.scrollFraction)) {
-      throw new ServiceError(400, 'Scroll fraction must be a finite number.');
-    }
-    scrollFraction = Math.max(0, Math.min(1, input.scrollFraction));
-  }
+  const { docId, lastPage, pageCount, scrollFraction } = parseRpcInput(docProgressSchema, input);
   const prev = listDocMeta(db, docId).get(docId) ?? { status: 'unread', starred: false, tags: [] };
   const nextCount = pageCount ?? prev.pageCount;
   let nextPage = lastPage ?? prev.lastPage;
@@ -110,47 +168,30 @@ export function saveDocProgress(db: DatabaseSync, input: Input): DocMeta {
   });
 }
 
-function sanitizeTags(raw: unknown, allowInternal = true): string[] {
-  if (!Array.isArray(raw) || raw.length > 50 || !raw.every(item => typeof item === 'string')) {
-    throw new ServiceError(400, 'Tags must be an array of strings.');
-  }
-  return allowInternal
-    ? normalizeTagList(raw)
-    : normalizeTagList(raw).filter(tag => !isInternalTag(tag));
-}
-
 export function updateDocTriage(db: DatabaseSync, input: Input): DocMeta {
-  const docId = single(input.docId, 'document ID', 512, true);
-  if (input.status !== undefined && !isStatus(input.status)) {
-    throw new ServiceError(400, 'Choose unread, reading, or done.');
-  }
-  if (input.starred !== undefined && typeof input.starred !== 'boolean') {
-    throw new ServiceError(400, 'Starred must be a boolean.');
-  }
-  const addTags = input.addTags === undefined ? undefined : sanitizeTags(input.addTags, false);
-  const removeTags =
-    input.removeTags === undefined ? undefined : sanitizeTags(input.removeTags, false);
+  const {
+    docId,
+    status,
+    starred,
+    addTags,
+    removeTags,
+    tags: explicitTags
+  } = parseRpcInput(docTriageSchema, input);
   const prev = listDocMeta(db, docId).get(docId) ?? { status: 'unread', starred: false, tags: [] };
-  let tags = input.tags === undefined ? prev.tags : sanitizeTags(input.tags);
+  let tags = explicitTags ?? prev.tags;
   if (addTags?.length || removeTags?.length) {
     tags = mergeTags(tags, { remove: removeTags, add: addTags });
   }
   return upsertMeta(db, docId, {
     ...prev,
-    status: input.status ?? prev.status,
-    starred: input.starred ?? prev.starred,
+    status: status ?? prev.status,
+    starred: starred ?? prev.starred,
     tags
   });
 }
 
 export function readBulkDocIds(raw: unknown, required = true): string[] {
-  if (!Array.isArray(raw) || (required && !raw.length) || raw.length > 5000) {
-    throw new ServiceError(
-      400,
-      required ? 'Select between 1 and 5000 documents.' : 'Invalid document filter.'
-    );
-  }
-  return [...new Set(raw.map(id => single(id, 'document ID', 512, true)))];
+  return parseRpcInput(bulkDocIdsSchema(required), raw);
 }
 
 export function bulkUpdateDocTriage(
@@ -158,24 +199,7 @@ export function bulkUpdateDocTriage(
   input: Input,
   validIds: ReadonlySet<string>
 ): { updated: number } {
-  const docIds = readBulkDocIds(input.docIds, true);
-  if (input.status !== undefined && !isStatus(input.status)) {
-    throw new ServiceError(400, 'Choose unread, reading, or done.');
-  }
-  if (input.starred !== undefined && typeof input.starred !== 'boolean') {
-    throw new ServiceError(400, 'Starred must be a boolean.');
-  }
-  const addTags = input.addTags === undefined ? undefined : sanitizeTags(input.addTags, false);
-  const removeTags =
-    input.removeTags === undefined ? undefined : sanitizeTags(input.removeTags, false);
-  if (
-    input.status === undefined &&
-    input.starred === undefined &&
-    addTags === undefined &&
-    removeTags === undefined
-  ) {
-    throw new ServiceError(400, 'Provide tags, status, or starred to update.');
-  }
+  const { docIds, status, starred, addTags, removeTags } = parseRpcInput(bulkTriageSchema, input);
   const targets = docIds.filter(id => validIds.has(id));
   if (!targets.length) {
     return { updated: 0 };
@@ -189,8 +213,8 @@ export function bulkUpdateDocTriage(
         : prev.tags;
     upsertMeta(db, docId, {
       ...prev,
-      status: input.status ?? prev.status,
-      starred: input.starred ?? prev.starred,
+      status: status ?? prev.status,
+      starred: starred ?? prev.starred,
       tags
     });
   }
@@ -201,13 +225,8 @@ const TAG_SUGGEST_SYSTEM =
   'Suggest 2 to 4 concise topical tags (1-3 words each) for this academic paper. Prefer matching tags from existingTags first before inventing new tags. Never repeat currentTags and never use "screen:" prefixes. Return ONLY valid JSON shaped as {"tags":["tag1","tag2"]}.';
 
 function parseSuggestedTags(raw: string, currentKeys: ReadonlySet<string>): string[] {
-  const parsed = parseLlmJson(raw, { extractObject: true });
-  if (
-    typeof parsed !== 'object' ||
-    parsed === null ||
-    !('tags' in parsed) ||
-    !Array.isArray(parsed.tags)
-  ) {
+  const parsed = parseLlmJsonAs(raw, suggestedTagsSchema, { extractObject: true });
+  if (!parsed) {
     return [];
   }
   return normalizeTagList(parsed.tags.filter((v): v is string => typeof v === 'string'))
@@ -220,7 +239,7 @@ export async function suggestDocTags(
   deps: { store: DbStorePort; library: Library; model: ReaderModel },
   options?: StreamOptions
 ): Promise<{ tags: string[]; source: 'ai' | 'offline' }> {
-  const docId = single(input.docId, 'document ID', 512, true);
+  const docId = parseRpcInput(zSingleLine('document ID', 512), input.docId);
   const [doc, docs] = await Promise.all([deps.library.get(docId), deps.library.list()]);
   const { metas, topics, firstPage } = deps.store.withDb(false, db => ({
     metas: listDocMeta(db),
@@ -311,6 +330,98 @@ function matchFields(fields: (string | undefined)[], needle: string): string | u
   return undefined;
 }
 
+const docKindOf = (doc: DocumentInfo): 'pdf' | 'web' | 'book' | 'abstract' =>
+  doc.book ? 'book' : doc.kind;
+
+function searchNoteHits(
+  db: DatabaseSync,
+  query: string,
+  needle: string,
+  docMap: ReadonlyMap<string, DocumentInfo>
+): LibrarySearchHit[] {
+  const unicodeCased =
+    /[^\x00-\x7f]/.test(query) && query.toLocaleLowerCase() !== query.toLocaleUpperCase();
+  const pattern = '%' + query.replace(/[\\%_]/g, '\\$&') + '%';
+  const noteRows = unicodeCased
+    ? db
+        .prepare(
+          "SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note' ORDER BY updatedAt DESC,rowid DESC"
+        )
+        .all()
+    : db
+        .prepare(
+          "SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note' AND (text LIKE ? ESCAPE '\\' OR quote LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\') ORDER BY updatedAt DESC,rowid DESC"
+        )
+        .all(pattern, pattern, pattern);
+  const hits: LibrarySearchHit[] = [];
+  for (const row of noteRows) {
+    const doc = typeof row.docId === 'string' ? docMap.get(row.docId) : undefined;
+    if (!doc) {
+      continue;
+    }
+    const text = String(row.text ?? '');
+    const quote = String(row.quote ?? '');
+    const anchor = String(row.anchor ?? '');
+    const snippet = matchFields([text, quote, String(row.label ?? '')], needle);
+    if (snippet) {
+      hits.push({
+        docId: doc.id,
+        docTitle: doc.title,
+        docKind: docKindOf(doc),
+        kind: 'note',
+        snippet,
+        page: typeof row.page === 'number' ? row.page : undefined,
+        anchor: anchor || undefined,
+        quote: quote || undefined,
+        id: String(row.id),
+        updatedAt: String(row.updatedAt ?? '')
+      });
+    }
+  }
+  return hits;
+}
+
+function searchAnnotationHits(
+  db: DatabaseSync,
+  needle: string,
+  docMap: ReadonlyMap<string, DocumentInfo>
+): LibrarySearchHit[] {
+  const hits: LibrarySearchHit[] = [];
+  for (const row of db
+    .prepare(
+      'SELECT id,docId,content,updatedAt FROM annotations WHERE content IS NOT NULL ORDER BY updatedAt DESC,rowid DESC'
+    )
+    .all()) {
+    const doc = typeof row.docId === 'string' ? docMap.get(row.docId) : undefined;
+    if (!doc || typeof row.content !== 'string') {
+      continue;
+    }
+    let parsed: AnnContent;
+    try {
+      parsed = JSON.parse(row.content) as AnnContent;
+    } catch {
+      continue;
+    }
+    const snippet = matchFields([parsed.text, parsed.quote, parsed.label], needle);
+    if (snippet) {
+      hits.push({
+        docId: doc.id,
+        docTitle: doc.title,
+        docKind: docKindOf(doc),
+        kind: 'mark',
+        snippet,
+        page: parsed.page,
+        anchor: parsed.anchor || undefined,
+        quote: parsed.quote || undefined,
+        id: String(row.id),
+        color: parsed.color,
+        updatedAt: String(row.updatedAt ?? '')
+      });
+    }
+  }
+  return hits;
+}
+
 export function searchLibrary(
   db: DatabaseSync,
   query: string,
@@ -319,10 +430,7 @@ export function searchLibrary(
   const needle = query.toLocaleLowerCase();
   const docMap = new Map(docs.map(doc => [doc.id, doc]));
   const metas = listDocMeta(db);
-  const docKind = (doc: DocumentInfo): 'pdf' | 'web' | 'book' | 'abstract' =>
-    doc.book ? 'book' : doc.kind;
   const docHits: LibrarySearchHit[] = [];
-  const contentHits: LibrarySearchHit[] = [];
   for (const doc of docs) {
     const meta = metas.get(doc.id);
     const snippet = matchFields(
@@ -343,83 +451,17 @@ export function searchLibrary(
       docHits.push({
         docId: doc.id,
         docTitle: doc.title,
-        docKind: docKind(doc),
+        docKind: docKindOf(doc),
         kind: 'doc',
         snippet,
         page: meta?.lastPage ?? doc.defaultPage
       });
     }
   }
-  const unicodeCased =
-    /[^\x00-\x7f]/.test(query) && query.toLocaleLowerCase() !== query.toLocaleUpperCase();
-  const pattern = '%' + query.replace(/[\\%_]/g, '\\$&') + '%';
-  const noteRows = unicodeCased
-    ? db
-        .prepare(
-          "SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note' ORDER BY updatedAt DESC,rowid DESC"
-        )
-        .all()
-    : db
-        .prepare(
-          "SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note' AND (text LIKE ? ESCAPE '\\' OR quote LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\') ORDER BY updatedAt DESC,rowid DESC"
-        )
-        .all(pattern, pattern, pattern);
-  for (const row of noteRows) {
-    const doc = typeof row.docId === 'string' ? docMap.get(row.docId) : undefined;
-    if (!doc) {
-      continue;
-    }
-    const text = String(row.text ?? '');
-    const quote = String(row.quote ?? '');
-    const anchor = String(row.anchor ?? '');
-    const snippet = matchFields([text, quote, String(row.label ?? '')], needle);
-    if (snippet) {
-      contentHits.push({
-        docId: doc.id,
-        docTitle: doc.title,
-        docKind: docKind(doc),
-        kind: 'note',
-        snippet,
-        page: typeof row.page === 'number' ? row.page : undefined,
-        anchor: anchor || undefined,
-        quote: quote || undefined,
-        id: String(row.id),
-        updatedAt: String(row.updatedAt ?? '')
-      });
-    }
-  }
-  for (const row of db
-    .prepare(
-      'SELECT id,docId,content,updatedAt FROM annotations WHERE content IS NOT NULL ORDER BY updatedAt DESC,rowid DESC'
-    )
-    .all()) {
-    const doc = typeof row.docId === 'string' ? docMap.get(row.docId) : undefined;
-    if (!doc || typeof row.content !== 'string') {
-      continue;
-    }
-    let parsed: AnnContent;
-    try {
-      parsed = JSON.parse(row.content) as AnnContent;
-    } catch {
-      continue;
-    }
-    const snippet = matchFields([parsed.text, parsed.quote, parsed.label], needle);
-    if (snippet) {
-      contentHits.push({
-        docId: doc.id,
-        docTitle: doc.title,
-        docKind: docKind(doc),
-        kind: 'mark',
-        snippet,
-        page: parsed.page,
-        anchor: parsed.anchor || undefined,
-        quote: parsed.quote || undefined,
-        id: String(row.id),
-        color: parsed.color,
-        updatedAt: String(row.updatedAt ?? '')
-      });
-    }
-  }
+  const contentHits = [
+    ...searchNoteHits(db, query, needle, docMap),
+    ...searchAnnotationHits(db, needle, docMap)
+  ];
   contentHits.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   return [...docHits, ...contentHits].slice(0, 60);
 }

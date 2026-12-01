@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { DocumentInfo, GraphDirection } from '../shared/types.js';
 import {
   exploreCitationGraph,
@@ -32,14 +33,14 @@ import {
   setReviewCell
 } from './review-table.js';
 import {
-  isObject,
-  optionalNumber,
-  readArxivFormat,
-  readEnum,
   ServiceError,
-  single,
+  validated,
+  zArxivFormat,
+  zFiniteNumber,
+  zOptionalSingleLine,
+  zSingleLine,
   type Input
-} from './service-types.js';
+} from './rpc-schema.js';
 import {
   checkWatchlist,
   deleteWatchlist,
@@ -60,8 +61,35 @@ export interface ResearchServiceRuntime {
   graphCtx(docs: DocumentInfo[], signal?: AbortSignal): GraphContext;
 }
 
-const GRAPH_DIRECTIONS: readonly GraphDirection[] = ['earlier', 'later', 'similar'];
-const SAVE_MODES = ['auto', 'abstract', 'oa-pdf'] as const;
+const GRAPH_DIRECTIONS = [
+  'earlier',
+  'later',
+  'similar'
+] as const satisfies readonly GraphDirection[];
+
+const SEEDS_ERR = 'Provide 1 to 10 seed papers.';
+const graphExploreSchema = z.object({
+  seeds: z
+    .array(zSingleLine('seed paper', 500), { error: SEEDS_ERR })
+    .min(1, SEEDS_ERR)
+    .max(10, SEEDS_ERR),
+  direction: z.enum(GRAPH_DIRECTIONS, { error: 'Choose earlier, later, or similar.' }),
+  negativeSeeds: z
+    .array(zSingleLine('negative seed', 500), { error: 'Invalid negative seeds.' })
+    .max(10, 'Invalid negative seeds.')
+    .optional(),
+  limit: zFiniteNumber('Invalid graph limit.').optional()
+});
+
+const graphSavePaperSchema = z.object({
+  mode: z
+    .enum(['auto', 'abstract', 'oa-pdf', 'oa_pdf'], { error: 'Choose auto, abstract, or oa-pdf.' })
+    .default('auto')
+    .transform((mode): 'auto' | 'abstract' | 'oa-pdf' => (mode === 'oa_pdf' ? 'oa-pdf' : mode)),
+  paper: z.record(z.string(), z.unknown(), { error: 'Invalid paper payload.' }),
+  topicTag: zSingleLine('topic tag', 40, false).optional(),
+  arxivFormat: zArxivFormat.optional()
+});
 
 export function createResearchHandlers(rt: ResearchServiceRuntime) {
   const {
@@ -82,77 +110,50 @@ export function createResearchHandlers(rt: ResearchServiceRuntime) {
     'topics.list': () => ({ topics: database.withDb(false, listTopics) }),
     'topics.save': (input: Input) => ({ topic: database.withDb(true, db => saveTopic(db, input)) }),
     'topics.delete': (input: Input) => database.withDb(true, db => deleteTopic(db, input.id)),
-    'graph.resolve': async (input: Input, options?: StreamOptions) => {
-      const doc =
-        !single(input.query, 'query', 500) && input.docId !== undefined
-          ? await documents.get(input.docId)
-          : undefined;
-      const query =
-        single(input.query, 'query', 500) ||
-        (doc ? doc.doi || doc.url || doc.paperTitle || doc.title : '');
-      if (!query) {
-        throw new ServiceError(400, 'Enter a DOI, arXiv ID, or paper title.');
-      }
-      return resolveAcademicPaper(query, graphCtx(await documents.list(), options?.signal));
-    },
-    'graph.search': async (input: Input, options?: StreamOptions) => {
-      const limit = optionalNumber(input.limit, 'Invalid search limit.');
-      return searchAcademicPapers(
-        single(input.query, 'search query', 500),
-        limit,
-        graphCtx(await documents.list(), options?.signal)
-      );
-    },
-    'graph.explore': async (input: Input, options?: StreamOptions) => {
-      if (!Array.isArray(input.seeds) || !input.seeds.length || input.seeds.length > 10) {
-        throw new ServiceError(400, 'Provide 1 to 10 seed papers.');
-      }
-      const direction = readEnum(
-        input.direction,
-        GRAPH_DIRECTIONS,
-        'Choose earlier, later, or similar.'
-      );
-      if (
-        input.negativeSeeds !== undefined &&
-        (!Array.isArray(input.negativeSeeds) || input.negativeSeeds.length > 10)
-      ) {
-        throw new ServiceError(400, 'Invalid negative seeds.');
-      }
-      const limit = optionalNumber(input.limit, 'Invalid graph limit.');
-      return exploreCitationGraph(
-        {
-          seeds: input.seeds.map(s => single(s, 'seed paper', 500, true)),
-          direction,
-          negativeSeeds: input.negativeSeeds?.map(s => single(s, 'negative seed', 500, true)),
-          limit
-        },
-        graphCtx(await documents.list(), options?.signal)
-      );
-    },
-    'graph.savePaper': async (input: Input) => {
-      const rawMode =
-        input.mode === undefined ? 'auto' : input.mode === 'oa_pdf' ? 'oa-pdf' : input.mode;
-      const mode = readEnum(rawMode, SAVE_MODES, 'Choose auto, abstract, or oa-pdf.');
-      if (!isObject(input.paper)) {
-        throw new ServiceError(400, 'Invalid paper payload.');
-      }
-      const topicTag =
-        input.topicTag === undefined ? undefined : single(input.topicTag, 'topic tag', 40);
-      const arxivFormat =
-        input.arxivFormat === undefined ? undefined : readArxivFormat(input.arxivFormat);
-      const saved = await saveGraphPaper(
-        { paper: readGraphPaperInput(input.paper), mode, arxivFormat, topicTag },
-        {
-          library: documents,
-          store: database,
-          readResource,
-          indexDoc,
-          settings: database.settings()
+    'graph.resolve': validated(
+      z.object({ query: zOptionalSingleLine('query', 500), docId: z.unknown().optional() }),
+      async ({ query: rawQuery, docId }, options?: StreamOptions) => {
+        const doc = !rawQuery && docId !== undefined ? await documents.get(docId) : undefined;
+        const query = rawQuery || (doc ? doc.doi || doc.url || doc.paperTitle || doc.title : '');
+        if (!query) {
+          throw new ServiceError(400, 'Enter a DOI, arXiv ID, or paper title.');
         }
-      );
-      scheduleDiscover(saved.doc);
-      return saved;
-    },
+        return resolveAcademicPaper(query, graphCtx(await documents.list(), options?.signal));
+      }
+    ),
+    'graph.search': validated(
+      z.object({
+        query: zOptionalSingleLine('search query', 500),
+        limit: zFiniteNumber('Invalid search limit.').optional()
+      }),
+      async ({ query, limit }, options?: StreamOptions) =>
+        searchAcademicPapers(query, limit, graphCtx(await documents.list(), options?.signal))
+    ),
+    'graph.explore': validated(
+      graphExploreSchema,
+      async ({ seeds, direction, negativeSeeds, limit }, options?: StreamOptions) =>
+        exploreCitationGraph(
+          { seeds, direction, negativeSeeds, limit },
+          graphCtx(await documents.list(), options?.signal)
+        )
+    ),
+    'graph.savePaper': validated(
+      graphSavePaperSchema,
+      async ({ mode, paper, topicTag, arxivFormat }) => {
+        const saved = await saveGraphPaper(
+          { paper: readGraphPaperInput(paper), mode, arxivFormat, topicTag },
+          {
+            library: documents,
+            store: database,
+            readResource,
+            indexDoc,
+            settings: database.settings()
+          }
+        );
+        scheduleDiscover(saved.doc);
+        return saved;
+      }
+    ),
     'trends.query': async (input: Input, options?: StreamOptions) =>
       queryFieldTrends(
         readTrendQueryInput(input),

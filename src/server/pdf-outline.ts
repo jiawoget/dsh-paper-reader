@@ -1,4 +1,4 @@
-import { parseLlmJson } from '../shared/academic-utils.js';
+import { z } from 'zod';
 import {
   maxOutlineLineLength,
   maxOutlineLinesPerPage,
@@ -9,7 +9,8 @@ import type { DocumentInfo } from '../shared/types.js';
 import { Library } from './library.js';
 import { ReaderModel } from './reader-model.js';
 import { ReaderStore } from './reader-store.js';
-import { isObject, pageNumber, ServiceError, stringValue, type Input } from './service-types.js';
+import { isObject, parseLlmJsonAs, ServiceError, zSingleLine, type Input } from './rpc-schema.js';
+import { pageNumber, stringValue } from './service-types.js';
 
 interface SourcePage {
   page: number;
@@ -20,6 +21,12 @@ interface OutlineResult {
 }
 const batchBytes = 22_000;
 const batchPages = 64;
+
+const outlinePickSchema = z.object({
+  id: z.string(),
+  level: z.int().min(1).max(6),
+  title: zSingleLine('title', maxOutlineLineLength).optional()
+});
 
 function readPages(input: Input): SourcePage[] {
   const count = pageNumber(input.pageCount);
@@ -89,38 +96,21 @@ function selectedEntries(raw: string, batch: SourcePage[]): PdfOutlineEntry[] {
       502,
       'The model returned invalid PDF contents. Try generating the contents again.'
     );
-  const value = parseLlmJson(raw);
-  if (
-    !isObject(value) ||
-    !Array.isArray(value.entries) ||
-    value.entries.length > batch.length * maxOutlineLinesPerPage
-  ) {
+  const parsed = parseLlmJsonAs(
+    raw,
+    z.object({
+      entries: z.array(outlinePickSchema).max(batch.length * maxOutlineLinesPerPage)
+    })
+  );
+  if (!parsed) {
     throw invalid();
   }
   const picks = new Map<string, { level: number; title?: string }>();
-  for (const pick of value.entries) {
-    if (
-      !isObject(pick) ||
-      typeof pick.id !== 'string' ||
-      picks.has(pick.id) ||
-      typeof pick.level !== 'number' ||
-      !Number.isInteger(pick.level) ||
-      pick.level < 1 ||
-      pick.level > 6
-    ) {
+  for (const pick of parsed.entries) {
+    if (picks.has(pick.id)) {
       throw invalid();
     }
-    const { title } = pick;
-    if (
-      title !== undefined &&
-      (typeof title !== 'string' ||
-        !title.trim() ||
-        title.length > maxOutlineLineLength ||
-        /[\u0000-\u001f\u007f]/u.test(title))
-    ) {
-      throw invalid();
-    }
-    picks.set(pick.id, { level: pick.level, title: title?.trim() });
+    picks.set(pick.id, { level: pick.level, title: pick.title });
   }
   // Traverse the original reading order, including pages with multiple columns. Coordinates always come from the PDF.
   const entries: PdfOutlineEntry[] = [];

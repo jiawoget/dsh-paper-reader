@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { BulkImportItem, DocPageHit, DocumentInfo } from '../shared/types.js';
 import {
   classifyResourceKind,
@@ -7,7 +8,7 @@ import {
   type DocResourceKind
 } from '../shared/doc-resources.js';
 import { buildCitationMetadata } from '../shared/citation-export.js';
-import { exportBulkRefs, parseBulkRefs, type BulkRefFormat } from '../shared/citation-bulk.js';
+import { exportBulkRefs, parseBulkRefs, type BulkRefEntry } from '../shared/citation-bulk.js';
 import type { ResourceReader } from './academic-intake.js';
 import { captureWebImport, captureWebOpen } from './capture-receipt.js';
 import { resolveDocAbstract } from './doc-abstract.js';
@@ -31,16 +32,17 @@ import type { ReaderModel, StreamOptions } from './reader-model.js';
 import type { ReaderStore } from './reader-store.js';
 import { getDocPages, searchDocPagesFts } from './research-store.js';
 import {
-  optionalBool,
-  optionalNumber,
-  readArxivFormat,
-  readEnum,
+  parseRpcInput,
   ServiceError,
-  single,
-  stringValue,
-  type Input,
-  type PrivateSettings
-} from './service-types.js';
+  validated,
+  zBoolFlag,
+  zIntRange,
+  zMultilineText,
+  zOptionalSingleLine,
+  zSingleLine,
+  type Input
+} from './rpc-schema.js';
+import { readArxivFormat, single, stringValue, type PrivateSettings } from './service-types.js';
 import { cachedTranslationPages } from './translation-meta.js';
 
 export interface LibraryServiceRuntime {
@@ -61,9 +63,77 @@ export interface LibraryServiceRuntime {
   translationTarget(input: Input): { settings: PrivateSettings; target: string };
 }
 
-const IMPORT_REF_FORMATS = ['auto', 'bibtex', 'ris', 'csv'] as const;
-const EXPORT_REF_FORMATS = ['bibtex', 'ris', 'csv'] as const;
-const RESOURCE_STATUSES = ['linked', 'dismissed'] as const;
+const importRefsSchema = z.object({
+  text: zMultilineText('references text', 4 * 1024 * 1024, { required: true }),
+  format: z
+    .enum(['auto', 'bibtex', 'ris', 'csv'], { error: 'Choose BibTeX, RIS, CSV, or auto.' })
+    .default('auto'),
+  tag: zOptionalSingleLine('tag', 40)
+});
+const exportRefsSchema = z.object({
+  format: z.enum(['bibtex', 'ris', 'csv'], { error: 'Choose BibTeX, RIS, or CSV.' }),
+  docIds: z.unknown().optional()
+});
+const pagesSearchSchema = z.object({
+  query: zOptionalSingleLine('search query', 500),
+  docIds: z.unknown().optional(),
+  limit: zIntRange(1, 200, 'Invalid search limit.').optional()
+});
+const docResourcesAddSchema = z.object({
+  docId: zSingleLine('document ID', 512),
+  url: z.unknown().optional(),
+  targetDocId: z
+    .union([z.literal('').transform(() => undefined), zSingleLine('target document ID', 512)])
+    .optional(),
+  kind: z.enum(DOC_RESOURCE_KINDS, { error: 'Choose a valid resource kind.' }).optional(),
+  title: zOptionalSingleLine('resource title', 200)
+});
+const forceOptionSchema = zBoolFlag('Invalid force option.');
+
+function inferResourceKind(
+  requestedKind: DocResourceKind | undefined,
+  cleanUrl: string | undefined,
+  rawTitle: string,
+  targetDoc: DocumentInfo | undefined
+): DocResourceKind {
+  if (requestedKind) {
+    return requestedKind;
+  }
+  if (cleanUrl) {
+    return classifyResourceKind(cleanUrl, rawTitle);
+  }
+  return /\.pptx?$/i.test(targetDoc?.title ?? '') ? 'slides' : 'other';
+}
+
+async function importSingleRef(
+  rt: Pick<LibraryServiceRuntime, 'documents' | 'database' | 'indexDoc'>,
+  entry: BulkRefEntry,
+  tag: string,
+  before: ReadonlySet<string>,
+  seen: Set<string>
+): Promise<{ dup: boolean; doc?: DocumentInfo; item: BulkImportItem }> {
+  const doc = await rt.documents.createAbstract(entry);
+  const dup = before.has(doc.id) || seen.has(doc.id);
+  const extra = [...(entry.tags ?? []), ...(tag ? [tag] : [])];
+  let meta = rt.database.listDocMeta(doc.id).get(doc.id);
+  if (extra.length) {
+    meta = rt.database.updateDocTriage({
+      docId: doc.id,
+      tags: [...new Set([...(meta?.tags ?? []), ...extra])].slice(0, 50)
+    });
+  }
+  await rt.indexDoc(doc, doc.kind === 'abstract').catch(() => 0);
+  let addedDoc: DocumentInfo | undefined;
+  if (!seen.has(doc.id)) {
+    seen.add(doc.id);
+    addedDoc = meta ? { ...doc, meta } : doc;
+  }
+  return {
+    dup,
+    doc: addedDoc,
+    item: { label: entry.title, status: dup ? 'duplicate' : 'imported', docId: doc.id }
+  };
+}
 
 export function createLibraryHandlers(rt: LibraryServiceRuntime) {
   const {
@@ -113,13 +183,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       scheduleDiscover(doc);
       return { doc };
     },
-    'library.importRefs': async (input: Input) => {
-      const text = stringValue(input.text, 'references text', 4 * 1024 * 1024, true, true);
-      const format =
-        input.format === undefined
-          ? 'auto'
-          : readEnum(input.format, IMPORT_REF_FORMATS, 'Choose BibTeX, RIS, CSV, or auto.');
-      const tag = single(input.tag, 'tag', 40);
+    'library.importRefs': validated(importRefsSchema, async ({ text, format, tag }) => {
       const parsed = parseBulkRefs(text, format);
       if (parsed.length > 500) {
         throw new ServiceError(400, 'Import at most 500 references at once.');
@@ -133,27 +197,16 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       let skipped = 0;
       for (const entry of parsed) {
         try {
-          const doc = await documents.createAbstract(entry);
-          const dup = before.has(doc.id) || seen.has(doc.id);
-          if (dup) {
+          const outcome = await importSingleRef(rt, entry, tag, before, seen);
+          if (outcome.dup) {
             existing++;
           } else {
             created++;
           }
-          const extra = [...(entry.tags ?? []), ...(tag ? [tag] : [])];
-          let meta = database.listDocMeta(doc.id).get(doc.id);
-          if (extra.length) {
-            meta = database.updateDocTriage({
-              docId: doc.id,
-              tags: [...new Set([...(meta?.tags ?? []), ...extra])].slice(0, 50)
-            });
+          if (outcome.doc) {
+            docs.push(outcome.doc);
           }
-          await indexDoc(doc, doc.kind === 'abstract').catch(() => 0);
-          if (!seen.has(doc.id)) {
-            seen.add(doc.id);
-            docs.push(meta ? { ...doc, meta } : doc);
-          }
-          items.push({ label: entry.title, status: dup ? 'duplicate' : 'imported', docId: doc.id });
+          items.push(outcome.item);
         } catch (error) {
           skipped++;
           items.push({
@@ -165,15 +218,9 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         }
       }
       return { created, existing, skipped, docs, items };
-    },
-    'library.exportRefs': async (input: Input) => {
-      const format: BulkRefFormat = readEnum(
-        input.format,
-        EXPORT_REF_FORMATS,
-        'Choose BibTeX, RIS, or CSV.'
-      );
-      const filter =
-        input.docIds === undefined ? undefined : new Set(readBulkDocIds(input.docIds, false));
+    }),
+    'library.exportRefs': validated(exportRefsSchema, async ({ format, docIds }) => {
+      const filter = docIds === undefined ? undefined : new Set(readBulkDocIds(docIds, false));
       const listed = (await documents.list()).filter(d => !filter || filter.has(d.id));
       const metas = database.listDocMeta();
       const fullDocs = await Promise.all(
@@ -193,7 +240,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         count: fullDocs.length,
         ...(incompleteAuthorIds.length ? { incompleteAuthorIds } : {})
       };
-    },
+    }),
     'library.progress.save': (input: Input) =>
       withDoc(input.docId, () => ({ meta: database.saveDocProgress(input) })),
     'library.triage': (input: Input) =>
@@ -209,7 +256,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       return { hits: query ? database.searchLibrary(query, await documents.list()) : [] };
     },
     'pages.index': async (input: Input) => {
-      const force = optionalBool(input.force, 'Invalid force option.');
+      const force = parseRpcInput(forceOptionSchema, input.force);
       if (input.docId !== undefined) {
         const pages = await indexDoc(await documents.get(input.docId), force);
         return { indexed: pages > 0 ? 1 : 0, pages };
@@ -225,17 +272,11 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       }
       return { indexed, pages };
     },
-    'pages.search': async (input: Input) => {
-      const query = single(input.query, 'search query', 500);
+    'pages.search': validated(pagesSearchSchema, async ({ query, docIds: rawDocIds, limit }) => {
       if (!query) {
         return { hits: [] };
       }
-      const docIds = input.docIds === undefined ? undefined : readBulkDocIds(input.docIds, false);
-      const limit = optionalNumber(input.limit, 'Invalid search limit.', {
-        int: true,
-        min: 1,
-        max: 200
-      });
+      const docIds = rawDocIds === undefined ? undefined : readBulkDocIds(rawDocIds, false);
       const docs = await documents.list();
       const docMap = new Map(docs.map(d => [d.id, d]));
       for (const target of docIds
@@ -253,11 +294,11 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         }
       }
       return { hits };
-    },
+    }),
     'doc.resources.list': (input: Input) => {
-      const includeDismissed = optionalBool(
-        input.includeDismissed,
-        'Invalid includeDismissed option.'
+      const includeDismissed = parseRpcInput(
+        zBoolFlag('Invalid includeDismissed option.'),
+        input.includeDismissed
       );
       if (input.docId === undefined) {
         return {
@@ -270,79 +311,66 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         listDocResources(db, single(input.docId, 'document ID', 512, true), includeDismissed)
       );
     },
-    'doc.resources.add': async (input: Input) => {
-      const docId = single(input.docId, 'document ID', 512, true);
-      await documents.get(docId);
-      const rawUrl = input.url === undefined ? '' : stringValue(input.url, 'resource URL', 4096);
-      const cleanUrl = rawUrl ? (sanitizeResourceUrl(rawUrl) ?? undefined) : undefined;
-      if (rawUrl && !cleanUrl) {
-        throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
+    'doc.resources.add': validated(
+      docResourcesAddSchema,
+      async ({ docId, url, targetDocId, kind: requestedKind, title: rawTitle }) => {
+        await documents.get(docId);
+        const rawUrl = url === undefined ? '' : stringValue(url, 'resource URL', 4096);
+        const cleanUrl = rawUrl ? (sanitizeResourceUrl(rawUrl) ?? undefined) : undefined;
+        if (rawUrl && !cleanUrl) {
+          throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
+        }
+        if (!cleanUrl && !targetDocId) {
+          throw new ServiceError(400, 'Provide a resource URL or a local library document.');
+        }
+        if (targetDocId === docId) {
+          throw new ServiceError(400, 'Cannot link a document to itself.');
+        }
+        const targetDoc = targetDocId ? await documents.get(targetDocId) : undefined;
+        const kind = inferResourceKind(requestedKind, cleanUrl, rawTitle, targetDoc);
+        const title =
+          rawTitle ||
+          (targetDoc
+            ? (targetDoc.paperTitle || targetDoc.title).slice(0, 200)
+            : defaultResourceTitle(cleanUrl!, kind));
+        if (!documents.hasSync(docId)) {
+          throw new ServiceError(404, 'Document not found.');
+        }
+        return {
+          resource: database.withDb(
+            true,
+            db =>
+              addDocResource(db, {
+                docId,
+                kind,
+                title,
+                url: cleanUrl,
+                targetDocId,
+                status: 'linked',
+                source: 'manual'
+              }).resource
+          )
+        };
       }
-      const targetDocId =
-        input.targetDocId === undefined || input.targetDocId === ''
-          ? undefined
-          : single(input.targetDocId, 'target document ID', 512, true);
-      if (!cleanUrl && !targetDocId) {
-        throw new ServiceError(400, 'Provide a resource URL or a local library document.');
-      }
-      if (targetDocId === docId) {
-        throw new ServiceError(400, 'Cannot link a document to itself.');
-      }
-      const targetDoc = targetDocId ? await documents.get(targetDocId) : undefined;
-      const requestedKind: DocResourceKind | undefined =
-        input.kind === undefined
-          ? undefined
-          : readEnum(input.kind, DOC_RESOURCE_KINDS, 'Choose a valid resource kind.');
-      const rawTitle = single(input.title, 'resource title', 200);
-      const kind: DocResourceKind =
-        requestedKind ??
-        (cleanUrl
-          ? classifyResourceKind(cleanUrl, rawTitle)
-          : /\.pptx?$/i.test(targetDoc?.title ?? '')
-            ? 'slides'
-            : 'other');
-      const title =
-        rawTitle ||
-        (targetDoc
-          ? (targetDoc.paperTitle || targetDoc.title).slice(0, 200)
-          : defaultResourceTitle(cleanUrl!, kind));
-      if (!documents.hasSync(docId)) {
-        throw new ServiceError(404, 'Document not found.');
-      }
-      return {
-        resource: database.withDb(
-          true,
-          db =>
-            addDocResource(db, {
-              docId,
-              kind,
-              title,
-              url: cleanUrl,
-              targetDocId,
-              status: 'linked',
-              source: 'manual'
-            }).resource
-        )
-      };
-    },
+    ),
     'doc.resources.remove': (input: Input) => ({
       removed: database.withDb(true, db =>
         removeDocResource(db, single(input.id, 'resource ID', 128, true))
       )
     }),
-    'doc.resources.update': (input: Input) => {
-      const id = single(input.id, 'resource ID', 128, true);
-      const status = readEnum(
-        input.status,
-        RESOURCE_STATUSES,
-        'Choose linked or dismissed status.'
-      );
-      const resource = database.withDb(true, db => updateDocResourceStatus(db, id, status));
-      if (!resource) {
-        throw new ServiceError(404, 'Linked resource not found.');
+    'doc.resources.update': validated(
+      z.object({
+        id: zSingleLine('resource ID', 128),
+        status: z.enum(['linked', 'dismissed'], { error: 'Choose linked or dismissed status.' })
+      }),
+      ({ id, status }) => {
+        const resource = database.withDb(true, db => updateDocResourceStatus(db, id, status));
+        if (!resource) {
+          throw new ServiceError(404, 'Linked resource not found.');
+        }
+        return { resource };
       }
-      return { resource };
-    },
+    ),
     'doc.resources.discover': async (input: Input, options?: StreamOptions) =>
       discoverDocResources(resourceDeps, await documents.get(input.docId), {
         includeRemote: true,
@@ -375,7 +403,7 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       };
     },
     'translation.page': async (input: Input, options?: StreamOptions) => {
-      const force = optionalBool(input.force, 'Invalid force option.');
+      const force = parseRpcInput(forceOptionSchema, input.force);
       const { settings, target } = rt.translationTarget(input);
       const scope = await model.cacheScope(settings, target);
       let engine: 'local' | 'online' = scope ? 'local' : 'online';

@@ -1,7 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { DEFAULT_TARGET_LANGUAGE } from '../shared/languages.js';
-import { sample, translationCacheSlug } from './library.js';
+import { translationCacheSlug } from './library.js';
+import { zDocId } from './rpc-schema.js';
 
 export async function cachedTranslationPages(
   root: string,
@@ -9,10 +10,8 @@ export async function cachedTranslationPages(
   targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE,
   cacheScope = ''
 ): Promise<number> {
-  if (
-    typeof docId !== 'string' ||
-    (docId !== sample.id && !/^(pdf|web|book|abs)-[a-f0-9]{64}$/.test(docId))
-  ) {
+  const parsedDocId = zDocId.safeParse(docId);
+  if (!parsedDocId.success) {
     return 0;
   }
   if (cacheScope && !/^[a-z0-9_-]{1,48}$/.test(cacheScope)) {
@@ -20,8 +19,8 @@ export async function cachedTranslationPages(
   }
   const slug = [translationCacheSlug(targetLanguage), cacheScope].filter(Boolean).join('-');
   const dir = slug
-    ? path.join(root, 'translations', docId, slug)
-    : path.join(root, 'translations', docId);
+    ? path.join(root, 'translations', parsedDocId.data, slug)
+    : path.join(root, 'translations', parsedDocId.data);
   try {
     return (await readdir(dir)).filter(name => /^\d+\.json$/.test(name)).length;
   } catch {

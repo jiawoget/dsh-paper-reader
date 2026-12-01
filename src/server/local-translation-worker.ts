@@ -2,7 +2,8 @@ import { stdin, stdout } from 'node:process';
 import { Converter } from 'opencc-js/t2cn';
 import type { TranslationPipeline } from '@huggingface/transformers';
 import type { GlossaryEntry } from '../shared/glossary.js';
-import { isObject } from './service-types.js';
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 import { hasDecoderRepetition, translationQualityError } from '../shared/translation-quality.js';
 import {
   normalizeModelTerms,
