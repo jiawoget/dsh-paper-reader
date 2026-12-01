@@ -56,6 +56,45 @@ export function serializePageRender<T>(
   })();
 }
 
+export function watchDevicePixelRatio(onChange: () => void, signal?: AbortSignal): () => void {
+  if (signal?.aborted || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => undefined;
+  }
+  let media: MediaQueryList | undefined;
+  let disposed = false;
+  const detach = () => {
+    media?.removeEventListener('change', handleChange);
+    media = undefined;
+  };
+  const arm = () => {
+    detach();
+    if (disposed || signal?.aborted) {
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    media = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    media.addEventListener('change', handleChange, { once: true });
+  };
+  const handleChange = () => {
+    if (disposed || signal?.aborted) {
+      return;
+    }
+    arm();
+    onChange();
+  };
+  const dispose = () => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    detach();
+    signal?.removeEventListener('abort', dispose);
+  };
+  signal?.addEventListener('abort', dispose, { once: true });
+  arm();
+  return dispose;
+}
+
 /** Render at the physical size of the larger visible page, including a cropped column. */
 export class PageRaster {
   original = this.canvas();
@@ -94,8 +133,6 @@ export class PageRaster {
   watchDensity(...sheets: HTMLElement[]): void {
     const visible = new Set<Element>();
     let previous = 0;
-    let timer = 0;
-    let media: MediaQueryList | undefined;
     const check = () => {
       if (this.signal.aborted || document.hidden || !visible.size) {
         return;
@@ -105,24 +142,9 @@ export class PageRaster {
         return;
       }
       previous = current;
-      media?.removeEventListener('change', check);
-      media = matchMedia('(resolution: ' + current + 'dppx)');
-      media.addEventListener('change', check, { signal: this.signal });
       this.schedule();
     };
-    const sync = () => {
-      if (this.signal.aborted || document.hidden || !visible.size) {
-        clearInterval(timer);
-        timer = 0;
-        return;
-      }
-      check();
-      // Chromium can update DPR in a settled iframe without firing media-query or resize events.
-      // Read just the ratio while paper is visible. Layout and PDF work run only when it changes.
-      if (!timer) {
-        timer = window.setInterval(check, 600);
-      }
-    };
+    const disposeDpr = watchDevicePixelRatio(check, this.signal);
     const visibility = new IntersectionObserver(entries => {
       for (const entry of entries) {
         if (entry.isIntersecting) {
@@ -131,18 +153,18 @@ export class PageRaster {
           visible.delete(entry.target);
         }
       }
-      sync();
+      check();
     });
     for (const sheet of sheets) {
       visibility.observe(sheet);
     }
-    document.addEventListener('visibilitychange', sync, { signal: this.signal });
+    document.addEventListener('visibilitychange', check, { signal: this.signal });
     window.addEventListener('focus', check, { signal: this.signal });
     this.signal.addEventListener(
       'abort',
       () => {
+        disposeDpr();
         visibility.disconnect();
-        clearInterval(timer);
       },
       { once: true }
     );

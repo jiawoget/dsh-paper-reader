@@ -38,7 +38,9 @@ export interface SkinHooks {
   onSheetMounted?(host: HTMLElement, prev: HTMLElement | undefined, next: HTMLElement): void;
   onLayoutTransition?(update: () => void, hosts: () => (HTMLElement | null)[]): boolean;
   onHighlightCommit?(range: Range, color: string): void;
+  onSelectionCard?(open: boolean, rect?: DOMRect): void;
   onGlideTrackRegistered?(track: GlideTrack): void;
+  onGlideTrackUnregistered?(element: HTMLElement): void;
   onTransitionTo?(next: SkinDefinition, apply: () => void, signal: AbortSignal): boolean;
 }
 

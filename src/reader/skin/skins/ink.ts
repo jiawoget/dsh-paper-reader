@@ -62,8 +62,10 @@ function createInkHooks(): SkinHooks {
   let pendingHosts = new Set<HTMLElement>();
   let flying: HTMLElement[] = [];
   let checking = 0;
+  let cardRect: DOMRect | undefined;
+  let coverSoon: (() => void) | undefined;
 
-  const moves = () => Boolean(rt && !rt.reducedMotion);
+  const moves = () => Boolean(rt && !rt.reducedMotion && !ac.signal.aborted);
 
   const trackAnim = (anim: Animation): Animation => {
     animations.add(anim);
@@ -73,6 +75,9 @@ function createInkHooks(): SkinHooks {
   };
 
   const whenReady = (sheet: HTMLElement, run: () => void) => {
+    if (ac.signal.aborted) {
+      return;
+    }
     const snap = rt?.snapshotOf(sheet);
     if (!snap || snap.raster.width > 1) {
       run();
@@ -107,7 +112,7 @@ function createInkHooks(): SkinHooks {
   };
 
   const turnLeaf = (gone: HTMLElement, came: HTMLElement, direction: number) => {
-    const old = pictureOf(rt?.snapshotOf(gone), came);
+    const old = pictureOf(rt?.snapshotOf(gone), came, undefined, ac.signal);
     if (!old) {
       develop(came);
       return;
@@ -125,28 +130,35 @@ function createInkHooks(): SkinHooks {
       }
     };
     whenReady(came, () => {
-      if (flying !== leaves) {
+      if (flying !== leaves || ac.signal.aborted) {
         return;
       }
-      const fresh = direction < 0 ? pictureOf(rt?.snapshotOf(came), came, land) : undefined;
+      const fresh =
+        direction < 0 ? pictureOf(rt?.snapshotOf(came), came, land, ac.signal) : undefined;
       if (fresh) {
         leaves.push(fresh);
         onStage(fresh, came.getBoundingClientRect());
       }
-      const motion = fresh
-        ? fresh.animate(TURN_BACK, { duration: TURN_MS, easing: 'cubic-bezier(.2, .7, .2, 1)' })
-        : old.animate(TURN_AWAY, {
-            duration: TURN_MS,
-            easing: 'cubic-bezier(.3, .55, .25, 1)',
-            fill: 'forwards'
-          });
+      const motion = trackAnim(
+        fresh
+          ? fresh.animate(TURN_BACK, { duration: TURN_MS, easing: 'cubic-bezier(.2, .7, .2, 1)' })
+          : old.animate(TURN_AWAY, {
+              duration: TURN_MS,
+              easing: 'cubic-bezier(.3, .55, .25, 1)',
+              fill: 'forwards'
+            })
+      );
       motion.finished.then(land, land);
     });
   };
 
   // WHY: the position is written on `mark` for long lists so moving the indicator does not restyle every row.
   const attachGlide = (track: GlideTrack) => {
+    if (ac.signal.aborted) {
+      return;
+    }
     gliders.get(track.element)?.();
+    gliders.delete(track.element);
     const mark = track.separateMark ? el('div', 'ink-place') : undefined;
     if (mark) {
       mark.setAttribute('aria-hidden', 'true');
@@ -227,45 +239,40 @@ function createInkHooks(): SkinHooks {
             mark.style.setProperty('--ink-paper-h', paper.offsetHeight + 'px');
           }
         };
-        const card = document.getElementById('card');
         const cover = () => {
-          if (!folio || !nowEl || !card) {
+          checking = 0;
+          if (!folio || !nowEl || ac.signal.aborted) {
             return;
           }
-          const slip =
-            card.hidden || card.dataset.docked ? undefined : card.getBoundingClientRect();
           const mark = nowEl.getBoundingClientRect();
           const covered =
-            slip &&
-            slip.left < mark.right &&
-            slip.right > mark.left &&
-            slip.top < mark.bottom &&
-            slip.bottom > mark.top;
+            cardRect &&
+            cardRect.left < mark.right &&
+            cardRect.right > mark.left &&
+            cardRect.top < mark.bottom &&
+            cardRect.bottom > mark.top;
           folio.dataset.covered = String(Boolean(covered));
         };
-        const coverSoon = () => {
+        coverSoon = () => {
           if (checking) {
             cancelAnimationFrame(checking);
             checking = 0;
           }
-          checking = requestAnimationFrame(cover);
+          if (typeof requestAnimationFrame === 'function') {
+            checking = requestAnimationFrame(cover);
+          } else {
+            cover();
+          }
         };
-        let cardMo: MutationObserver | undefined;
-        if (card) {
-          cardMo = new MutationObserver(coverSoon);
-          cardMo.observe(card, {
-            attributes: true,
-            attributeFilter: ['hidden', 'style', 'data-docked']
-          });
-        }
         const sizes = new ResizeObserver(() => {
           measure();
-          coverSoon();
+          if (cardRect) {
+            coverSoon?.();
+          }
         });
         sizes.observe(paper);
         sizes.observe(original);
         cleanups.push(() => {
-          cardMo?.disconnect();
           sizes.disconnect();
         });
         measure();
@@ -281,6 +288,8 @@ function createInkHooks(): SkinHooks {
         cancelAnimationFrame(checking);
         checking = 0;
       }
+      cardRect = undefined;
+      coverSoon = undefined;
       for (const anim of animations) {
         anim.cancel();
       }
@@ -308,10 +317,14 @@ function createInkHooks(): SkinHooks {
         host?.style.removeProperty('--ink-stack-left');
       }
       pendingHosts.clear();
+      folio = nowEl = totalEl = thread = original = translated = undefined;
       rt = undefined;
     },
 
     onPageChange(state: SkinPageState) {
+      if (ac.signal.aborted) {
+        return;
+      }
       const sameDoc = docId === state.docId;
       docId = state.docId;
       if (folio) {
@@ -332,19 +345,27 @@ function createInkHooks(): SkinHooks {
         nowEl.dataset.digits = String(String(state.page).length);
         totalEl.textContent = label('of ' + state.pages, '共 ' + state.pages + ' 页');
         if (turn && moves()) {
-          nowEl.animate(
-            [
-              { transform: `translateY(${turn * 0.24}em)`, opacity: 0 },
-              { transform: 'none', opacity: 1 }
-            ],
-            { duration: FLIGHT_MS, easing: INK_EASE }
+          trackAnim(
+            nowEl.animate(
+              [
+                { transform: `translateY(${turn * 0.24}em)`, opacity: 0 },
+                { transform: 'none', opacity: 1 }
+              ],
+              { duration: FLIGHT_MS, easing: INK_EASE }
+            )
           );
         }
       }
     },
 
     onSheetMounted(host, prev, next) {
-      if (!next.isConnected || prev === next || !moves() || !next.getClientRects().length) {
+      if (
+        ac.signal.aborted ||
+        !next.isConnected ||
+        prev === next ||
+        !moves() ||
+        !next.getClientRects().length
+      ) {
         return;
       }
       const isPending = pendingHosts.delete(host);
@@ -365,7 +386,7 @@ function createInkHooks(): SkinHooks {
       if (!moves() || !rt) {
         return false;
       }
-      runInkFlip(update, hosts, rt.snapshotOf, trackAnim);
+      runInkFlip(update, hosts, rt.snapshotOf, trackAnim, ac.signal);
       return true;
     },
 
@@ -375,8 +396,31 @@ function createInkHooks(): SkinHooks {
       }
     },
 
+    onSelectionCard(open, rect) {
+      if (ac.signal.aborted) {
+        return;
+      }
+      cardRect = open ? rect : undefined;
+      if (!cardRect) {
+        if (checking) {
+          cancelAnimationFrame(checking);
+          checking = 0;
+        }
+        if (folio) {
+          folio.dataset.covered = 'false';
+        }
+        return;
+      }
+      coverSoon?.();
+    },
+
     onGlideTrackRegistered(track) {
       attachGlide(track);
+    },
+
+    onGlideTrackUnregistered(element) {
+      gliders.get(element)?.();
+      gliders.delete(element);
     },
 
     onTransitionTo(_next, apply, signal) {

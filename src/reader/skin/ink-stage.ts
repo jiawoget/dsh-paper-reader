@@ -3,26 +3,26 @@ import type { SheetSnapshot } from './types.js';
 export const INK_EASE = 'cubic-bezier(.16, 1, .3, 1)';
 export const FLIGHT_MS = 520;
 
+function hasValidSnapshot(snapshot: SheetSnapshot | undefined): snapshot is SheetSnapshot {
+  if (!snapshot) {
+    return false;
+  }
+  const { raster, boxWidth, boxHeight, plane } = snapshot;
+  return raster.width > 1 && boxWidth > 0 && boxHeight > 0 && plane.width > 0 && plane.height > 0;
+}
+
 // WHY: the app sizes text layers, pins and selections from live rects, so live sheets are never transformed.
 // WHY: Anything that has to travel is a flat bitmap snapshot flown on a stage clipped to the paper area.
 export function pictureOf(
   snapshot: SheetSnapshot | undefined,
   styledLike: HTMLElement,
-  dropped?: () => void
+  dropped?: () => void,
+  signal?: AbortSignal
 ): HTMLElement | undefined {
-  if (!snapshot) {
+  if (!hasValidSnapshot(snapshot) || signal?.aborted) {
     return;
   }
   const { raster, boxWidth, boxHeight, plane, stage } = snapshot;
-  if (
-    raster.width <= 1 ||
-    !(boxWidth > 0) ||
-    !(boxHeight > 0) ||
-    !(plane.width > 0) ||
-    !(plane.height > 0)
-  ) {
-    return;
-  }
   const picture = document.createElement('div');
   const print = document.createElement('canvas');
   picture.className = 'ink-leaf';
@@ -39,19 +39,52 @@ export function pictureOf(
   });
   picture.append(print);
   let shown = false;
-  requestAnimationFrame(() => (shown = true));
-  const drop = () => {
-    picture.remove();
-    dropped?.();
+  let settled = false;
+  let frame = 0;
+  const clearFrame = () => {
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
   };
+  const cleanup = () => {
+    clearFrame();
+    signal?.removeEventListener('abort', onAbort);
+  };
+  const onAbort = () => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    clearFrame();
+    picture.remove();
+  };
+  const drop = () => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    cleanup();
+    picture.remove();
+    if (!signal?.aborted) {
+      dropped?.();
+    }
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    shown = true;
+  });
   createImageBitmap(raster).then(bitmap => {
-    if (shown || !picture.isConnected) {
+    if (settled || signal?.aborted || shown || !picture.isConnected) {
       bitmap.close();
       drop();
       return;
     }
     const ctx = print.getContext('bitmaprenderer');
     if (ctx) {
+      settled = true;
+      cleanup();
       ctx.transferFromImageBitmap(bitmap);
     } else {
       bitmap.close();
@@ -97,7 +130,8 @@ export function runInkFlip(
   update: () => void,
   hosts: () => (HTMLElement | null)[],
   snapshotOf: (sheet: HTMLElement) => SheetSnapshot | undefined,
-  trackAnimation?: (anim: Animation) => void
+  trackAnimation?: (anim: Animation) => void,
+  signal?: AbortSignal
 ): void {
   const before = hosts().map(host => {
     const sheet = host?.querySelector<HTMLElement>(':scope > .pdf-sheet');
@@ -106,6 +140,9 @@ export function runInkFlip(
       : undefined;
   });
   update();
+  if (signal?.aborted) {
+    return;
+  }
   for (const entry of before) {
     if (!entry) {
       continue;
@@ -120,7 +157,7 @@ export function runInkFlip(
       continue;
     }
     let hidden: Animation | undefined;
-    const picture = pictureOf(snapshotOf(sheet), sheet, () => hidden?.cancel());
+    const picture = pictureOf(snapshotOf(sheet), sheet, () => hidden?.cancel(), signal);
     if (!picture) {
       const fade = host.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 320,

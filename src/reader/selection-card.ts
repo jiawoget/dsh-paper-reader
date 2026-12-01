@@ -23,7 +23,7 @@ import {
   materialKey,
   type SelectionContext
 } from './selection-context.js';
-import { notifySkinHighlight } from './skin/host.js';
+import { notifySkinHighlight, notifySkinSelectionCard } from './skin/host.js';
 import {
   api,
   button,
@@ -81,7 +81,11 @@ export class SelectionCard {
     const card = byId('card');
     card.hidden = false;
     byId('selectionDock').hidden = false;
-    this.fit?.();
+    if (this.fit) {
+      this.fit();
+    } else {
+      notifySkinSelectionCard(true);
+    }
     card
       .querySelector<HTMLTextAreaElement>('.chat-composer textarea')
       ?.focus({ preventScroll: true });
@@ -123,6 +127,7 @@ export class SelectionCard {
     this.back.hidden = false;
     card.hidden = true;
     byId('selectionDock').hidden = true;
+    notifySkinSelectionCard(false);
     return true;
   }
 
@@ -224,6 +229,7 @@ export class SelectionCard {
     delete card.dataset.preview;
     byId('selectionDock').hidden = true;
     document.body.insertBefore(card, byId('dialog'));
+    notifySkinSelectionCard(false);
     if (restoreFocus) {
       (trigger?.getClientRects().length ? trigger : byId('paperScroll')).focus({
         preventScroll: true
@@ -348,6 +354,7 @@ export class SelectionCard {
     this.events = new AbortController();
     this.app.view?.select(hit);
     this.place(true);
+    notifySkinSelectionCard(true);
     this.app.attachDiscussionPosition?.(chat.heading, this.events.signal);
     await chat.open(intent === 'explain' ? 'explain' : 'ask', intent !== 'note', replyId);
     if (intent === 'note') {
@@ -794,6 +801,7 @@ export class SelectionCard {
         positionPassageCard(card, anchor());
       }
       controls.reposition();
+      notifySkinSelectionCard(true, docked ? undefined : card.getBoundingClientRect());
     };
     this.fit();
     if (hit.trigger) {

@@ -20,11 +20,21 @@ let active: SkinDefinition | undefined;
 let activeHooks: SkinHooks | undefined;
 let mounted = false;
 let lastPage: SkinPageState | undefined;
+let lastSelectionCard: { open: boolean; rect?: DOMRect } = { open: false };
 let pendingTransition: AbortController | undefined;
 
 const isReducedMotion = (): boolean =>
   (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) ||
   (typeof document !== 'undefined' && Boolean(document.hidden));
+
+function pruneDisconnectedTracks(): void {
+  for (let i = tracks.length - 1; i >= 0; i--) {
+    if (tracks[i].element.isConnected === false) {
+      const [removed] = tracks.splice(i, 1);
+      activeHooks?.onGlideTrackUnregistered?.(removed.element);
+    }
+  }
+}
 
 const runtime: SkinRuntime = {
   get activeId() {
@@ -34,7 +44,10 @@ const runtime: SkinRuntime = {
     return isReducedMotion();
   },
   snapshotOf: sheet => snapshots.get(sheet),
-  glideTracks: () => tracks
+  glideTracks: () => {
+    pruneDisconnectedTracks();
+    return tracks;
+  }
 };
 
 function readStoredSkinId(): string | undefined {
@@ -74,10 +87,14 @@ function applySkin(next: SkinDefinition, persist: boolean): void {
     } catch {}
   }
   if (mounted) {
+    pruneDisconnectedTracks();
     activeHooks = next.hooks?.();
     activeHooks?.mount?.(runtime);
     if (lastPage) {
       activeHooks?.onPageChange?.(lastPage);
+    }
+    if (lastSelectionCard.open) {
+      activeHooks?.onSelectionCard?.(true, lastSelectionCard.rect);
     }
   }
   for (const listener of listeners) {
@@ -153,7 +170,8 @@ export function registerSkinGlideTrack(
   element: HTMLElement,
   currentSelector: string,
   separateMark?: boolean
-): void {
+): () => void {
+  pruneDisconnectedTracks();
   const track: GlideTrack = { element, currentSelector, separateMark };
   const idx = tracks.findIndex(item => item.element === element);
   if (idx >= 0) {
@@ -162,6 +180,13 @@ export function registerSkinGlideTrack(
     tracks.push(track);
   }
   activeHooks?.onGlideTrackRegistered?.(track);
+  return () => {
+    const currentIdx = tracks.findIndex(item => item.element === element);
+    if (currentIdx >= 0) {
+      tracks.splice(currentIdx, 1);
+    }
+    activeHooks?.onGlideTrackUnregistered?.(element);
+  };
 }
 
 export function notifySkinPage(state: SkinPageState): void {
@@ -188,4 +213,9 @@ export function runSkinLayoutTransition(
 
 export function notifySkinHighlight(range: Range, color: string): void {
   activeHooks?.onHighlightCommit?.(range, color);
+}
+
+export function notifySkinSelectionCard(open: boolean, rect?: DOMRect): void {
+  lastSelectionCard = open ? { open: true, rect } : { open: false };
+  activeHooks?.onSelectionCard?.(open, rect);
 }
