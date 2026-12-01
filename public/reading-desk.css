@@ -9,9 +9,6 @@
   .library-results {
     scroll-behavior: auto;
   }
-  .notebook-writing-area .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer {
-    animation: none;
-  }
 }
 
 #reader {
