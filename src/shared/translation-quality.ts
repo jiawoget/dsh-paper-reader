@@ -55,18 +55,6 @@ export function isUntranslatedEnglish(source: string, result: string): boolean {
 export function hasDecoderRepetition(result: string, source = ''): boolean {
   const compact = result.replace(/\s+/gu, '');
   const original = source.replace(/\s+/gu, '');
-  // Old OPUS title caches can contain this stutter inside "deep residual learning".
-  // A legacy cache read has no source, so only recognize a short leading title in that case.
-  const stutter = /\u6df1[\u5c42\u5c64\u5ea6]\u7559{3,}[\u5b66\u5b78][\u4e60\u7fd2]/u.exec(compact);
-  if (
-    stutter &&
-    !original.includes(stutter[0]) &&
-    (source
-      ? /\bresidual[\s-]+learning\b/i.test(source)
-      : stutter.index === 0 && compact.length <= 80)
-  ) {
-    return true;
-  }
   const doubled = /^(?:\d+(?:\.\d+)*\.?)?([\p{Script=Han}]{2,6})\1[.:;!?，。；：、！？]*$/u.exec(
     compact
   );
@@ -78,8 +66,7 @@ export function hasDecoderRepetition(result: string, source = ''): boolean {
   ) {
     return true;
   }
-  // Marian can continue emitting the same word or punctuation after a sentence ends.
-  // Exclude digits, Latin names, equation operators and ordinary ellipses.
+  // WHY: Catch generic decoder repetition loops while exempting dot leaders and ordinary ellipses.
   for (const match of compact.matchAll(
     /[.,:;!?，。；：、！？]{7,}|([\p{Script=Han}][\p{Script=Han},.:;!?，。；：、！？]{0,39}?)\1{3,}/gu
   )) {
@@ -104,13 +91,6 @@ export function translationQualityError(source: string, result: string): string 
   }
   if (isUntranslatedEnglish(source, result)) {
     return 'The model returned the original English passage. Retry the page translation.';
-  }
-  if (
-    /\bpseudo-?random\b/i.test(source) &&
-    !/\b(?:fake|counterfeit|forg|bogus|fraud|impost)/i.test(source) &&
-    /假冒/u.test(result)
-  ) {
-    return 'The model mistranslated a technical term. Retry the page translation.';
   }
   return undefined;
 }

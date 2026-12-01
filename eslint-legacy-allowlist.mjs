@@ -82,7 +82,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'src/server/library-chat.ts',
   'src/server/library-meta.ts',
   'src/server/library.ts',
-  'src/server/local-translation-terms.ts',
   'src/server/local-translation-worker.ts',
   'src/server/markdown-article.ts',
   'src/server/notebook-markdown.ts',

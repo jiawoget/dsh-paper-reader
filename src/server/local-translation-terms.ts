@@ -7,68 +7,7 @@ export interface ProtectedTerm {
   target: string;
 }
 
-const LOCAL_CACHE_VERSION = 2;
-
-const BUILTIN_GLOSSARY = new Map(
-  Object.entries({
-    'vector quantization': '向量量化',
-    'deep residual learning': '深度残差学习',
-    'residual learning': '残差学习',
-    'residual network': '残差网络',
-    'residual net': '残差网络',
-    'residual function': '残差函数',
-    'residual mapping': '残差映射',
-    'residual vector': '残差向量',
-    'residual representation': '残差表示',
-    'shortcut connection': '捷径连接',
-    'identity mapping': '恒等映射',
-    backpropagation: '反向传播',
-    'feedforward neural network': '前馈神经网络',
-    'convolutional neural network': '卷积神经网络',
-    'pseudorandom seed': '伪随机种子',
-    'pseudo-random seed': '伪随机种子',
-    pseudorandom: '伪随机',
-    'pseudo-random': '伪随机',
-    'random seed': '随机种子',
-    'fixed seed': '固定种子',
-    reproducibility: '可复现性',
-    reproducible: '可复现',
-    replication: '复现',
-    simulation: '仿真',
-    'ablation study': '消融实验',
-    'ablation studies': '消融实验',
-    ablation: '消融',
-    throughput: '吞吐量',
-    latency: '延迟',
-    baseline: '基线',
-    benchmark: '基准',
-    hyperparameter: '超参数',
-    tokenization: '分词',
-    quantization: '量化',
-    inference: '推理',
-    'fine-tuning': '微调',
-    overfitting: '过拟合'
-  })
-);
-
-const VISION_TASKS = new Map(
-  Object.entries({ detection: '检测', localization: '定位', segmentation: '分割' })
-);
-
-const TERM_VARIANTS = new Map<string, RegExp>([
-  ['深度残差学习', /深[度层]?(?:剩余|残余|残留|留级|留{2,3}|残差)学习/g],
-  ['残差学习', /(?:剩余|残余|残留|留级|留{2,3})学习/g],
-  ['残差网络', /(?:剩余|残余|残留)(?:神经)?(?:网络|网)/g],
-  ['残差函数', /(?:剩余|残余|残留|留守)(?:功能|函数)/g],
-  ['残差映射', /(?:剩余|残余|残留)(?:绘图|映射)/g],
-  ['残差向量', /(?:剩余|残余|残留)(?:向量|矢量)/g],
-  ['残差表示', /(?:剩余|残余|残留)(?:表示|表征)/g],
-  ['伪随机种子', /假冒(?:随机)?种子/g],
-  ['伪随机', /假冒(?:随机)?/g],
-  ['可复现性', /可复制性/g],
-  ['可复现', /可复制/g],
-  ['复现', /复制复制/g]
-]);
+const LOCAL_CACHE_VERSION = 3;
 
 const HEADINGS = new Map(
   Object.entries({
@@ -89,10 +28,6 @@ const HEADINGS = new Map(
     'future work': '未来工作',
     conclusion: '结论',
     conclusions: '结论',
-    replication: '复现',
-    reproducibility: '可复现性',
-    ablation: '消融实验',
-    'ablation study': '消融实验',
     acknowledgments: '致谢',
     acknowledgements: '致谢',
     appendix: '附录',
@@ -118,21 +53,40 @@ const OTHER_LITERAL_PATTERNS = [
   /\b\d+(?:\.\d+)?\s*%|\b\d+\.\d+\b/
 ];
 
-const BUILTIN_KEYS = [...BUILTIN_GLOSSARY.keys()]
-  .sort((a, b) => b.length - a.length)
-  .map(key => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-
 const CANDIDATE_RE = new RegExp(
   '(?<literal>' +
     OTHER_LITERAL_PATTERNS.map(re => re.source).join('|') +
-    ')|\\b(?<term>(?:non-)?(?:' +
-    BUILTIN_KEYS.join('|') +
-    ')s?)\\b|\\b(?<word>[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)\\b',
+    ')|\\b(?<word>[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)\\b',
   'gi'
 );
 
-function overlaps(terms: readonly ProtectedTerm[], start: number, end: number): boolean {
-  return terms.some(term => start < term.end && end > term.start);
+function pushIfFree(terms: ProtectedTerm[], start: number, end: number, target: string): void {
+  if (!terms.some(term => start < term.end && end > term.start)) {
+    terms.push({ start, end, target });
+  }
+}
+
+function collectGlossaryTerms(
+  source: string,
+  userGlossary: readonly GlossaryEntry[],
+  terms: ProtectedTerm[]
+): void {
+  const sorted = [...userGlossary].sort((a, b) => b.term.length - a.term.length);
+  for (const entry of sorted) {
+    const raw = entry.term.trim();
+    if (!raw) {
+      continue;
+    }
+    const norm = raw.normalize('NFKC');
+    const pattern =
+      norm !== raw
+        ? `${glossaryTermPattern(raw)}|${glossaryTermPattern(norm)}`
+        : glossaryTermPattern(raw);
+    const target = entry.translation || raw;
+    for (const match of source.matchAll(new RegExp(pattern, 'giu'))) {
+      pushIfFree(terms, match.index, match.index + match[0].length, target);
+    }
+  }
 }
 
 export function localTranslationCacheScope(rawGlossary?: string): string {
@@ -172,74 +126,16 @@ export function protectedTerms(
 ): ProtectedTerm[] {
   const terms: ProtectedTerm[] = [];
   for (const match of source.matchAll(URL_LITERAL_RE)) {
-    const start = match.index;
-    const end = start + match[0].length;
-    if (!overlaps(terms, start, end)) {
-      terms.push({ start, end, target: match[0] });
-    }
+    pushIfFree(terms, match.index, match.index + match[0].length, match[0]);
   }
   if (userGlossary.length) {
-    const sorted = [...userGlossary].sort((a, b) => b.term.length - a.term.length);
-    for (const entry of sorted) {
-      const raw = entry.term.trim();
-      if (!raw) {
-        continue;
-      }
-      const norm = raw.normalize('NFKC');
-      const pattern =
-        norm !== raw
-          ? `${glossaryTermPattern(raw)}|${glossaryTermPattern(norm)}`
-          : glossaryTermPattern(raw);
-      const target = entry.translation || raw;
-      for (const match of source.matchAll(new RegExp(pattern, 'giu'))) {
-        const start = match.index;
-        const end = start + match[0].length;
-        if (!overlaps(terms, start, end)) {
-          terms.push({ start, end, target });
-        }
-      }
-    }
+    collectGlossaryTerms(source, userGlossary, terms);
   }
   for (const match of source.matchAll(CANDIDATE_RE)) {
     const word = match[0];
-    const start = match.index;
-    let end = start + word.length;
-    let target: string;
-    if (match.groups?.term) {
-      const lower = word.toLowerCase();
-      const stripped = lower.replace(/^non-/, '');
-      const base =
-        BUILTIN_GLOSSARY.get(stripped) ?? BUILTIN_GLOSSARY.get(stripped.replace(/s$/, ''));
-      if (!base) {
-        continue;
-      }
-      target = (lower.startsWith('non-') ? '非' : '') + base;
-    } else if (match.groups?.literal) {
-      target = word;
-    } else if (/[a-z][A-Z]|^[A-Z]{2}/.test(word)) {
-      const task = /^\s+(detection|localization|segmentation)\b/i.exec(source.slice(end));
-      target = word;
-      if (task && !overlaps(terms, end, end + task[0].length)) {
-        target += VISION_TASKS.get(task[1].toLowerCase())!;
-        end += task[0].length;
-      }
-    } else {
-      continue;
-    }
-    if (!overlaps(terms, start, end)) {
-      terms.push({ start, end, target });
+    if (match.groups?.literal || /[a-z][A-Z]|^[A-Z]{2}/.test(word)) {
+      pushIfFree(terms, match.index, match.index + word.length, word);
     }
   }
   return terms.sort((a, b) => a.start - b.start);
-}
-
-export function normalizeModelTerms(target: string, terms: readonly ProtectedTerm[]): string {
-  let out = target;
-  for (const term of terms) {
-    const variant = TERM_VARIANTS.get(term.target);
-    if (variant) {
-      out = out.replace(variant, term.target);
-    }
-  }
-  return out;
 }
