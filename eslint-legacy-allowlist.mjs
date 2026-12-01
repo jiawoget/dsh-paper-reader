@@ -77,8 +77,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'tests/e2e/host.ts',
   'tests/e2e/integration-fixtures.ts',
   'tests/e2e/question-model-fixture.mjs',
-  'tests/e2e/research-citations.ts',
-  'tests/e2e/research-workspace.ts',
   'tests/field-trends.test.ts'
 ];
 
@@ -141,7 +139,5 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'tests/e2e/helpers/dom-probes.ts',
   'tests/e2e/helpers/fixtures.ts',
   'tests/e2e/helpers/i18n.ts',
-  'tests/e2e/host.ts',
-  'tests/e2e/research-citations.ts',
-  'tests/e2e/research-workspace.ts'
+  'tests/e2e/host.ts'
 ];
