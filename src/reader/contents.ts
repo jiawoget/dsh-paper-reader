@@ -1,6 +1,28 @@
+import { getErrorCode } from '../shared/errors.js';
 import type { DocumentInfo } from '../shared/types.js';
 import type { PdfDocument } from './pdf-view.js';
 import { api, button, byId, el, icon, message, readerLabel as label, toast } from './ui.js';
+
+export function outlineErrorPresentation(error: unknown): {
+  detail: string;
+  showConnectModel: boolean;
+} {
+  const code = getErrorCode(error);
+  if (code === 'LLM_NOT_CONFIGURED' || code === 'LLM_AUTH_FAILED') {
+    return {
+      detail: label('Connect an AI model to generate contents.', '连接 AI 模型后即可生成目录。'),
+      showConnectModel: true
+    };
+  }
+  const detail =
+    code === 'RESOURCE_TOO_LARGE'
+      ? label(
+          'Split this PDF into smaller volumes to generate contents.',
+          '这份 PDF 页数过多，请分卷后生成目录。'
+        )
+      : message(error);
+  return { detail, showConnectModel: false };
+}
 
 export interface ContentsDestination {
   page: number;
@@ -270,34 +292,21 @@ export class ReaderContents {
       this.panel.append(button(label('Try again', '重试'), () => this.loadPdf(pdf, signal)));
     }
   }
-  private offerGeneration(pdf: PdfDocument, error?: string, brokenBookmarks = false): void {
-    const noModel =
-      /connect a .*model|model needs authorization|denied access|check .*api key|no .*model|model .*configured|model .*available|reader connections/i.test(
-        error || ''
-      );
+  private offerGeneration(pdf: PdfDocument, error?: unknown, brokenBookmarks = false): void {
+    const failed = error !== undefined;
     let detail = brokenBookmarks
       ? label('The PDF bookmarks could not be read.', '这份 PDF 的书签无法读取。')
       : label('This PDF has no bookmarks.', '这份 PDF 没有书签。');
-    if (error) {
-      if (noModel) {
-        detail = label('Connect an AI model to generate contents.', '连接 AI 模型后即可生成目录。');
-      } else if (/invalid PDF contents|could not identify any sections/i.test(error)) {
-        detail = label(error, '模型未能生成可定位到原文的目录。请重试。');
-      } else if (/too many pages for contents generation/i.test(error)) {
-        detail = label(
-          'Split this PDF into smaller volumes to generate contents.',
-          '这份 PDF 页数过多，请分卷后生成目录。'
-        );
-      } else {
-        detail = error;
-      }
+    let showConnectModel = false;
+    if (failed) {
+      ({ detail, showConnectModel } = outlineErrorPresentation(error));
     }
     this.status(detail);
-    if (noModel) {
+    if (showConnectModel) {
       this.panel.append(button(label('Connect a model', '连接模型'), this.settings, 'text-btn'));
     }
     const action = button(
-      error ? label('Try again', '重试') : label('Generate contents with AI', '用 AI 生成目录'),
+      failed ? label('Try again', '重试') : label('Generate contents with AI', '用 AI 生成目录'),
       () => this.generate(pdf, this.job.signal),
       'btn'
     );
@@ -332,7 +341,7 @@ export class ReaderContents {
       }
     } catch (error) {
       if (!signal.aborted) {
-        this.offerGeneration(pdf, message(error));
+        this.offerGeneration(pdf, error);
       }
     }
   }

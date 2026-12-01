@@ -1,4 +1,5 @@
 import { extractArxivId } from '../../shared/citation-export.js';
+import { getErrorCode } from '../../shared/errors.js';
 import type { ArxivFormat, DocumentInfo, GraphPaper, SavePaperMode } from '../../shared/types.js';
 import { api, el, readerLabel as t, toast } from '../ui.js';
 import { researchIcon } from './icons.js';
@@ -13,9 +14,8 @@ const SRC_NAME: Record<string, string> = {
 };
 export const formatSourceName = (source: string): string => SRC_NAME[source] ?? source;
 export const isAbortError = (err: unknown): boolean =>
-  err instanceof DOMException
-    ? err.name === 'AbortError'
-    : err instanceof Error && /abort|cancel/i.test(err.message);
+  getErrorCode(err) === 'REQUEST_ABORTED' ||
+  ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError');
 export function createRequestGuard(): {
   begin: () => { seq: number; signal: AbortSignal };
   abort: () => void;

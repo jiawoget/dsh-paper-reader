@@ -20,6 +20,7 @@ import {
   findExistingCaptureDoc
 } from '../src/server/capture-receipt.js';
 import { Library, sample } from '../src/server/library.js';
+import { AppError } from '../src/shared/errors.js';
 import { readArxivFormat } from '../src/server/service-types.js';
 
 test('users can choose their local DSH port without redirecting selections to a remote host', () => {
@@ -187,7 +188,16 @@ test('capture receipt detects canonical URL, DOI, and arXiv duplicates and repor
   const zh = (_: string, z: string) => z;
   const saved = buildCaptureReceipt(pdfFirst, 'http://127.0.0.1:29812', 'Fallback');
   const dup = buildCaptureReceipt(dupDoi, 'http://127.0.0.1:29812', 'Fallback');
-  const offline = buildErrorReceipt(new Error('Could not reach your local DSH.'), 'Notes', 'html');
+  const offline = buildErrorReceipt(
+    new AppError(0, 'Unrelated host error wording.', { code: 'PROVIDER_UNREACHABLE' }),
+    'Notes',
+    'html'
+  );
+  const untypedOfflineText = buildErrorReceipt(
+    new Error('Could not reach your local DSH.'),
+    'Notes',
+    'html'
+  );
   assert.deepEqual(
     [
       saved.status,
@@ -209,10 +219,19 @@ test('capture receipt detects canonical URL, DOI, and arXiv duplicates and repor
   assert.deepEqual(
     [
       offline.status,
+      offline.code,
       receiptStatusLabel(offline, en),
       receiptStatusLabel(offline, zh),
-      receiptActionLabel(offline, zh)
+      receiptActionLabel(offline, zh),
+      receiptStatusLabel(untypedOfflineText, en)
     ],
-    ['retryable_error', 'Save failed — host offline', '保存失败 — 本机服务未连接', '重试']
+    [
+      'retryable_error',
+      'PROVIDER_UNREACHABLE',
+      'Save failed — host offline',
+      '保存失败 — 本机服务未连接',
+      '重试',
+      'Save failed'
+    ]
   );
 });

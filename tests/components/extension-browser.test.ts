@@ -301,7 +301,7 @@ test(
         } else if (operation.op === 'ai' && providerDenied) {
           res.writeHead(403);
           res.end(
-            '{"error":"Model service denied access. Check the API key and its permissions."}'
+            '{"error":"Model service denied access. Check the API key and its permissions.","code":"LLM_AUTH_FAILED"}'
           );
         } else if (operation.op === 'ai') {
           res.end('{"text":"A sample definition."}');

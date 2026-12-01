@@ -11,7 +11,22 @@ import {
   isErrorCode
 } from '../src/shared/errors.js';
 import { askWorker, errorReply } from '../src/extension/protocol.js';
+import { outlineErrorPresentation } from '../src/reader/contents.js';
+import { resourceErrorText } from '../src/reader/doc-resources-panel.js';
+import {
+  isZoteroConnectionError,
+  message,
+  zoteroBrowseProblem,
+  zoteroStatusText
+} from '../src/reader/error-messages.js';
+import { readOutlinePages } from '../src/reader/pdf/outline.js';
+import { isAbortError } from '../src/reader/research/paper-intake.js';
+import {
+  clearLocalTranslationFailure,
+  recordLocalTranslationError
+} from '../src/reader/translation-recovery.js';
 import { translateLocally } from '../src/server/local-translation.js';
+import type { Settings } from '../src/shared/types.js';
 import { providerFailure, send } from '../src/server/provider-http.js';
 import { publicResource } from '../src/server/public-resource.js';
 import { createServices } from '../src/server/services.js';
@@ -258,5 +273,187 @@ test('server services emit typed ErrorCode for Zotero, LLM, resource, doc, and l
       typeof err.diagnostic === 'object' &&
       err.diagnostic !== null &&
       (err.diagnostic as { kind?: unknown }).kind === 'missing_weights'
+  );
+});
+
+function withNavigatorLanguage<T>(lang: string, run: () => T): T {
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { language: lang }
+  });
+  try {
+    return run();
+  } finally {
+    if (prev) {
+      Object.defineProperty(globalThis, 'navigator', prev);
+    } else {
+      delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  }
+}
+
+test('frontend error localization and recovery branch purely on typed ErrorCode regardless of English prose', () => {
+  withNavigatorLanguage('zh-CN', () => {
+    const httpErr = new AppError(502, 'Rewritten upstream failure.', {
+      code: 'RESOURCE_HTTP_ERROR',
+      data: { httpStatus: 429 }
+    });
+    assert.equal(message(httpErr), '网站返回 HTTP 429。可以打开原网页，再用浏览器扩展阅读。');
+    assert.equal(
+      message(new AppError(400, 'Completely different prose', { code: 'RESOURCE_INVALID_URL' })),
+      '请输入有效的 http 或 https 网页地址。'
+    );
+    assert.equal(
+      message(new AppError(502, 'Completely different prose', { code: 'TRANSLATION_INCOMPLETE' })),
+      '本页译文未覆盖全部段落，请点击重试继续。'
+    );
+    assert.equal(
+      message(new Error('The website returned HTTP 503.')),
+      'The website returned HTTP 503.'
+    );
+    assert.equal(message(new TypeError('Failed to fetch')), '网络连接失败，请检查服务是否运行。');
+    assert.equal(message(new DOMException('aborted', 'AbortError')), '请求已取消。');
+
+    assert.equal(
+      zoteroStatusText({ detail: 'Rewritten desktop message', code: 'ZOTERO_DESKTOP_OFFLINE' }),
+      '请在这台电脑上打开 Zotero，再重新测试连接。'
+    );
+    assert.equal(
+      zoteroStatusText({ detail: 'Open Zotero on this computer.' }),
+      'Open Zotero on this computer.'
+    );
+    assert.equal(
+      zoteroStatusText({ detail: 'Desktop library connected · filing authorized' }),
+      '已连接本机 Zotero · 已授权写入'
+    );
+
+    assert.equal(
+      zoteroBrowseProblem(
+        new AppError(503, 'Rewritten offline text', { code: 'ZOTERO_DESKTOP_OFFLINE' })
+      ),
+      '请在这台电脑上打开 Zotero 后重新连接。'
+    );
+    assert.equal(
+      zoteroBrowseProblem(
+        new AppError(409, 'Rewritten conflict text', { code: 'ZOTERO_CONFLICT' })
+      ),
+      'Zotero 资料库已切换。请刷新后重新选择文献。'
+    );
+    assert.equal(
+      zoteroBrowseProblem({ detail: 'Rewritten disabled API', code: 'ZOTERO_LOCAL_API_DISABLED' }),
+      '请在 Zotero 的「设置 → 高级」中允许其他应用与 Zotero 通信后重新连接。'
+    );
+    assert.equal(
+      isZoteroConnectionError(new AppError(503, 'Anything', { code: 'ZOTERO_DESKTOP_OFFLINE' })),
+      true
+    );
+    assert.equal(isZoteroConnectionError(new Error('Open Zotero on this computer')), false);
+
+    assert.deepEqual(
+      outlineErrorPresentation(
+        new AppError(503, 'Rewritten auth error', { code: 'LLM_AUTH_FAILED' })
+      ),
+      { detail: '连接 AI 模型后即可生成目录。', showConnectModel: true }
+    );
+    assert.deepEqual(
+      outlineErrorPresentation(
+        new AppError(502, 'Rewritten bad outline', { code: 'OUTLINE_INVALID' })
+      ),
+      { detail: '模型未能生成可定位到原文的目录。请重试。', showConnectModel: false }
+    );
+    assert.deepEqual(
+      outlineErrorPresentation(
+        new AppError(400, 'Rewritten huge PDF', { code: 'RESOURCE_TOO_LARGE' })
+      ),
+      { detail: '这份 PDF 页数过多，请分卷后生成目录。', showConnectModel: false }
+    );
+    assert.deepEqual(outlineErrorPresentation(new Error('Connect a DSH model first.')), {
+      detail: 'Connect a DSH model first.',
+      showConnectModel: false
+    });
+
+    assert.equal(
+      resourceErrorText(new AppError(400, 'Rewritten bad url', { code: 'RESOURCE_INVALID_URL' })),
+      '请输入有效的 http 或 https 链接。'
+    );
+    assert.equal(
+      resourceErrorText(
+        new AppError(400, 'Rewritten missing target', { code: 'RESOURCE_TARGET_REQUIRED' })
+      ),
+      '请输入链接或选择一个本地文档。'
+    );
+    assert.equal(
+      resourceErrorText(new Error('Provide a valid HTTP(S) URL.')),
+      'Provide a valid HTTP(S) URL.'
+    );
+  });
+
+  withNavigatorLanguage('en-US', () => {
+    assert.equal(
+      zoteroBrowseProblem(
+        new AppError(503, 'Rewritten offline text', { code: 'ZOTERO_DESKTOP_OFFLINE' })
+      ),
+      'Open Zotero on this computer, then reconnect.'
+    );
+    assert.deepEqual(
+      outlineErrorPresentation(
+        new AppError(503, 'Rewritten no model', { code: 'LLM_NOT_CONFIGURED' })
+      ),
+      { detail: 'Connect an AI model to generate contents.', showConnectModel: true }
+    );
+    assert.deepEqual(
+      outlineErrorPresentation(
+        new AppError(400, 'Rewritten huge PDF', { code: 'RESOURCE_TOO_LARGE' })
+      ),
+      {
+        detail: 'Split this PDF into smaller volumes to generate contents.',
+        showConnectModel: false
+      }
+    );
+    assert.equal(
+      isAbortError(new AppError(499, 'Rewritten stop', { code: 'REQUEST_ABORTED' })),
+      true
+    );
+    assert.equal(isAbortError(new DOMException('Stopped', 'AbortError')), true);
+    assert.equal(isAbortError(new Error('Request canceled.')), false);
+  });
+
+  const localSettings = {
+    aiMode: 'unconfigured',
+    baseUrl: '',
+    model: '',
+    hasApiKey: false,
+    localTranslationAvailable: true
+  } as Settings;
+  clearLocalTranslationFailure();
+  assert.equal(
+    recordLocalTranslationError(
+      new Error('The local translation model could not load.'),
+      localSettings,
+      'Simplified Chinese'
+    ),
+    undefined
+  );
+  assert.equal(
+    recordLocalTranslationError(
+      new AppError(503, 'Rewritten weights text', { code: 'LOCAL_TRANSLATION_MISSING_WEIGHTS' }),
+      localSettings,
+      'Simplified Chinese'
+    )?.kind,
+    'missing_weights'
+  );
+  clearLocalTranslationFailure();
+});
+
+test('readOutlinePages throws typed RESOURCE_TOO_LARGE when page count exceeds budget', async () => {
+  await assert.rejects(
+    readOutlinePages({
+      numPages: 500_000,
+      getPage: async () => {
+        throw new Error('should not be called');
+      }
+    }),
+    err => err instanceof AppError && getErrorCode(err) === 'RESOURCE_TOO_LARGE'
   );
 });

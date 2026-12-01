@@ -414,7 +414,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   const showRestoreError = (error: unknown) => {
     linkedZotero = null;
     zoteroSettled = true;
-    const detail = zoteroStatusText(message(error));
+    const detail = message(error);
     if (summary.isConnected && detail !== status.textContent) {
       summary.replaceChildren(el('p', 'hint', detail));
     }
@@ -427,7 +427,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
         return false;
       }
       connection.dataset.connected = String(result.connected);
-      status.textContent = zoteroStatusText(result.detail);
+      status.textContent = zoteroStatusText(result);
       readOnly = result.access === 'read';
       if (configured) {
         addItem.disabled = readOnly || !result.connected;
@@ -446,7 +446,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     } catch (error) {
       if (connection.isConnected) {
         connection.dataset.connected = 'false';
-        status.textContent = zoteroStatusText(message(error));
+        status.textContent = message(error);
         if (configured) {
           addItem.disabled = true;
         }
@@ -646,7 +646,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
               await test(false);
               toast(label('Saved to your Zotero library.', '已保存到 Zotero 资料库。'));
             } catch (error) {
-              progress.textContent = zoteroStatusText(message(error));
+              progress.textContent = message(error);
             }
           })();
           savePending = task;

@@ -28,7 +28,6 @@ import {
   readerLabel as t,
   safeWeb,
   toast,
-  webPageError,
   type ReaderPort
 } from './ui.js';
 import { browseZotero, type ZoteroBrowsePosition } from './zotero-browser.js';
@@ -315,7 +314,7 @@ export async function libraryDialog(
       submit.disabled = false;
       const fallback = safeWeb(parsed.kind === 'arxiv' ? parsed.absUrl : parsed.url);
       setUrlError([
-        document.createTextNode(webPageError(error) + (fallback ? ' ' : '')),
+        document.createTextNode(message(error) + (fallback ? ' ' : '')),
         ...(fallback ? [webLink(fallback, t('Open original page', '打开原网页'))] : [])
       ]);
     } finally {

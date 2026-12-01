@@ -32,7 +32,7 @@ export function dedupeCitePdfLinks(plane: ParentNode): void {
     }
   }
 }
-import { api, copyText, el, readerLabel as t, safeWeb, toast, webPageError } from './ui.js';
+import { api, copyText, el, message, readerLabel as t, safeWeb, toast } from './ui.js';
 
 const prose =
   '.selection-prose, .selection-excerpt blockquote, .selection-counterpart p, .selection-main .meaning, .selection-main .selection-context';
@@ -165,7 +165,7 @@ export function installCitationPreviews(
       jump.type = 'button';
       jump.onclick = () => {
         dismiss();
-        void Promise.resolve(actions.jumpToPage(record.page!)).catch(e => toast(webPageError(e)));
+        void Promise.resolve(actions.jumpToPage(record.page!)).catch(e => toast(message(e)));
       };
       bar.append(jump);
     }
@@ -199,7 +199,7 @@ export function installCitationPreviews(
         } catch (error) {
           openBtn.disabled = false;
           openBtn.textContent = t('Open / Import', '打开 / 导入');
-          toast(webPageError(error), {
+          toast(message(error), {
             label: t('Open in browser', '在浏览器中打开'),
             run: () => window.open(openUrl, '_blank', 'noopener')
           });
