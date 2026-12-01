@@ -1,18 +1,17 @@
 import { lookup } from 'node:dns/promises';
-import {
-  get as getHttp,
-  request as requestHttp,
-  type ClientRequest,
-  type IncomingMessage,
-  type RequestOptions
-} from 'node:http';
-import { get as getHttps, request as requestHttps } from 'node:https';
+import type { RequestOptions } from 'node:http';
 import { BlockList, isIP } from 'node:net';
-import type { Duplex } from 'node:stream';
-import { connect as tlsConnect, type TLSSocket } from 'node:tls';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import {
+  Agent,
+  EnvHttpProxyAgent,
+  fetch as undiciFetch,
+  type Dispatcher,
+  type Response as UndiciResponse
+} from 'undici';
 import { articleUrl } from '../shared/web-article.js';
 import { fail, PDF_LIMIT } from './library-base.js';
+import { readBoundedBytes } from './provider-http.js';
+import { ServiceError } from './service-types.js';
 
 const special = new BlockList();
 for (const [address, prefix] of [
@@ -76,7 +75,7 @@ const publicLookup: RequestOptions['lookup'] = (hostname, options, callback) => 
       if (!addresses.length || addresses.some(({ address }) => !publicAddress(address))) {
         throw new Error('This address does not resolve to a public website.');
       }
-      // The socket uses this exact answer. A second DNS lookup at connect time could otherwise change the destination.
+      // SECURITY: Pin the socket to this exact validated DNS answer to prevent DNS rebinding.
       const preferred =
         addresses.find(item => item.family === (options.family || 4)) || addresses[0];
       if (options.all) {
@@ -88,245 +87,125 @@ const publicLookup: RequestOptions['lookup'] = (hostname, options, callback) => 
     .catch((error: Error) => callback(error, '', 0));
 };
 
-const REACH_ERROR =
-  'The website could not be reached. Open the original webpage and try the browser extension.';
-type ProxyTarget = { protocol: 'http:' | 'https:'; host: string; port: number; auth?: string };
+type ResourceKind = 'document' | 'image' | 'json';
 type PublicResourceOptions = {
   lookup?: RequestOptions['lookup'];
   ca?: string | Buffer;
   signal?: AbortSignal;
 };
 
-const pickEnv = (env: NodeJS.ProcessEnv, upper: string, lower: string): string =>
-  env[upper]?.trim() || env[lower]?.trim() || '';
-const decodeCredential = (value: string): string => {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
+const REACH_ERROR =
+  'The website could not be reached. Open the original webpage and try the browser extension.';
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const ACCEPT_BY_KIND: Record<ResourceKind, string> = {
+  document: 'text/html,application/xhtml+xml,application/pdf',
+  image: 'image/*',
+  json: 'application/json'
 };
+const IMAGE_TYPE = /^image\/(png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)$/;
+const DOCUMENT_TYPES = new Set([
+  'application/pdf',
+  'application/octet-stream',
+  'text/html',
+  'application/xhtml+xml',
+  ''
+]);
 
-function matchesNoProxy(url: URL, noProxy: string): boolean {
-  if (!noProxy) {
-    return false;
+const pickEnv = (upper: string, lower: string): string =>
+  process.env[upper]?.trim() || process.env[lower]?.trim() || '';
+
+function sanitizeCredential(value: string): string {
+  try {
+    decodeURIComponent(value);
+    return value;
+  } catch {
+    return encodeURIComponent(value);
   }
-  const host = url.hostname
-    .replace(/^\[|\]$/g, '')
-    .replace(/\.$/, '')
-    .toLowerCase();
-  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
-  for (const raw of noProxy.split(',')) {
-    const token = raw.trim().toLowerCase();
-    if (!token) {
-      continue;
-    }
-    if (token === '*') {
-      return true;
-    }
-    const bracket = token.startsWith('[') ? /^\[([^\]]+)\](?::(\d+))?$/.exec(token) : null;
-    if (token.startsWith('[') && !bracket) {
-      continue;
-    }
-    const colon =
-      !bracket && token.indexOf(':') === token.lastIndexOf(':') ? token.indexOf(':') : -1;
-    const entryHost = bracket ? bracket[1] : colon !== -1 ? token.slice(0, colon) : token;
-    const entryPort = bracket ? (bracket[2] ?? '') : colon !== -1 ? token.slice(colon + 1) : '';
-    if (entryPort && entryPort !== port) {
-      continue;
-    }
-    if (entryHost === '*') {
-      return true;
-    }
-    const pattern = entryHost.replace(/^\.+/, '').replace(/\.$/, '');
-    if (pattern && (host === pattern || host.endsWith('.' + pattern))) {
-      return true;
-    }
-  }
-  return false;
 }
 
-export function resolveProxy(
-  url: URL,
-  env: NodeJS.ProcessEnv = process.env
-): ProxyTarget | undefined {
-  const raw =
-    url.protocol === 'https:'
-      ? pickEnv(env, 'HTTPS_PROXY', 'https_proxy')
-      : pickEnv(env, 'HTTP_PROXY', 'http_proxy');
-  if (!raw || matchesNoProxy(url, pickEnv(env, 'NO_PROXY', 'no_proxy'))) {
-    return undefined;
+// COMPAT: EnvHttpProxyAgent rejects scheme-less proxies (e.g. proxy.corp:911), enables SOCKS5,
+// and decodes userinfo via unguarded decodeURIComponent; normalize before constructing the agent.
+function normalizeProxyUrl(raw: string): string {
+  if (!raw) {
+    return '';
   }
-  const parsed = URL.parse(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : 'http://' + raw);
+  const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : `http://${raw}`;
+  const parsed = URL.parse(candidate);
   if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
-    return undefined;
+    return '';
   }
-  const port = parsed.port ? Number(parsed.port) : parsed.protocol === 'https:' ? 443 : 80;
-  const auth =
-    parsed.username || parsed.password
-      ? 'Basic ' +
-        Buffer.from(
-          `${decodeCredential(parsed.username)}:${decodeCredential(parsed.password)}`
-        ).toString('base64')
-      : undefined;
+  if (parsed.username) {
+    parsed.username = sanitizeCredential(parsed.username);
+  }
+  if (parsed.password) {
+    parsed.password = sanitizeCredential(parsed.password);
+  }
+  return parsed.href;
+}
+
+interface DispatcherPool {
+  forUrl(url: URL): Dispatcher;
+  close(aborted: boolean): Promise<void>;
+}
+
+function createDispatcherPool(options?: PublicResourceOptions): DispatcherPool {
+  const httpProxy = normalizeProxyUrl(pickEnv('HTTP_PROXY', 'http_proxy'));
+  const httpsProxy = normalizeProxyUrl(pickEnv('HTTPS_PROXY', 'https_proxy'));
+  const noProxy = pickEnv('NO_PROXY', 'no_proxy');
+  const ca = options?.ca;
+  const tls = ca ? { ca } : undefined;
+  const connect = { lookup: options?.lookup ?? publicLookup, ...(ca ? { ca } : {}) };
+  const proxyAgent = new EnvHttpProxyAgent({
+    httpProxy,
+    httpsProxy,
+    noProxy,
+    ...(tls ? { requestTls: tls, proxyTls: tls } : {}),
+    connect
+  });
+  // COMPAT: EnvHttpProxyAgent falls back HTTPS traffic to HTTP_PROXY when HTTPS_PROXY is unset;
+  // route https:// hops through a dedicated direct Agent so HTTP_PROXY never intercepts HTTPS.
+  const directHttpsAgent = httpProxy && !httpsProxy ? new Agent({ connect }) : undefined;
+  const agents: Dispatcher[] = directHttpsAgent ? [proxyAgent, directHttpsAgent] : [proxyAgent];
   return {
-    protocol: parsed.protocol,
-    host: parsed.hostname.replace(/^\[|\]$/g, ''),
-    port,
-    ...(auth ? { auth } : {})
+    forUrl: url => (directHttpsAgent && url.protocol === 'https:' ? directHttpsAgent : proxyAgent),
+    close: async aborted => {
+      await Promise.all(
+        agents.map(agent => (aborted ? agent.destroy() : agent.close()).catch(() => undefined))
+      );
+    }
   };
 }
 
-function requestViaTunnel(
-  url: URL,
-  proxy: ProxyTarget,
-  headers: Record<string, string>,
-  signal: AbortSignal,
-  ca?: string | Buffer
-): Promise<IncomingMessage> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new Error(REACH_ERROR));
-      return;
+function validateTypeAndLimit(kind: ResourceKind, type: string): number {
+  if (kind === 'json') {
+    if (type !== 'application/json') {
+      fail('OpenStax did not return book metadata.', 415);
     }
-    const targetPort = url.port || '443';
-    const authority = `${url.hostname}:${targetPort}`;
-    const servername = url.hostname.replace(/^\[|\]$/g, '');
-    let settled = false;
-    let rawSocket: Duplex | undefined;
-    let tlsSocket: TLSSocket | undefined;
-    let innerReq: ClientRequest | undefined;
-    const cleanup = () => signal.removeEventListener('abort', onAbort);
-    const destroySockets = () => {
-      tlsSocket?.destroy();
-      rawSocket?.destroy();
-    };
-    const failReach = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      destroySockets();
-      reject(new Error(REACH_ERROR));
-    };
-    const onAbort = () => {
-      connectReq.destroy();
-      innerReq?.destroy();
-      destroySockets();
-      failReach();
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    const connectReq = (proxy.protocol === 'https:' ? requestHttps : requestHttp)({
-      host: proxy.host,
-      port: proxy.port,
-      method: 'CONNECT',
-      path: authority,
-      agent: false,
-      signal,
-      ...(proxy.protocol === 'https:' && ca ? { ca } : {}),
-      headers: { host: authority, ...(proxy.auth ? { 'proxy-authorization': proxy.auth } : {}) }
-    });
-    connectReq.once('error', failReach);
-    connectReq.once('connect', (connectRes, socket, head) => {
-      rawSocket = socket;
-      socket.on('error', () => {
-        socket.destroy();
-      });
-      if (
-        settled ||
-        signal.aborted ||
-        !connectRes.statusCode ||
-        connectRes.statusCode < 200 ||
-        connectRes.statusCode >= 300
-      ) {
-        failReach();
-        return;
-      }
-      if (head.length) {
-        socket.unshift(head);
-      }
-      innerReq = getHttps(
-        {
-          host: servername,
-          port: Number(targetPort),
-          path: url.pathname + url.search,
-          signal,
-          headers: { ...headers, host: url.host, connection: 'close' },
-          createConnection: () => {
-            tlsSocket = tlsConnect({
-              socket,
-              host: servername,
-              ...(isIP(servername) ? {} : { servername }),
-              ...(ca ? { ca } : {})
-            });
-            tlsSocket.once('close', () => {
-              socket.destroy();
-              cleanup();
-            });
-            return tlsSocket;
-          }
-        },
-        res => {
-          res.once('close', () => {
-            destroySockets();
-            cleanup();
-          });
-          if (settled) {
-            res.destroy();
-            return;
-          }
-          settled = true;
-          resolve(res);
-        }
-      );
-      innerReq.once('error', failReach);
-    });
-    connectReq.end();
-  });
+    return 1024 * 1024;
+  }
+  if (kind === 'image') {
+    if (!IMAGE_TYPE.test(type)) {
+      fail('The website did not return an illustration.', 415);
+    }
+    return 12 * 1024 * 1024;
+  }
+  if (!DOCUMENT_TYPES.has(type)) {
+    fail('This link does not return an HTML article or PDF.', 415);
+  }
+  return type === 'text/html' || type === 'application/xhtml+xml' ? HTML_LIMIT : PDF_LIMIT;
 }
 
-function openResponse(
+async function fetchHop(
   url: URL,
   headers: Record<string, string>,
   signal: AbortSignal,
-  options?: PublicResourceOptions
-): Promise<IncomingMessage> {
-  const proxy = resolveProxy(url);
-  if (proxy && url.protocol === 'https:') {
-    return requestViaTunnel(url, proxy, headers, signal, options?.ca);
+  dispatcher: Dispatcher
+): Promise<UndiciResponse> {
+  try {
+    return await undiciFetch(url, { headers, redirect: 'manual', signal, dispatcher });
+  } catch {
+    throw new Error(REACH_ERROR);
   }
-  return new Promise((resolve, reject) => {
-    const request = proxy
-      ? (proxy.protocol === 'https:' ? getHttps : getHttp)(
-          {
-            host: proxy.host,
-            port: proxy.port,
-            path: url.href,
-            agent: false,
-            signal,
-            ...(proxy.protocol === 'https:' && options?.ca ? { ca: options.ca } : {}),
-            headers: {
-              ...headers,
-              host: url.host,
-              ...(proxy.auth ? { 'proxy-authorization': proxy.auth } : {})
-            }
-          },
-          resolve
-        )
-      : (url.protocol === 'https:' ? getHttps : getHttp)(
-          url,
-          {
-            agent: false,
-            lookup: options?.lookup ?? publicLookup,
-            signal,
-            headers,
-            ...(url.protocol === 'https:' && options?.ca ? { ca: options.ca } : {})
-          },
-          resolve
-        );
-    request.once('error', () => reject(new Error(REACH_ERROR)));
-  });
 }
 
 export const HTML_LIMIT = 32 * 1024 * 1024;
@@ -336,116 +215,55 @@ export interface PublicResource {
   type: string;
   charset?: string;
 }
+
 export async function publicResource(
   raw: unknown,
-  kind: 'document' | 'image' | 'json',
+  kind: ResourceKind,
   options?: PublicResourceOptions
 ): Promise<PublicResource> {
   let url = checkedUrl(raw);
   const signal = options?.signal ?? AbortSignal.timeout(35_000);
   const headers = {
-    Accept:
-      kind === 'image'
-        ? 'image/*'
-        : kind === 'json'
-          ? 'application/json'
-          : 'text/html,application/xhtml+xml,application/pdf',
+    Accept: ACCEPT_BY_KIND[kind],
     'Accept-Encoding': 'identity',
     'User-Agent': 'DSH-Paper-Reader/0.1 (article reader)'
   };
-  for (let hops = 0; hops < 6; hops++) {
-    const response = await openResponse(url, headers, signal, options);
-    const status = response.statusCode || 500;
-    if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
-      response.destroy();
-      url = checkedUrl(articleUrl(response.headers.location, url.href)?.href);
-      continue;
-    }
-    if (status < 200 || status >= 300) {
-      response.destroy();
-      fail(
-        'The website returned HTTP ' +
-          status +
-          '. Open the original webpage to sign in or use the reader extension.',
-        502
-      );
-    }
-    const mime = response.headers['content-type'] || '';
-    const type = mime.split(';')[0].trim().toLowerCase();
-    const imageType = /^image\/(png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)$/;
-    if (kind === 'json' && type !== 'application/json') {
-      response.destroy();
-      fail('OpenStax did not return book metadata.', 415);
-    }
-    if (
-      (kind === 'image' && !imageType.test(type)) ||
-      (kind === 'document' &&
-        ![
-          'application/pdf',
-          'application/octet-stream',
-          'text/html',
-          'application/xhtml+xml',
-          ''
-        ].includes(type))
-    ) {
-      response.destroy();
-      fail(
-        kind === 'image'
-          ? 'The website did not return an illustration.'
-          : 'This link does not return an HTML article or PDF.',
-        415
-      );
-    }
-    const html = ['text/html', 'application/xhtml+xml'].includes(type);
-    const limit =
-      kind === 'json'
-        ? 1024 * 1024
-        : kind === 'image'
-          ? 12 * 1024 * 1024
-          : html
-            ? HTML_LIMIT
-            : PDF_LIMIT;
-    if (Number(response.headers['content-length']) > limit) {
-      response.destroy();
-      fail('This resource is too large to open.', 413);
-    }
-    const encoding = response.headers['content-encoding'];
-    const decoder =
-      encoding === 'gzip'
-        ? createGunzip()
-        : encoding === 'br'
-          ? createBrotliDecompress()
-          : encoding === 'deflate'
-            ? createInflate()
-            : undefined;
-    if (encoding && encoding !== 'identity' && !decoder) {
-      response.destroy();
-      fail('The website returned an unsupported transfer encoding.', 415);
-    }
-    const source = decoder ? response.pipe(decoder) : response;
-    if (decoder) {
-      response.on('error', error => decoder.destroy(error));
-    }
-    const chunks: Buffer[] = [];
-    let length = 0;
-    try {
-      for await (const chunk of source) {
-        length += chunk.length;
-        if (length > limit) {
-          fail('This resource is too large to open.', 413);
-        }
-        chunks.push(chunk);
+  const dispatchers = createDispatcherPool(options);
+  let completed = false;
+  try {
+    for (let hops = 0; hops < 6; hops++) {
+      const response = await fetchHop(url, headers, signal, dispatchers.forUrl(url));
+      const location = response.headers.get('location');
+      if (REDIRECT_STATUSES.has(response.status) && location) {
+        await response.body?.cancel();
+        url = checkedUrl(articleUrl(location, url.href)?.href);
+        continue;
       }
-    } finally {
-      response.destroy();
-      decoder?.destroy();
+      if (response.status < 200 || response.status >= 300) {
+        fail(
+          `The website returned HTTP ${response.status}. Open the original webpage to sign in or use the reader extension.`,
+          502
+        );
+      }
+      const mime = response.headers.get('content-type') || '';
+      const type = mime.split(';')[0].trim().toLowerCase();
+      const limit = validateTypeAndLimit(kind, type);
+      const bytes = response.body
+        ? await readBoundedBytes(response, limit, {
+            checkContentLength: true,
+            overflowError: () => new ServiceError(413, 'This resource is too large to open.')
+          })
+        : Buffer.alloc(0);
+      completed = true;
+      return {
+        url,
+        type,
+        charset: /charset\s*=\s*["']?([\w-]+)/i.exec(mime)?.[1],
+        bytes
+      };
     }
-    return {
-      url,
-      type,
-      charset: /charset\s*=\s*["']?([\w-]+)/i.exec(mime)?.[1],
-      bytes: Buffer.concat(chunks, length)
-    };
+    return fail('This website redirects too many times.', 502);
+  } finally {
+    await dispatchers.close(!completed || signal.aborted);
   }
-  fail('This website redirects too many times.', 502);
 }

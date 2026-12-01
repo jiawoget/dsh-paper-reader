@@ -7,7 +7,8 @@ import { connect as netConnect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { publicResource, resolveProxy } from '../src/server/public-resource.js';
+import { gzipSync } from 'node:zlib';
+import { publicResource } from '../src/server/public-resource.js';
 
 const PROXY_KEYS = [
   'HTTP_PROXY',
@@ -69,7 +70,7 @@ async function createSelfSignedCert(): Promise<{ key: Buffer; cert: Buffer }> {
         '-subj',
         '/CN=article.example',
         '-addext',
-        'subjectAltName=DNS:article.example,DNS:redirect.example'
+        'subjectAltName=DNS:article.example,DNS:redirect.example,DNS:sub.article.example'
       ],
       { stdio: 'ignore' }
     );
@@ -87,67 +88,38 @@ const localLookup: RequestOptions['lookup'] = (_host, options, cb) => {
   }
 };
 
-test('resolveProxy honors HTTP_PROXY, HTTPS_PROXY, credentials, scheme-less URLs, and NO_PROXY rules', () => {
-  assert.deepEqual(
-    resolveProxy(new URL('https://arxiv.org/html/1'), { https_proxy: 'proxy.corp:911' }),
-    {
-      protocol: 'http:',
-      host: 'proxy.corp',
-      port: 911
-    }
-  );
-  assert.equal(
-    resolveProxy(new URL('http://arxiv.org/'), { HTTPS_PROXY: 'http://proxy.corp:911' }),
-    undefined
-  );
-  assert.equal(
-    resolveProxy(new URL('https://arxiv.org/'), { HTTP_PROXY: 'http://proxy.corp:911' }),
-    undefined
-  );
-  assert.equal(
-    resolveProxy(new URL('https://arxiv.org/'), { HTTPS_PROXY: 'socks5://proxy.corp:1080' }),
-    undefined
-  );
-  assert.deepEqual(
-    resolveProxy(new URL('http://article.example/doc'), {
-      HTTP_PROXY: 'http://alice%40lab:p%3Ass@proxy.corp:8080'
-    }),
-    {
-      protocol: 'http:',
-      host: 'proxy.corp',
-      port: 8080,
-      auth: 'Basic ' + Buffer.from('alice@lab:p:ss').toString('base64')
-    }
-  );
-  const env = { HTTP_PROXY: 'http://proxy.corp:80', HTTPS_PROXY: 'https://proxy.corp' };
-  for (const [target, noProxy] of [
-    ['https://arxiv.org/', '*'],
-    ['https://article.example/', 'ARTICLE.EXAMPLE'],
-    ['https://sub.article.example/', 'article.example'],
-    ['https://sub.article.example/', '.article.example'],
-    ['https://article.example/', '.article.example'],
-    ['https://article.example/', 'article.example:443'],
-    ['http://article.example/', 'article.example:80'],
-    ['https://article.example:8443/', 'article.example:8443']
-  ]) {
-    assert.equal(
-      resolveProxy(new URL(target), { ...env, NO_PROXY: noProxy }),
-      undefined,
-      `${target} / ${noProxy}`
-    );
-  }
-  assert.ok(
-    resolveProxy(new URL('https://evil-article.example/'), { ...env, NO_PROXY: '.article.example' })
-  );
-  assert.ok(
-    resolveProxy(new URL('http://article.example/'), { ...env, NO_PROXY: 'article.example:443' })
-  );
-  assert.equal(resolveProxy(new URL('https://article.example/'), env)?.port, 443);
-});
-
-test('publicResource supports direct fetch, NO_PROXY bypass, HTTP_PROXY, HTTPS_PROXY CONNECT tunnel, redirects, abort cleanup, and SSRF protection', async t => {
+async function startProxyFixture(t: test.TestContext) {
   const tlsCreds = await createSelfSignedCert();
   const directServer = createHttpServer((req, res) => {
+    if (req.url === '/gzip') {
+      res
+        .writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-encoding': 'gzip'
+        })
+        .end(gzipSync('<article>direct-gzip</article>'));
+      return;
+    }
+    if (req.url === '/gzip-bomb') {
+      const bomb = gzipSync('[' + '1,'.repeat(600_000) + '1]');
+      res
+        .writeHead(200, {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+          'content-length': String(bomb.byteLength)
+        })
+        .end(bomb);
+      return;
+    }
+    if (req.url === '/oversize') {
+      res
+        .writeHead(200, {
+          'content-type': 'application/json',
+          'content-length': String(2 * 1024 * 1024)
+        })
+        .end();
+      return;
+    }
     res
       .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       .end(`<article>direct:${req.url}</article>`);
@@ -169,6 +141,8 @@ test('publicResource supports direct fetch, NO_PROXY bypass, HTTP_PROXY, HTTPS_P
   const httpReqs: { url?: string; auth?: string }[] = [];
   const connectReqs: { target?: string; auth?: string }[] = [];
   let openTunnels = 0;
+  let directPort = 0;
+  let httpsPort = 0;
   const proxyServer = createHttpServer((req, res) => {
     httpReqs.push({ url: req.url, auth: req.headers['proxy-authorization'] });
     if (req.url === 'http://article.example/start') {
@@ -177,6 +151,14 @@ test('publicResource supports direct fetch, NO_PROXY bypass, HTTP_PROXY, HTTPS_P
     }
     if (req.url === 'http://article.example/evil-redirect') {
       res.writeHead(302, { location: `http://127.0.0.1:${directPort}/secret` }).end();
+      return;
+    }
+    if (req.url === 'http://article.example/to-direct') {
+      res.writeHead(302, { location: `http://direct.example:${directPort}/pinned` }).end();
+      return;
+    }
+    if (req.url === 'http://article.example/to-https') {
+      res.writeHead(302, { location: `https://redirect.example:${httpsPort}/landed` }).end();
       return;
     }
     res
@@ -216,8 +198,8 @@ test('publicResource supports direct fetch, NO_PROXY bypass, HTTP_PROXY, HTTPS_P
       s => new Promise<void>(r => s.listen(0, '127.0.0.1', r))
     )
   );
-  const directPort = (directServer.address() as AddressInfo).port;
-  const httpsPort = (httpsServer.address() as AddressInfo).port;
+  directPort = (directServer.address() as AddressInfo).port;
+  httpsPort = (httpsServer.address() as AddressInfo).port;
   const proxyPort = (proxyServer.address() as AddressInfo).port;
   t.after(() => {
     for (const s of [directServer, httpsServer, proxyServer]) {
@@ -225,38 +207,137 @@ test('publicResource supports direct fetch, NO_PROXY bypass, HTTP_PROXY, HTTPS_P
       s.closeAllConnections();
     }
   });
+  return {
+    tlsCreds,
+    directPort,
+    httpsPort,
+    proxyPort,
+    httpReqs,
+    connectReqs,
+    getOpenTunnels: () => openTunnels
+  };
+}
 
-  await withProxyEnv({}, async () => {
-    const res = await publicResource(`http://article.example:${directPort}/plain`, 'document', {
-      lookup: localLookup
-    });
-    assert.equal(res.bytes.toString('utf8'), '<article>direct:/plain</article>');
-  });
-  for (const noProxy of [
-    '*',
-    'article.example',
-    '.article.example',
-    `article.example:${directPort}`
+test('publicResource honors NO_PROXY rules, scheme-less proxies, and ignored non-HTTP schemes', async t => {
+  const fx = await startProxyFixture(t);
+  const proxyUrl = `http://127.0.0.1:${fx.proxyPort}`;
+
+  for (const [target, noProxy] of [
+    [`http://article.example:${fx.directPort}/bypass`, '*'],
+    [`http://article.example:${fx.directPort}/bypass`, 'ARTICLE.EXAMPLE'],
+    [`http://article.example:${fx.directPort}/bypass`, 'article.example'],
+    [`http://article.example:${fx.directPort}/bypass`, '.article.example'],
+    [`http://sub.article.example:${fx.directPort}/bypass`, 'article.example'],
+    [`http://sub.article.example:${fx.directPort}/bypass`, '.article.example'],
+    [`http://article.example:${fx.directPort}/bypass`, `article.example:${fx.directPort}`]
   ]) {
-    httpReqs.length = 0;
-    await withProxyEnv(
-      { HTTP_PROXY: `http://127.0.0.1:${proxyPort}`, NO_PROXY: noProxy },
-      async () => {
-        const res = await publicResource(
-          `http://article.example:${directPort}/bypass`,
-          'document',
-          {
-            lookup: localLookup
-          }
-        );
-        assert.equal(res.bytes.toString('utf8'), '<article>direct:/bypass</article>');
-        assert.equal(httpReqs.length, 0);
+    fx.httpReqs.length = 0;
+    await withProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: noProxy }, async () => {
+      const res = await publicResource(target, 'document', { lookup: localLookup });
+      assert.equal(res.bytes.toString('utf8'), '<article>direct:/bypass</article>');
+      assert.equal(fx.httpReqs.length, 0, `${target} / ${noProxy}`);
+    });
+  }
+
+  for (const [target, noProxy] of [
+    [`http://evil-article.example:${fx.directPort}/must-proxy`, '.article.example'],
+    [`http://article.example:${fx.directPort}/must-proxy`, 'article.example:443']
+  ]) {
+    fx.httpReqs.length = 0;
+    await withProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: noProxy }, async () => {
+      const res = await publicResource(target, 'document', { lookup: localLookup });
+      assert.equal(res.bytes.toString('utf8'), `<article>proxied:${target}</article>`);
+      assert.equal(fx.httpReqs.length, 1, `${target} / ${noProxy}`);
+    });
+  }
+
+  fx.httpReqs.length = 0;
+  fx.connectReqs.length = 0;
+  await withProxyEnv({ HTTPS_PROXY: proxyUrl }, async () => {
+    const res = await publicResource(
+      `http://article.example:${fx.directPort}/http-only`,
+      'document',
+      {
+        lookup: localLookup
       }
     );
-  }
-  httpReqs.length = 0;
+    assert.equal(res.bytes.toString('utf8'), '<article>direct:/http-only</article>');
+    assert.equal(fx.httpReqs.length, 0);
+    assert.equal(fx.connectReqs.length, 0);
+  });
+
+  fx.connectReqs.length = 0;
+  await withProxyEnv({ https_proxy: `127.0.0.1:${fx.proxyPort}` }, async () => {
+    const res = await publicResource('https://article.example/schemeless', 'document', {
+      ca: fx.tlsCreds.cert
+    });
+    assert.equal(res.bytes.toString('utf8'), '<article>tls:article.example/schemeless</article>');
+    assert.deepEqual(
+      fx.connectReqs.map(r => r.target),
+      ['article.example:443']
+    );
+  });
+
+  fx.httpReqs.length = 0;
+  fx.connectReqs.length = 0;
   await withProxyEnv(
-    { HTTP_PROXY: `http://alice%40lab:s%3Aecret@127.0.0.1:${proxyPort}` },
+    {
+      HTTP_PROXY: `socks5://127.0.0.1:${fx.proxyPort}`,
+      HTTPS_PROXY: `socks5://127.0.0.1:${fx.proxyPort}`
+    },
+    async () => {
+      const httpRes = await publicResource(
+        `http://article.example:${fx.directPort}/ignore-socks`,
+        'document',
+        { lookup: localLookup }
+      );
+      assert.equal(httpRes.bytes.toString('utf8'), '<article>direct:/ignore-socks</article>');
+      const httpsRes = await publicResource(
+        `https://article.example:${fx.httpsPort}/ignore-socks`,
+        'document',
+        { lookup: localLookup, ca: fx.tlsCreds.cert }
+      );
+      assert.equal(
+        httpsRes.bytes.toString('utf8'),
+        `<article>tls:article.example:${fx.httpsPort}/ignore-socks</article>`
+      );
+      assert.equal(fx.httpReqs.length, 0);
+      assert.equal(fx.connectReqs.length, 0);
+    }
+  );
+});
+
+test('publicResource supports direct fetch, HTTP_PROXY auth, HTTPS_PROXY CONNECT tunnel, redirects, abort cleanup, and SSRF protection', async t => {
+  const fx = await startProxyFixture(t);
+
+  await withProxyEnv({}, async () => {
+    const plain = await publicResource(
+      `http://article.example:${fx.directPort}/plain`,
+      'document',
+      {
+        lookup: localLookup
+      }
+    );
+    assert.equal(plain.bytes.toString('utf8'), '<article>direct:/plain</article>');
+    const gzipped = await publicResource(
+      `http://article.example:${fx.directPort}/gzip`,
+      'document',
+      {
+        lookup: localLookup
+      }
+    );
+    assert.equal(gzipped.bytes.toString('utf8'), '<article>direct-gzip</article>');
+    await assert.rejects(
+      publicResource(`http://article.example:${fx.directPort}/oversize`, 'json', {
+        lookup: localLookup
+      }),
+      err => err instanceof Error && 'status' in err && err.status === 413
+    );
+  });
+
+  fx.httpReqs.length = 0;
+  await withProxyEnv(
+    { HTTP_PROXY: `http://alice%40lab:s%3Aecret@127.0.0.1:${fx.proxyPort}` },
     async () => {
       const res = await publicResource('http://article.example/start', 'document');
       assert.equal(res.url.href, 'http://article.example/final');
@@ -265,51 +346,56 @@ test('publicResource supports direct fetch, NO_PROXY bypass, HTTP_PROXY, HTTPS_P
         '<article>proxied:http://article.example/final</article>'
       );
       assert.deepEqual(
-        httpReqs.map(r => r.url),
+        fx.httpReqs.map(r => r.url),
         ['http://article.example/start', 'http://article.example/final']
       );
       assert.equal(
-        httpReqs[0].auth,
+        fx.httpReqs[0].auth,
         'Basic ' + Buffer.from('alice@lab:s:ecret').toString('base64')
       );
     }
   );
-  connectReqs.length = 0;
-  await withProxyEnv({ HTTPS_PROXY: `http://bob:pw@127.0.0.1:${proxyPort}` }, async () => {
+
+  fx.connectReqs.length = 0;
+  await withProxyEnv({ HTTPS_PROXY: `http://bob:pw@127.0.0.1:${fx.proxyPort}` }, async () => {
     const res = await publicResource('https://article.example/redirect', 'document', {
-      ca: tlsCreds.cert
+      ca: fx.tlsCreds.cert
     });
     assert.equal(res.url.href, 'https://redirect.example/landed');
     assert.equal(res.bytes.toString('utf8'), '<article>tls:redirect.example/landed</article>');
     assert.deepEqual(
-      connectReqs.map(r => r.target),
+      fx.connectReqs.map(r => r.target),
       ['article.example:443', 'redirect.example:443']
     );
-    assert.equal(connectReqs[0].auth, 'Basic ' + Buffer.from('bob:pw').toString('base64'));
+    assert.equal(fx.connectReqs[0].auth, 'Basic ' + Buffer.from('bob:pw').toString('base64'));
     await assert.rejects(
-      publicResource('https://deny.example/doc', 'document', { ca: tlsCreds.cert }),
+      publicResource('https://deny.example/doc', 'document', { ca: fx.tlsCreds.cert }),
       /could not be reached/
     );
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 60);
     await assert.rejects(
       publicResource('https://article.example/slow', 'document', {
-        ca: tlsCreds.cert,
+        ca: fx.tlsCreds.cert,
         signal: controller.signal
       })
     );
-    for (let i = 0; i < 25 && openTunnels > 0; i++) {
+    for (let i = 0; i < 25 && fx.getOpenTunnels() > 0; i++) {
       await new Promise(r => setTimeout(r, 20));
     }
-    assert.equal(openTunnels, 0);
+    assert.equal(fx.getOpenTunnels(), 0);
   });
-  httpReqs.length = 0;
-  connectReqs.length = 0;
+
+  fx.httpReqs.length = 0;
+  fx.connectReqs.length = 0;
   await withProxyEnv(
-    { HTTP_PROXY: `http://127.0.0.1:${proxyPort}`, HTTPS_PROXY: `http://127.0.0.1:${proxyPort}` },
+    {
+      HTTP_PROXY: `http://127.0.0.1:${fx.proxyPort}`,
+      HTTPS_PROXY: `http://127.0.0.1:${fx.proxyPort}`
+    },
     async () => {
       for (const blocked of [
-        `http://127.0.0.1:${directPort}/`,
+        `http://127.0.0.1:${fx.directPort}/`,
         'https://localhost/secret',
         'http://10.0.0.1/meta',
         'http://foo.local/admin',
@@ -317,13 +403,91 @@ test('publicResource supports direct fetch, NO_PROXY bypass, HTTP_PROXY, HTTPS_P
       ]) {
         await assert.rejects(publicResource(blocked, 'document'), /public/);
       }
-      assert.equal(httpReqs.length, 0);
-      assert.equal(connectReqs.length, 0);
+      assert.equal(fx.httpReqs.length, 0);
+      assert.equal(fx.connectReqs.length, 0);
       await assert.rejects(
         publicResource('http://article.example/evil-redirect', 'document'),
         /public/
       );
-      assert.equal(httpReqs.length, 1);
+      assert.equal(fx.httpReqs.length, 1);
     }
   );
+});
+
+test('publicResource guards malformed proxy credentials, isolates HTTP_PROXY from HTTPS, blocks gzip bombs, and pins DNS on proxy-to-direct redirects', async t => {
+  const fx = await startProxyFixture(t);
+  const proxyUrl = `http://127.0.0.1:${fx.proxyPort}`;
+
+  for (const [proxy, expectedCreds] of [
+    [`http://alice:100%@127.0.0.1:${fx.proxyPort}`, 'alice:100%'],
+    [`http://alice%ZZ:p%FFss@127.0.0.1:${fx.proxyPort}`, 'alice%ZZ:p%FFss']
+  ]) {
+    fx.httpReqs.length = 0;
+    await withProxyEnv({ HTTP_PROXY: proxy }, async () => {
+      const res = await publicResource('http://article.example/raw-percent', 'document');
+      assert.equal(
+        res.bytes.toString('utf8'),
+        '<article>proxied:http://article.example/raw-percent</article>'
+      );
+      assert.equal(fx.httpReqs[0].auth, 'Basic ' + Buffer.from(expectedCreds).toString('base64'));
+    });
+  }
+
+  for (const env of [
+    { HTTP_PROXY: proxyUrl },
+    { HTTP_PROXY: proxyUrl, HTTPS_PROXY: `socks5://127.0.0.1:${fx.proxyPort}` }
+  ]) {
+    fx.httpReqs.length = 0;
+    fx.connectReqs.length = 0;
+    await withProxyEnv(env, async () => {
+      const direct = await publicResource(
+        `https://article.example:${fx.httpsPort}/https-direct`,
+        'document',
+        { lookup: localLookup, ca: fx.tlsCreds.cert }
+      );
+      assert.equal(
+        direct.bytes.toString('utf8'),
+        `<article>tls:article.example:${fx.httpsPort}/https-direct</article>`
+      );
+      assert.equal(fx.httpReqs.length, 0);
+      assert.equal(fx.connectReqs.length, 0);
+      const hop = await publicResource('http://article.example/to-https', 'document', {
+        lookup: localLookup,
+        ca: fx.tlsCreds.cert
+      });
+      assert.equal(
+        hop.bytes.toString('utf8'),
+        `<article>tls:redirect.example:${fx.httpsPort}/landed</article>`
+      );
+      assert.equal(fx.httpReqs.length, 1);
+      assert.equal(fx.connectReqs.length, 0);
+    });
+  }
+
+  await withProxyEnv({}, async () => {
+    await assert.rejects(
+      publicResource(`http://article.example:${fx.directPort}/gzip-bomb`, 'json', {
+        lookup: localLookup
+      }),
+      err => err instanceof Error && 'status' in err && err.status === 413
+    );
+  });
+
+  const lookedUp: string[] = [];
+  const trackingLookup: RequestOptions['lookup'] = (host, options, cb) => {
+    lookedUp.push(host);
+    localLookup(host, options, cb);
+  };
+  fx.httpReqs.length = 0;
+  await withProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: 'direct.example' }, async () => {
+    const res = await publicResource('http://article.example/to-direct', 'document', {
+      lookup: trackingLookup
+    });
+    assert.equal(res.bytes.toString('utf8'), '<article>direct:/pinned</article>');
+    assert.deepEqual(
+      fx.httpReqs.map(r => r.url),
+      ['http://article.example/to-direct']
+    );
+    assert.deepEqual(lookedUp, ['direct.example']);
+  });
 });
