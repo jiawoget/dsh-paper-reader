@@ -473,41 +473,6 @@ svg {
   color: var(--muted);
   margin: 16px 0 8px;
 }
-#card,
-dialog {
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  color: var(--desk-ink);
-  box-shadow: var(--shadow-dialog);
-}
-#card {
-  position: fixed;
-  z-index: 8;
-  padding: 12px 16px;
-  width: min(268px, calc(100vw - 24px));
-  max-height: 78vh;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.word-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  align-items: flex-start;
-}
-.word-head h2 {
-  font-size: 18px;
-  line-height: 1.25;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  max-height: 84px;
-  overflow: auto;
-}
-.word-head .icon-btn {
-  height: 24px;
-  min-width: 24px;
-}
 .tag {
   display: inline-block;
   background: var(--lavender);
@@ -521,13 +486,6 @@ dialog {
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
-}
-.card-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0 0;
 }
 .doc-row {
   width: 100%;
@@ -547,6 +505,10 @@ dialog {
   color: var(--muted);
 }
 dialog {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--desk-ink);
+  box-shadow: var(--shadow-dialog);
   padding: 0;
   width: min(520px, calc(100vw - 24px));
   max-height: min(86vh, 86dvh);

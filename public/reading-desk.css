@@ -766,6 +766,7 @@
 #card[data-selection]:not([data-docked='true']) {
   --card-width: 286px;
   position: fixed;
+  z-index: 8;
   display: block;
   width: min(var(--card-width), var(--window-max-width, calc(100vw - 16px)));
   max-width: var(--window-max-width, calc(100vw - 16px));
@@ -852,17 +853,23 @@
   border-top: 1px solid var(--line);
   background: var(--paper);
 }
+#selectionDock[data-floating='true'] {
+  display: contents;
+  border: 0;
+  background: transparent;
+}
 #passageSplit {
   display: none;
 }
-#selectionDock:has(> #card:not([data-workspace='chat'])) {
+#selectionDock:not([data-floating='true']):has(> #card:not([data-workspace='chat'])) {
   display: flex;
   flex-direction: column;
   height: var(--preview-height, auto);
   max-height: 65dvh;
   overflow: hidden;
 }
-#selectionDock:has(> #card:not([data-workspace='chat'])) > #passageSplit {
+#selectionDock:not([data-floating='true']):has(> #card:not([data-workspace='chat']))
+  > #passageSplit {
   display: grid;
   place-items: center;
   flex: 0 0 12px;
@@ -880,7 +887,7 @@
 #passageSplit:is(:hover, :focus-visible)::after {
   background: var(--purple);
 }
-#selectionDock > #card:not([data-workspace]) {
+#selectionDock > #card[data-docked='true']:not([data-workspace]) {
   flex: 1 1 auto;
   min-height: 0;
   max-height: var(--preview-height, min(32dvh, 235px));
@@ -899,11 +906,11 @@
     max-height: none;
   }
 }
-#selectionDock > #card:not([data-workspace]) > .selection-main {
+#selectionDock > #card[data-docked='true']:not([data-workspace]) > .selection-main {
   max-height: none;
   overflow: visible;
 }
-#selectionDock > #card:not([data-workspace]) .word-head {
+#selectionDock > #card[data-docked='true']:not([data-workspace]) .word-head {
   position: static;
 }
 #card[data-selection]:not([data-docked]) {
@@ -983,10 +990,10 @@
   color: var(--desk-ink);
   caret-color: var(--purple);
 }
-.workspace:has(#selectionDock:not([hidden])) #paperScroll {
+.workspace:has(#selectionDock:not([hidden], [data-floating='true'])) #paperScroll {
   min-height: min(25dvh, 110px);
 }
-.workspace:has(#selectionDock:not([hidden])) .paper-chat[data-open='true'] {
+.workspace:has(#selectionDock:not([hidden], [data-floating='true'])) .paper-chat[data-open='true'] {
   flex-shrink: 1;
   max-height: 25dvh;
   min-height: 48px;
@@ -1527,7 +1534,7 @@
   #card[data-docked='true']:not([data-workspace]) > .selection-main {
     max-height: min(35dvh, 280px);
   }
-  #selectionDock > #card:not([data-workspace]) {
+  #selectionDock > #card[data-docked='true']:not([data-workspace]) {
     max-height: var(--preview-height, min(35dvh, 280px));
   }
   #card[data-preview='translation']:not([data-workspace])
@@ -1547,6 +1554,8 @@
   }
   #selectionDock:has(#card[data-workspace='chat']) {
     --dock-height: min(66dvh, 600px);
+    position: relative;
+    z-index: 8;
     display: flex;
     flex: 0 1 var(--dock-height);
     flex-direction: column;

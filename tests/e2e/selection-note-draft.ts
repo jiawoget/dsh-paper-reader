@@ -15,13 +15,30 @@ const {
   stdin: {
     resolveDir: packageRoot,
     contents: `
-      import { SelectionWorkspace } from './src/reader/selection-workspace.ts';
+      import { SelectionNotesStore } from './src/reader/selection/notes-store.ts';
+      import { SelectionNoteActionButton, SelectionNotesView } from './src/reader/selection/notes-view.tsx';
+      import { mountIsland } from './src/reader/ui-kit/mount.ts';
+      import { selectionKey } from './src/reader/selection-context.ts';
+      import { h, Fragment } from 'preact';
       const card = document.querySelector('#card');
       const app = { doc: { kind: 'pdf', id: '', title: 'Research paper' }, state: { notes: [], settings: { aiMode: 'unconfigured', dshModels: [], localTranslationAvailable: false } }, refresh: async () => {} };
-      const workspace = new SelectionWorkspace(app);
+      const notesBySelection = new Map();
+      let active = null;
+      let unmount = null;
+      const close = () => {
+        if (active) {
+          active.destroy();
+          if (!notesBySelection.get(selectionKey(active.item))?.draft) notesBySelection.delete(selectionKey(active.item));
+          active = null;
+        }
+        unmount?.();
+        unmount = null;
+        card.replaceChildren();
+      };
       const original = ${JSON.stringify(quote)};
       const context = original + ' A follow-up. ' + original;
       const open = (docId, page, sourceOffset, side = 'source') => {
+        close();
         app.doc.id = docId;
         const anchor = 'abstract';
         const pairedTranslation = '残差学习更容易优化。';
@@ -30,19 +47,25 @@ const {
         if (side === 'translation') sourceUrl.searchParams.set('targetQuote', pairedTranslation);
         const source = { docId, page, anchor, title: 'Research paper', label: 'Abstract', sourceUrl: sourceUrl.href };
         const hit = { id: anchor, page, side, text: selection, context, sourceText: context, sourceOffset };
-        const { actions, notes, chat } = workspace.open({ source, hit, original, selection, context, exactPair: true, pairedTranslation, record: async () => {} });
-        card.replaceChildren(actions, notes, chat);
+        const item = { source, hit, original, selection, context, exactPair: true, pairedTranslation, record: async () => {} };
+        const key = selectionKey(item);
+        const st = notesBySelection.get(key) ?? {};
+        notesBySelection.set(key, st);
+        active = new SelectionNotesStore(app, item, st, () => {});
+        unmount = mountIsland(card, h(Fragment, null, h(SelectionNoteActionButton, { store: active }), h(SelectionNotesView, { store: active })));
       };
       document.querySelector('#first').onclick = () => open('first-paper', 1, 0);
       document.querySelector('#second').onclick = () => open('second-paper', 1, 0);
       document.querySelector('#page').onclick = () => open('first-paper', 2, 0);
       document.querySelector('#paired').onclick = () => open('first-paper', 1, 0, 'translation');
       document.querySelector('#occurrence').onclick = () => open('first-paper', 1, original.length + ' A follow-up. '.length);
-      document.querySelector('#close').onclick = () => { workspace.close(); card.replaceChildren(); };
+      document.querySelector('#close').onclick = close;
     `
   },
   bundle: true,
   platform: 'browser',
+  jsx: 'automatic',
+  jsxImportSource: 'preact',
   write: false
 });
 

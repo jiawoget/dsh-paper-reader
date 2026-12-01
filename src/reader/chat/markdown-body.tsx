@@ -8,6 +8,7 @@ import { screenshotFigureLabel } from '../pdf/region-geometry.js';
 import { isScreenshotAnchor, materialKey } from '../selection-context.js';
 import {
   activateAfterTouchDrag,
+  copyText,
   isZhLocale,
   message,
   readerLabel as label,
@@ -33,6 +34,8 @@ export interface MarkdownBodyProps {
   maxPage?: number;
   className?: string;
   exchangeId?: string;
+  replyId?: string;
+  turnIndex?: number;
   tabIndex?: number;
   onJumpPage?: (page: number) => void;
   enhance?: (node: HTMLElement) => void;
@@ -73,8 +76,83 @@ export function MarkdownBody(p: MarkdownBodyProps) {
       dir="auto"
       tabIndex={p.tabIndex}
       data-exchange-id={p.exchangeId}
+      data-reply-id={p.replyId}
+      data-turn={p.turnIndex !== undefined ? String(p.turnIndex) : undefined}
       onClick={onClick}
     />
+  );
+}
+
+export function keepSelection(event: Event): void {
+  if (event.target instanceof Element && event.target.closest('button')) {
+    event.preventDefault();
+  }
+}
+
+export function CopyAnswerButton({ text, className }: { text: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      class={className ? `text-btn ${className}` : 'text-btn'}
+      onClick={() =>
+        void copyText(text).then(ok =>
+          toast(
+            ok
+              ? label('Copied to clipboard.', '已复制到剪贴板。')
+              : label('Copy was blocked by this browser.', '浏览器阻止了复制。')
+          )
+        )
+      }
+    >
+      {label('Copy', '复制')}
+    </button>
+  );
+}
+
+export function AnswerTools({ text, onDelete }: { text: string; onDelete?: () => unknown }) {
+  return (
+    <div class="chat-answer-tools" onMouseDown={keepSelection}>
+      <CopyAnswerButton text={text} />
+      {onDelete && (
+        <button
+          type="button"
+          class="text-btn chat-delete-btn"
+          onClick={() => void Promise.resolve(onDelete()).catch(err => toast(message(err)))}
+        >
+          {label('Delete', '删除')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function StoppedReplyNote(p: {
+  rowClass: string;
+  speakerClass: string;
+  speaker?: string;
+  answer: string;
+  maxPage?: number;
+  onJumpPage?: (page: number) => void;
+  onRetry: () => unknown;
+  onDelete: () => unknown;
+}) {
+  return (
+    <div class={`${p.rowClass} is-stopped`}>
+      <span class={p.speakerClass}>{p.speaker ?? 'AI'}</span>
+      <MarkdownBody
+        className="chat-stopped-body"
+        text={p.answer}
+        maxPage={p.maxPage}
+        onJumpPage={p.onJumpPage}
+      />
+      <div class="chat-stopped-bar" role="status">
+        <span class="chat-stopped-label">{label('Generation stopped', '已停止生成')}</span>
+        <button type="button" class="text-btn" onClick={() => void p.onRetry()}>
+          {label('Retry', '重试')}
+        </button>
+        <AnswerTools text={p.answer} onDelete={p.onDelete} />
+      </div>
+    </div>
   );
 }
 

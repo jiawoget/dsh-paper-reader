@@ -17,7 +17,6 @@ export type AnswerNotebookSource = ChatSource | Pick<ChatSource, 'docId' | 'sour
 
 interface SaveRecord {
   entries: Map<string, NotebookInsertion>;
-  listeners: Set<() => void>;
   rev: Signal<number>;
   last?: string;
   busy: boolean;
@@ -38,7 +37,6 @@ function getRecord(app: ReaderPort, requestId: string): SaveRecord {
   }
   const state: SaveRecord = {
     entries: new Map(),
-    listeners: new Set(),
     rev: signal(0),
     busy: false,
     loadingNotebook: false,
@@ -51,7 +49,6 @@ function getRecord(app: ReaderPort, requestId: string): SaveRecord {
 
 function notify(state: SaveRecord): void {
   state.rev.value += 1;
-  state.listeners.forEach(fn => fn());
 }
 
 function buildCitation(app: ReaderPort, source: AnswerNotebookSource): string {
@@ -67,7 +64,7 @@ function buildCitation(app: ReaderPort, source: AnswerNotebookSource): string {
   return markdownPassageLabel(place, caption);
 }
 
-export function getAnswerNotebookController(
+function getAnswerNotebookController(
   app: ReaderPort,
   source: AnswerNotebookSource,
   answer: string,
@@ -213,10 +210,6 @@ export function getAnswerNotebookController(
 
   return {
     rev: st.rev,
-    subscribe: (fn: () => void) => {
-      st.listeners.add(fn);
-      return () => st.listeners.delete(fn);
-    },
     restoreSaved,
     save,
     remove,
@@ -254,7 +247,11 @@ export function AnswerNotebookButton(p: {
       >
         {snap.addLabel}
       </button>
-      <span class="answer-notebook-status" role="status" hidden={!snap.feedbackText}>
+      <span
+        class="answer-notebook-status text-success text-xs wrap-anywhere"
+        role="status"
+        hidden={!snap.feedbackText}
+      >
         {snap.feedbackText}
       </span>
       <button

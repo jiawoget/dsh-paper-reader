@@ -1,8 +1,11 @@
 import { signal } from '@preact/signals';
 import type { ChatExchange, ChatRequest, ChatSource, DocumentInfo } from '../shared/types.js';
 import { selectedAnswer } from './answer-markdown.js';
-import { settleStreamFailure } from './chat-stream.js';
-import { createChatStream, type ChatStreamController } from './chat/use-chat-stream.js';
+import {
+  createChatStream,
+  settleStreamFailure,
+  type ChatStreamController
+} from './chat/use-chat-stream.js';
 import type { DiscussionRef } from './discussion-drafts.js';
 import { gatherPaperEvidence } from './paper-evidence.js';
 import type { PdfDocument } from './pdf-view.js';
@@ -325,12 +328,8 @@ export class PaperChatStore {
       settleStreamFailure({
         aborted: sig.aborted,
         streamText: st.stream.finish(),
-        restoreDraft: () => {
-          st.draft = cleared !== undefined && !st.draft ? cleared : st.draft;
-        },
-        onStopped: answer => {
-          st.stopped = { request: req, answer };
-        },
+        restoreDraft: () => void (cleared !== undefined && !st.draft && (st.draft = cleared)),
+        onStopped: answer => void (st.stopped = { request: req, answer }),
         onError: () => {
           st.issue = message(error);
           st.retry = req;

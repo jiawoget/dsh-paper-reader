@@ -1,5 +1,3 @@
-import { activateAfterTouchDrag, el, message, readerLabel as label, toast } from './ui.js';
-
 export type PromptScope = 'paper' | 'selection';
 export type CustomPromptScope = PromptScope | 'all';
 export interface ResearchPrompt {
@@ -154,55 +152,4 @@ export function promptsForScope(
       custom: true
     }));
   return [...builtin, ...custom];
-}
-
-export function createPromptBar(
-  scope: PromptScope,
-  onPick: (prompt: string) => void | Promise<void>
-) {
-  const root = el('div', 'chat-prompt-bar');
-  root.setAttribute('role', 'group');
-  root.hidden = true;
-  let signature = '';
-  let lastDisabled: boolean | undefined;
-  return {
-    root,
-    sync(customPrompts: string | undefined, visible: boolean, disabled: boolean): void {
-      root.hidden = !visible;
-      if (!visible) {
-        return;
-      }
-      const zh = isChineseLocale();
-      const nextSig = (zh ? '1' : '0') + '\u0000' + (customPrompts ?? '');
-      if (nextSig !== signature) {
-        signature = nextSig;
-        lastDisabled = disabled;
-        root.ariaLabel = label('Research prompts', '学术提示词');
-        root.replaceChildren();
-        for (const item of promptsForScope(scope, customPrompts, zh)) {
-          const btn = el(
-            'button',
-            'chat-prompt-chip' + (item.custom ? ' is-custom' : ''),
-            item.label
-          );
-          btn.type = 'button';
-          btn.dataset.promptId = item.id;
-          btn.title = item.prompt;
-          btn.disabled = disabled;
-          btn.onclick = () => {
-            if (!btn.disabled) {
-              void Promise.resolve(onPick(item.prompt)).catch(e => toast(message(e)));
-            }
-          };
-          activateAfterTouchDrag(btn);
-          root.append(btn);
-        }
-      } else if (lastDisabled !== disabled) {
-        lastDisabled = disabled;
-        for (const chip of root.querySelectorAll('button')) {
-          chip.disabled = disabled;
-        }
-      }
-    }
-  };
 }

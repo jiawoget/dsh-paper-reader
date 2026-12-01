@@ -24,15 +24,17 @@ import { paperQuestions } from './discussion-drafts.js';
 import { PaperChatStore } from './paper-chat-store.js';
 import { questionConnected, QuestionModelPicker } from './question-model.js';
 import { settingsDialog } from './settings-dialog.js';
-import { isZhLocale, message, readerLabel as label, toast, type ReaderPort } from './ui.js';
+import {
+  GLYPH_PATHS,
+  isZhLocale,
+  message,
+  readerLabel as label,
+  toast,
+  type ReaderPort
+} from './ui.js';
 import { SvgIcon } from './ui-kit/icon.js';
 import { mountIsland } from './ui-kit/mount.js';
 
-const IC = {
-  chat: 'M4 4h16v12H9l-5 4zM8 8h8M8 12h5',
-  next: 'm10 6 6 6-6 6',
-  close: 'm6 6 12 12M18 6 6 18'
-};
 const A_CLS = {
   row: 'paper-chat-reply max-w-[88ch] mb-[11px]',
   speaker: 'paper-chat-speaker',
@@ -68,7 +70,7 @@ function PaperChatAttachment({ chat, scope }: { chat: PaperChatStore; scope: str
         {src?.selected ?? ''}
       </q>
       <button type="button" class={C.rm} hidden={!src} aria-label={rm} title={rm} onClick={clear}>
-        <SvgIcon d={IC.close} size={12} />
+        <SvgIcon d={GLYPH_PATHS.close} size={12} />
       </button>
       <button type="button" class={C.use} hidden={Boolean(src || !chat.candidate)} onClick={use}>
         {label('Use selected passage', '带入选段')}
@@ -117,35 +119,6 @@ function PaperChatLog({ chat, connected }: { chat: PaperChatStore; connected: bo
       )}
       {st.exchanges.map(ex => {
         const ev = paperEvidenceNotice(ex.coverage, Boolean(doc.book), isZhLocale());
-        const rowEx = excerpt?.exchangeId === ex.requestId ? excerpt.text : undefined;
-        const evNode = ev && (
-          <small class="paper-chat-evidence block mt-[3px] text-muted text-xs">{ev}</small>
-        );
-        const acts = (
-          <>
-            <AnswerNotebookButton
-              app={app}
-              source={noteOriginFor(ex)}
-              answer={ex.answer}
-              requestId={ex.requestId}
-              excerpt={rowEx}
-              notebookRevision={app.notebook?.revision}
-            />
-            {ex.thread !== 'paper' && ex.source && (
-              <button
-                type="button"
-                class="text-btn resume-discussion"
-                onClick={() =>
-                  void chat
-                    .resume({ source: ex.source!, thread: ex.thread })
-                    .catch(e => toast(message(e)))
-                }
-              >
-                {resumeCaption(ex.source, counts.get(ex.thread) ?? 1)}
-              </button>
-            )}
-          </>
-        );
         return (
           <Fragment key={ex.requestId}>
             <PaperQuestionRow app={app} turn={ex} passage={ex.thread !== 'paper'} />
@@ -155,8 +128,36 @@ function PaperChatLog({ chat, connected }: { chat: PaperChatStore; connected: bo
               maxPage={app.pageCount}
               exchangeId={ex.requestId}
               onJumpPage={jump}
-              beforeActions={evNode}
-              actions={acts}
+              beforeActions={
+                ev ? (
+                  <small class="paper-chat-evidence block mt-[3px] text-muted text-xs">{ev}</small>
+                ) : null
+              }
+              actions={
+                <>
+                  <AnswerNotebookButton
+                    app={app}
+                    source={noteOriginFor(ex)}
+                    answer={ex.answer}
+                    requestId={ex.requestId}
+                    excerpt={excerpt?.exchangeId === ex.requestId ? excerpt.text : undefined}
+                    notebookRevision={app.notebook?.revision}
+                  />
+                  {ex.thread !== 'paper' && ex.source && (
+                    <button
+                      type="button"
+                      class="text-btn resume-discussion"
+                      onClick={() =>
+                        void chat
+                          .resume({ source: ex.source!, thread: ex.thread })
+                          .catch(e => toast(message(e)))
+                      }
+                    >
+                      {resumeCaption(ex.source, counts.get(ex.thread) ?? 1)}
+                    </button>
+                  )}
+                </>
+              }
               onDelete={() => chat.deleteExchange(ex.requestId)}
             />
           </Fragment>
@@ -226,19 +227,11 @@ function PaperChatView({ chat }: { chat: PaperChatStore }) {
     return () => ac.abort();
   }, [chat]);
   useLayoutEffect(() => chat.setDomRefs(logRef.current, inputRef.current));
-
   const bk = Boolean(doc?.book);
   const title = bk ? label('Section chat', '本节问答') : label('Paper chat', '全文问答');
   const scope = bk ? label('Current section', '当前小节') : label('Whole paper', '全文');
-  const aria = bk
-    ? label('Message about this section', '对这一节提问')
-    : label('Message about this paper', '对这篇文章提问');
-  const ph = bk
-    ? label('Ask about this section…', '对这一节提问…')
-    : label('Ask about this paper…', '对这篇文章提问…');
   const connected = questionConnected(chat.app.state.settings);
   const drafts = expanded && doc ? paperQuestions(doc.id) : [];
-  const retry = () => (st?.retry ? chat.send(st.retry) : doc && chat.reload(doc.id));
   return (
     <>
       <div
@@ -262,16 +255,16 @@ function PaperChatView({ chat }: { chat: PaperChatStore }) {
         disabled={!doc}
         onClick={() => chat.setOpen(!expanded, !expanded)}
       >
-        <SvgIcon d={IC.chat} size={16} />
+        <SvgIcon d={GLYPH_PATHS.chat} size={16} />
         <strong>{title}</strong>
         <span class="paper-chat-summary">{chat.summaryText()}</span>
-        <SvgIcon d={IC.next} size={14} />
+        <SvgIcon d={GLYPH_PATHS.next} size={14} />
       </button>
       <div id="paper-chat-content" class="paper-chat-content" hidden={!expanded}>
         <details class={C.drafts} hidden={!drafts.length}>
-          <summary
-            class={C.sum}
-          >{`${label('Unsent questions', '未发送的追问')} (${drafts.length})`}</summary>
+          <summary class={C.sum}>
+            {`${label('Unsent questions', '未发送的追问')} (${drafts.length})`}
+          </summary>
           {drafts.map(entry => {
             const first = entry.drafts.find(([k]) => k === entry.active) ?? entry.drafts[0];
             return (
@@ -307,16 +300,28 @@ function PaperChatView({ chat }: { chat: PaperChatStore }) {
             '请连接模型以使用全文问答。'
           )}
           error={st?.issue}
-          onRetry={st?.issue ? retry : undefined}
+          onRetry={
+            st?.issue
+              ? () => (st.retry ? chat.send(st.retry) : doc && chat.reload(doc.id))
+              : undefined
+          }
           onConnect={() => settingsDialog(chat.app)}
         />
         <ChatComposer
           formClass="paper-chat-form"
           rowClass="paper-chat-input flex items-end gap-[7px]"
           value={st?.draft ?? ''}
-          ariaLabel={aria}
+          ariaLabel={
+            bk
+              ? label('Message about this section', '对这一节提问')
+              : label('Message about this paper', '对这篇文章提问')
+          }
           ariaDescribedBy="paper-chat-scope"
-          placeholder={ph}
+          placeholder={
+            bk
+              ? label('Ask about this section…', '对这一节提问…')
+              : label('Ask about this paper…', '对这篇文章提问…')
+          }
           pending={Boolean(st?.pending)}
           canSend={Boolean(st?.draft.trim() && connected)}
           inputRef={inputRef}
