@@ -1,13 +1,13 @@
 import { parseLlmJson } from '../shared/academic-utils.js';
-import { readJson, send, type Fetcher } from './provider-http.js';
+import { completeOpenAi } from './openai-completion.js';
+import { canceledError, tooLongError, type Fetcher } from './provider-http.js';
 import {
   checkRegionAnswer,
   hostAttachments,
-  imageInputRejected,
   readPreviousMaterial,
   readReaderNotes,
   readRegionImage,
-  responseRejectsImage,
+  rejectsImageInput,
   UnsupportedImageInput,
   type RegionImage
 } from './region-image.js';
@@ -102,36 +102,26 @@ class MissingDefaultModel extends ServiceError {}
 function nativeFailure(failure: unknown, hasImages: boolean): Error {
   if (isObject(failure)) {
     const code = String(failure.code);
+    const missingAuth = [
+      'MISSING_CREDENTIAL',
+      'NO_CREDENTIAL_STORE',
+      'ACCOUNT_SIGN_IN_REQUIRED',
+      'NO_ADAPTER'
+    ].includes(code);
     if (
-      [
-        'MISSING_CREDENTIAL',
-        'NO_CREDENTIAL_STORE',
-        'ACCOUNT_SIGN_IN_REQUIRED',
-        'NO_ADAPTER'
-      ].includes(code)
-    ) {
-      return new MissingDefaultModel(
-        503,
-        'The DSH model needs authorization. Sign in to DSH or configure a reader API key.',
-        'LLM_AUTH_FAILED'
-      );
-    }
-    if (
+      missingAuth ||
       ['AUTH', 'INVALID_CREDENTIAL', 'ACCOUNT_TOKEN_INVALID'].includes(code) ||
       failure.status === 401 ||
       failure.status === 403
     ) {
-      return new ServiceError(
+      const Failure = missingAuth ? MissingDefaultModel : ServiceError;
+      return new Failure(
         503,
         'The DSH model needs authorization. Sign in to DSH or configure a reader API key.',
         'LLM_AUTH_FAILED'
       );
     }
-    if (
-      hasImages &&
-      (failure.status === undefined || [400, 404, 415, 422].includes(Number(failure.status))) &&
-      imageInputRejected(failure)
-    ) {
+    if (rejectsImageInput(hasImages, failure.status, failure)) {
       return new UnsupportedImageInput();
     }
   }
@@ -139,6 +129,22 @@ function nativeFailure(failure: unknown, hasImages: boolean): Error {
     502,
     'The DSH model returned an incomplete answer. Check the host model connection and try again.'
   );
+}
+
+function fallbackNotice(hasNotes: boolean, hasPrevious: boolean, chinese: boolean): string {
+  if (hasNotes) {
+    return chinese
+      ? '模型无法查看截图画面，回答依据已保存的笔记和可提取的文字。'
+      : 'The model could only use the saved notes and any extractable text, without viewing the screenshots.';
+  }
+  if (hasPrevious) {
+    return chinese
+      ? '仅依据所选材料中的文字作答，截图只使用了框内提取的文字。'
+      : 'Based only on the selected text and text extracted from the screenshots.';
+  }
+  return chinese
+    ? '仅依据框内提取的文字作答。'
+    : 'Based only on text extracted from the selected area.';
 }
 
 export class ReaderModel {
@@ -337,7 +343,7 @@ export class ReaderModel {
     let finish: Input | undefined;
     try {
       if (streamOptions?.signal?.aborted) {
-        throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
+        throw canceledError();
       }
       if (images.length) {
         const store = hostAttachments(this.#ctx);
@@ -375,7 +381,7 @@ export class ReaderModel {
       });
       for await (const chunk of stream) {
         if (streamOptions?.signal?.aborted) {
-          throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
+          throw canceledError();
         }
         if (!isObject(chunk)) {
           continue;
@@ -385,7 +391,7 @@ export class ReaderModel {
           streamOptions?.onDelta?.(chunk.text);
         }
         if (output.length > (region ? maxRegionAnswer : 600_000)) {
-          throw new ServiceError(502, 'The model response is too long. Try a shorter question.');
+          throw tooLongError();
         }
         if (chunk.type === 'finish' && isObject(chunk.reason)) {
           finish = chunk.reason;
@@ -393,7 +399,7 @@ export class ReaderModel {
       }
     } catch (error) {
       if (streamOptions?.signal?.aborted) {
-        throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
+        throw canceledError();
       }
       if (error instanceof ServiceError || error instanceof UnsupportedImageInput) {
         throw error;
@@ -427,58 +433,13 @@ export class ReaderModel {
     if (route.kind === 'dsh') {
       return this.#native(route, system, serialized, region, streamOptions);
     }
-    const headers = new Headers({ 'Content-Type': 'application/json' });
-    if (settings.apiKey) {
-      headers.set('Authorization', 'Bearer ' + settings.apiKey);
-    }
-    const content = region?.images?.length
-      ? [
-          { type: 'text', text: serialized },
-          ...region.images.map(image => ({ type: 'image_url', image_url: { url: image.url } }))
-        ]
-      : serialized;
-    const body: Input = {
-      model: settings.model,
-      stream: false,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content }
-      ]
-    };
-    if (new URL(settings.baseUrl).origin === 'https://api.deepseek.com') {
-      body.thinking = { type: 'disabled' };
-    }
-    const response = await send(
-      this.#fetch,
-      settings.baseUrl + '/chat/completions',
-      { method: 'POST', headers, body: JSON.stringify(body) },
-      'Model service',
-      90_000,
-      streamOptions?.signal
-    );
-    if (!response.ok && region?.images?.length && (await responseRejectsImage(response))) {
-      throw new UnsupportedImageInput();
-    }
-    const envelope = await readJson(response, 'Model service', region ? 1024 * 1024 : undefined);
-    const first: unknown =
-      isObject(envelope) && Array.isArray(envelope.choices) ? envelope.choices[0] : undefined;
-    if (
-      isObject(first) &&
-      (first.finish_reason == null || first.finish_reason === 'stop') &&
-      isObject(first.message)
-    ) {
-      const text = first.message.content;
-      if (region && typeof text === 'string' && text.length > maxRegionAnswer) {
-        throw new ServiceError(502, 'The model response is too long. Try a shorter question.');
-      }
-      if (typeof text === 'string' && text.trim()) {
-        return text.trim();
-      }
-    }
-    throw new ServiceError(
-      502,
-      'The model returned an incomplete answer. Check its settings or select a shorter passage.'
-    );
+    return completeOpenAi(settings, this.#fetch, system, serialized, {
+      signal: streamOptions?.signal,
+      onDelta: streamOptions?.onDelta,
+      images: region?.images,
+      maxAnswerLength: region ? maxRegionAnswer : 600_000,
+      maxJsonBytes: region ? 1024 * 1024 : undefined
+    });
   }
   async passage(
     settings: PrivateSettings,
@@ -660,18 +621,12 @@ export class ReaderModel {
       undefined,
       streamOptions
     );
-    const notice = hasNotes
-      ? chinese
-        ? '模型无法查看截图画面，回答依据已保存的笔记和可提取的文字。'
-        : 'The model could only use the saved notes and any extractable text, without viewing the screenshots.'
-      : previous.length
-        ? chinese
-          ? '仅依据所选材料中的文字作答，截图只使用了框内提取的文字。'
-          : 'Based only on the selected text and text extracted from the screenshots.'
-        : chinese
-          ? '仅依据框内提取的文字作答。'
-          : 'Based only on text extracted from the selected area.';
-    return { text: notice + '\n\n' + checkRegionAnswer(answer, images) };
+    return {
+      text:
+        fallbackNotice(hasNotes, previous.length > 0, chinese) +
+        '\n\n' +
+        checkRegionAnswer(answer, images)
+    };
   }
   async paper(
     settings: PrivateSettings,
