@@ -218,7 +218,10 @@ export function bindPdfDropTarget(
   onFiles: (files: File[]) => void,
   opts?: { isBlocked?: () => boolean; signal?: AbortSignal }
 ): void {
-  const overlay = el('div', 'pdf-drop-overlay');
+  const overlay = el(
+    'div',
+    'pdf-drop-overlay absolute inset-2 [.reader-library>&]:inset-0 z-[60] flex-col items-center justify-center gap-2.5 border-2 border-dashed border-purple rounded-md bg-surface-tint text-purple text-[15px] font-semibold leading-[1.4] pointer-events-none shadow-card motion-safe:transition-opacity motion-safe:duration-150'
+  );
   overlay.setAttribute('aria-hidden', 'true');
   overlay.append(icon('import', 26), el('span', '', researchText.dropFilesToImport()));
   target.append(overlay);

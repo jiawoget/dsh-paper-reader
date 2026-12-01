@@ -6,7 +6,7 @@ import { docHref, handleDocLinkClick } from '../library-url-state.js';
 import { researchText } from '../research/labels.js';
 import { isZhLocale, readerLabel as t } from '../ui.js';
 import { Btn } from './DocumentRow.js';
-import { MOB_BTN as M } from './library-format.js';
+import { LIB_STATUS, MOB_BTN as M } from './library-format.js';
 import type { LibraryStore } from './library-store.js';
 
 const BADGE =
@@ -68,7 +68,7 @@ export function SearchMatches({ store, hasResults }: { store: LibraryStore; hasR
   };
   return (
     <section ref={rootRef} class={cls} hidden={hide}>
-      {isErr && shown > 0 && <p class="library-status">{state.error}</p>}
+      {isErr && shown > 0 && <p class={LIB_STATUS}>{state.error}</p>}
       {!isErr && !summary.groups.length && summary.pending && (
         <p class={LOAD}>{t('Searching library…', '正在检索资料库…')}</p>
       )}

@@ -6,6 +6,7 @@ import { formatIntakeToast, intakeKindLabel, intakePreviewText } from '../first-
 import { researchText } from '../research/labels.js';
 import { api, message, readerLabel as t, safeWeb } from '../ui.js';
 import { Btn } from './DocumentRow.js';
+import { LIB_STATUS } from './library-format.js';
 
 const C = {
   form: 'library-url mt-3 p-3 rounded-sm bg-surface-sunken',
@@ -186,7 +187,7 @@ export function UrlIntakeForm(p: {
           ))}
         </div>
       </div>
-      <div id="library-url-status" class="library-status mb-0" role="status" aria-live="polite">
+      <div id="library-url-status" class={`${LIB_STATUS} mb-0`} role="status" aria-live="polite">
         {st?.text}
         {st?.url && (
           <>

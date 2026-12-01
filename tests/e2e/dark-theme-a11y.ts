@@ -130,7 +130,6 @@ async function runStaticCssAudit(): Promise<void> {
     'selection-card.css',
     'selection-workspace.css',
     'reading-desk.css',
-    'library.css',
     'annotation-layer.css',
     'annotations.css'
   ];

@@ -2,7 +2,7 @@ import { h } from 'preact';
 import { LibraryDialogShell, type LibrarySource } from './library/LibraryDialogShell.js';
 import { readerLabel as t, type ReaderPort } from './ui.js';
 import { openDialog } from './ui-kit/dialog.js';
-import type { ZoteroBrowsePosition } from './zotero-browser.js';
+import type { ZoteroBrowsePosition } from './library/zotero-controller.js';
 
 let lastSource: LibrarySource | undefined;
 let connection = '';
