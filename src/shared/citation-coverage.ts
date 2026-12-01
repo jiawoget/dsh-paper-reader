@@ -1,3 +1,4 @@
+import { normTitle } from './academic-utils.js';
 import type {
   CitationCoverage,
   CitationDirection,
@@ -34,17 +35,11 @@ const STANCE_ZH: Record<CitationStance, string> = {
   unclassified: '未分类'
 };
 
-const normTitleKey = (s?: string): string =>
-  (s ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
 const paperKeyOf = (s: CitationStatement): string => {
   const doi = s.citingDoi?.trim();
   const arxiv = s.citingArxiv?.trim();
   const docId = s.citingDocId?.trim();
-  const nt = normTitleKey(s.citingTitle);
+  const nt = normTitle(s.citingTitle);
   return doi
     ? 'doi:' + doi.toLowerCase()
     : arxiv

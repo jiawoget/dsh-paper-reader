@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { parseAcademicInput } from '../shared/academic-intake.js';
+import { normalizeDoi, normTitle } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import {
   buildCitationGraphEdges,
@@ -16,6 +17,7 @@ import type {
   GraphSource
 } from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
+import { sleepAbortable, withAbortTimeout } from './provider-http.js';
 import { getGraphCache, setGraphCache } from './research-store.js';
 import {
   isObject,
@@ -55,11 +57,6 @@ const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : unde
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const safeUrl = (v: unknown) => (str(v) ? articleUrl(str(v)!)?.href : undefined);
 export const arrOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-export const cleanDoi = (v: unknown) =>
-  str(v)
-    ?.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
-    .replace(/^doi:\s*/i, '')
-    .trim() || undefined;
 const cleanPmid = (v: unknown) => {
   const s = str(v);
   return s && /^\d+$/.test(s) ? s : undefined;
@@ -68,12 +65,6 @@ export const shortOaId = (v: unknown) =>
   str(v) ? /(?:^|\/)(W\d+)\/?$/i.exec(str(v)!)?.[1]?.toUpperCase() : undefined;
 export const shortTopicId = (v: unknown): string | undefined =>
   str(v) ? /(?:^|\/)(T\d+)\/?$/i.exec(str(v)!)?.[1]?.toUpperCase() : undefined;
-export const normTitle = (s?: string): string =>
-  (s ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
 export function paperIdentityKeys(p: GraphPaper): string[] {
   const arxiv = (extractArxivId(p.arxivId, p.doi) ?? p.arxivId)?.toLowerCase();
   const doi = p.doi?.toLowerCase();
@@ -110,22 +101,6 @@ export const s2Headers = (s?: Partial<PrivateSettings>, json = false): Record<st
   ...(s?.semanticScholarApiKey ? { 'x-api-key': s.semanticScholarApiKey } : {})
 });
 
-function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(new ServiceError(499, 'Request canceled.'));
-  }
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new ServiceError(499, 'Request canceled.'));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
 function retryDelay(raw: string | null, attempt: number): number {
   const text = raw?.trim();
   const fallback = 250 * 2 ** attempt;
@@ -210,7 +185,7 @@ export async function cachedFetch<T>(
     return { data: cached.value, fromCache: true, fetchedAt: cached.fetchedAt };
   }
   const fetcher = ctx.fetchFn ?? globalThis.fetch;
-  const sleep = ctx.sleepFn ?? defaultSleep;
+  const sleep = ctx.sleepFn ?? sleepAbortable;
   const headers = new Headers(init.headers);
   if (!headers.has('User-Agent')) {
     headers.set('User-Agent', 'DSH-Paper-Reader/0.1 (academic graph)');
@@ -240,12 +215,11 @@ export async function cachedFetch<T>(
       }
     }
     try {
-      const timeout = AbortSignal.timeout(12_000);
-      const res = await fetcher(url, {
-        ...init,
-        headers,
-        signal: ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout
-      });
+      const res = await withAbortTimeout(
+        12_000,
+        sig => fetcher(url, { ...init, headers, signal: sig }),
+        ctx.signal
+      );
       if (res.ok) {
         const data = await parse(res);
         const fetchedAt = Date.now();
@@ -345,7 +319,7 @@ export function parseOaWork(raw: unknown): ResolvedWork | undefined {
   const ids = isObject(raw.ids) ? raw.ids : {};
   const prim = isObject(raw.primary_location) ? raw.primary_location : {};
   const oa = isObject(raw.best_oa_location) ? raw.best_oa_location : {};
-  const doi = cleanDoi(raw.doi) ?? cleanDoi(ids.doi);
+  const doi = normalizeDoi(raw.doi) ?? normalizeDoi(ids.doi);
   const pt = isObject(raw.primary_topic) ? raw.primary_topic : undefined;
   const arxivId =
     extractArxivId(str(raw.doi), doi) ??
@@ -395,7 +369,7 @@ export function parseS2Paper(raw: unknown): GraphPaper | undefined {
     return undefined;
   }
   const ext = isObject(raw.externalIds) ? raw.externalIds : {};
-  const doi = cleanDoi(ext.DOI);
+  const doi = normalizeDoi(ext.DOI);
   const authors = arrOf(raw.authors)
     .map(a => (isObject(a) ? (str(a.name) ?? '') : ''))
     .filter(Boolean);
@@ -442,7 +416,7 @@ export function parseEpmcItem(raw: unknown): GraphPaper | undefined {
     authors,
     year: Number.isFinite(year) && year > 1800 ? year : undefined,
     venue: str(raw.journalTitle),
-    doi: cleanDoi(raw.doi),
+    doi: normalizeDoi(raw.doi),
     pmid: cleanPmid(raw.pmid) ?? cleanPmid(raw.id),
     abstract: str(raw.abstractText) ? decodeXml(str(raw.abstractText)!) : undefined,
     citationCount: Number.isFinite(cited) ? cited : undefined,
@@ -474,7 +448,7 @@ export function parseArxivEntries(xml: string): { paper: GraphPaper; publishedDa
         authors,
         year: Number.isFinite(year) && year > 1900 ? year : undefined,
         venue: 'arXiv',
-        doi: cleanDoi(decodeXml(tag('arxiv:doi'))),
+        doi: normalizeDoi(decodeXml(tag('arxiv:doi'))),
         arxivId,
         abstract: decodeXml(tag('summary')) || undefined,
         workType: 'preprint',
@@ -679,7 +653,7 @@ export const attachLibraryMatch = <T extends GraphPaper>(paper: T, docs?: Docume
   const pTitle = normTitle(paper.title);
   const hit = docs?.find(
     d =>
-      (pDoi && cleanDoi(d.doi)?.toLowerCase() === pDoi) ||
+      (pDoi && normalizeDoi(d.doi)?.toLowerCase() === pDoi) ||
       (pArxiv && extractArxivId(d.url, d.doi)?.toLowerCase() === pArxiv) ||
       (pTitle && pTitle === normTitle(d.paperTitle || d.title))
   );
@@ -1098,7 +1072,7 @@ export function readGraphPaperInput(raw: Input): GraphPaper {
     authors,
     year: num(raw.year),
     venue: str(raw.venue),
-    doi: cleanDoi(raw.doi),
+    doi: normalizeDoi(raw.doi),
     arxivId: extractArxivId(str(raw.arxivId)),
     pmid: cleanPmid(raw.pmid),
     openAlexId: shortOaId(raw.openAlexId),

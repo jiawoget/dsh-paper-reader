@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { normalizeDoi, normTitle } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import {
   cleanHardFilters,
@@ -21,9 +22,7 @@ import type { DocumentInfo, GraphPaper, GraphSource } from '../shared/types.js';
 import {
   arrOf,
   attachLibraryMatch,
-  cleanDoi,
   fetchJson,
-  normTitle,
   paperCanonKey,
   paperIdentityKeys,
   parseS2Paper,
@@ -35,6 +34,7 @@ import {
 } from './academic-graph.js';
 import { searchSourcePapers } from './deep-search.js';
 import type { Library } from './library.js';
+import { isAbortError } from './provider-http.js';
 import type { ReaderStore } from './reader-store.js';
 import {
   deleteWatchlistEntry,
@@ -74,10 +74,6 @@ const isIsoDate = (s: string): boolean => {
 const todayIso = (): string => new Date().toISOString().slice(0, 10);
 const defaultCursor = (): string =>
   new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-const isAbort = (err: unknown, signal?: AbortSignal): boolean =>
-  Boolean(signal?.aborted) ||
-  (err instanceof ServiceError && err.status === 499) ||
-  (err instanceof Error && err.name === 'AbortError');
 const minCursor = (
   sources: readonly GraphSource[],
   cursors: Partial<Record<GraphSource, string>>,
@@ -184,7 +180,7 @@ export async function saveWatchlist(
       : single(input.query, 'watchlist query', 500);
   const workId =
     input.workId === undefined
-      ? (prev?.workId ?? (doc?.doi ? cleanDoi(doc.doi) : undefined))
+      ? (prev?.workId ?? (doc?.doi ? normalizeDoi(doc.doi) : undefined))
       : single(input.workId, 'work ID', 200) || undefined;
   const query = rawQuery || workId || '';
   if (!query) {
@@ -317,7 +313,7 @@ async function fetchWatchPapers(
         bySource.set(src, rows);
       }
     } catch (err) {
-      if (isAbort(err, ctx.signal)) {
+      if (isAbortError(err, ctx.signal)) {
         throw err;
       }
       failed.add(src);
@@ -342,8 +338,8 @@ async function fetchWatchPapers(
   }
   const localDoc = entry.docId ? docs.find(d => d.id === entry.docId) : undefined;
   const oaId0 = shortOaId(workId);
-  const docDoi = cleanDoi(localDoc?.doi);
-  const workDoi = workId && !oaId0 ? cleanDoi(workId) : undefined;
+  const docDoi = normalizeDoi(localDoc?.doi);
+  const workDoi = workId && !oaId0 ? normalizeDoi(workId) : undefined;
   const axId = workId && !oaId0 && !workDoi?.startsWith('10.') ? extractArxivId(workId) : undefined;
   let oaId = oaId0;
   let s2Key = workDoi?.startsWith('10.')

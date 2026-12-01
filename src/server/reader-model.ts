@@ -1,3 +1,4 @@
+import { parseLlmJson } from '../shared/academic-utils.js';
 import { readJson, send, type Fetcher } from './provider-http.js';
 import {
   checkRegionAnswer,
@@ -794,13 +795,7 @@ export class ReaderModel {
       }
       return { translations, provider: 'local' };
     }
-    raw = raw.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, '');
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      /* A malformed batch can be retried. */
-    }
+    const parsed = parseLlmJson(raw);
     const values = isObject(parsed) && isObject(parsed.translations) ? parsed.translations : parsed;
     if (!isObject(values) || Object.keys(values).length !== ids.size) {
       throw new ServiceError(

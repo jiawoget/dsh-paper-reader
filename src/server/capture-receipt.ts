@@ -1,4 +1,5 @@
 import { parseAcademicInput } from '../shared/academic-intake.js';
+import { normalizeDoi } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import {
@@ -8,7 +9,6 @@ import {
   type OpenDocument
 } from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
-import { cleanDoi } from './academic-graph.js';
 import type { ResourceReader } from './academic-intake.js';
 import { sample, type Library } from './library.js';
 import type { Input } from './service-types.js';
@@ -43,7 +43,7 @@ export function findExistingCaptureDoc(
   docs: DocumentInfo[],
   c: { url?: string; doi?: string; arxivId?: string }
 ): DocumentInfo | undefined {
-  const doi = cleanDoi(c.doi)?.toLowerCase();
+  const doi = normalizeDoi(c.doi)?.toLowerCase();
   const ax = (c.arxivId || extractArxivId(c.url, c.doi))?.toLowerCase();
   const url = canonicalCaptureUrl(c.url);
   const book = openStaxLocation(c.url)?.book;
@@ -51,7 +51,7 @@ export function findExistingCaptureDoc(
     .filter(
       d =>
         d.id !== sample.id &&
-        ((doi && cleanDoi(d.doi)?.toLowerCase() === doi) ||
+        ((doi && normalizeDoi(d.doi)?.toLowerCase() === doi) ||
           (ax && extractArxivId(d.url, d.doi)?.toLowerCase() === ax) ||
           (book && d.book?.slug === book) ||
           Boolean(url && canonicalCaptureUrl(d.url) === url))

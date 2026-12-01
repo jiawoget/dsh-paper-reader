@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { normTitle } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import type { CreateAbstractInput, DocPageRecord, DocumentInfo } from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
@@ -29,16 +30,12 @@ export function abstractDocId(input: CreateAbstractInput): string {
   const meta = sanitizeDocMeta({ ...input });
   const doi = meta.doi?.toLowerCase();
   const arxiv = extractArxivId(input.url, meta.doi)?.toLowerCase();
-  const normTitle = (meta.paperTitle || input.title)
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+  const titleKey = normTitle(meta.paperTitle || input.title);
   const key = doi
     ? 'doi:' + doi
     : arxiv
       ? 'arxiv:' + arxiv
-      : 'title:' + normTitle + '|' + (meta.year ?? '');
+      : 'title:' + titleKey + '|' + (meta.year ?? '');
   return 'abs-' + createHash('sha256').update(key).digest('hex');
 }
 

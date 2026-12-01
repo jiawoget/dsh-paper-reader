@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
+import { parseLlmJson } from '../shared/academic-utils.js';
 import type { PaperAnnotation } from '../shared/annotations.js';
 import {
   collectLibraryTags,
@@ -9,6 +10,7 @@ import {
 } from '../shared/tags.js';
 import type { DocMeta, DocStatus, DocumentInfo, LibrarySearchHit } from '../shared/types.js';
 import type { Library } from './library.js';
+import { isAbortError } from './provider-http.js';
 import type { ReaderModel, StreamOptions } from './reader-model.js';
 import { getDocPages, listTopics } from './research-store.js';
 import { pageNumber, ServiceError, single, type DbStorePort, type Input } from './service-types.js';
@@ -199,14 +201,7 @@ const TAG_SUGGEST_SYSTEM =
   'Suggest 2 to 4 concise topical tags (1-3 words each) for this academic paper. Prefer matching tags from existingTags first before inventing new tags. Never repeat currentTags and never use "screen:" prefixes. Return ONLY valid JSON shaped as {"tags":["tag1","tag2"]}.';
 
 function parseSuggestedTags(raw: string, currentKeys: ReadonlySet<string>): string[] {
-  const match = raw
-    .replace(/^```(?:json)?\s*|\s*```$/gi, '')
-    .trim()
-    .match(/\{[\s\S]*\}/);
-  if (!match) {
-    return [];
-  }
-  const parsed: unknown = JSON.parse(match[0]);
+  const parsed = parseLlmJson(raw, { extractObject: true });
   if (
     typeof parsed !== 'object' ||
     parsed === null ||
@@ -264,7 +259,7 @@ export async function suggestDocTags(
       return { tags: aiTags, source: 'ai' };
     }
   } catch (error) {
-    if (options?.signal?.aborted || (error instanceof ServiceError && error.status === 499)) {
+    if (isAbortError(error, options?.signal)) {
       throw error;
     }
   }

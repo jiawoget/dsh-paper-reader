@@ -2,6 +2,7 @@ import path from 'node:path';
 import { cjkFriendly } from '@mdit/plugin-cjk-friendly';
 import { katex } from '@mdit/plugin-katex';
 import MarkdownIt from 'markdown-it';
+import { normalizeDoi } from '../shared/academic-utils.js';
 import type { WebArticle } from '../shared/web-article.js';
 import { parseWebArticle } from './web-article.js';
 
@@ -135,11 +136,8 @@ function stripFrontmatter(raw: string): MarkdownFrontmatter {
         meta.year = year;
       }
     } else if (key === 'doi' && !meta.doi) {
-      const doi = val
-        .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
-        .replace(/^doi:\s*/i, '')
-        .trim();
-      if (/^10\.\d{4,9}\/\S+$/i.test(doi)) {
+      const doi = normalizeDoi(val, { strict: true });
+      if (doi) {
         meta.doi = doi;
       }
     }

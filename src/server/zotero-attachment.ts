@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PDF_LIMIT } from './library.js';
-import { boundedResponseBytes, providerFailure, send, type Fetcher } from './provider-http.js';
+import { providerFailure, readBoundedBytes, send, type Fetcher } from './provider-http.js';
 import { isObject, ServiceError } from './service-types.js';
 import type { ZoteroConnection } from './zotero-connection.js';
 
@@ -111,7 +111,7 @@ export async function readZoteroPdf(
   }
   let bytes: Buffer;
   try {
-    bytes = await boundedResponseBytes(response, PDF_LIMIT);
+    bytes = await readBoundedBytes(response, PDF_LIMIT);
   } catch (error) {
     if (error instanceof Error && error.message === 'Response exceeds size limit.') {
       oversized();

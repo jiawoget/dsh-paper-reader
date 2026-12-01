@@ -1,3 +1,4 @@
+import { normalizeDoi } from './academic-utils.js';
 import { extractArxivId } from './citation-export.js';
 import type { ArxivFormat } from './core-types.js';
 
@@ -28,7 +29,6 @@ export type AcademicTarget =
 
 const ARXIV_URL_RE =
   /^\/(abs|pdf|html)\/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?\/?$/i;
-const DOI_RE = /^10\.\d{4,9}\/[^\s<>"]+$/i;
 const arxiv = (id: string, versionedId: string, explicitFormat?: ArxivFormat): AcademicTarget => ({
   kind: 'arxiv',
   id,
@@ -40,14 +40,8 @@ const arxiv = (id: string, versionedId: string, explicitFormat?: ArxivFormat): A
 });
 
 function doiTarget(raw: string): AcademicTarget | null {
-  let decoded = raw;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {}
-  const doi = decoded.replace(/[.,;]+$/, '').trim();
-  return DOI_RE.test(doi) && !/\\/.test(decoded) && !/(?:^|\/)\.\.(?:\/|$)/.test(decoded)
-    ? { kind: 'doi', doi, url: 'https://doi.org/' + encodeURI(doi) }
-    : null;
+  const doi = normalizeDoi(raw, { strict: true, stripTrailingPunct: true });
+  return doi ? { kind: 'doi', doi, url: 'https://doi.org/' + encodeURI(doi) } : null;
 }
 
 export function parseAcademicInput(raw: unknown): AcademicTarget | null {

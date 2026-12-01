@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { extendStopwords, normalizeDoi, STOPWORDS_ACADEMIC } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import {
   classifyResourceKind,
@@ -10,11 +11,12 @@ import {
   type DocResourcesDiscoverResult
 } from '../shared/doc-resources.js';
 import type { DocumentInfo } from '../shared/types.js';
-import { cleanDoi, oaUrl } from './academic-graph.js';
+import { oaUrl } from './academic-graph.js';
 import type { ResourceReader } from './academic-intake.js';
 import { recordDiagnostic } from './diagnostics.js';
 import { addDocResource, listDocResources } from './doc-resources-store.js';
 import type { Library } from './library.js';
+import { withAbortTimeout } from './provider-http.js';
 import type { ReaderStore } from './reader-store.js';
 import { getDocPages } from './research-store.js';
 import { isObject } from './service-types.js';
@@ -34,57 +36,8 @@ interface Candidate {
 
 const ARXIV_TEXT_RE = /\barxiv\s*:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\b/i;
 const ARXIV_URL_TEXT_RE = /arxiv\.org\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5})(?:v\d+)?/i;
-const STOP_TOKENS = new Set([
-  'the',
-  'and',
-  'for',
-  'with',
-  'from',
-  'that',
-  'this',
-  'using',
-  'based',
-  'via',
-  'towards',
-  'toward',
-  'paper',
-  'model',
-  'models',
-  'learning',
-  'neural',
-  'network',
-  'networks',
-  'large',
-  'language',
-  'deep',
-  'system',
-  'systems',
-  'method',
-  'study',
-  'analysis',
-  'approach'
-]);
+const STOP_TOKENS = extendStopwords(STOPWORDS_ACADEMIC, ['language', 'network', 'networks']);
 const inflight = new Set<string>();
-
-function withTimeout<T>(
-  ms: number,
-  run: (signal: AbortSignal) => Promise<T>,
-  parent?: AbortSignal
-): Promise<T> {
-  const ac = new AbortController();
-  const onAbort = () => ac.abort();
-  if (parent?.aborted) {
-    ac.abort();
-  } else {
-    parent?.addEventListener('abort', onAbort, { once: true });
-  }
-  const timer = setTimeout(() => ac.abort(), ms);
-  timer.unref?.();
-  return run(ac.signal).finally(() => {
-    clearTimeout(timer);
-    parent?.removeEventListener('abort', onAbort);
-  });
-}
 
 const titleTokens = (title: string): string[] =>
   [
@@ -147,7 +100,11 @@ async function fetchJson(
   url: string,
   signal?: AbortSignal
 ): Promise<unknown> {
-  const res = await withTimeout(8_000, sig => readResource(url, 'json', { signal: sig }), signal);
+  const res = await withAbortTimeout(
+    8_000,
+    sig => readResource(url, 'json', { signal: sig }),
+    signal
+  );
   return JSON.parse(res.bytes.toString('utf8')) as unknown;
 }
 
@@ -191,7 +148,7 @@ export async function discoverDocResources(
     extractArxivId(full.url, full.doi) ??
     ARXIV_TEXT_RE.exec(combined)?.[1]?.toLowerCase() ??
     ARXIV_URL_TEXT_RE.exec(combined)?.[1]?.toLowerCase();
-  const doi = cleanDoi(full.doi);
+  const doi = normalizeDoi(full.doi);
   const tokens = titleTokens(
     (full.paperTitle || full.title || '')
       .replace(/\.(?:pdf|md|markdown|html?|pptx|docx)$/i, '')

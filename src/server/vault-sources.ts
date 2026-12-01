@@ -16,6 +16,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import path from 'node:path';
+import { DOI_RE } from '../shared/academic-utils.js';
 import { readArticleRegion } from '../shared/article-region.js';
 import { markdownHeading } from '../shared/notebook-structure.js';
 import { isLoopbackHost } from '../shared/reading-pack.js';
@@ -199,9 +200,7 @@ export class VaultSources {
     const url =
       publicSource(section?.url ?? doc?.url) ??
       publicSource(this.fallback) ??
-      (doc?.doi && /^10\.\d{4,9}\/\S+$/.test(doc.doi)
-        ? publicSource('https://doi.org/' + doc.doi)
-        : undefined);
+      (doc?.doi && DOI_RE.test(doc.doi) ? publicSource('https://doi.org/' + doc.doi) : undefined);
     const rawAnchor = reader.searchParams.get('anchor') || '';
     const anchor = readArticleRegion(rawAnchor)?.start ?? rawAnchor;
     const quote = reader.searchParams.get('quote');

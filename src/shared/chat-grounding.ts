@@ -1,3 +1,4 @@
+import { extendStopwords, STOPWORDS_EN } from './academic-utils.js';
 import type { ChatExchange, ChatSource, EvidenceScope, PaperEvidence } from './core-types.js';
 export type { EvidenceScope } from './core-types.js';
 export interface ClaimEvidenceMeta {
@@ -9,8 +10,7 @@ export interface ClaimEvidenceMeta {
 }
 
 const scopes = new Set<string>(['crop_only', 'selection_only', 'current_page', 'retrieved_pages']);
-const stopWords =
-  /^(?:the|for|and|with|this|that|what|does|how|are|was|were|have|paper|from|about)$/;
+const STOP_WORDS = extendStopwords(STOPWORDS_EN, ['what', 'does', 'how', 'paper']);
 const figureQueryRe =
   /\b(?:fig(?:ure)?s?|tables?|charts?|plots?|graphs?|throughput|latency|tokens?\s*\/\s*s|req(?:uests?)?\s*\/\s*s|speedup|benchmark)\b|图(?:表|像|示)?|表(?:格)?|吞吐|延迟|指标|速度/iu;
 const figureCaptionRe = /(?:^|[\n.])\s*(?:fig(?:ure)?\.?|table|图|表)\s*\d+/imu;
@@ -126,7 +126,7 @@ export function groundingPrompt(meta: ClaimEvidenceMeta): string {
 
 export function createPageScorer(query: string): (page: number, text: string) => number {
   const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].filter(
-    t => !stopWords.test(t)
+    t => !STOP_WORDS.has(t)
   );
   const unitTerms = [
     ...new Set(

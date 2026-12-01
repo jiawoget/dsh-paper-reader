@@ -1,4 +1,11 @@
 import {
+  extendStopwords,
+  normTitle,
+  parseLlmJson,
+  sanitizeEpmcQuery,
+  STOPWORDS_EN
+} from '../shared/academic-utils.js';
+import {
   evaluateHardFilters,
   isPreprintVenue,
   parseHardFilters,
@@ -22,7 +29,6 @@ import {
   cachedFetch,
   exploreCitationGraph,
   fetchJson,
-  normTitle,
   oaUrl,
   paperCanonKey,
   paperIdentityKeys,
@@ -36,6 +42,7 @@ import {
 } from './academic-graph.js';
 import type { Library } from './library.js';
 import { completeWithBackoff } from './library-chat.js';
+import { isAbortError } from './provider-http.js';
 import type { ReaderModel, StreamOptions } from './reader-model.js';
 import type { ReaderStore } from './reader-store.js';
 import { isObject, readQuestionModel, ServiceError, single, type Input } from './service-types.js';
@@ -56,18 +63,7 @@ interface ScoredEntry {
   evidence: string[];
 }
 
-const STOP = new Set([
-  'the',
-  'and',
-  'for',
-  'with',
-  'from',
-  'into',
-  'via',
-  'that',
-  'this',
-  'using',
-  'based',
+const STOP = extendStopwords(STOPWORDS_EN, [
   'without',
   'adults',
   'study',
@@ -102,13 +98,6 @@ const pickWorkType = (a?: string, b?: string): string | undefined =>
           ? b
           : a;
 
-const sanitizeEpmc = (q: string): string =>
-  q
-    .replace(/[()"[\]{}\\:]/g, ' ')
-    .replace(/&&|\|\|/g, ' ')
-    .replace(/\b(?:AND|OR|NOT)\b/g, m => m.toLowerCase())
-    .replace(/\s+/g, ' ')
-    .trim();
 const arxivQuery = (q: string): string => {
   const t = normTitle(q)
     .split(' ')
@@ -118,23 +107,9 @@ const arxivQuery = (q: string): string => {
     ? t.map(w => 'all:' + encodeURIComponent(w)).join('+AND+')
     : 'all:' + encodeURIComponent(q.trim());
 };
-const isAbort = (err: unknown, signal?: AbortSignal): boolean =>
-  Boolean(signal?.aborted) ||
-  (err instanceof ServiceError && err.status === 499) ||
-  (err instanceof Error && err.name === 'AbortError');
 const parseJson = (text: string): Input | undefined => {
-  const s = text.replace(/```(?:json)?\s*|\s*```/gi, '').trim();
-  const a = s.indexOf('{');
-  const b = s.lastIndexOf('}');
-  if (a < 0 || b <= a) {
-    return undefined;
-  }
-  try {
-    const v: unknown = JSON.parse(s.slice(a, b + 1));
-    return isObject(v) ? v : undefined;
-  } catch {
-    return undefined;
-  }
+  const v = parseLlmJson(text, { extractObject: true });
+  return isObject(v) ? v : undefined;
 };
 const strList = (raw: unknown, max: number, limit = 120): string[] =>
   [
@@ -205,7 +180,7 @@ export async function searchSourcePapers(
       .map(paper => ({ paper }));
   }
   if (source === 'europepmc') {
-    const eq = sanitizeEpmc(query);
+    const eq = sanitizeEpmcQuery(query);
     if (!eq) {
       return [];
     }
@@ -337,7 +312,7 @@ export async function clarifyDeepSearch(
       return { query, questions: qs };
     }
   } catch (err) {
-    if (isAbort(err, opts?.signal)) {
+    if (isAbortError(err, opts?.signal)) {
       throw err;
     }
   }
@@ -401,7 +376,8 @@ async function recallProviders(
     ...queries.slice(0, 2).map((q): [GraphSource, string, number] => ['s2', q, 12])
   ].filter(
     ([src, q]) =>
-      (!skipDegraded || !degraded.has(src)) && (src !== 'europepmc' || Boolean(sanitizeEpmc(q)))
+      (!skipDegraded || !degraded.has(src)) &&
+      (src !== 'europepmc' || Boolean(sanitizeEpmcQuery(q)))
   );
   return (
     await Promise.all(
@@ -419,7 +395,7 @@ async function recallProviders(
           }
           return rows.map(x => x.paper);
         } catch (err) {
-          if (!isAbort(err, ctx.signal)) {
+          if (!isAbortError(err, ctx.signal)) {
             degraded.add(src);
           }
           return [];
@@ -646,7 +622,7 @@ export async function runDeepSearch(
           ).text
         );
       } catch (err) {
-        if (isAbort(err, signal)) {
+        if (isAbortError(err, signal)) {
           aborted = true;
           break;
         }
@@ -745,7 +721,7 @@ export async function runDeepSearch(
           ])
         ].slice(0, 4);
       } catch (err) {
-        if (isAbort(err, signal)) {
+        if (isAbortError(err, signal)) {
           aborted = true;
           break;
         }
@@ -811,7 +787,7 @@ export async function runDeepSearch(
             100
           );
         } catch (err) {
-          if (isAbort(err, signal)) {
+          if (isAbortError(err, signal)) {
             aborted = true;
             break;
           }
@@ -944,7 +920,7 @@ export async function runDeepSearch(
         overview = text;
       }
     } catch (err) {
-      if (isAbort(err, signal)) {
+      if (isAbortError(err, signal)) {
         aborted = true;
       }
     }

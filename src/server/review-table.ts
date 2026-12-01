@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { parseLlmJson } from '../shared/academic-utils.js';
 import { recordDiagnostic } from './diagnostics.js';
+import { isAbortError } from './provider-http.js';
 import { REVIEW_PILOT_LIMIT } from '../shared/review-scope.js';
 import {
   computeScreeningStatus,
@@ -222,15 +224,7 @@ async function callJsonMap(
   opts: StreamOptions & { questionModel?: unknown }
 ): Promise<Input> {
   const { text } = await completeWithBackoff(deps, system, data, opts);
-  const s = text.replace(/```(?:json)?\s*|\s*```/gi, '').trim();
-  const a = s.indexOf('{');
-  const b = s.lastIndexOf('}');
-  let parsed: unknown;
-  if (a >= 0 && b > a) {
-    try {
-      parsed = JSON.parse(s.slice(a, b + 1));
-    } catch {}
-  }
+  const parsed = parseLlmJson(text, { extractObject: true });
   const map = isObject(parsed) && isObject(parsed[key]) ? parsed[key] : parsed;
   if (!isObject(map)) {
     throw new ServiceError(502, 'Model response was not valid JSON.');
@@ -1093,7 +1087,7 @@ export async function rerankReviewDocs(
         });
       }
     } catch (err) {
-      if (options?.signal?.aborted || (err instanceof ServiceError && err.status === 499)) {
+      if (isAbortError(err, options?.signal)) {
         throw err;
       }
       recordDiagnostic('review-table', err, 'rerank');
