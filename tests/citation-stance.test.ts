@@ -419,6 +419,8 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
     0
   );
   await act('library.delete', { id: docB.id });
+  assert.equal((await act('citations.summary', { docId: docA.id })).tallies.localBackCitations, 0);
+  await act('library.purgeTrash', { docId: docB.id });
   assert.equal(
     Number(
       (
@@ -429,7 +431,7 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
     ),
     0
   );
-  await act('library.delete', { id: docA.id });
+  await act('library.delete', { id: docA.id, permanent: true });
   assert.equal(
     Number(
       (

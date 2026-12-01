@@ -122,7 +122,7 @@ test('WAL mode, pragmas, persistent handle reuse, concurrent read-only reader, a
     );
     return db;
   });
-  assert.deepEqual(migrationVersions(store), [1, 2, 3]);
+  assert.deepEqual(migrationVersions(store), [1, 2, 3, 4]);
   assert.equal(migrationVersions(store).at(-1), CURRENT_MIGRATION_VERSION);
   assert.equal(dbHandle(store), firstDb);
   for (let i = 0; i < 50; i++) {
@@ -156,12 +156,12 @@ test('legacy v0 and minimal 7-table v2 DBs upgrade losslessly and file replaceme
     Number(v0Store.withDb(false, db => db.prepare('PRAGMA user_version').get()?.user_version)),
     2
   );
-  assert.deepEqual(migrationVersions(v0Store), [1, 2, 3]);
+  assert.deepEqual(migrationVersions(v0Store), [1, 2, 3, 4]);
 
   const { root: v2Root, store: v2Store } = makeStore(t, 'reader-legacy-v2-');
   seedLegacyDb(v2Root, `${LEGACY_BASE_DDL}; ${LEGACY_V2_EXTRA_DDL}`, 'v2', 'v2 note');
   assert.equal(v2Store.state().notes[0]?.text, 'v2 note');
-  assert.deepEqual(migrationVersions(v2Store), [1, 2, 3]);
+  assert.deepEqual(migrationVersions(v2Store), [1, 2, 3, 4]);
 
   const beforeHandle = dbHandle(v2Store);
   const { root: nextRoot, store: nextStore } = makeStore(t, 'reader-replace-src-');

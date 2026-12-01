@@ -1,7 +1,7 @@
 {
   "minLines": 8,
   "minTokens": 50,
-  "threshold": 0.53,
+  "threshold": 0.52,
   "gitignore": true,
   "format": ["typescript"],
   "reporters": ["console"],

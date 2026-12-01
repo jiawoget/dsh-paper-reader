@@ -59,7 +59,6 @@ export interface LibraryServiceRuntime {
   scheduleDiscover(doc: DocumentInfo): void;
   withDoc<T>(id: unknown, write: () => T): Promise<T>;
   indexDoc(doc: DocumentInfo, force?: boolean): Promise<number>;
-  listDocsWithMeta(): Promise<DocumentInfo[]>;
   translationTarget(input: Input): { settings: PrivateSettings; target: string };
 }
 
@@ -116,7 +115,7 @@ async function importSingleRef(
   const doc = await rt.documents.createAbstract(entry);
   const dup = before.has(doc.id) || seen.has(doc.id);
   const extra = [...(entry.tags ?? []), ...(tag ? [tag] : [])];
-  let meta = rt.database.listDocMeta(doc.id).get(doc.id);
+  let meta = doc.meta;
   if (extra.length) {
     meta = rt.database.updateDocTriage({
       docId: doc.id,
@@ -137,16 +136,7 @@ async function importSingleRef(
 }
 
 export function createLibraryHandlers(rt: LibraryServiceRuntime) {
-  const {
-    database,
-    documents,
-    model,
-    readResource,
-    resourceDeps,
-    scheduleDiscover,
-    withDoc,
-    indexDoc
-  } = rt;
+  const { database, documents, model, readResource, resourceDeps, scheduleDiscover, indexDoc } = rt;
   const webDeps = () => ({
     documents,
     readResource,
@@ -157,12 +147,8 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
   });
 
   return {
-    'library.list': async () => ({ docs: await rt.listDocsWithMeta() }),
-    'library.get': async (input: Input) => {
-      const doc = await documents.get(input.id);
-      const meta = database.listDocMeta(doc.id).get(doc.id);
-      return { doc: meta ? { ...doc, meta } : doc };
-    },
+    'library.list': async () => ({ docs: await documents.list() }),
+    'library.get': async (input: Input) => ({ doc: await documents.get(input.id) }),
     'library.abstract': (input: Input) =>
       resolveDocAbstract(input, { store: database, library: documents }),
     'library.rename': async (input: Input) => ({
@@ -223,13 +209,10 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
     'library.exportRefs': validated(exportRefsSchema, async ({ format, docIds }) => {
       const filter = docIds === undefined ? undefined : new Set(readBulkDocIds(docIds, false));
       const listed = (await documents.list()).filter(d => !filter || filter.has(d.id));
-      const metas = database.listDocMeta();
       const fullDocs = await Promise.all(
-        listed.map(async d => {
-          const full = d.id === 'pagedattention' ? d : await documents.get(d.id).catch(() => d);
-          const meta = metas.get(full.id);
-          return meta ? { ...full, meta } : full;
-        })
+        listed.map(async d =>
+          d.id === 'pagedattention' ? d : await documents.get(d.id).catch(() => d)
+        )
       );
       const incompleteAuthorIds = fullDocs
         .filter(d => buildCitationMetadata(d).incompleteAuthors)
@@ -242,14 +225,10 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         ...(incompleteAuthorIds.length ? { incompleteAuthorIds } : {})
       };
     }),
-    'library.progress.save': (input: Input) =>
-      withDoc(input.docId, () => ({ meta: database.saveDocProgress(input) })),
-    'library.triage': (input: Input) =>
-      withDoc(input.docId, () => ({ meta: database.updateDocTriage(input) })),
-    'library.bulkTriage': async (input: Input) => {
-      const validIds = new Set((await documents.list()).map(d => d.id));
-      return database.withDb(true, db => bulkUpdateDocTriage(db, input, validIds));
-    },
+    'library.progress.save': (input: Input) => ({ meta: database.saveDocProgress(input) }),
+    'library.triage': (input: Input) => ({ meta: database.updateDocTriage(input) }),
+    'library.bulkTriage': (input: Input) =>
+      database.withDb(true, db => bulkUpdateDocTriage(db, input)),
     'library.suggestTags': (input: Input, options?: StreamOptions) =>
       suggestDocTags(input, { store: database, library: documents, model }, options),
     'library.search': async (input: Input) => {
@@ -397,10 +376,13 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
     'translation.get': async (input: Input) => {
       const { settings, target } = rt.translationTarget(input);
       const scope = await model.cacheScope(settings, target);
+      const active = documents.hasSync(input.docId);
       return {
         translations: await documents.translations(input.docId, input.page, target, scope),
         engine: scope ? ('local' as const) : ('online' as const),
-        cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope)
+        cachedPages: active
+          ? await cachedTranslationPages(documents.root, input.docId, target, scope)
+          : 0
       };
     },
     'translation.page': async (input: Input, options?: StreamOptions) => {

@@ -36,6 +36,7 @@ import {
   shortTopicId,
   type GraphContext
 } from './academic-graph.js';
+import { activeDocSql } from './doc-catalog.js';
 import {
   isObject,
   parseRpcInput,
@@ -150,7 +151,9 @@ function loadPageSnippets(ctx: TrendContext): Map<string, string> {
   const out = new Map<string, string>();
   try {
     ctx.withDb(false, db => {
-      for (const r of db.prepare('SELECT docId, text FROM doc_pages WHERE page=1').all()) {
+      for (const r of db
+        .prepare(`SELECT docId, text FROM doc_pages WHERE page=1${activeDocSql(db, 'docId')}`)
+        .all()) {
         if (typeof r.docId === 'string' && typeof r.text === 'string') {
           out.set(r.docId, r.text.slice(0, 1500));
         }

@@ -34,6 +34,7 @@ import {
   type ScreeningCriterion
 } from '../shared/review-types.js';
 import type { DocMeta, DocPageRecord, DocumentInfo } from '../shared/types.js';
+import { activeDocSql, hasActiveDocument } from './doc-catalog.js';
 import { listDocMeta, updateDocTriage } from './doc-meta.js';
 import { Library } from './library.js';
 import { completeWithBackoff } from './library-chat.js';
@@ -376,7 +377,9 @@ async function loadDocSnippets(
   const page1 = new Map<string, string>();
   if (idSet.size) {
     deps.store.withDb(false, db => {
-      for (const r of db.prepare('SELECT docId, text FROM doc_pages WHERE page = 1').all()) {
+      for (const r of db
+        .prepare(`SELECT docId, text FROM doc_pages WHERE page = 1${activeDocSql(db, 'docId')}`)
+        .all()) {
         const id = String(r.docId ?? '');
         if (idSet.has(id)) {
           page1.set(id, String(r.text ?? ''));
@@ -961,7 +964,7 @@ export async function bulkSetReviewCell(
     const now = Date.now();
     for (const docId of docIds) {
       const doc = docsById.get(docId);
-      if (!doc || !deps.library.hasSync(docId)) {
+      if (!doc || !hasActiveDocument(db, docId)) {
         continue;
       }
       const map = byDoc.get(docId) ?? new Map<string, ExtractionCell>();
@@ -1033,7 +1036,6 @@ export async function rerankReviewDocs(
   const docs = await deps.library.list();
   const docIds = (await resolveDocIds(input.docIds, deps, docs)).slice(0, RERANK_MAX_DOCS);
   const docsById = new Map(docs.map(d => [d.id, d]));
-  const metas = deps.store.withDb(false, db => listDocMeta(db));
   const snippets = await loadDocSnippets(deps, docIds, 600);
   const scores: ReviewRerankScore[] = [];
   for (let i = 0; i < docIds.length; i += RERANK_BATCH) {
@@ -1047,7 +1049,7 @@ export async function rerankReviewDocs(
         if (!d) {
           return undefined;
         }
-        const tags = (metas.get(id)?.tags ?? []).filter(t => !/^screen:/i.test(t));
+        const tags = (d.meta?.tags ?? []).filter(t => !/^screen:/i.test(t));
         return {
           docId: id,
           title: d.paperTitle || d.title,

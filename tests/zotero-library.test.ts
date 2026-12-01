@@ -290,6 +290,8 @@ test('status reports disconnected desktop gracefully with linked local copies an
   assert.equal(offline.mode, 'desktop');
   assert.match(offline.detail, /Open Zotero on this computer/i);
   assert.deepEqual(offline.linkedDocIds, [second.id, first.id]);
+  await act('library.delete', { id: second.id });
+  assert.deepEqual((await act('zotero.status', {})).linkedDocIds, [first.id]);
   online = true;
   const recovered = await act('zotero.status', {});
   assert.equal(recovered.connected, true);

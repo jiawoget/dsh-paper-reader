@@ -12,6 +12,7 @@ import {
   type ReviewTable,
   type ScreeningCriterion
 } from '../shared/review-types.js';
+import { activeDocSql } from './doc-catalog.js';
 
 type Row = Record<string, SQLOutputValue>;
 export const DEFAULT_REVIEW_TABLE_ID = 'default';
@@ -113,7 +114,9 @@ export function getReviewCell(
   colId: string
 ): ExtractionCell | undefined {
   const row = db
-    .prepare('SELECT * FROM extraction_cells WHERE table_id=? AND doc_id=? AND col_id=?')
+    .prepare(
+      `SELECT * FROM extraction_cells WHERE table_id=? AND doc_id=? AND col_id=?${activeDocSql(db, 'doc_id')}`
+    )
     .get(tableId, docId, colId);
   return row ? decodeReviewCell(row) : undefined;
 }
@@ -126,16 +129,17 @@ export function listReviewCells(
   if (docIds && !docIds.length) {
     return [];
   }
+  const active = activeDocSql(db, 'doc_id');
   if (!docIds?.length) {
     return db
-      .prepare('SELECT * FROM extraction_cells WHERE table_id=? ORDER BY updated_at DESC')
+      .prepare(`SELECT * FROM extraction_cells WHERE table_id=?${active} ORDER BY updated_at DESC`)
       .all(tableId)
       .map(decodeReviewCell);
   }
   if (docIds.length <= SQL_IN_CHUNK) {
     return db
       .prepare(
-        `SELECT * FROM extraction_cells WHERE table_id=? AND doc_id IN (${docIds.map(() => '?').join(',')}) ORDER BY updated_at DESC`
+        `SELECT * FROM extraction_cells WHERE table_id=? AND doc_id IN (${docIds.map(() => '?').join(',')})${active} ORDER BY updated_at DESC`
       )
       .all(tableId, ...docIds)
       .map(decodeReviewCell);
@@ -146,7 +150,7 @@ export function listReviewCells(
     rows.push(
       ...db
         .prepare(
-          `SELECT * FROM extraction_cells WHERE table_id=? AND doc_id IN (${chunk.map(() => '?').join(',')})`
+          `SELECT * FROM extraction_cells WHERE table_id=? AND doc_id IN (${chunk.map(() => '?').join(',')})${active}`
         )
         .all(tableId, ...chunk)
     );

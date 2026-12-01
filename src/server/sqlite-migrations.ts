@@ -3,11 +3,17 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { annotationSchema } from './annotations.js';
 import type { SqliteDiagnosticsInfo } from './diagnostics.js';
-import { docMetaSchema } from './doc-meta.js';
+import { hasDocCatalogSchema } from './doc-catalog.js';
+import {
+  cleanupLegacyMigrationFiles,
+  migrateLegacyCatalog,
+  rollbackLegacyBlobMoves,
+  type LegacyMigrationCleanup
+} from './doc-catalog-migration.js';
 import { ensureResearchSchema, hasResearchSchema } from './research-store.js';
 import { isObject, ServiceError } from './service-types.js';
 
-export const CURRENT_MIGRATION_VERSION = 3;
+export const CURRENT_MIGRATION_VERSION = 4;
 // COMPAT: Keep PRAGMA user_version at 2 so already-open v0.1 readers stay compatible while ordered migrations track in schema_migrations.
 export const SCHEMA_USER_VERSION = 2;
 
@@ -17,8 +23,8 @@ export const DOC_SIMPLE_TABLES: readonly [string, string][] = [
   ['chat_exchanges', 'docId'],
   ['book_positions', 'docId'],
   ['pdf_outlines', 'docId'],
-  ['doc_meta', 'docId'],
   ['doc_pages', 'docId'],
+  ['doc_web_content', 'doc_id'],
   ['paper_cards', 'doc_id'],
   ['extraction_cells', 'doc_id'],
   ['watchlist', 'doc_id']
@@ -32,21 +38,13 @@ export const DOC_SPECIAL_TABLES = [
   'citation_stances',
   'doc_resources',
   'doc_pages_fts',
-  'doc_trash'
+  'documents'
 ] as const;
 
 export const DOC_SCOPED_TABLE_NAMES: ReadonlySet<string> = new Set<string>([
   ...DOC_SIMPLE_TABLES.map(([table]) => table),
   ...DOC_PREFIX_TABLES,
   ...DOC_SPECIAL_TABLES
-]);
-
-export const DOC_RESTORABLE_TABLES: ReadonlySet<string> = new Set<string>([
-  ...DOC_SIMPLE_TABLES.map(([table]) => table),
-  ...DOC_PREFIX_TABLES,
-  'citations',
-  'citation_stances',
-  'doc_resources'
 ]);
 
 const CORE_TABLES = [
@@ -60,7 +58,6 @@ const CORE_TABLES = [
   'zotero_authorizations',
   'zotero_sources',
   'annotations',
-  'doc_meta',
   'book_positions',
   'pdf_outlines',
   'article_captures'
@@ -88,43 +85,12 @@ const V2_SCHEMA_SQL = [
   'CREATE TABLE IF NOT EXISTS zotero_authorizations(serverId TEXT PRIMARY KEY, apiKey TEXT NOT NULL) STRICT',
   'CREATE TABLE IF NOT EXISTS zotero_sources(library TEXT NOT NULL,itemKey TEXT NOT NULL,original TEXT NOT NULL,webUrl TEXT NOT NULL,PRIMARY KEY(library,itemKey)) STRICT',
   annotationSchema,
-  docMetaSchema,
   'CREATE TABLE IF NOT EXISTS book_positions(docId TEXT PRIMARY KEY, updated INTEGER NOT NULL, place TEXT NOT NULL) STRICT',
   'CREATE TABLE IF NOT EXISTS pdf_outlines(docId TEXT PRIMARY KEY, contents TEXT NOT NULL) STRICT',
   `CREATE TABLE IF NOT EXISTS article_captures(
     docId TEXT NOT NULL, page INTEGER NOT NULL, anchor TEXT NOT NULL,
     image BLOB NOT NULL, regionText TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(docId,page,anchor)
   ) STRICT`
-];
-
-interface Migration {
-  version: number;
-  apply(db: DatabaseSync): void;
-}
-
-const MIGRATIONS: readonly Migration[] = [
-  {
-    version: 1,
-    apply(db) {
-      for (const sql of V1_SCHEMA_SQL) {
-        db.exec(sql);
-      }
-    }
-  },
-  {
-    version: 2,
-    apply(db) {
-      for (const sql of V2_SCHEMA_SQL) {
-        db.exec(sql);
-      }
-    }
-  },
-  {
-    version: 3,
-    apply(db) {
-      ensureResearchSchema(db);
-    }
-  }
 ];
 
 function hasCoreSchema(db: DatabaseSync): boolean {
@@ -197,7 +163,66 @@ export function configureDatabase(db: DatabaseSync): void {
   db.exec('PRAGMA synchronous = NORMAL');
 }
 
-export function migrateDatabase(db: DatabaseSync): void {
+function applySchemaStep(
+  db: DatabaseSync,
+  version: number,
+  root: string | undefined,
+  v4Cleanup: LegacyMigrationCleanup
+): void {
+  if (version === 1) {
+    for (const sql of V1_SCHEMA_SQL) {
+      db.exec(sql);
+    }
+    return;
+  }
+  if (version === 2) {
+    for (const sql of V2_SCHEMA_SQL) {
+      db.exec(sql);
+    }
+    return;
+  }
+  if (version === 3) {
+    ensureResearchSchema(db);
+    return;
+  }
+  migrateLegacyCatalog(db, root, v4Cleanup);
+}
+
+function runMigrationSteps(
+  db: DatabaseSync,
+  root: string | undefined,
+  v4Cleanup: LegacyMigrationCleanup
+): void {
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT'
+  );
+  const applied = new Set(
+    db
+      .prepare('SELECT version FROM schema_migrations')
+      .all()
+      .map(row => Number(row.version))
+  );
+  const repairFlags: Record<number, boolean> = {
+    1: !hasCoreSchema(db),
+    2: !hasCoreSchema(db),
+    3: !hasResearchSchema(db),
+    4: !hasDocCatalogSchema(db)
+  };
+  const record = db.prepare(
+    'INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES(?, ?)'
+  );
+  for (const step of [1, 2, 3, 4]) {
+    // COMPAT: Re-run idempotent migrations if a legacy or externally edited DB is missing extension tables/columns.
+    if (applied.has(step) && !repairFlags[step]) {
+      continue;
+    }
+    applySchemaStep(db, step, root, v4Cleanup);
+    record.run(step, Date.now());
+  }
+  db.exec(`PRAGMA user_version = ${SCHEMA_USER_VERSION}`);
+}
+
+export function migrateDatabase(db: DatabaseSync, root?: string): void {
   const rawVersion = db.prepare('PRAGMA user_version').get()?.user_version;
   const version = typeof rawVersion === 'number' ? rawVersion : Number(rawVersion ?? 0);
   if (!Number.isInteger(version) || version < 0 || version > SCHEMA_USER_VERSION) {
@@ -207,38 +232,15 @@ export function migrateDatabase(db: DatabaseSync): void {
     version === SCHEMA_USER_VERSION &&
     hasCurrentMigration(db) &&
     hasCoreSchema(db) &&
-    hasResearchSchema(db)
+    hasResearchSchema(db) &&
+    hasDocCatalogSchema(db)
   ) {
     return;
   }
+  const v4Cleanup: LegacyMigrationCleanup = { cleanupPaths: [], movedBlobs: [] };
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT'
-    );
-    const applied = new Set(
-      db
-        .prepare('SELECT version FROM schema_migrations')
-        .all()
-        .map(row => Number(row.version))
-    );
-    const needsCoreRepair = !hasCoreSchema(db);
-    const needsResearchRepair = !hasResearchSchema(db);
-    const record = db.prepare(
-      'INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES(?, ?)'
-    );
-    for (const migration of MIGRATIONS) {
-      // COMPAT: Re-run idempotent migrations if a legacy or externally edited v2 DB is missing extension tables/columns.
-      const repair =
-        (migration.version <= 2 && needsCoreRepair) ||
-        (migration.version === 3 && needsResearchRepair);
-      if (applied.has(migration.version) && !repair) {
-        continue;
-      }
-      migration.apply(db);
-      record.run(migration.version, Date.now());
-    }
-    db.exec(`PRAGMA user_version = ${SCHEMA_USER_VERSION}`);
+    runMigrationSteps(db, root, v4Cleanup);
     db.exec('COMMIT');
   } catch (error) {
     if (db.isTransaction) {
@@ -246,6 +248,12 @@ export function migrateDatabase(db: DatabaseSync): void {
         db.exec('ROLLBACK');
       } catch {}
     }
+    if (v4Cleanup.movedBlobs.length) {
+      rollbackLegacyBlobMoves(v4Cleanup.movedBlobs);
+    }
     throw error;
+  }
+  if (v4Cleanup.cleanupPaths.length) {
+    cleanupLegacyMigrationFiles(v4Cleanup.cleanupPaths);
   }
 }

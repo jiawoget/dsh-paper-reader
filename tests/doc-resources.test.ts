@@ -14,6 +14,7 @@ import {
 import type { ResourceReader } from '../src/server/academic-intake.js';
 import { importShardedBook } from '../src/server/book-import.js';
 import { scheduleResourceDiscovery } from '../src/server/doc-resources-discover.js';
+import { addDocResource, pendingResourceCounts } from '../src/server/doc-resources-store.js';
 import { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { hasResearchSchema } from '../src/server/research-store.js';
@@ -148,6 +149,23 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
     status: 404
   });
 
+  const pending = store.withDb(true, db =>
+    addDocResource(db, {
+      docId: paper.id,
+      kind: 'slides',
+      title: 'Pending Slides',
+      targetDocId: slides.id,
+      status: 'suggested',
+      source: 'in-paper'
+    })
+  ).resource;
+  assert.deepEqual(store.withDb(false, pendingResourceCounts), { [paper.id]: 1 });
+  await act('library.delete', { id: slides.id });
+  assert.deepEqual(store.withDb(false, pendingResourceCounts), {});
+  await act('library.restore', { docId: slides.id });
+  assert.deepEqual(store.withDb(false, pendingResourceCounts), { [paper.id]: 1 });
+  await act('doc.resources.remove', { id: pending.id });
+
   const repo = (
     await act('doc.resources.add', { docId: paper.id, url: 'https://github.com/vllm-project/vllm' })
   ).resource;
@@ -186,6 +204,11 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
   assert.deepEqual(await act('doc.resources.remove', { id: repo.id }), { removed: false });
 
   await act('library.delete', { id: paper.id });
+  assert.deepEqual(await act('doc.resources.list', { docId: paper.id }), {
+    resources: [],
+    backlinks: []
+  });
+  await act('library.purgeTrash', {});
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
   for (const id of [paper.id, slides.id, notes.id]) {

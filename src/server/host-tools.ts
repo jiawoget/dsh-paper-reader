@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -6,6 +6,7 @@ import type { CitationDirection } from '../shared/citation-stance-types.js';
 import type { TrendMetric, TrendSource, TrendWindow } from '../shared/research-types.js';
 import type { DocumentInfo } from '../shared/types.js';
 import { readCachedCitations } from './citation-stance.js';
+import { listActiveDocuments, parseBookInfo } from './doc-catalog.js';
 import { listDocMeta, searchLibrary } from './doc-meta.js';
 import { queryFieldTrends, resolveTrendYearWindow } from './field-trends.js';
 import {
@@ -138,34 +139,108 @@ function withReadOnlyDb<T>(root: string, run: (db?: DatabaseSync) => T): T {
   }
 }
 
-function readSettingsReadOnly(root: string): PrivateSettings {
-  return withReadOnlyDb(root, db => {
-    const row = hasSqliteTable(db, 'prefs')
-      ? db.prepare('SELECT data FROM prefs WHERE id=1').get()
-      : undefined;
-    if (!row || typeof row.data !== 'string') {
-      return { ...initialSettings };
-    }
-    try {
-      const parsed: unknown = JSON.parse(row.data);
-      return isObject(parsed)
-        ? mergeSettings({ ...initialSettings }, parsed)
-        : { ...initialSettings };
-    } catch {
-      return { ...initialSettings };
-    }
-  });
+function readSettingsFromDb(db: DatabaseSync | undefined): PrivateSettings {
+  const row = hasSqliteTable(db, 'prefs')
+    ? db.prepare('SELECT data FROM prefs WHERE id=1').get()
+    : undefined;
+  if (!row || typeof row.data !== 'string') {
+    return { ...initialSettings };
+  }
+  try {
+    const parsed: unknown = JSON.parse(row.data);
+    return isObject(parsed)
+      ? mergeSettings({ ...initialSettings }, parsed)
+      : { ...initialSettings };
+  } catch {
+    return { ...initialSettings };
+  }
 }
 
-async function listDocsWithMeta(root: string, library: Library): Promise<DocumentInfo[]> {
-  const docs = existsSync(path.join(root, 'documents')) ? await library.list() : [sample];
-  const metas = withReadOnlyDb(root, db =>
-    hasSqliteTable(db, 'doc_meta') ? listDocMeta(db) : new Map()
-  );
+const LEGACY_DOC_RE = /^(pdf|web|book|abs)-[a-f0-9]{64}\.json$/;
+const LEGACY_KINDS = new Set(['pdf', 'web', 'abstract']);
+
+const LEGACY_STR_KEYS = [
+  'url',
+  'paperTitle',
+  'authors',
+  'venue',
+  'year',
+  'doi',
+  'publisher',
+  'createdAt'
+] as const;
+
+function parseLegacyFsDoc(file: string, id: string): DocumentInfo | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+  if (
+    !isObject(parsed) ||
+    parsed.id !== id ||
+    typeof parsed.title !== 'string' ||
+    !LEGACY_KINDS.has(String(parsed.kind))
+  ) {
+    return undefined;
+  }
+  const doc: DocumentInfo = {
+    id,
+    kind: parsed.kind as DocumentInfo['kind'],
+    title: parsed.title,
+    ...(typeof parsed.defaultPage === 'number' ? { defaultPage: parsed.defaultPage } : {})
+  };
+  for (const k of LEGACY_STR_KEYS) {
+    if (typeof parsed[k] === 'string' && parsed[k]) {
+      doc[k] = parsed[k];
+    }
+  }
+  if (Array.isArray(parsed.authorList)) {
+    doc.authorList = parsed.authorList.filter((v): v is string => typeof v === 'string');
+  }
+  if (isObject(parsed.book)) {
+    try {
+      doc.book = parseBookInfo(parsed.book);
+    } catch {
+      return undefined;
+    }
+  }
+  return doc;
+}
+
+function readLegacyFsDocs(root: string): DocumentInfo[] {
+  const docsDir = path.join(root, 'documents');
+  if (!existsSync(docsDir)) {
+    return [];
+  }
+  const docs: DocumentInfo[] = [];
+  for (const file of readdirSync(docsDir)) {
+    if (!LEGACY_DOC_RE.test(file)) {
+      continue;
+    }
+    const doc = parseLegacyFsDoc(path.join(docsDir, file), file.slice(0, -5));
+    if (doc) {
+      docs.push(doc);
+    }
+  }
+  return docs.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+}
+
+function listDocsFromReadOnlyDb(root: string, db: DatabaseSync | undefined): DocumentInfo[] {
+  if (hasSqliteTable(db, 'documents')) {
+    return listActiveDocuments(db);
+  }
+  const docs = [sample, ...readLegacyFsDocs(root)];
+  const metas = hasSqliteTable(db, 'doc_meta') ? listDocMeta(db) : new Map();
   return docs.map(doc => {
     const meta = metas.get(doc.id);
     return meta ? { ...doc, meta } : doc;
   });
+}
+
+function listDocsReadOnly(root: string): DocumentInfo[] {
+  return withReadOnlyDb(root, db => listDocsFromReadOnlyDb(root, db));
 }
 
 function readExtractionData(db: DatabaseSync, docIds: readonly string[]) {
@@ -229,8 +304,8 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       title: 'Search Paper Reader library',
       schema: searchArgsSchema,
       execute: async ({ query, topic, limit }) => {
-        const allDocs = await listDocsWithMeta(root, library);
         return withReadOnlyDb(root, db => {
+          const allDocs = listDocsFromReadOnlyDb(root, db);
           const { docs: scopedDocs, matchedTopic } = matchTopicScope(
             allDocs,
             hasSqliteTable(db, 'topics') ? listTopics(db) : [],
@@ -245,7 +320,7 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
               : [];
           const libHits =
             scopedDocs.length &&
-            hasSqliteTable(db, 'doc_meta') &&
+            (hasSqliteTable(db, 'documents') || hasSqliteTable(db, 'doc_meta')) &&
             hasSqliteTable(db, 'entries') &&
             hasSqliteTable(db, 'annotations')
               ? searchLibrary(db, query, scopedDocs)
@@ -295,8 +370,8 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       schema: topicSummaryArgsSchema,
       allowEmpty: true,
       execute: async ({ topic }) => {
-        const allDocs = await listDocsWithMeta(root, library);
         return withReadOnlyDb(root, db => {
+          const allDocs = listDocsFromReadOnlyDb(root, db);
           const topics = hasSqliteTable(db, 'topics') ? listTopics(db) : [];
           const {
             docs: scopedDocs,
@@ -361,7 +436,7 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       title: 'Read Paper Reader citation stances',
       schema: citationStanceArgsSchema,
       execute: async ({ docId, doi, arxivId, query, direction }) => {
-        const docs = await listDocsWithMeta(root, library);
+        const docs = listDocsReadOnly(root);
         return readCachedCitations(
           { library, docs, withDb: run => withReadOnlyDb(root, run) },
           { docId, doi, arxivId, query, direction }
@@ -380,7 +455,10 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
       ) => {
         try {
           const resolved = resolveTrendYearWindow({ windowYears, startYear, endYear }, nowYear);
-          const docs = await listDocsWithMeta(root, library);
+          const { docs, settings } = withReadOnlyDb(root, db => ({
+            docs: listDocsFromReadOnlyDb(root, db),
+            settings: readSettingsFromDb(db)
+          }));
           const rangeArgs = resolved.explicit
             ? {
                 startYear: resolved.requestedWindow.startYear,
@@ -391,7 +469,7 @@ function buildPaperReaderTools(deps: HostToolsDeps): HostToolDefinition[] {
             { query, source, ...rangeArgs, metric },
             {
               withDb: trendWithDb,
-              settings: readSettingsReadOnly(root),
+              settings,
               fetchFn,
               docs,
               signal: exec?.signal,

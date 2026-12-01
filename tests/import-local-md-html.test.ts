@@ -194,11 +194,12 @@ test('large local Markdown (>140 blocks) auto-shards, resolves cross-section anc
   const secDir = path.join(root, 'documents', 'book-sections', doc.id);
   assert.equal(existsSync(secDir), true);
   assert.equal((await act('library.delete', { id: doc.id })).deleted, true);
-  assert.equal(existsSync(secDir), false);
   assert.equal(
     (await act('pages.search', { query: 'MD_TARGET_TOKEN', docIds: [doc.id] })).hits.length,
     0
   );
+  await act('library.purgeTrash', { docId: doc.id });
+  assert.equal(existsSync(secDir), false);
 });
 
 test('large local HTML (>6 MB) strips Sphinx chrome, auto-shards, indexes FTS, and HTTP import-file enforces 413/415', async t => {

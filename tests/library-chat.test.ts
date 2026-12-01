@@ -120,6 +120,8 @@ test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on 
   assert.notEqual(upgraded.cards[0].sourceHash, stubCard.sourceHash);
   assert.ok(upgraded.cards[0].problem.length > 10);
   await act('library.delete', { id: stub.doc.id });
+  assert.equal(store.withDb(false, d => listPaperCards(d)).length, 1);
+  await act('library.purgeTrash', { docId: stub.doc.id });
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
   assert.equal(
@@ -132,7 +134,6 @@ test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on 
     ),
     0
   );
-  assert.equal(store.withDb(false, d => listPaperCards(d)).length, 1);
 });
 
 test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verified quotes, rejects fabricated pages, and validates inputs', async t => {

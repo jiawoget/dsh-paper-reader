@@ -125,7 +125,7 @@ export function apply(ctx: ReaderHost): void {
     process.env.PAPER_READER_HOME ||
     path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'paper-reader');
   const store = new ReaderStore(root);
-  const library = new Library(root, publicResource, id => store.deleteDocument(id));
+  const library = new Library(root, publicResource, undefined, store);
   const models: {
     llm?: unknown;
     attachments?: unknown;

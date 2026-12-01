@@ -140,7 +140,7 @@ test('diagnostics.summary RPC records SQLite & 5xx HTTP errors while ignoring 4x
   const services = createServices({ root, store, library });
   const summary = await services('diagnostics.summary', {});
   assert.equal(summary.schemaUserVersion, 2);
-  assert.deepEqual(summary.migrationVersions, [1, 2, 3]);
+  assert.deepEqual(summary.migrationVersions, [1, 2, 3, 4]);
   assert.equal(summary.journalMode.toLowerCase(), 'wal');
   assert.ok(summary.docCount >= 1);
   assert.ok(
@@ -402,7 +402,7 @@ test('doc-trash soft-deletes with snapshot, restores records, and purges trash',
     text: 'Keep this note'
   });
   store.updateDocTriage({ docId: doc.id, addTags: ['trash-tag'] });
-  const handlers = createTrashHandlers({ root, library, store });
+  const handlers = createTrashHandlers({ root, store });
 
   const preview = await handlers['library.deletePreview']({ docId: doc.id });
   assert.equal(preview.notes, 1);

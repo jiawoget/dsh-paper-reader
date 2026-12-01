@@ -379,6 +379,11 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
     mode: 'reextract',
     docIds: docs.slice(0, 4).map(d => d.id)
   });
+  assert.equal(
+    (await act('review.get', {})).cells.some(c => c.docId === docs[2].id || c.docId === docs[4].id),
+    false
+  );
+  await act('library.purgeTrash', {});
   assert.equal(cellCount(docs[4].id), 0);
   assert.equal(cellCount(docs[2].id), 0);
   assert.equal(qRes.processedDocs, 3);
@@ -470,6 +475,11 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
   );
 
   await act('library.delete', { id: docs[0].id });
+  assert.equal(
+    (await act('review.get', {})).cells.some(c => c.docId === docs[0].id),
+    false
+  );
+  await act('library.purgeTrash', { docId: docs[0].id });
   assert.equal(cellCount(docs[0].id), 0);
 
   const routes = mountPluginRoutes(t, root, ctx.llm);
@@ -680,6 +690,15 @@ test('review.bulkSetCell is atomic with doc_meta sync, accepts >500 docs, and re
     kind: 'abstract',
     title: `Paper ${i}`
   }));
+  store.withDb(true, db => {
+    const ins = db.prepare(
+      'INSERT OR IGNORE INTO documents(id,kind,title,created_at) VALUES(?,?,?,?)'
+    );
+    const now = new Date().toISOString();
+    for (const d of manyDocs) {
+      ins.run(d.id, d.kind, d.title, now);
+    }
+  });
   const manySet = new Set(manyDocs.map(d => d.id));
   const bigLib = Object.assign(Object.create(library) as Library, {
     list: async () => manyDocs,

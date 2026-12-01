@@ -1,16 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { normTitle } from '../shared/academic-utils.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import type { CreateAbstractInput, DocPageRecord, DocumentInfo } from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
-import { missingDocMeta, sanitizeDocMeta } from './library-meta.js';
+import { getDocument, upsertDocument } from './doc-catalog.js';
+import { sanitizeDocMeta } from './library-meta.js';
 import { extractPdfPages } from './pdf-text.js';
-import { isObject, ServiceError } from './service-types.js';
-
-type MetaLock = <T>(id: string, run: () => Promise<T>) => Promise<T>;
+import { isObject, ServiceError, type DbStorePort } from './service-types.js';
 
 function bad(message: string, status = 400): never {
   throw new ServiceError(status, message);
@@ -31,28 +30,25 @@ export function abstractDocId(input: CreateAbstractInput): string {
   const doi = meta.doi?.toLowerCase();
   const arxiv = extractArxivId(input.url, meta.doi)?.toLowerCase();
   const titleKey = normTitle(meta.paperTitle || input.title);
-  const key = doi
-    ? 'doi:' + doi
-    : arxiv
-      ? 'arxiv:' + arxiv
-      : 'title:' + titleKey + '|' + (meta.year ?? '');
+  let key = 'title:' + titleKey + '|' + (meta.year ?? '');
+  if (doi) {
+    key = 'doi:' + doi;
+  } else if (arxiv) {
+    key = 'arxiv:' + arxiv;
+  }
   return 'abs-' + createHash('sha256').update(key).digest('hex');
 }
 
-export async function createAbstractRecord(
-  dir: string,
-  input: unknown,
-  withLock: MetaLock
-): Promise<{ id: string }> {
+export function createAbstractRecord(store: DbStorePort, input: unknown): DocumentInfo {
   if (!isObject(input)) {
     bad('Invalid abstract record payload.');
   }
-  const rawTitle =
-    typeof input.title === 'string' && input.title.trim()
-      ? input.title.trim()
-      : typeof input.paperTitle === 'string'
-        ? input.paperTitle.trim()
-        : '';
+  let rawTitle = '';
+  if (typeof input.title === 'string' && input.title.trim()) {
+    rawTitle = input.title.trim();
+  } else if (typeof input.paperTitle === 'string') {
+    rawTitle = input.paperTitle.trim();
+  }
   const title = rawTitle
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -64,46 +60,27 @@ export async function createAbstractRecord(
   const cleanMeta = sanitizeDocMeta(input);
   const safeUrl = typeof input.url === 'string' ? articleUrl(input.url)?.href : undefined;
   const id = abstractDocId({ title, ...(safeUrl ? { url: safeUrl } : {}), ...cleanMeta });
-  const file = path.join(dir, id + '.json');
-  return withLock(id, async () => {
-    await mkdir(dir, { recursive: true });
-    if (existsSync(file)) {
-      const saved = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-      let changed = false;
-      if (!saved.url && safeUrl) {
-        saved.url = safeUrl;
-        changed = true;
-      }
-      for (const [k, v] of Object.entries(missingDocMeta(saved, cleanMeta))) {
-        saved[k] = v;
-        changed = true;
-      }
-      if (changed) {
-        await writeAtomic(file, JSON.stringify(saved));
-      }
-      return { id };
-    }
-    const doc: DocumentInfo = {
-      id,
-      kind: 'abstract',
-      title,
-      ...(safeUrl ? { url: safeUrl } : {}),
-      ...cleanMeta,
-      createdAt: new Date().toISOString(),
-      defaultPage: 1
-    };
-    await writeAtomic(file, JSON.stringify(doc));
-    return { id };
-  });
+  const doc: DocumentInfo = {
+    id,
+    kind: 'abstract',
+    title,
+    ...(safeUrl ? { url: safeUrl } : {}),
+    ...cleanMeta,
+    createdAt: new Date().toISOString(),
+    defaultPage: 1
+  };
+  return store.withDb(true, db =>
+    upsertDocument(db, doc, { fillMissingMeta: cleanMeta, fillUrl: safeUrl })
+  );
 }
 
 export async function attachPdfToRecord(
   dir: string,
+  store: DbStorePort,
   doc: DocumentInfo,
   bytes: Buffer,
-  limit: number,
-  withLock: MetaLock
-): Promise<{ pages: DocPageRecord[] }> {
+  limit: number
+): Promise<{ doc: DocumentInfo; pages: DocPageRecord[] }> {
   if (doc.kind !== 'abstract') {
     bad('Only abstract-only records can attach a PDF.');
   }
@@ -119,23 +96,27 @@ export async function attachPdfToRecord(
   if (!pages.length) {
     bad('The uploaded PDF has no readable pages.');
   }
-  const jsonFile = path.join(dir, doc.id + '.json');
+  await mkdir(dir, { recursive: true });
   const pdfFile = path.join(dir, doc.id + '.pdf');
-  await withLock(doc.id, async () => {
-    if (!existsSync(jsonFile)) {
-      bad('This document has not been imported.', 404);
-    }
-    const saved = JSON.parse(await readFile(jsonFile, 'utf8')) as Record<string, unknown>;
-    if (saved.kind !== 'abstract') {
-      bad('Only abstract-only records can attach a PDF.');
-    }
-    await writeAtomic(pdfFile, bytes);
-    if (!existsSync(jsonFile)) {
-      await rm(pdfFile, { force: true });
-      bad('This document has not been imported.', 404);
-    }
-    saved.kind = 'pdf';
-    await writeAtomic(jsonFile, JSON.stringify(saved));
-  });
-  return { pages };
+  const tmpFile = `${pdfFile}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(tmpFile, bytes, { flag: 'wx' });
+  try {
+    const updated = store.withDb(true, db => {
+      const row = db.prepare('SELECT kind, deleted_at FROM documents WHERE id=?').get(doc.id);
+      if (!row || row.deleted_at !== null) {
+        bad('This document has not been imported.', 404);
+      }
+      if (row.kind !== 'abstract') {
+        bad('Only abstract-only records can attach a PDF.');
+      }
+      renameSync(tmpFile, pdfFile);
+      db.prepare(
+        "UPDATE documents SET kind='pdf' WHERE id=? AND kind='abstract' AND deleted_at IS NULL"
+      ).run(doc.id);
+      return getDocument(db, doc.id);
+    });
+    return { doc: updated, pages };
+  } finally {
+    await rm(tmpFile, { force: true }).catch(() => undefined);
+  }
 }
