@@ -105,11 +105,11 @@ From a local clone, run `npm run install:translation-model` instead. Without con
 
 ### Skins
 
-Paper Reader ships two skins. Blue Ink is the default; Classic is the previous look. Switch under More actions → Switch to Classic skin (or Switch to Blue Ink skin). The choice is stored in this browser (`localStorage["reader.skin"]`) and applies to both light and dark themes.
+Paper Reader uses a pluggable multi-skin system (`src/reader/skin/`, `public/skins/<id>/`) shipping **Blue Ink** (default) and **Classic**. Switch under **More actions → Skin** (radio selector listing all registered skins). The choice is stored in this browser (`localStorage["reader.skin"]`), initialized before paint via `public/skin-init.js`, and applies to both light and dark themes.
 
 Blue Ink follows one rule: the paper is printed in black, and everything the reader adds is in a second ink. Navigation, translations, notes, and answers are set in blue; text quoted from the paper stays black. Pages already read fan out behind the left edge of the sheet and pages still to come behind the right edge, and the page number sits large in the outer margin. Highlights and selections on a PDF page go on like marker ink: they tint the paper and leave the type black. Headings use the Newsreader typeface (SIL OFL 1.1), self-hosted under `public/assets/fonts/` so the skin works offline.
 
-The live interface only fades or unrolls. A page turn or layout change flies a picture of the sheet rather than moving the sheet, so selections and page notes keep their exact positions. All animation is off under `prefers-reduced-motion: reduce`.
+The live interface only fades or unrolls. A page turn or layout change flies a bitmap snapshot of the sheet rather than moving the sheet, so selections and page notes keep their exact positions. All animation is off under `prefers-reduced-motion: reduce`, and switching to Classic unmounts all Blue Ink observers and margin marks cleanly.
 
 ## Questions, Marks, and Notes
 

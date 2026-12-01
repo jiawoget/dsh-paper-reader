@@ -1,4 +1,5 @@
 import { parseWorkspaceHash, pushWorkspaceHash } from '../shell-a11y.js';
+import { registerSkinGlideTrack } from '../skin/host.js';
 import { closeTagPopover, isTagPopoverOpen } from '../tag-picker.js';
 import { byId, el, message, readerLabel as label, toast } from '../ui.js';
 import { dismissInfoTip, researchIcon } from './icons.js';
@@ -113,6 +114,7 @@ export class ResearchWorkspace {
       this.mobileSelect.append(new Option(name, view.id));
     }
     this.rail.append(railHead, nav);
+    registerSkinGlideTrack(nav, '.rw-nav-btn[aria-current="page"]');
     this.root.append(mobileBar, this.rail, this.backdrop, this.main);
     byId('reader').after(this.root);
     this.floatBar = new PaperFloatBar(

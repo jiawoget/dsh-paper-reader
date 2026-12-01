@@ -21,6 +21,17 @@ const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'
 const mathAssets = path.join(project, 'node_modules/katex/dist');
 const shortHash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 
+function rewriteRelativeCssUrls(css: string, rel: string): string {
+  const dir = path.posix.dirname(rel);
+  if (dir === '.') return css;
+  return css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, (match, quote: string, target: string) => {
+    const trimmed = target.trim();
+    if (!trimmed || /^(?:data:|https?:|#|\/)/i.test(trimmed)) return match;
+    const resolved = path.posix.normalize(path.posix.join(dir, trimmed));
+    return `url(${quote}./${resolved}${quote})`;
+  });
+}
+
 async function buildWebCssAndHtml(): Promise<void> {
   const html = await readFile(path.join(project, 'public/index.html'), 'utf8');
   const linkRe = /^[ \t]*<link rel="stylesheet" href="\.\/([^"]+)">[ \t]*\r?\n/gm;
@@ -32,7 +43,8 @@ async function buildWebCssAndHtml(): Promise<void> {
         const katexCss = await readFile(path.join(mathAssets, 'katex.min.css'), 'utf8');
         return katexCss.replace(/url\(fonts\//g, 'url(./katex/fonts/');
       }
-      return readFile(path.join(project, 'public', rel), 'utf8');
+      const css = await readFile(path.join(project, 'public', rel), 'utf8');
+      return rel.includes('/') ? rewriteRelativeCssUrls(css, rel) : css;
     })
   );
   const minified = await transform(parts.join('\n'), { loader: 'css', minify: true });
@@ -62,6 +74,7 @@ async function copyStatic(): Promise<void> {
   await mkdir(webOut, { recursive: true });
   await Promise.all([
     cp(path.join(project, 'public/assets'), path.join(webOut, 'assets'), { recursive: true }),
+    cp(path.join(project, 'public/skin-init.js'), path.join(webOut, 'skin-init.js')),
     cp(path.join(project, 'extension'), path.join(out, 'extension'), { recursive: true }),
     cp(path.join(mathAssets, 'fonts'), path.join(webOut, 'katex/fonts'), {
       recursive: true,

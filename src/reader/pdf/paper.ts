@@ -1,6 +1,8 @@
 import type { Box, Passage } from './model.js';
 import type { ReadingSide } from '../../shared/types.js';
 import { DEFAULT_TARGET_LANGUAGE, targetLanguageLabel } from '../../shared/languages.js';
+import { notifySkinSheetMounted } from '../skin/host.js';
+import type { SheetSnapshot } from '../skin/types.js';
 import { readerLabel as label } from '../ui.js';
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
@@ -20,6 +22,7 @@ export interface Sheet {
   attach(host: HTMLElement, zoom: number): void;
   setWindow(bounds: Box): void;
   resize(): void;
+  snapshot(raster: HTMLCanvasElement, ready: Promise<void>): SheetSnapshot;
 }
 
 export function makeSheet(
@@ -59,9 +62,11 @@ export function makeSheet(
       return ratio;
     },
     attach(host, zoom) {
+      const prev = host.querySelector<HTMLElement>(':scope > .pdf-sheet') ?? undefined;
       outer.style.width = zoom * 100 + '%';
       host.replaceChildren(outer);
       this.resize();
+      notifySkinSheetMounted(host, prev, outer);
     },
     setWindow(bounds) {
       window = bounds;
@@ -76,6 +81,22 @@ export function makeSheet(
         ratio = pixels / window.width;
         scale.style.transform = 'scale(' + ratio + ')';
       }
+    },
+    snapshot(raster, ready) {
+      return {
+        raster,
+        stage,
+        ready,
+        get boxWidth() {
+          return window.width;
+        },
+        get boxHeight() {
+          return window.height;
+        },
+        get plane() {
+          return { left: -window.x, top: -window.y, width, height };
+        }
+      };
     }
   };
 }

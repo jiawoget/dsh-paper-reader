@@ -35,7 +35,7 @@
   min-height: 42px;
   padding: 7px 9px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--paper);
   color: var(--desk-ink);
   font: inherit;
@@ -44,7 +44,7 @@
 }
 #card .selection-problem, #card .chat-notice {
   padding: 7px 9px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--danger-bg);
   color: var(--danger);
   font-size: 12px;
@@ -79,7 +79,7 @@
   padding: 4px 9px;
   color: var(--purple);
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--paper);
   font-size: 12px;
 }
@@ -102,7 +102,7 @@
 #card .selection-chat-log:empty { display: none; }
 #card .chat-turn { margin: 0 0 11px; }
 #card .chat-turn:last-child { margin-bottom: 0; }
-#card .chat-turn.user { padding: 6px 9px; border-radius: 5px; background: var(--surface-tint); }
+#card .chat-turn.user { padding: 6px 9px; border-radius: var(--radius-sm); background: var(--surface-tint); }
 #card .chat-turn.user p { margin: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #card .chat-turn .speaker { display: block; margin-bottom: 2px; color: var(--purple); font-size: 12px; font-weight: 650; }
 #card .chat-turn.assistant .speaker { color: var(--muted); }
@@ -117,7 +117,7 @@
 #card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) pre,
 #card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :not(pre) > code {
   background: var(--code-bg);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-family: "Courier Prime", Consolas, monospace;
   font-size: .92em;
 }
@@ -169,7 +169,7 @@
   min-width: 0;
   padding: 3px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--paper);
   color: var(--purple);
   font-size: 12px;
@@ -223,7 +223,7 @@
   height: 64px;
   object-fit: contain;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--paper);
 }
 #card .discussion-region-source > span { display: grid; gap: 2px; }

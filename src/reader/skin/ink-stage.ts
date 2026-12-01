@@ -1,42 +1,31 @@
-import { syncThemeColorMeta } from '../shell-a11y.js';
+import type { SheetSnapshot } from './types.js';
 
-const STORE_KEY = 'reader.skin';
 export const INK_EASE = 'cubic-bezier(.16, 1, .3, 1)';
-const FLIGHT_MS = 520;
-
-const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden;
-
-export const inkActive = (): boolean => document.documentElement.dataset.skin !== 'classic';
-
-export const inkMoves = (): boolean => inkActive() && !calm();
+export const FLIGHT_MS = 520;
 
 // WHY: the app sizes text layers, pins and selections from live rects, so live sheets are never transformed.
-// WHY: Anything that has to travel is a flat picture of the sheet, flown on a stage clipped to the paper area.
-// WHY: The picture borrows the page's pixels as a bitmap snapshot. Drawing them into a second canvas stalls a turn
-// WHY: for the length of the copy. `dropped` runs when the snapshot arrives too late to show without a blank flash.
-export function pictureOf(sheet: HTMLElement, styledLike = sheet, dropped?: () => void): HTMLElement | undefined {
-  if (sheet.dataset.pdfSide !== 'source') return;
-  const raster = sheet.querySelector<HTMLCanvasElement>('canvas.pdf-raster'),
-    plane = sheet.querySelector<HTMLElement>('.pdf-coordinate-plane'),
-    stage = sheet.querySelector<HTMLElement>('.pdf-stage');
-  const [boxWidth, boxHeight] = (stage?.style.aspectRatio ?? '').split('/').map(Number);
-  const [left, top, width, height] = [plane?.style.left, plane?.style.top, plane?.style.width, plane?.style.height].map(
-    value => parseFloat(value ?? '')
-  );
-  if (!raster || raster.width <= 1 || !(boxWidth > 0) || !(boxHeight > 0) || !(width > 0) || !(height > 0)) return;
-  const picture = document.createElement('div'),
-    print = document.createElement('canvas');
+// WHY: Anything that has to travel is a flat bitmap snapshot flown on a stage clipped to the paper area.
+export function pictureOf(
+  snapshot: SheetSnapshot | undefined,
+  styledLike: HTMLElement,
+  dropped?: () => void
+): HTMLElement | undefined {
+  if (!snapshot) return;
+  const { raster, boxWidth, boxHeight, plane, stage } = snapshot;
+  if (raster.width <= 1 || !(boxWidth > 0) || !(boxHeight > 0) || !(plane.width > 0) || !(plane.height > 0)) return;
+  const picture = document.createElement('div');
+  const print = document.createElement('canvas');
   picture.className = 'ink-leaf';
   picture.style.aspectRatio = boxWidth + ' / ' + boxHeight;
   picture.style.background = getComputedStyle(styledLike).backgroundColor;
   print.width = raster.width;
   print.height = raster.height;
   Object.assign(print.style, {
-    left: ((left || 0) / boxWidth) * 100 + '%',
-    top: ((top || 0) / boxHeight) * 100 + '%',
-    width: (width / boxWidth) * 100 + '%',
-    height: (height / boxHeight) * 100 + '%',
-    filter: getComputedStyle(styledLike.querySelector('.pdf-stage') ?? styledLike).filter
+    left: (plane.left / boxWidth) * 100 + '%',
+    top: (plane.top / boxHeight) * 100 + '%',
+    width: (plane.width / boxWidth) * 100 + '%',
+    height: (plane.height / boxHeight) * 100 + '%',
+    filter: getComputedStyle(stage).filter
   });
   picture.append(print);
   let shown = false;
@@ -78,11 +67,15 @@ export function onStage(picture: HTMLElement, at: DOMRect): HTMLElement | undefi
   return stage;
 }
 
-export function inkFlip(update: () => void, hosts: () => (HTMLElement | null)[]): void {
-  if (!inkMoves()) {
-    update();
-    return;
-  }
+export function removeStage(): void {
+  document.querySelector('.ink-stage')?.remove();
+}
+
+export function runInkFlip(
+  update: () => void,
+  hosts: () => (HTMLElement | null)[],
+  snapshotOf: (sheet: HTMLElement) => SheetSnapshot | undefined
+): void {
   const before = hosts().map(host => {
     const sheet = host?.querySelector<HTMLElement>(':scope > .pdf-sheet');
     return host && sheet?.getClientRects().length ? { host, sheet, from: sheet.getBoundingClientRect() } : undefined;
@@ -90,13 +83,13 @@ export function inkFlip(update: () => void, hosts: () => (HTMLElement | null)[])
   update();
   for (const entry of before) {
     if (!entry) continue;
-    const { host, sheet, from } = entry,
-      to = sheet.getBoundingClientRect();
+    const { host, sheet, from } = entry;
+    const to = sheet.getBoundingClientRect();
     const still =
       Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1 && Math.abs(from.width - to.width) < 1;
     if (!to.width || still) continue;
     let hidden: Animation | undefined;
-    const picture = pictureOf(sheet, sheet, () => hidden?.cancel());
+    const picture = pictureOf(snapshotOf(sheet), sheet, () => hidden?.cancel());
     if (!picture) {
       host.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
       continue;
@@ -112,20 +105,7 @@ export function inkFlip(update: () => void, hosts: () => (HTMLElement | null)[])
   }
 }
 
-export function toggleSkin(): void {
-  const next = inkActive() ? 'classic' : 'ink';
-  const apply = () => {
-    const root = document.documentElement;
-    root.dataset.skin = next;
-    syncThemeColorMeta(root.dataset.theme === 'dark' ? 'dark' : 'light');
-    try {
-      localStorage.setItem(STORE_KEY, next);
-    } catch {}
-  };
-  if (calm()) {
-    apply();
-    return;
-  }
+export function runInkWash(apply: () => void): void {
   const wash = document.createElement('div');
   wash.className = 'ink-wash';
   wash.setAttribute('aria-hidden', 'true');

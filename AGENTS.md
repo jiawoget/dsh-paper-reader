@@ -49,6 +49,13 @@ Every frontend UI, CSS, SVG, or layout change in `public/`, `src/reader/`, and `
    - Keep secondary controls hidden at rest and reveal them on user intent (hover, selection, keyboard focus, or scroll proximity) — including the site-wide floating paper action bar (`paper-float-bar.ts`).
 5. **Visual Screenshot Acceptance:**
    - Judge visual quality from real rendered browser screenshots (alignment, wrapping, whitespace, hierarchy, occlusion, contrast), never from computed CSS properties alone.
+6. **Pluggable Multi-Skin Architecture (Long-Term Multi-Skin Support):**
+   - Paper Reader maintains **Blue Ink** (`ink`, default) and **Classic** (`classic`) long-term, and accepts additional skins without core rewrites. Adding a new skin takes one folder (`public/skins/<id>/`) plus one skin definition registered in `src/reader/skin/index.ts`.
+   - **Token-first & zero-specificity CSS:** Override shared CSS custom properties (`--paper`, `--desk-ink`, `--radius-*`, `--shadow-*`, etc.) under `:root[data-skin="<id>"]` in `public/skins/<id>/tokens.css`. Wrap all structural skin selector overrides in `:where(:root[data-skin="<id>"]) { ... }` so skin rules add zero specificity (`(0,0,0)`) and never clobber component interactive states (`[aria-pressed="true"]`, `[aria-expanded="true"]`, `.btn.primary`).
+   - **Zero CSS wildcards, allowlists, or behavior leaks:** Never use `[class*="..."]` wildcard selectors, global `:root` `font-synthesis-style: none` allowlists, or skin rules that hide/alter functional controls (e.g., `display: none` on toolbar buttons). Base stylesheets must use `--radius-*` tokens rather than hardcoded radii so skins reshape controls via tokens alone.
+   - **Explicit typed `SkinHooks` & clean `unmount()`:** Skins interact with core reader state exclusively through typed `SkinHooks` / `SkinRuntime` (`src/reader/skin/types.ts`, `src/reader/skin/host.ts`) — never by scraping `#pageCount`, `#docTitle`, `style.*`, or observing `#original`/`#translated` DOM mutations. Every hook-bearing skin MUST implement `unmount()` to remove all skin-created DOM nodes, disconnect every observer/listener, and clear inline skin properties so inactive skins leave zero runtime overhead.
+   - **CSP-clean boot & portable asset URLs:** Keep skin boot scripts external (`public/skin-init.js`, zero inline `<script>` in `public/index.html`) and write real relative `url(...)` paths in `public/skins/<id>/*.css` (`scripts/build.ts` rewrites subdirectory URLs automatically into `dist/web/reader.bundle.css`).
+   - **Dual-skin verification:** `npm run check:ux-smoke` verifies both `ink` and `classic` across Light/Dark and Desktop/Mobile viewports.
 
 ---
 

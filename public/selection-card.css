@@ -11,7 +11,7 @@
   padding: 0;
   overflow: hidden;
   border-color: var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
   overscroll-behavior: contain;
 }
@@ -50,7 +50,7 @@
   gap: 3px;
   margin: 2px 0 8px;
   padding-inline: 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--surface-tint);
 }
 #card .selection-excerpt blockquote {
@@ -74,7 +74,7 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--purple);
 }
 #card .selection-disclosure:hover { background: var(--lavender); }
@@ -102,7 +102,7 @@
   display: inline-flex;
   align-items: stretch;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--paper);
   overflow: hidden;
 }
@@ -148,7 +148,7 @@
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface-popover);
   color: var(--desk-ink);
   box-shadow: var(--shadow-popover);
@@ -165,7 +165,7 @@
   width: 100%;
   min-height: 32px;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--desk-ink);
   font-size: 13px;

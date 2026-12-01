@@ -1,6 +1,4 @@
-:root[data-skin="ink"] {
-  /* The notebook is a second sheet lying beside the paper. The pane keeps its full docked box, so layout and tests see the same geometry;
-     the sheet itself is drawn inset inside it. */
+:where(:root[data-skin="ink"]) {
   #reader:not([data-notebook-pose="float"], [data-notebook-pose="sheet"]) #rail { position: relative; isolation: isolate; padding: 8px 8px 8px 0; background: transparent; }
   #reader:not([data-notebook-pose="float"], [data-notebook-pose="sheet"]) #rail::before {
     content: ""; position: absolute; inset: 8px 8px 8px 0; z-index: -1; border-radius: 2px; background: var(--paper); box-shadow: var(--shadow-sheet);
@@ -8,21 +6,20 @@
   #reader[data-notebook-pose="left"] #rail { padding: 8px 0 8px 8px; }
   #reader[data-notebook-pose="left"] #rail::before { inset: 8px 0 8px 8px; }
   #reader:not([data-notebook-pose="sheet"]) .rail-head { padding-inline: 6px; }
-  @media (min-width: 1381px) {
+  @media (min-width: 1221px) {
     #reader:not([data-notebook-pose="float"], [data-notebook-pose="sheet"]) #rail { padding: 12px 12px 12px 0; }
     #reader:not([data-notebook-pose="float"], [data-notebook-pose="sheet"]) #rail::before { inset: 12px 12px 12px 0; }
     #reader[data-notebook-pose="left"] #rail { padding: 12px 0 12px 12px; }
     #reader[data-notebook-pose="left"] #rail::before { inset: 12px 0 12px 12px; }
-    #reader:not([data-notebook-pose="sheet"]) .rail-head { padding-inline: 16px; }
-    .rail-head [role="tablist"] { gap: 16px; }
+    #reader:not([data-notebook-pose="sheet"]) .rail-head { padding-inline: 12px; }
+    .rail-head [role="tablist"] { gap: 10px; }
   }
   #reader[data-notebook-pose="float"] #rail { border: 0; border-radius: 2px; box-shadow: var(--shadow-dialog); }
-  #reader[data-notebook-pose="sheet"] #rail.open { border-radius: 4px 4px 0 0; }
   #notesSplit::after { background: transparent; }
   .notebook-titlebar { min-height: 48px; padding: 8px 8px 0 16px; }
   #notebookHandle { font: 600 21px/1.2 var(--ink-serif); letter-spacing: -.01em; }
-  .sidebar-position, #highlightDisplay { border-radius: 3px; background: transparent; }
-  #notebookPose, #closeRail { border-radius: 3px; color: var(--muted); }
+  .sidebar-position, #highlightDisplay { background: transparent; }
+  #notebookPose, #closeRail { color: var(--muted); }
   #notebookPose:hover, #closeRail:hover { background: var(--ink-wash-strong); color: var(--desk-ink); border-color: var(--ink-rule); }
   .rail-head { border-bottom-color: var(--ink-hair); }
   .rail-head [role="tab"] { color: var(--muted); font-weight: 500; border-radius: 0; }
@@ -31,69 +28,64 @@
   #railBody h1 { font: 600 24px/1.2 var(--ink-serif); letter-spacing: -.01em; }
   #railBody h3 { font: 600 16px/1.3 var(--ink-serif); letter-spacing: 0; }
   .highlight-preference, .notebook-toolbar, .notebook-guide, .reading-pack-bar, .notebook-footer { border-color: var(--ink-hair); }
-  .notebook-format, .notebook-save { border-radius: 3px; }
   .notebook-format:hover, .notebook-format[aria-pressed=true] { background: var(--ink-wash-strong); color: var(--desk-ink); }
   .notebook-save { background: transparent; color: var(--desk-ink); text-decoration: underline; text-decoration-color: var(--ink-rule); text-underline-offset: 4px; }
   .notebook-writing-area .md-title, .notebook-writing-area .md-heading { font-family: var(--ink-serif); letter-spacing: -.005em; }
-  .notebook-guide > summary { font: italic 400 14px/1.3 var(--ink-serif); }
+  .notebook-guide > summary { font: italic 400 14px/1.3 var(--ink-serif); font-synthesis-style: none; }
   .notebook-chapter strong { font: 600 16px/1.3 var(--ink-serif); }
   .quote { font-family: var(--ink-serif); border-left-color: var(--desk-ink); }
 
-  /* Contents: a typeset table of contents with page numbers hanging on the right. */
-  .toc-chapter > summary { font: 600 16px/1.35 var(--ink-serif); border-radius: 2px; }
+  .toc-chapter > summary { font: 600 16px/1.35 var(--ink-serif); }
   .toc-chapter + .toc-chapter { border-top-color: var(--ink-hair); }
-  .toc-entry, .toc-fold { border-radius: 2px; }
   .toc-nav > ul > li > .toc-line > .toc-entry { font: 500 16px/1.35 var(--ink-serif); }
   .toc-entry:hover, .toc-fold:hover, .toc-chapter > summary:hover { background: var(--ink-wash); }
   .toc-entry[aria-current="location"] { background: transparent; color: var(--desk-ink); box-shadow: inset 2px 0 0 var(--desk-ink); font-weight: 600; }
-  .toc-page { font: italic 400 13px/1.4 var(--ink-serif); }
+  .toc-page { font: italic 400 13px/1.4 var(--ink-serif); font-synthesis-style: none; }
 
-  /* Paper chat: a conversation set like a printed interview. Questions in italic, answers in upright text that ends with a tombstone. */
   .paper-chat, .paper-chat-toggle { background: transparent; }
   .paper-chat { border-top-color: var(--ink-rule); }
   .paper-chat[data-open="true"] { background: var(--paper); box-shadow: 0 -18px 40px -30px rgb(var(--ink-rgb) / 45%); }
   .paper-chat-toggle > strong { font: 600 15px/1.2 var(--ink-serif); }
   .paper-chat-toggle > svg:first-child { color: var(--desk-ink); }
-  .paper-chat-summary { font: italic 400 13px/1.2 var(--ink-serif); }
+  .paper-chat-summary { font: italic 400 13px/1.2 var(--ink-serif); font-synthesis-style: none; }
   .paper-chat-grip::after, #passageSplit::after { height: 2px; border-radius: 0; }
   .paper-chat-content, .paper-chat-form { border-top-color: var(--ink-hair); }
   .paper-chat-log { padding: 16px 20px; font-size: 14px; }
-  .paper-chat-empty, .chat-stream-wait { font: italic 400 15px/1.4 var(--ink-serif); }
+  .paper-chat-empty, .chat-stream-wait { font: italic 400 15px/1.4 var(--ink-serif); font-synthesis-style: none; }
   .paper-chat-question { padding: 0 0 0 12px; border-radius: 0; background: transparent; box-shadow: inset 2px 0 0 var(--ink-rule); }
-  .paper-chat-question p { font: italic 400 16px/1.45 var(--ink-serif); }
-  .paper-chat-speaker, #card .chat-turn .speaker { font: italic 400 13px/1.3 var(--ink-serif); color: var(--muted); letter-spacing: .01em; }
+  .paper-chat-question p { font: italic 400 16px/1.45 var(--ink-serif); font-synthesis-style: none; }
+  .paper-chat-speaker, #card .chat-turn .speaker { font: italic 400 13px/1.3 var(--ink-serif); font-synthesis-style: none; color: var(--muted); letter-spacing: .01em; }
   :is(.paper-answer, .chat-stream-body, .chat-stopped-body, .selection-prose) :is(h1, h2, h3, h4, h5, h6) { font-family: var(--ink-serif); font-size: 1.16em; font-weight: 600; }
   :is(.paper-answer, .selection-prose) > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
   :is(.paper-answer, .selection-prose) > :is(ul, ol):last-child > li:last-child::after {
     content: ""; display: inline-block; width: .5em; height: .5em; margin-inline-start: .5em; background: var(--muted);
   }
   .is-streaming .chat-stream-body { color: var(--ink-wet); }
-  .chat-stopped-bar { border-color: var(--ink-hair); border-radius: 3px; background: transparent; }
-  .chat-stop { border-radius: 3px; }
-  .paper-chat-input textarea, #card .chat-input-row textarea, #card .selection-note-field textarea { border-radius: 3px; background: var(--paper); }
-  .question-model-trigger { color: var(--desk-ink); border-radius: 3px; }
-  .page-cite-chip { padding: 0 3px; border: 0; border-radius: 2px; background: transparent; font: italic 500 .95em/1.4 var(--ink-serif); text-decoration: underline; text-underline-offset: 3px; }
+  .chat-stopped-bar { border-color: var(--ink-hair); background: transparent; }
+  .paper-chat-input textarea, #card .chat-input-row textarea, #card .selection-note-field textarea { background: var(--paper); }
+  .question-model-trigger { color: var(--desk-ink); }
+  .page-cite-chip { padding: 0 3px; border: 0; background: transparent; font: italic 500 .95em/1.4 var(--ink-serif); font-synthesis-style: none; text-decoration: underline; text-underline-offset: 3px; }
   .page-cite-chip:hover, .page-cite-chip:focus-visible { background: var(--ink-wash-strong); }
   .chat-prompt-chip, #card .chat-starter {
     padding: 4px 0; border: 0; border-radius: 0; background: transparent; color: var(--desk-ink);
-    font: italic 400 15px/1.3 var(--ink-serif); text-decoration: underline; text-decoration-color: var(--ink-rule); text-underline-offset: 4px;
+    font: italic 400 15px/1.3 var(--ink-serif); font-synthesis-style: none;
+    text-decoration: underline; text-decoration-color: var(--ink-rule); text-underline-offset: 4px;
   }
   .chat-prompt-bar, #card .chat-starters { gap: 4px 20px; }
   .chat-prompt-chip:hover:not(:disabled), .chat-prompt-chip:focus-visible, #card .chat-starter:hover { background: transparent; text-decoration-color: currentColor; }
-  .paper-chat-notice { background: transparent; font: italic 400 14px/1.4 var(--ink-serif); }
+  .paper-chat-notice { background: transparent; font: italic 400 14px/1.4 var(--ink-serif); font-synthesis-style: none; }
 
-  /* The selection card: a slip of paper laid next to the passage. */
-  #card[data-selection]:not([data-docked="true"]) { border: 0; border-radius: 2px; box-shadow: var(--shadow-card); }
+  #card[data-selection]:not([data-docked="true"]) { border: 0; box-shadow: var(--shadow-card); }
   #card .word-head h2, #card .saved-note-heading h3, #card .chat-heading h3 { font: 600 19px/1.25 var(--ink-serif); letter-spacing: -.005em; }
-  #card .selection-location { font: italic 400 13px/1.35 var(--ink-serif); }
-  #card .tag, .tag { padding: 0; background: transparent; color: var(--muted); font: italic 400 13px/1.3 var(--ink-serif); }
+  #card .selection-location { font: italic 400 13px/1.35 var(--ink-serif); font-synthesis-style: none; }
+  #card .tag, .tag { padding: 0; background: transparent; color: var(--muted); font: italic 400 13px/1.3 var(--ink-serif); font-synthesis-style: none; }
   #card .meaning { font-size: 14px; line-height: 1.65; }
-  #card .card-actions .btn { border-color: var(--ink-rule); border-radius: 3px; }
+  #card .card-actions .btn { border-color: var(--ink-rule); }
   #card .selection-excerpt blockquote, #card .discussion-source blockquote { font-family: var(--ink-serif); }
   #selectionDock { border-top-color: var(--ink-rule); }
   #card[data-docked="true"] > :is(.selection-notes, .selection-chat) { border-inline-start-color: var(--ink-hair); }
   #card[data-workspace="chat"] .chat-turn.user { padding: 0 0 0 12px; border-radius: 0; background: transparent; box-shadow: inset 2px 0 0 var(--ink-rule); }
-  #card[data-workspace="chat"] .chat-turn.user p { font: italic 400 16px/1.45 var(--ink-serif); }
+  #card[data-workspace="chat"] .chat-turn.user p { font: italic 400 16px/1.45 var(--ink-serif); font-synthesis-style: none; }
   #card[data-workspace="chat"] .chat-composer, #card .chat-heading { border-color: var(--ink-hair); }
-  #returnDiscussion { border: 0; border-radius: 3px; color: var(--desk-ink); }
+  #returnDiscussion { border: 0; color: var(--desk-ink); }
 }

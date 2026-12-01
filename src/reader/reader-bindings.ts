@@ -21,9 +21,7 @@ import type { ResearchWorkspace } from './research/workspace-shell.js';
 import type { SelectionCard } from './selection-card.js';
 import { settingsDialog } from './settings-dialog.js';
 import { installShortcuts } from './shortcuts.js';
-import { mountInkFolio } from './skin/ink-folio.js';
-import { mountInkTouches } from './skin/ink-touches.js';
-import { inkActive, inkFlip, toggleSkin } from './skin/skin.js';
+import { createSkinMenuGroup, mountSkinHost, registerSkinGlideTrack, runSkinLayoutTransition } from './skin/index.js';
 import { button, byId, message, readerLabel as label, sourceUrl, toast, type Glyph, type ReaderPort } from './ui.js';
 
 interface ReaderBindingHost {
@@ -120,14 +118,19 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     }
   });
   const setMode = (mode: ReadingMode) =>
-    inkFlip(
+    runSkinLayoutTransition(
       () => host.setReadingMode(mode),
       () => [byId('original')]
     );
   click('originalMode', () => setMode('source'));
   click('parallel', () => setMode('bilingual'));
-  mountInkFolio();
-  mountInkTouches();
+  registerSkinGlideTrack(
+    document.querySelector<HTMLElement>('.rail-head [role="tablist"]')!,
+    '[role="tab"][aria-selected="true"]'
+  );
+  registerSkinGlideTrack(document.querySelector<HTMLElement>('.reader-mode-switch')!, 'button[aria-pressed="true"]');
+  registerSkinGlideTrack(byId('contentsPanel'), '.toc-entry[aria-current="location"]', true);
+  mountSkinHost();
   bindSidebarTabs(click, tab => host.selectTab(tab));
   click('closeDialog', () => byId<HTMLDialogElement>('dialog').close());
   const shortcuts = installShortcuts({
@@ -184,10 +187,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     onBack: () => host.jumpInHistory('back'),
     onForward: () => host.jumpInHistory('forward')
   });
-  const skinLabel = () =>
-    inkActive()
-      ? label('Switch to Classic skin', '切换到经典皮肤')
-      : label('Switch to Blue Ink skin', '切换到蓝墨皮肤');
+  const skinMenu = createSkinMenuGroup(() => closeMenu(true));
   const syncMenuActions = (): void => {
     const narrow = desk.isMobileBar,
       pin = byId('placePin'),
@@ -196,7 +196,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     menuPin.lastChild!.textContent = pin.textContent;
     menuRead.hidden = !narrow || read.hidden;
     menuRead.lastChild!.textContent = read.textContent;
-    menuSkin.lastChild!.textContent = skinLabel();
+    skinMenu.sync();
     jumpControls.sync();
   };
   click('more', () => {
@@ -212,15 +212,6 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     byId('more').setAttribute('aria-expanded', 'true');
     menu.querySelector<HTMLElement>('button:not([hidden])')?.focus();
   });
-  const menuSkin = button(
-    skinLabel(),
-    () => {
-      closeMenu(true);
-      toggleSkin();
-    },
-    '',
-    'drop'
-  );
   const items: [string, Glyph, () => unknown][] = [
     [label('Find in document', '文档内搜索'), 'search', () => search.open()],
     [
@@ -265,7 +256,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
         glyph
       )
     );
-  byId('menu').append(menuSkin);
+  byId('menu').append(skinMenu.element);
   desk.connect(
     mode => host.pdfView()?.setFocusMode(mode),
     () => host.refreshNotebookHighlights()

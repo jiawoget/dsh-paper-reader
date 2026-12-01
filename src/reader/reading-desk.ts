@@ -1,7 +1,7 @@
 import type { TranslationFocus } from './pdf/focus.js';
 import { bindSplitter, clampFloat, connectFloat } from './desk-gestures.js';
 import { parseZoom, type ZoomSetting } from './pdf-controls.js';
-import { inkFlip } from './skin/skin.js';
+import { runSkinLayoutTransition } from './skin/host.js';
 import { byId, el, readerLabel as label } from './ui.js';
 
 export type ReadingMode = 'source' | 'bilingual';
@@ -134,7 +134,7 @@ export class ReadingDesk {
       this.settings.notebookOpen = value;
       delete this.settings.drawerOpen;
     }
-    inkFlip(
+    runSkinLayoutTransition(
       () => this.applyKeepingPage(),
       () => [byId('original'), byId('translated')]
     );

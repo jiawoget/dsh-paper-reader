@@ -55,6 +55,8 @@ export function serializePageRender<T>(page: object, run: () => Promise<T>, sign
 export class PageRaster {
   original = this.canvas();
   readonly artwork = this.canvas();
+  readonly ready: Promise<void>;
+  private resolveReady!: () => void;
   private drawing?: RenderTask;
   private updating?: Promise<void>;
   private timer = 0;
@@ -66,11 +68,15 @@ export class PageRaster {
     private pageHeight: number,
     private signal: AbortSignal
   ) {
+    this.ready = new Promise<void>(resolve => {
+      this.resolveReady = resolve;
+    });
     signal.addEventListener(
       'abort',
       () => {
         clearTimeout(this.timer);
         this.drawing?.cancel();
+        this.resolveReady();
       },
       { once: true }
     );
@@ -164,6 +170,7 @@ export class PageRaster {
           this.original.width = next.width;
           this.original.height = next.height;
           this.original.getContext('2d')?.drawImage(next, 0, 0);
+          this.resolveReady();
           this.artwork.width = next.width;
           this.artwork.height = next.height;
           paintArtwork(this.artwork, next, this.areas, this.pageWidth, this.pageHeight);
@@ -178,6 +185,7 @@ export class PageRaster {
     this.updating ??= this.draw().finally(() => {
       this.updating = undefined;
       this.drawing = undefined;
+      this.resolveReady();
     });
     return this.updating;
   }

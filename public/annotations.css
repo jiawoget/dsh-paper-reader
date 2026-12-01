@@ -16,7 +16,7 @@
   background: var(--surface-sunken);
   border: 1px solid transparent;
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   color: var(--desk-ink);
   font: inherit;
   font-size: 12px;
@@ -75,7 +75,7 @@
   max-height: 10em;
   overflow: auto;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .annotation-text { box-sizing: border-box; width: 100%; max-width: 100%; resize: vertical; font: inherit; line-height: 1.5; }
 .annotation-palette { padding: 0; border: 0; margin: 12px 0; gap: 5px; }
@@ -87,7 +87,7 @@
 .annotation-editor .source-chip { min-height: 24px; }
 .annotation-editor-actions { gap: 4px 6px; }
 .annotation-editor-actions .btn { padding: 5px 7px; font-size: 12px; gap: 4px; white-space: nowrap; }
-.annotation-remove { margin-inline-start: auto; color: var(--danger); min-height: 28px; padding: 4px; font-size: 12px; white-space: nowrap; border-radius: 5px; }
+.annotation-remove { margin-inline-start: auto; color: var(--danger); min-height: 28px; padding: 4px; font-size: 12px; white-space: nowrap; border-radius: var(--radius-sm); }
 .annotation-remove:hover, .annotation-remove:focus-visible { background: var(--danger-bg); text-decoration: none; }
 .annotation-extras { justify-content: space-between; gap: 10px; margin-top: 8px; }
 .annotation-popover .annotation-editor-actions .btn svg { display: none; }
@@ -102,7 +102,7 @@
   background: var(--surface-popover);
   color: var(--desk-ink);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-popover);
 }
 .annotation-popover[hidden] { display: none; }
