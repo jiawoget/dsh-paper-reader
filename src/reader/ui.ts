@@ -255,6 +255,38 @@ export async function api<K extends keyof Operations>(
     })
   );
 }
+function parseStreamFrame<T>(
+  line: string,
+  status: number,
+  onDelta: (delta: string) => void
+): T | undefined {
+  const f = JSON.parse(line) as {
+    delta?: string;
+    type?: string;
+    result?: T;
+    text?: string;
+    answer?: string;
+    tableId?: string;
+    error?: string;
+    status?: number;
+  };
+  if (typeof f.error === 'string') {
+    throw errorFromEnvelope(typeof f.status === 'number' ? f.status : status, f.error, f);
+  }
+  if (typeof f.delta === 'string') {
+    onDelta(f.delta);
+  } else if (f.type === 'progress') {
+    onDelta(line);
+  }
+  if (f.type === 'result' && f.result !== undefined) {
+    return f.result;
+  }
+  if (typeof f.text === 'string' || typeof f.answer === 'string' || typeof f.tableId === 'string') {
+    return f as T;
+  }
+  return undefined;
+}
+
 export async function apiStream<
   K extends
     'ai' | 'chat.ask' | 'library.chat' | 'review.extract' | 'review.screen' | 'deepSearch.run'
@@ -277,8 +309,8 @@ export async function apiStream<
   });
   if (
     !response.ok ||
-    !response.headers.get('content-type')?.includes('application/x-ndjson') ||
-    !response.body
+    !response.body ||
+    !response.headers.get('content-type')?.includes('application/x-ndjson')
   ) {
     return responseJson(response);
   }
@@ -289,44 +321,18 @@ export async function apiStream<
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (value) {
-        buffer += decoder.decode(value, { stream: !done });
-      }
-      let newline = buffer.indexOf('\n');
-      while (newline >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        if (line) {
-          const frame = JSON.parse(line) as {
-            delta?: string;
-            type?: string;
-            result?: Operations[K][1];
-            text?: string;
-            answer?: string;
-            tableId?: string;
-            error?: string;
-            status?: number;
-          };
-          if (typeof frame.error === 'string') {
-            const status = typeof frame.status === 'number' ? frame.status : response.status;
-            throw errorFromEnvelope(status, frame.error, frame);
-          }
-          if (typeof frame.delta === 'string') {
-            onDelta(frame.delta);
-          } else if (frame.type === 'progress') {
-            onDelta(line);
-          }
-          if (frame.type === 'result' && frame.result !== undefined) {
-            finalResult = frame.result;
-          } else if (
-            typeof frame.text === 'string' ||
-            typeof frame.answer === 'string' ||
-            typeof frame.tableId === 'string'
-          ) {
-            finalResult = frame as Operations[K][1];
-          }
+      buffer += value ? decoder.decode(value, { stream: !done }) : '';
+      let nl = buffer.indexOf('\n');
+      while (nl >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        const parsed = line
+          ? parseStreamFrame<Operations[K][1]>(line, response.status, onDelta)
+          : undefined;
+        if (parsed !== undefined) {
+          finalResult = parsed;
         }
-        newline = buffer.indexOf('\n');
+        nl = buffer.indexOf('\n');
       }
       if (done) {
         break;
@@ -387,6 +393,7 @@ export function downloadFile(filename: string, content: string | Blob, mime?: st
 }
 export function syncTheme(): void {
   const media = matchMedia('(prefers-color-scheme: dark)');
+  let clearSwitchRaf = 0;
   const apply = () => {
     let dark: boolean | undefined;
     try {
@@ -400,10 +407,17 @@ export function syncTheme(): void {
     const root = document.documentElement;
     const next = (dark ?? media.matches) ? 'dark' : 'light';
     if (root.dataset.theme && root.dataset.theme !== next) {
+      if (clearSwitchRaf) {
+        cancelAnimationFrame(clearSwitchRaf);
+      }
       root.dataset.themeSwitching = '1';
       root.dataset.theme = next;
-      void root.offsetWidth;
-      delete root.dataset.themeSwitching;
+      clearSwitchRaf = requestAnimationFrame(() => {
+        clearSwitchRaf = requestAnimationFrame(() => {
+          clearSwitchRaf = 0;
+          delete root.dataset.themeSwitching;
+        });
+      });
     } else {
       root.dataset.theme = next;
     }

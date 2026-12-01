@@ -5,6 +5,7 @@ import {
 } from '../shared/languages.js';
 import type {
   DocumentInfo,
+  LocalTranslationDiagnostic,
   Settings,
   TranslationEngine,
   TranslationResult
@@ -18,6 +19,7 @@ import { libraryDialog } from './library-dialog.js';
 import { runRetranslate, type PdfControlsHandle } from './pdf-controls.js';
 import type { PdfPageView } from './pdf-view.js';
 import { openLibraryLabel } from './reader-chrome.js';
+import { researchText } from './research/labels.js';
 import type { SelectionCard } from './selection-card.js';
 import { settingsDialog } from './settings-dialog.js';
 import {
@@ -72,27 +74,20 @@ export class ReaderTranslation {
     const target = this.targetLanguage;
     return label(targetLanguageLabel(target, false), targetLanguageLabel(target, true));
   }
-  syncArticle(): void {
-    this.article.sync();
-  }
-  abort(): void {
-    this.article.abort();
-  }
-  syncSettings(settings: Settings): void {
-    syncLocalTranslationSettings(settings);
-  }
-  syncRetranslate(): void {
+  syncArticle = () => this.article.sync();
+  abort = () => this.article.abort();
+  syncSettings = (settings: Settings) => syncLocalTranslationSettings(settings);
+  syncRetranslate = () =>
     this.host
       .pdfControls()
       ?.syncRetranslate(Boolean(this.host.port.view?.blocks.some(b => b.translation)));
-  }
-  syncProvenance(
+  syncProvenance = (
     source?: 'bundled' | 'cache' | 'live',
     meta?: { engine?: TranslationEngine; cachedPages?: number }
-  ): void {
-    const { port } = this.host;
-    this.host.pdfControls()?.syncProvenance(source, meta, port.state.settings, port.pageCount);
-  }
+  ) =>
+    this.host
+      .pdfControls()
+      ?.syncProvenance(source, meta, this.host.port.state.settings, this.host.port.pageCount);
   async handleSettingsChanged(previousTarget: string, previousAiMode: string): Promise<void> {
     const { port } = this.host;
     const settings = port.state.settings;
@@ -114,6 +109,10 @@ export class ReaderTranslation {
       this.article.sync();
     }
   }
+  private record(docId: string, page: number, map: Record<string, string>): void {
+    this.host.search.recordTranslations(docId, page, map);
+    this.host.card.refresh();
+  }
   private applied(
     docId: string,
     page: number,
@@ -121,10 +120,150 @@ export class ReaderTranslation {
     source: 'bundled' | 'cache' | 'live',
     meta?: { engine?: TranslationEngine; cachedPages?: number }
   ): void {
-    this.host.search.recordTranslations(docId, page, translations);
-    this.host.card.refresh();
+    this.record(docId, page, translations);
     this.syncRetranslate();
     this.syncProvenance(source, meta);
+  }
+  private applyPdfMap(
+    view: PdfPageView,
+    docId: string,
+    page: number,
+    map: Record<string, string>,
+    force = false
+  ): void {
+    view.setTranslations?.(map, force);
+    this.record(docId, page, map);
+  }
+  private showPdfDiag(
+    view: PdfPageView,
+    doc: DocumentInfo,
+    page: number,
+    diag: LocalTranslationDiagnostic,
+    state: 'unavailable' | 'error'
+  ): void {
+    const handlers = {
+      onRetry: () => void this.translatePdf(view, doc, page, true),
+      onSwitchOnline: () => settingsDialog(this.host.port, 'ai')
+    };
+    view.setTranslationState(
+      state,
+      localDiagnosticTitle(),
+      localDiagnosticActions(handlers),
+      renderTranslationDiagnostic(diag, handlers)
+    );
+  }
+  private requestPdfPage(
+    docId: string,
+    page: number,
+    target: string,
+    blocks: { id: string; text: string }[]
+  ): Promise<TranslationResult> {
+    const key = `${docId}:${page}:${target}`;
+    let req = this.pdfRequests.get(key);
+    if (!req) {
+      req = api('translation.page', { docId, page, targetLanguage: target, blocks });
+      this.pdfRequests.set(key, req);
+      const clear = () => {
+        if (this.pdfRequests.get(key) === req) {
+          this.pdfRequests.delete(key);
+        }
+      };
+      void req.then(clear, clear);
+    }
+    return req;
+  }
+  private async runPdfTranslation(
+    view: PdfPageView,
+    doc: DocumentInfo,
+    page: number,
+    target: string,
+    retryLocal: boolean,
+    active: () => boolean
+  ): Promise<void> {
+    const { port } = this.host;
+    if (retryLocal) {
+      clearLocalTranslationFailure();
+      await port.refresh().catch(() => undefined);
+      if (!active()) {
+        return;
+      }
+    }
+    const cached = await api('translation.get', { docId: doc.id, page, targetLanguage: target });
+    if (!active()) {
+      return;
+    }
+    this.applyPdfMap(view, doc.id, page, cached.translations);
+    const missing = view.blocks.filter(block => !block.translation);
+    if (!missing.length) {
+      this.syncProvenance('cache', cached);
+      return;
+    }
+    const settings = port.state.settings;
+    const localDiag = activeLocalDiagnostic(settings, target, retryLocal);
+    if (localDiag) {
+      const state = localDiag.kind === 'load_failed' ? 'error' : 'unavailable';
+      this.showPdfDiag(view, doc, page, localDiag, state);
+      return;
+    }
+    const name = this.targetLanguageLabel;
+    if (!canTranslateDocument(settings, target) && !retryLocal) {
+      const guidance =
+        settings.localTranslationAvailable && !targetsSimplifiedChinese(target)
+          ? researchText.translationGuidanceLocalOnly(name)
+          : researchText.translationGuidanceConnect(name);
+      view.setTranslationState('unavailable', guidance, [
+        { label: label('Connections', '连接设置'), run: () => settingsDialog(port) },
+        {
+          label: label('Retry translation', '重试翻译'),
+          run: () => void this.translatePdf(view, doc, page)
+        }
+      ]);
+      return;
+    }
+    view.setTranslationState(
+      'loading',
+      label(`Translating this page into ${name}…`, `正在将本页翻译为${name}…`)
+    );
+    const translated = await this.requestPdfPage(
+      doc.id,
+      page,
+      target,
+      missing.map(({ id, text }) => ({ id, text }))
+    );
+    if (!active()) {
+      return;
+    }
+    this.applyPdfMap(view, doc.id, page, translated.translations);
+    if (view.blocks.some(block => !block.translation)) {
+      throw new Error(
+        label(
+          'The model returned incomplete translations for this page.',
+          '模型返回的本页译文不完整。'
+        )
+      );
+    }
+    this.syncProvenance('live', translated);
+  }
+  private async syncAlreadyTranslatedPdf(
+    view: PdfPageView,
+    doc: DocumentInfo,
+    page: number,
+    target: string,
+    active: () => boolean
+  ): Promise<void> {
+    const cached = await api('translation.get', {
+      docId: doc.id,
+      page,
+      targetLanguage: target
+    }).catch((): TranslationResult => ({ translations: {} }));
+    if (active()) {
+      const hit = Object.keys(cached.translations).length > 0;
+      if (hit) {
+        this.applyPdfMap(view, doc.id, page, cached.translations, true);
+      }
+      this.syncProvenance(hit ? 'cache' : 'bundled', cached);
+    }
+    this.syncRetranslate();
   }
   async translatePdf(
     view: PdfPageView,
@@ -132,7 +271,7 @@ export class ReaderTranslation {
     page: number,
     retryLocal = false
   ): Promise<void> {
-    const { port, search, card } = this.host;
+    const { port } = this.host;
     const version = this.host.epoch();
     const active = () => this.host.epoch() === version && port.view === view;
     if (!active() || this.translatingView === view) {
@@ -148,158 +287,39 @@ export class ReaderTranslation {
         [
           {
             label: openLibraryLabel(),
-            run: () => {
-              void libraryDialog(port).catch(error => toast(message(error)));
-            }
+            run: () => void libraryDialog(port).catch(e => toast(message(e)))
           }
         ]
       );
       return;
     }
+    const target = this.targetLanguage;
     if (view.blocks.every(block => block.translation)) {
-      const cached = await api('translation.get', {
-        docId: doc.id,
-        page,
-        targetLanguage: this.targetLanguage
-      }).catch((): TranslationResult => ({ translations: {} }));
-      if (active()) {
-        const hit = Object.keys(cached.translations).length > 0;
-        if (hit) {
-          view.setTranslations?.(cached.translations, true);
-          search.recordTranslations(doc.id, page, cached.translations);
-          card.refresh();
-        }
-        this.syncProvenance(hit ? 'cache' : 'bundled', cached);
-      }
-      this.syncRetranslate();
+      await this.syncAlreadyTranslatedPdf(view, doc, page, target, active);
       return;
     }
-    const target = this.targetLanguage;
-    const targetName = this.targetLanguageLabel;
-    const retry = {
-      label: label('Retry translation', '重试翻译'),
-      run: () => {
-        void this.translatePdf(view, doc, page);
-      }
-    };
-    const connections = {
-      label: label('Connections', '连接设置'),
-      run: () => settingsDialog(port)
-    };
-    const apply = (map: Record<string, string>) => {
-      view.setTranslations?.(map);
-      search.recordTranslations(doc.id, page, map);
-      card.refresh();
-    };
-    const showDiag = (
-      diag: NonNullable<ReturnType<typeof activeLocalDiagnostic>>,
-      state: 'unavailable' | 'error'
-    ) => {
-      const handlers = {
-        onRetry: () => {
-          void this.translatePdf(view, doc, page, true);
-        },
-        onSwitchOnline: () => settingsDialog(port, 'ai')
-      };
-      view.setTranslationState(
-        state,
-        localDiagnosticTitle(),
-        localDiagnosticActions(handlers),
-        renderTranslationDiagnostic(diag, handlers)
-      );
-    };
     this.translatingView = view;
     view.setTranslationState(
       'pending',
       label('Checking saved translations…', '正在检查已保存的译文…')
     );
     try {
-      if (retryLocal) {
-        clearLocalTranslationFailure();
-        await port.refresh().catch(() => undefined);
-        if (!active()) {
-          return;
-        }
-      }
-      const cached = await api('translation.get', { docId: doc.id, page, targetLanguage: target });
-      if (!active()) {
-        return;
-      }
-      apply(cached.translations);
-      const missing = view.blocks.filter(block => !block.translation);
-      if (!missing.length) {
-        this.syncProvenance('cache', cached);
-        return;
-      }
-      const settings = port.state.settings;
-      const localDiag = activeLocalDiagnostic(settings, target, retryLocal);
-      if (localDiag) {
-        showDiag(localDiag, localDiag.kind === 'load_failed' ? 'error' : 'unavailable');
-        return;
-      }
-      if (!canTranslateDocument(settings, target) && !retryLocal) {
-        const guidance =
-          settings.localTranslationAvailable && !targetsSimplifiedChinese(target)
-            ? label(
-                'The built-in offline translator only supports Simplified Chinese. Connect a translation model in Connections to translate into ' +
-                  targetName +
-                  '.',
-                '内置离线翻译仅支持简体中文。请在连接设置中配置翻译模型以翻译为' + targetName + '。'
-              )
-            : label(
-                'Connect a translation model to read this page in ' + targetName + '.',
-                '请连接翻译模型以将本页翻译为' + targetName + '。'
-              );
-        view.setTranslationState('unavailable', guidance, [connections, retry]);
-        return;
-      }
-      view.setTranslationState(
-        'loading',
-        label(
-          'Translating this page into ' + targetName + '…',
-          '正在将本页翻译为' + targetName + '…'
-        )
-      );
-      const key = doc.id + ':' + page + ':' + target;
-      let request = this.pdfRequests.get(key);
-      if (!request) {
-        request = api('translation.page', {
-          docId: doc.id,
-          page,
-          targetLanguage: target,
-          blocks: missing.map(({ id, text }) => ({ id, text }))
-        });
-        this.pdfRequests.set(key, request);
-        const clear = () => {
-          if (this.pdfRequests.get(key) === request) {
-            this.pdfRequests.delete(key);
-          }
-        };
-        void request.then(clear, clear);
-      }
-      const translated = await request;
-      if (!active()) {
-        return;
-      }
-      apply(translated.translations);
-      if (view.blocks.some(block => !block.translation)) {
-        throw new Error(
-          label(
-            'The model returned incomplete translations for this page.',
-            '模型返回的本页译文不完整。'
-          )
-        );
-      }
-      this.syncProvenance('live', translated);
+      await this.runPdfTranslation(view, doc, page, target, retryLocal, active);
     } catch (error) {
       if (!active()) {
         return;
       }
       const localDiag = recordLocalTranslationError(error, port.state.settings, target);
       if (localDiag) {
-        showDiag(localDiag, 'error');
+        this.showPdfDiag(view, doc, page, localDiag, 'error');
       } else {
-        view.setTranslationState('error', message(error), [retry, connections]);
+        view.setTranslationState('error', message(error), [
+          {
+            label: label('Retry translation', '重试翻译'),
+            run: () => void this.translatePdf(view, doc, page)
+          },
+          { label: label('Connections', '连接设置'), run: () => settingsDialog(port) }
+        ]);
       }
     } finally {
       if (this.translatingView === view) {
@@ -320,8 +340,7 @@ export class ReaderTranslation {
       await this.article.start(true);
       return;
     }
-    const doc = port.doc;
-    const page = port.page;
+    const { doc, page } = port;
     const version = this.host.epoch();
     await runRetranslate(
       {

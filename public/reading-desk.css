@@ -75,6 +75,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.more-menu-shell {
+  display: contents;
+}
+#mobileBar {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  flex: 0 0 auto;
+  visibility: hidden;
+}
+#mobileBar > * {
+  visibility: visible;
+}
 .toolbar {
   display: flex;
   align-items: center;
@@ -244,6 +257,7 @@
   border-radius: var(--radius-sm);
   color: var(--desk-ink);
   box-shadow: var(--shadow-dialog);
+  white-space: normal;
 }
 #menu button {
   width: 100%;
@@ -1099,6 +1113,9 @@
     display: grid;
     grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
     gap: 4px 8px;
+    & #mobileBar {
+      display: contents;
+    }
     & .toolbar {
       grid-column: 1 / -1;
       grid-row: 2;
@@ -1107,9 +1124,6 @@
       flex-wrap: wrap;
       gap: 3px 2px;
       padding-inline: 0;
-    }
-    & #zoomControl {
-      margin-inline: 2px;
     }
     & .reader-mode-switch {
       margin-inline-start: auto;
@@ -1160,6 +1174,9 @@
     grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
     gap: 4px 8px;
   }
+  #mobileBar {
+    display: contents;
+  }
   .toolbar {
     grid-column: 1 / -1;
     grid-row: 2;
@@ -1168,9 +1185,6 @@
     flex-wrap: wrap;
     gap: 3px 2px;
     padding-inline: 0;
-  }
-  #zoomControl {
-    margin-inline: 2px;
   }
   .reader-mode-switch {
     margin-inline-start: auto;
@@ -1193,9 +1207,6 @@
     min-width: 44px;
     min-height: 44px;
     padding-inline: 7px;
-  }
-  .reader-mode-switch svg {
-    display: none;
   }
   .topbar :is(#library, #contentsToggle, #mobileRail, #more) {
     min-width: 44px;
@@ -1473,7 +1484,7 @@
   #readText,
   #placePin,
   #pageJump :is(input, .btn),
-  #reader #menu :is(button, #zoom) {
+  #reader .more-menu-shell :is(button, #zoom) {
     min-height: 44px;
   }
   #reader[data-reading-mode='bilingual'] :is(.pages, .headings) {
@@ -1502,11 +1513,6 @@
   .pdf-reading-text {
     padding-block: 12px 24px;
   }
-  #menu {
-    top: 51px;
-  }
-  #closeDialog,
-  #closeShortcuts,
   #pageJump .btn,
   #card[data-selection] :is(.word-head, .chat-heading) .icon-btn {
     min-width: 44px;
@@ -1582,6 +1588,9 @@
   }
 }
 @media (max-width: 520px) {
+  .workspace {
+    padding-bottom: calc(48px + env(safe-area-inset-bottom));
+  }
   .topbar {
     display: flex;
     flex-wrap: nowrap;
@@ -1591,26 +1600,23 @@
     gap: 2px;
   }
   .topbar :is(#library, #contentsToggle, #mobileRail, #more) {
-    min-width: 44px;
-    min-height: 44px;
     padding: 0;
     justify-content: center;
   }
-  .topbar #library {
+  .topbar :is(#library, #captureRegion) {
     border-color: transparent;
-  }
-  .doc-heading {
-    min-width: 0;
-    flex: 1 1 auto;
   }
   .doc-heading span,
   #pageTextHint,
   #pageFormat #readText,
   #reader:not([data-placing-pin='true']) #pageFormat,
+  #pinHeading > #placePin,
+  #retranslatePage .retranslate-label,
   #mobileBar #captureRegion .capture-label,
   #mobileBar .jump-history,
-  #mobileBar
-    .paper-chat[data-open='false']
+  .more-menu-shell:has(> #menu[hidden]),
+  .workspace
+    > .paper-chat[data-open='false']
     .paper-chat-toggle
     :is(.paper-chat-summary, svg:last-child) {
     display: none;
@@ -1634,47 +1640,62 @@
     min-width: 0;
     max-width: none;
   }
-  #pinHeading > #placePin,
-  #retranslatePage .retranslate-label {
-    display: none;
-  }
   #retranslatePage {
     flex: 0 0 44px;
     width: 44px;
     padding: 0;
   }
-  #retranslatePage svg {
-    display: inline;
-  }
-  #menu {
+  .more-menu-shell:has(> #menu:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    visibility: visible;
+    position: fixed;
+    z-index: 9;
+    right: var(--menu-right, 10px);
+    top: var(--menu-top, 51px);
     min-width: 228px;
     max-height: calc(100dvh - 64px);
     overflow-y: auto;
+    padding: 5px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--desk-ink);
+    box-shadow: var(--shadow-dialog);
+    white-space: normal;
   }
-  #reader #menu #zoomControl {
+  .more-menu-shell:has(> #menu:not([hidden])) > #menu {
+    position: static;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  #reader .more-menu-shell :is(#zoomControl, #pdfThemeControl) {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
     margin: 4px 0 0;
     padding: 6px 8px 2px;
     border-top: 1px solid var(--line);
+  }
+  #reader .more-menu-shell #zoomControl {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
     font-size: 13px;
   }
-  #reader #menu .menu-zoom-label {
+  #reader .more-menu-shell .menu-zoom-label {
     display: block;
     flex: 1 0 100%;
     color: var(--muted);
   }
-  #reader #menu #zoomControl .zoom-step {
+  #reader .more-menu-shell #zoomControl .zoom-step {
     display: inline-flex;
-    width: 44px;
-    height: 44px;
     flex: 0 0 44px;
     justify-content: center;
     padding: 0;
   }
-  #reader #menu #zoomControl #zoom {
+  #reader .more-menu-shell #zoomControl #zoom {
     flex: 1 1 0;
     min-width: 0;
     padding: 4px 8px;
@@ -1683,94 +1704,88 @@
     background: var(--paper);
     color: var(--desk-ink);
   }
-  #reader #menu #pdfThemeControl {
-    display: flex;
-    margin-top: 4px;
-    padding: 6px 8px 2px;
-    border-top: 1px solid var(--line);
-  }
-  #reader #menu #pdfThemeBtn {
+  #reader .more-menu-shell #pdfThemeBtn {
     width: 100%;
-    height: 44px;
     justify-content: flex-start;
     gap: 8px;
     padding-inline: 8px;
   }
-  #reader #menu .pdf-theme-label {
+  #reader .more-menu-shell .pdf-theme-label {
     display: inline;
     font-weight: 400;
   }
   #mobileBar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 6;
     display: flex;
+    visibility: visible;
     align-items: center;
     gap: 2px;
-    flex: none;
-    padding: 1px 2px calc(1px + env(safe-area-inset-bottom));
+    padding: 1px 48px calc(1px + env(safe-area-inset-bottom)) 2px;
     border-top: 1px solid var(--line);
     background: var(--paper);
+  }
+  #mobileBar:has(#menu:not([hidden])),
+  .workspace:has(#menu:not([hidden])) > .paper-chat[data-open='false'] {
+    z-index: 9;
+  }
+  .workspace:has(#menu:not([hidden])):has(.paper-chat[data-open='true'], #card:not([hidden]))
+    :is(#mobileBar, #mobileBar > *) {
+    visibility: hidden;
+  }
+  .workspace:has(#card[data-workspace='chat']:not([hidden])) #mobileBar {
+    padding-inline-end: 2px;
   }
   #mobileBar .toolbar {
     flex: 1 1 auto;
     min-width: 0;
-    display: flex;
-    align-items: center;
     justify-content: space-between;
     flex-wrap: nowrap;
     gap: 2px;
     padding: 0;
   }
-  #mobileBar .page-navigation {
+  #mobileBar :is(.page-navigation, .reader-mode-switch) {
     gap: 0;
   }
   #mobileBar #pageCount {
     padding: 0 2px;
-    font-variant-numeric: tabular-nums;
   }
   #mobileBar .reader-mode-switch {
     padding: 0;
-    gap: 0;
-    border-radius: var(--radius-sm);
     overflow: hidden;
   }
   #mobileBar .reader-mode-switch :is(#originalMode, #parallel) {
     position: relative;
     padding: 0 4px;
-    font-size: 12px;
     border-radius: 0;
   }
-  #mobileBar #captureRegion {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
+  #mobileBar #captureRegion,
+  .workspace > .paper-chat[data-open='false'] .paper-chat-toggle {
     min-width: 44px;
     min-height: 44px;
     padding: 0;
-    border-color: transparent;
-    color: var(--purple);
+    justify-content: center;
   }
-  #mobileBar #captureRegion[aria-pressed='true'] {
-    background: var(--lavender);
-    border-color: var(--purple);
-  }
-  #mobileBar .paper-chat[data-open='false'] {
+  .workspace > .paper-chat[data-open='false'] {
+    position: fixed;
+    right: 2px;
+    bottom: calc(1px + env(safe-area-inset-bottom));
+    z-index: 7;
     flex: none;
     border-top: 0;
     background: transparent;
   }
-  #mobileBar .paper-chat[data-open='false'] .paper-chat-toggle {
+  .workspace > .paper-chat[data-open='false'] .paper-chat-toggle {
     position: relative;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0;
-    justify-content: center;
     border-radius: var(--radius-sm);
     background: transparent;
   }
-  #mobileBar .paper-chat[data-open='false'] .paper-chat-toggle:hover {
+  .workspace > .paper-chat[data-open='false'] .paper-chat-toggle:hover {
     background: var(--lavender);
   }
-  #mobileBar .paper-chat[data-open='false'] .paper-chat-toggle > strong {
+  .workspace > .paper-chat[data-open='false'] .paper-chat-toggle > strong,
+  #mobileBar .reader-mode-switch :is(.mode-full, .mode-narrow) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1778,7 +1793,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  #mobileBar .paper-chat[data-open='true'] {
+  .workspace > .paper-chat[data-open='true'] {
     position: absolute;
     inset: auto 0 0 0;
     z-index: 7;
@@ -1789,7 +1804,7 @@
     box-shadow: var(--shadow-dialog);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  #mobileBar .paper-chat[data-open='true'] .paper-chat-toggle {
+  .workspace > .paper-chat[data-open='true'] .paper-chat-toggle {
     width: 100%;
     min-height: 44px;
     padding: 4px 14px;
@@ -1798,33 +1813,25 @@
   #returnDiscussion {
     bottom: calc(58px + env(safe-area-inset-bottom));
   }
-  #mobileBar .reader-mode-switch :is(.mode-full, .mode-narrow) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   #mobileBar .reader-mode-switch .mode-compact {
     display: inline;
   }
 }
 @media (max-width: 359px) {
+  #mobileBar {
+    padding-inline-end: 38px;
+  }
   #mobileBar .toolbar .icon-btn {
     min-width: 26px;
     padding: 0;
   }
-  #mobileBar #pageCount {
+  #mobileBar #pageCount,
+  #mobileBar .reader-mode-switch :is(#originalMode, #parallel) {
     min-width: 34px;
     padding: 0 2px;
   }
   #mobileBar #captureRegion,
-  #mobileBar .paper-chat[data-open='false'] .paper-chat-toggle {
+  .workspace > .paper-chat[data-open='false'] .paper-chat-toggle {
     min-width: 34px;
-  }
-  #mobileBar .reader-mode-switch :is(#originalMode, #parallel) {
-    min-width: 34px;
-    padding: 0 2px;
   }
 }

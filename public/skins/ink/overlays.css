@@ -126,6 +126,7 @@
   }
 
   #menu,
+  .more-menu-shell:has(> #menu:not([hidden])),
   #pageJump,
   .pdf-theme-menu,
   .pdf-capture-actions,

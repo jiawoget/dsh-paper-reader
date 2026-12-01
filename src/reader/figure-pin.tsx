@@ -220,7 +220,7 @@ export class FigurePins {
     const top = this.workspace.querySelector<HTMLElement>('.topbar')?.offsetHeight ?? 0;
     const bar = this.workspace.querySelector<HTMLElement>('#mobileBar');
     const minY = top + 8;
-    const padB = (bar && !bar.hidden ? bar.offsetHeight : 0) + 8;
+    const padB = (bar && getComputedStyle(bar).position === 'fixed' ? bar.offsetHeight : 0) + 8;
     const maxX = Math.max(8, this.layer.clientWidth - 8);
     return { minX: 8, minY, maxX, maxY: Math.max(minY, this.layer.clientHeight - padB) };
   }

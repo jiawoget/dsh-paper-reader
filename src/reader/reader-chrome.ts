@@ -84,19 +84,24 @@ export function initReaderChrome(hooks: ReaderChromeHooks): {
       node.title = node.ariaLabel;
     }
   }
-  for (const [id, en, zh] of [
-    ['loading', 'Opening document…', '正在打开文档…'],
-    ['shortcutsTitle', 'Keyboard shortcuts', '快捷键'],
-    ['contentsTab', 'Contents', '目录'],
-    ['notebookHandle', 'Notes', '笔记'],
-    ['annotationsTab', 'Marks', '标记'],
-    ['notesTab', 'Notes', '笔记'],
-    ['refsTab', 'Reference', '文献']
+  for (const [sel, en, zh] of [
+    ['#loading', 'Opening document…', '正在打开文档…'],
+    ['#shortcutsTitle', 'Keyboard shortcuts', '快捷键'],
+    ['#contentsTab', 'Contents', '目录'],
+    ['#notebookHandle', 'Notes', '笔记'],
+    ['#annotationsTab', 'Marks', '标记'],
+    ['#notesTab', 'Notes', '笔记'],
+    ['#refsTab', 'Reference', '文献'],
+    ['#pageJump label', 'Page number', '页码'],
+    ['#pageJump button[type="submit"]', 'Go', '跳转'],
+    ['#originalMode .mode-full', 'Original', '原文'],
+    ['#originalMode .mode-compact', 'Orig', '原文'],
+    ['#parallel .mode-wide', 'Bilingual', '双语对照'],
+    ['#parallel .mode-narrow', 'Translation', '译文'],
+    ['#parallel .mode-compact', 'Trans', '译文']
   ] as const) {
-    byId(id).textContent = label(en, zh);
+    document.querySelector<HTMLElement>(sel)!.textContent = label(en, zh);
   }
-  byId('pageJump').querySelector('label')!.textContent = label('Page number', '页码');
-  byId('pageJump').querySelector('button[type="submit"]')!.textContent = label('Go', '跳转');
   byId('library').append(el('span', '', label('Library', '资料库')));
   byId('library').ariaLabel = byId('library').title = openLibraryLabel();
   const contents = byId('contentsToggle');
@@ -117,11 +122,6 @@ export function initReaderChrome(hooks: ReaderChromeHooks): {
   byId('mobileRail').append(el('span', '', label('Notes', '笔记')));
   byId('captureRegion').append(icon('capture'), el('span', 'capture-label'));
   click('captureRegion', () => hooks.onCapture());
-  byId('originalMode').querySelector('.mode-full')!.textContent = label('Original', '原文');
-  byId('originalMode').querySelector('.mode-compact')!.textContent = label('Orig', '原文');
-  byId('parallel').querySelector('.mode-wide')!.textContent = label('Bilingual', '双语对照');
-  byId('parallel').querySelector('.mode-narrow')!.textContent = label('Translation', '译文');
-  byId('parallel').querySelector('.mode-compact')!.textContent = label('Trans', '译文');
   const display = byId<HTMLSelectElement>('highlightDisplay');
   display.ariaLabel = label('Highlight display', '高亮显示');
   display.closest('label')!.querySelector('span')!.textContent = label('Highlights', '高亮');
@@ -189,6 +189,38 @@ export const SIDEBAR_TABS = {
 } as const;
 export type SidebarTab = (typeof SIDEBAR_TABS)[keyof typeof SIDEBAR_TABS];
 
+function nextTabIndex(key: string, index: number, length: number): number {
+  if (key === 'Home') {
+    return 0;
+  }
+  if (key === 'End') {
+    return length - 1;
+  }
+  return (index + (key === 'ArrowRight' ? 1 : -1) + length) % length;
+}
+
+function docMetaText(doc: DocumentInfo, page: number): string {
+  const section = doc.book?.sections[page - 1];
+  if (section) {
+    return section.title;
+  }
+  const compactAuthors = formatCompactAuthors(doc.authors, doc.authorList);
+  if (compactAuthors) {
+    return [compactAuthors, doc.venue].filter(Boolean).join(' · ');
+  }
+  return doc.kind === 'web' && doc.url ? new URL(doc.url).hostname : '';
+}
+
+function sourceInfoText(doc: DocumentInfo): string {
+  if (doc.book) {
+    return label('Book section', '书籍小节');
+  }
+  if (doc.kind === 'abstract') {
+    return abstractOnlyLabel();
+  }
+  return doc.kind === 'web' ? label('Web article', '网页文章') : 'PDF';
+}
+
 export function bindSidebarTabs(
   click: (id: string, fn: () => unknown) => void,
   onSelect: (tab: SidebarTab) => void
@@ -201,17 +233,24 @@ export function bindSidebarTabs(
         return;
       }
       event.preventDefault();
-      const next =
-        event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? tabs.length - 1
-            : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-      const target = byId(tabs[next]);
+      const target = byId(tabs[nextTabIndex(event.key, index, tabs.length)]);
       target.click();
       target.focus();
     });
   }
+}
+
+export function syncSidebarToggleButtons(notebookOpen: boolean, contents: boolean): void {
+  const notes = notebookOpen && !contents;
+  const navOpen = notebookOpen && contents;
+  const toggle = byId('mobileRail');
+  toggle.ariaLabel = notes ? label('Hide notes', '收起笔记') : label('Show notes', '打开笔记');
+  toggle.title = toggle.ariaLabel + ' (N)';
+  toggle.setAttribute('aria-expanded', String(notes));
+  const nav = byId('contentsToggle');
+  nav.title =
+    (navOpen ? label('Hide contents', '收起目录') : label('Show contents', '打开目录')) + ' (C)';
+  nav.setAttribute('aria-expanded', String(navOpen));
 }
 
 export function syncSidebarChrome(tab: SidebarTab, body: HTMLElement): boolean {
@@ -246,25 +285,12 @@ export function syncDocumentHeader(doc: DocumentInfo, page: number, pdfPages?: n
   document.title = doc.title + ' · Paper Reader';
   byId('docTitle').textContent = doc.title;
   const section = doc.book?.sections[page - 1];
-  const compactAuthors = formatCompactAuthors(doc.authors, doc.authorList);
   const fullAuthors = formatFullAuthors(doc.authors, doc.authorList);
-  byId('docMeta').textContent = section
-    ? section.title
-    : compactAuthors
-      ? [compactAuthors, doc.venue].filter(Boolean).join(' · ')
-      : doc.kind === 'web' && doc.url
-        ? new URL(doc.url).hostname
-        : '';
+  byId('docMeta').textContent = docMetaText(doc, page);
   byId('docMeta').title = section
     ? section.chapterTitle + ' · ' + section.title
     : [fullAuthors, doc.venue].filter(Boolean).join(' · ');
-  byId('sourceInfo').textContent = doc.book
-    ? label('Book section', '书籍小节')
-    : doc.kind === 'abstract'
-      ? abstractOnlyLabel()
-      : doc.kind === 'web'
-        ? label('Web article', '网页文章')
-        : 'PDF';
+  byId('sourceInfo').textContent = sourceInfoText(doc);
   byId('pageCount').closest<HTMLElement>('.page-navigation')!.hidden = !pdfPages;
   showSectionControls(doc, page);
   const pages = pdfPages || 1;

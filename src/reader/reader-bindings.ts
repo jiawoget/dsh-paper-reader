@@ -244,8 +244,13 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     }
     syncMenuActions();
     menu.hidden = false;
-    menu.style.right = Math.max(6, innerWidth - byId('more').getBoundingClientRect().right) + 'px';
-    menu.style.top = byId('more').getBoundingClientRect().bottom + 4 + 'px';
+    const moreRect = byId('more').getBoundingClientRect();
+    const right = Math.max(6, innerWidth - moreRect.right) + 'px';
+    const top = moreRect.bottom + 4 + 'px';
+    menu.style.right = right;
+    menu.style.top = top;
+    menu.parentElement?.style.setProperty('--menu-right', right);
+    menu.parentElement?.style.setProperty('--menu-top', top);
     byId('more').setAttribute('aria-expanded', 'true');
     menu.querySelector<HTMLElement>('button:not([hidden])')?.focus();
   });
@@ -310,10 +315,18 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     },
     { isBlocked: () => research.isOpen() || Boolean(document.querySelector('dialog[open]')) }
   );
-  byId('menu').addEventListener('focusout', event => {
+  const inMenu = (target: EventTarget | null) =>
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        desk.isMobileBar ? '.more-menu-shell,#more,#pdfThemeMenu' : '#menu,#more,#pdfThemeMenu'
+      )
+    );
+  byId('menu').parentElement!.addEventListener('focusout', event => {
     if (
+      !byId('menu').hidden &&
       event.relatedTarget instanceof HTMLElement &&
-      !event.relatedTarget.closest('#menu,#more,#pdfThemeMenu')
+      !inMenu(event.relatedTarget)
     ) {
       closeMenu();
     }
@@ -322,7 +335,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     if (!(e.target instanceof Element)) {
       return;
     }
-    if (!e.target.closest('#menu,#more,#pdfThemeMenu')) {
+    if (!inMenu(e.target)) {
       closeMenu();
     }
     if (
