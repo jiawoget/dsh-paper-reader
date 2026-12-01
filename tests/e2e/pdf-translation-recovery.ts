@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
   type Response
-} from 'playwright-core';
+} from '@playwright/test';
 import { localTranslationAvailable } from '../../src/server/local-translation.js';
 import { startBlockTranslationFixture } from './helpers/fixtures.js';
 import { openReader, withHost } from './host.js';

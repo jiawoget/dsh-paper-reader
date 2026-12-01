@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, type FrameLocator, type Page } from 'playwright-core';
+import { chromium, type FrameLocator, type Page } from '@playwright/test';
 import { openReader, withHost } from './host.js';
 
 // Supply the original 12-page arXiv PDF (1512.03385) as a command-line argument.

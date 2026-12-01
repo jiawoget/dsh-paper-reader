@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { chromium } from 'playwright-core';
+import { chromium } from '@playwright/test';
 import { withHost } from './host.js';
 import { openReaderPage, openResearchDesk } from './helpers/reader.js';
 import { assertMobileChromeBudget, assertMobilePanelTargets } from './helpers/dom-probes.js';
@@ -1091,7 +1091,7 @@ async function run(): Promise<void> {
           ['Included (1)', 'Maybe (1)', 'Excluded (1)']
         );
         const rtReqs: { op: string; mode?: string; docIds?: string[] }[] = [];
-        const onRtReq = (req: import('playwright-core').Request) => {
+        const onRtReq = (req: import('@playwright/test').Request) => {
           if (!req.url().includes('/api/paper-reader/action')) {
             return;
           }

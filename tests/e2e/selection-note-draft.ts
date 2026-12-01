@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
+import { chromium } from '@playwright/test';
 import type { JournalNote, Operations } from '../../src/shared/types.js';
 import { browserExecutable } from './host.js';
 

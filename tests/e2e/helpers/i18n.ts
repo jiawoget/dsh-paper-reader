@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright-core';
+import type { Page } from '@playwright/test';
 
 const ZH_ENGLISH_ALLOWLIST = new Set([
   'bibtex',

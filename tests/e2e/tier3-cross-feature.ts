@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chromium } from 'playwright-core';
+import { chromium } from '@playwright/test';
 import { until } from './extension-controls.js';
 import { assertDarkAndContrast } from './helpers/contrast.js';
 import {
@@ -630,7 +630,7 @@ try {
           const slowAbsReady = new Promise<void>(resolve => {
             releaseSlowAbs = resolve;
           });
-          const absRoute = async (route: import('playwright-core').Route) => {
+          const absRoute = async (route: import('@playwright/test').Route) => {
             const req = route.request();
             let body: { op?: string; payload?: { docId?: string } } | null = null;
             if (req.method() === 'POST') {
@@ -774,7 +774,7 @@ try {
 
           await page.locator('.rt-step-btn[data-step="screening"]').click();
           let failCritOnce = true;
-          const critRoute = async (route: import('playwright-core').Route) => {
+          const critRoute = async (route: import('@playwright/test').Route) => {
             const req = route.request();
             let body: { op?: string } | null = null;
             if (req.method() === 'POST') {
@@ -907,7 +907,7 @@ try {
             updatedAt: '2025-01-01T00:00:00Z'
           };
           const wlEntries: Record<string, unknown>[] = [];
-          const wlRoute = async (route: import('playwright-core').Route) => {
+          const wlRoute = async (route: import('@playwright/test').Route) => {
             const req = route.request();
             let body: { op?: string; payload?: Record<string, unknown> } | null = null;
             if (req.method() === 'POST') {

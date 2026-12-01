@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
-import { chromium, type Locator, type Page } from 'playwright-core';
+import { chromium, type Locator, type Page } from '@playwright/test';
 import type { JournalNote, ReaderState } from '../../src/shared/types.js';
 import { openReader, withHost } from './host.js';
 import { cardMoreAction, openCardMore } from './helpers/reader.js';

@@ -19,6 +19,7 @@ export default tseslint.config(
       'src/**/*.ts',
       'tests/**/*.ts',
       'scripts/**/*.ts',
+      'playwright.config.ts',
       'public/skin-init.js',
       'tests/**/*.mjs'
     ],

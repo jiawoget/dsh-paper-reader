@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright-core';
+import { chromium } from '@playwright/test';
 import {
   computeCitationCoverage,
   computeCitationTallies

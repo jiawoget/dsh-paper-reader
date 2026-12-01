@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Locator } from 'playwright-core';
+import { chromium, type Locator } from '@playwright/test';
 import { bookRoot, sections, startPublisherFixture } from './book-reading-fixture.js';
 import { cardElement, openToolbar, until } from './extension-controls.js';
 import {

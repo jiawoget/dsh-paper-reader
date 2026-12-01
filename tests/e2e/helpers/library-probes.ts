@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright-core';
+import type { Page } from '@playwright/test';
 import { assertMobilePanelTargets } from './dom-probes.js';
 
 export async function assertLibraryA11y(page: Page): Promise<void> {

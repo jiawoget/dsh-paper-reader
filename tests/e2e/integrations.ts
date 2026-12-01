@@ -13,7 +13,7 @@ import {
   type Locator,
   type Page,
   type Route
-} from 'playwright-core';
+} from '@playwright/test';
 import { openReader, withHost, type HostFixture } from './host.js';
 import { modelFixture, zoteroFixture } from './integration-fixtures.js';
 

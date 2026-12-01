@@ -10,10 +10,11 @@
     "src/extension/popup.ts!",
     "scripts/*.ts",
     "tests/*.test.ts",
+    "tests/components/*.test.ts",
     "tests/e2e/*.ts",
     "tests/e2e/question-model-fixture.mjs"
   ],
-  "project": ["src/**/*.ts!", "scripts/**/*.ts", "tests/**/*.{ts,mjs}"],
+  "project": ["src/**/*.ts!", "scripts/**/*.ts", "tests/**/*.{ts,mjs}", "playwright.config.ts"],
   "ignoreBinaries": ["dsh", "openssl"],
   "ignoreDependencies": ["react"]
 }

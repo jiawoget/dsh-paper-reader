@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { writeFile } from 'node:fs/promises';
-import type { BrowserContext, Page } from 'playwright-core';
+import type { BrowserContext, Page } from '@playwright/test';
 
 // Inspect the protected selection card through DevTools. All user actions below
 // are ordinary mouse or keyboard input; page scripts cannot enter its shadow root.

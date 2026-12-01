@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Frame, Page } from 'playwright-core';
+import type { Frame, Page } from '@playwright/test';
 
 /** Change physical density after rendering settles, keeping the DSH iframe and every CSS width fixed. */
 export async function idleDensity(tab: Page, reader: Frame) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, type FrameLocator, type Locator, type Page } from 'playwright-core';
+import { chromium, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { openReader, withHost } from './e2e/host.js';
 import { cardMoreAction } from './e2e/helpers/reader.js';
 import { markdownLinks, vaultSource, visibleMarkdown } from './e2e/vault-links.js';
