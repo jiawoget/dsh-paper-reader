@@ -26,7 +26,7 @@ import {
   parseRecentCitations,
   upsertRecentCitations,
   type RecentCitationEntry
-} from '../src/reader/research/citations-workbench.js';
+} from '../src/reader/research/citations-model.js';
 import {
   filterLibraryPapers,
   PAPER_PICKER_VISIBLE_CAP
