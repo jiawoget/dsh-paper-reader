@@ -88,7 +88,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   }
   return node;
 }
-const paths = {
+export const GLYPH_PATHS = {
   contents: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
   pin: 'm8 4 8 0-1 6 3 3v1H6v-1l3-3zM12 14v7',
   minimize: 'M5 12h14',
@@ -124,7 +124,7 @@ const paths = {
   down: 'm6 10 6 6 6-6',
   drop: 'M12 3.5c4 4.6 6 7.9 6 10.7a6 6 0 0 1-12 0c0-2.8 2-6.1 6-10.7z'
 } as const;
-export type Glyph = keyof typeof paths;
+export type Glyph = keyof typeof GLYPH_PATHS;
 export function icon(name: Glyph, size = 16): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -142,7 +142,7 @@ export function icon(name: Glyph, size = 16): SVGSVGElement {
     svg.setAttribute(key, String(val));
   }
   const line = document.createElementNS(ns, 'path');
-  line.setAttribute('d', paths[name]);
+  line.setAttribute('d', GLYPH_PATHS[name]);
   svg.append(line);
   return svg;
 }

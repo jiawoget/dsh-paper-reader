@@ -1,6 +1,6 @@
-import { el, message, toast } from './ui.js';
+import { message, toast } from './ui.js';
 
-interface LibraryFilterState {
+export interface LibraryFilterState {
   query: string;
   status: string;
   type: string;
@@ -152,39 +152,30 @@ export function docHref(docId: string, page?: number, anchor?: string, quote?: s
   return '?' + params.toString();
 }
 
-export function createDocLink(
-  href: string,
-  css: string,
-  onOpen: () => Promise<void> | void
-): HTMLAnchorElement {
-  const link = el('a', css);
-  link.href = href;
-  let busy = false;
-  link.addEventListener('click', async event => {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-    event.preventDefault();
+export async function handleDocLinkClick(
+  e: MouseEvent,
+  onOpen: () => Promise<void> | void,
+  busy?: { current: boolean }
+): Promise<void> {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+    return;
+  }
+  e.preventDefault();
+  if (busy?.current) {
+    return;
+  }
+  if (busy) {
+    busy.current = true;
+  }
+  try {
+    await onOpen();
+  } catch (error) {
+    toast(message(error));
+  } finally {
     if (busy) {
-      return;
+      busy.current = false;
     }
-    busy = true;
-    try {
-      await onOpen();
-    } catch (error) {
-      toast(message(error));
-    } finally {
-      busy = false;
-    }
-  });
-  return link;
+  }
 }
 
 export function formatReadingProgress(

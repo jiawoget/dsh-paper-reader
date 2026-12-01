@@ -4,7 +4,7 @@ import type { OpenDocument } from '../shared/types.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import { renderImportReceipt, type BulkImportReceiptItem } from './bulk-import-receipt.js';
 import { formatIntakeToast, intakeKindLabel, intakePreviewText } from './first-run.js';
-import { renderDeviceLibrary } from './library-triage.js';
+import { mountDeviceLibrary } from './library/DeviceLibraryPanel.js';
 import {
   bindPdfDropTarget,
   IMPORT_FILE_ACCEPT,
@@ -512,7 +512,7 @@ export async function libraryDialog(
       cleanupPanel = undefined;
       holder.replaceChildren(panel);
       if (source === 'device') {
-        cleanupPanel = renderDeviceLibrary(
+        cleanupPanel = mountDeviceLibrary(
           app,
           panel,
           doc => read({ doc }),
