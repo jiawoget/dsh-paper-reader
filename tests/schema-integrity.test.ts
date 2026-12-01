@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, renameSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
@@ -15,6 +14,7 @@ import {
   DOC_SPECIAL_TABLES,
   SCHEMA_USER_VERSION
 } from '../src/server/sqlite-migrations.js';
+import { createTempDir, onCleanup } from './helpers/test-env.js';
 
 const LEGACY_BASE_DDL =
   'CREATE TABLE prefs(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL) STRICT; CREATE TABLE entries(id TEXT PRIMARY KEY, kind TEXT NOT NULL, identity TEXT NOT NULL, docId TEXT NOT NULL, title TEXT NOT NULL, page INTEGER NOT NULL, anchor TEXT NOT NULL, sourceUrl TEXT NOT NULL, text TEXT NOT NULL, label TEXT NOT NULL, quote TEXT NOT NULL, meaning TEXT NOT NULL, context TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, UNIQUE(kind, identity)) STRICT';
@@ -22,12 +22,9 @@ const LEGACY_V2_EXTRA_DDL =
   'CREATE TABLE citations(library TEXT NOT NULL, identity TEXT NOT NULL, itemKey TEXT NOT NULL, PRIMARY KEY(library,identity)) STRICT; CREATE TABLE notebooks(vault TEXT NOT NULL, docId TEXT NOT NULL, filename TEXT NOT NULL, PRIMARY KEY(vault,docId)) STRICT; CREATE TABLE notebook_documents(docId TEXT PRIMARY KEY, title TEXT NOT NULL, sourceUrl TEXT NOT NULL, markdown TEXT NOT NULL) STRICT; CREATE TABLE notebook_vaults(vault TEXT NOT NULL, docId TEXT NOT NULL, filename TEXT NOT NULL, baseline TEXT NOT NULL, PRIMARY KEY(vault,docId)) STRICT; CREATE TABLE chat_exchanges(requestId TEXT PRIMARY KEY, docId TEXT NOT NULL, thread TEXT NOT NULL, exchange TEXT NOT NULL) STRICT; PRAGMA user_version=2';
 
 function makeStore(t: TestContext, prefix: string): { root: string; store: ReaderStore } {
-  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  const root = createTempDir(t, prefix);
   const store = new ReaderStore(root);
-  t.after(() => {
-    store.close();
-    rmSync(root, { recursive: true, force: true });
-  });
+  onCleanup(t, () => store.close());
   return { root, store };
 }
 

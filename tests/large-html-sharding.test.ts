@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
+import { createTempDir } from './helpers/test-env.js';
 import test from 'node:test';
 import { unchangedArticleBlock } from '../src/reader/article-content.js';
 import { buildSearchSources, searchDocument } from '../src/reader/doc-search-index.js';
@@ -13,6 +13,48 @@ import { HTML_LIMIT } from '../src/server/public-resource.js';
 import { createServices } from '../src/server/services.js';
 import { openWebArticle, parseWebArticle } from '../src/server/web-article.js';
 import { shardArticle, shouldShardArticle } from '../src/shared/doc-sharding.js';
+
+const SPECIAL_SECTION_SNIPPETS: Record<string, string[]> = {
+  '1-1': [
+    '<p>EARLY_SENTINEL_ALPHA See <a href="#kernel-launch">Kernel Launch Details</a>, <a href="#legacy-warp-anchor">Legacy Warp</a>, and <a href="#inline-final-anchor">Final Target</a>.</p>'
+  ],
+  '5-2': [
+    '<p>MIDDLE_SENTINEL_OMEGA Launching cooperative grids across multiple streaming multiprocessors.</p>',
+    '<pre><code>__global__ void saxpy(int n, float a, float *x, float *y) {\n  int i = blockIdx.x * blockDim.x + threadIdx.x;\n  if (i < n) y[i] = a * x[i] + y[i];\n}</code></pre>',
+    '<table><thead><tr><th>Compute Cap</th><th>Max Threads</th><th>Shared Mem</th></tr></thead><tbody><tr><td>8.0</td><td>1024</td><td>164 KB</td></tr><tr><td>9.0</td><td>1024</td><td>228 KB</td></tr></tbody></table>',
+    '<div class="math notranslate nohighlight">T_{\\text{eff}} = \\frac{N_{\\text{bytes}}}{\\Delta t}</div>',
+    '<div class="ltx_equation">E = m c^2</div>'
+  ],
+  '10-3': [
+    '<p>FINAL_SENTINEL_ZETA Summary of memory fences and asynchronous barrier primitives.</p>'
+  ]
+};
+
+function buildManualSection(c: number, s: number, filler: string, longKernel: string): string[] {
+  const key = `${c}-${s}`;
+  const secId = key === '5-2' ? 'kernel-launch' : `sec-${key}`;
+  const prefix =
+    (key === '8-1' ? '<a name="legacy-warp-anchor"></a>' : '') +
+    (key === '10-3' ? '<span id="inline-final-anchor"></span>' : '');
+  const out = [
+    `<section id="${secId}">${prefix}<h2>${c}.${s} Subsystem Topic ${key}<a class="headerlink" href="#${secId}">¶</a></h2>`,
+    ...(SPECIAL_SECTION_SNIPPETS[key] ?? []),
+    ...(key === '7-1' ? [`<pre><code>${longKernel}</code></pre>`] : [])
+  ];
+  for (let p = 1; p <= 52; p++) {
+    if (p === 26) {
+      out.push(`<h3 id="sub-${key}">Subsection ${c}.${s}.1 Detailed Notes</h3>`);
+    }
+    out.push(`<p>C${c}S${s}P${p}: ${filler}</p>`);
+  }
+  if (key === '10-3') {
+    out.push(
+      '<p id="manual-tail-anchor">TAIL_SENTINEL_END Concluding hardware appendix reference.</p>'
+    );
+  }
+  out.push('</section>');
+  return out;
+}
 
 function buildSyntheticCudaManualHtml(): string {
   const filler =
@@ -34,60 +76,12 @@ function buildSyntheticCudaManualHtml(): string {
     '<div role="main" class="document"><div itemprop="articleBody">',
     '<section id="manual-root"><h1>CUDA C++ Programming Guide<a class="headerlink" href="#manual-root">¶</a></h1>'
   ];
-  const chapters = 10;
-  const sectionsPerChapter = 3;
-  const parasPerSection = 52;
-  for (let c = 1; c <= chapters; c++) {
+  for (let c = 1; c <= 10; c++) {
     parts.push(
       `<section id="chapter-${c}"><h1>Chapter ${c}: GPU Architecture Subsystem ${c}<a class="headerlink" href="#chapter-${c}">¶</a></h1>`
     );
-    for (let s = 1; s <= sectionsPerChapter; s++) {
-      const secId = c === 5 && s === 2 ? 'kernel-launch' : `sec-${c}-${s}`;
-      const extraAnchor = c === 8 && s === 1 ? '<a name="legacy-warp-anchor"></a>' : '';
-      const spanAnchor = c === 10 && s === 3 ? '<span id="inline-final-anchor"></span>' : '';
-      parts.push(
-        `<section id="${secId}">${extraAnchor}${spanAnchor}<h2>${c}.${s} Subsystem Topic ${c}-${s}<a class="headerlink" href="#${secId}">¶</a></h2>`
-      );
-      if (c === 1 && s === 1) {
-        parts.push(
-          '<p>EARLY_SENTINEL_ALPHA See <a href="#kernel-launch">Kernel Launch Details</a>, <a href="#legacy-warp-anchor">Legacy Warp</a>, and <a href="#inline-final-anchor">Final Target</a>.</p>'
-        );
-      }
-      if (c === 5 && s === 2) {
-        parts.push(
-          '<p>MIDDLE_SENTINEL_OMEGA Launching cooperative grids across multiple streaming multiprocessors.</p>'
-        );
-        parts.push(
-          '<pre><code>__global__ void saxpy(int n, float a, float *x, float *y) {\n  int i = blockIdx.x * blockDim.x + threadIdx.x;\n  if (i < n) y[i] = a * x[i] + y[i];\n}</code></pre>'
-        );
-        parts.push(
-          '<table><thead><tr><th>Compute Cap</th><th>Max Threads</th><th>Shared Mem</th></tr></thead><tbody><tr><td>8.0</td><td>1024</td><td>164 KB</td></tr><tr><td>9.0</td><td>1024</td><td>228 KB</td></tr></tbody></table>'
-        );
-        parts.push(
-          '<div class="math notranslate nohighlight">T_{\\text{eff}} = \\frac{N_{\\text{bytes}}}{\\Delta t}</div>'
-        );
-        parts.push('<div class="ltx_equation">E = m c^2</div>');
-      }
-      if (c === 7 && s === 1) {
-        parts.push(`<pre><code>${longKernel}</code></pre>`);
-      }
-      if (c === 10 && s === 3) {
-        parts.push(
-          '<p>FINAL_SENTINEL_ZETA Summary of memory fences and asynchronous barrier primitives.</p>'
-        );
-      }
-      for (let p = 1; p <= parasPerSection; p++) {
-        if (p === 26) {
-          parts.push(`<h3 id="sub-${c}-${s}">Subsection ${c}.${s}.1 Detailed Notes</h3>`);
-        }
-        parts.push(`<p>C${c}S${s}P${p}: ${filler}</p>`);
-      }
-      if (c === 10 && s === 3) {
-        parts.push(
-          '<p id="manual-tail-anchor">TAIL_SENTINEL_END Concluding hardware appendix reference.</p>'
-        );
-      }
-      parts.push('</section>');
+    for (let s = 1; s <= 3; s++) {
+      parts.push(...buildManualSection(c, s, filler, longKernel));
     }
     parts.push('</section>');
   }
@@ -98,8 +92,7 @@ function buildSyntheticCudaManualHtml(): string {
 }
 
 test('large single-page HTML technical manual (>6 MB, >1500 blocks) strips chrome, auto-shards, preserves anchors, protects code/tables/math, and indexes all sections', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-large-html-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'paper-reader-large-html-');
   const manualUrl =
     'https://docs.example.org/cuda/archive/12.8.0/cuda-c-programming-guide/index.html';
   const html = buildSyntheticCudaManualHtml();
@@ -256,8 +249,7 @@ test('large single-page HTML technical manual (>6 MB, >1500 blocks) strips chrom
 });
 
 test('sharding hardening: Sphinx titles, preamble dedup, non-BMP slugs, wide/empty tables, layout validation, and extension anchor mapping', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-shard-edge-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'paper-reader-shard-edge-');
   const act = createServices({ root });
   const library = new Library(root);
 
@@ -310,12 +302,13 @@ test('sharding hardening: Sphinx titles, preamble dedup, non-BMP slugs, wide/emp
   });
   assert.ok(nonBmpImported.doc.id.startsWith('book-'));
 
-  const longParas = Array.from({ length: 160 }, (_, i) =>
-    i === 0
-      ? 'IMAGE_ALT_SKIP_TOKEN'
-      : i === 149
-        ? 'P150_SELECTED_TARGET'
-        : `Paragraph number ${i + 1}`
+  const specialParas: Record<number, string> = {
+    0: 'IMAGE_ALT_SKIP_TOKEN',
+    149: 'P150_SELECTED_TARGET'
+  };
+  const longParas = Array.from(
+    { length: 160 },
+    (_, i) => specialParas[i] ?? `Paragraph number ${i + 1}`
   );
   await assert.rejects(
     library.importWebDocument({

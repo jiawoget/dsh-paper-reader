@@ -79,9 +79,6 @@ export const LEGACY_COMPLEXITY_FILES = [
   'src/shared/research-types.ts',
   'src/shared/review-types.ts',
   'src/shared/tags.ts',
-  'tests/citation-stance.test.ts',
-  'tests/deep-search.test.ts',
-  'tests/docs-integrity.test.ts',
   'tests/e2e/book-reading-fixture.ts',
   'tests/e2e/dark-theme-a11y.ts',
   'tests/e2e/discussion-continuity.ts',
@@ -99,11 +96,7 @@ export const LEGACY_COMPLEXITY_FILES = [
   'tests/e2e/research-citations.ts',
   'tests/e2e/research-workspace.ts',
   'tests/e2e/tier4-real-world.ts',
-  'tests/components/extension-browser.test.ts',
-  'tests/field-trends.test.ts',
-  'tests/large-html-sharding.test.ts',
-  'tests/research-tool-denominators.test.ts',
-  'tests/review-table.test.ts'
+  'tests/field-trends.test.ts'
 ];
 
 export const LEGACY_NESTED_TERNARY_FILES = [
@@ -172,9 +165,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/shared/review-types.ts',
   'src/shared/tags.ts',
   'src/shared/types.ts',
-  'tests/academic-graph.test.ts',
-  'tests/citation-stance.test.ts',
-  'tests/deep-search.test.ts',
   'tests/e2e/book-reading-fixture.ts',
   'tests/e2e/extension-journeys.ts',
   'tests/e2e/helpers/contrast.ts',
@@ -187,9 +177,5 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'tests/e2e/reading-a-question.ts',
   'tests/e2e/research-citations.ts',
   'tests/e2e/research-workspace.ts',
-  'tests/e2e/selection-note-discussion.ts',
-  'tests/host-tools.test.ts',
-  'tests/large-html-sharding.test.ts',
-  'tests/research-tool-denominators.test.ts',
-  'tests/review-table.test.ts'
+  'tests/e2e/selection-note-discussion.ts'
 ];

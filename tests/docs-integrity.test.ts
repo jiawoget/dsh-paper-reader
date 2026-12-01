@@ -69,6 +69,52 @@ function extractHeadingSlugs(md: string): Set<string> {
   return slugs;
 }
 
+function checkMarkdownLink(
+  rawMatch: string,
+  loc: string,
+  docAbs: string,
+  curSlugs: Set<string>,
+  cache: Map<string, Set<string>>
+): string | null {
+  const trimmed = rawMatch.trim();
+  const raw =
+    trimmed.startsWith('<') && trimmed.includes('>')
+      ? trimmed.slice(1, trimmed.indexOf('>')).trim()
+      : trimmed.replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '').trim();
+  if (!raw) {
+    return `${loc} empty link target`;
+  }
+  if (/^(?:https?:|mailto:|tel:)/i.test(raw)) {
+    return null;
+  }
+  const [beforeHash, rawAnchor = ''] = raw.split('#', 2);
+  let filePart = beforeHash.split('?', 1)[0];
+  let anchorPart = rawAnchor;
+  try {
+    filePart = decodeURIComponent(filePart);
+    anchorPart = decodeURIComponent(anchorPart);
+  } catch {
+    return `${loc} malformed percent-encoding in "${raw}"`;
+  }
+  if (!filePart) {
+    return !anchorPart || !curSlugs.has(anchorPart.toLowerCase())
+      ? `${loc} broken anchor "#${anchorPart}"`
+      : null;
+  }
+  const resolved = path.resolve(path.dirname(docAbs), filePart);
+  if (!existsSync(resolved)) {
+    return `${loc} missing target "${filePart}"`;
+  }
+  if (anchorPart && resolved.endsWith('.md')) {
+    const targetSlugs = cache.get(resolved) ?? extractHeadingSlugs(readFileSync(resolved, 'utf8'));
+    cache.set(resolved, targetSlugs);
+    if (!targetSlugs.has(anchorPart.toLowerCase())) {
+      return `${loc} broken anchor "${filePart}#${anchorPart}"`;
+    }
+  }
+  return null;
+}
+
 function findBrokenRelativeLinks(
   md: string,
   docRelPath: string,
@@ -83,46 +129,9 @@ function findBrokenRelativeLinks(
     .split(/\r?\n/)
     .forEach((line, i) => {
       for (const m of line.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)) {
-        let raw = m[1].trim();
-        raw =
-          raw.startsWith('<') && raw.includes('>')
-            ? raw.slice(1, raw.indexOf('>')).trim()
-            : raw.replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '').trim();
-        if (!raw) {
-          violations.push(`${docRelPath}:${i + 1} empty link target`);
-          continue;
-        }
-        if (/^(?:https?:|mailto:|tel:)/i.test(raw)) {
-          continue;
-        }
-        const [beforeHash, rawAnchor = ''] = raw.split('#', 2);
-        let filePart = beforeHash.split('?', 1)[0];
-        let anchorPart = rawAnchor;
-        try {
-          filePart = decodeURIComponent(filePart);
-          anchorPart = decodeURIComponent(anchorPart);
-        } catch {
-          violations.push(`${docRelPath}:${i + 1} malformed percent-encoding in "${raw}"`);
-          continue;
-        }
-        if (!filePart) {
-          if (!anchorPart || !curSlugs.has(anchorPart.toLowerCase())) {
-            violations.push(`${docRelPath}:${i + 1} broken anchor "#${anchorPart}"`);
-          }
-          continue;
-        }
-        const resolved = path.resolve(path.dirname(docAbs), filePart);
-        if (!existsSync(resolved)) {
-          violations.push(`${docRelPath}:${i + 1} missing target "${filePart}"`);
-          continue;
-        }
-        if (anchorPart && resolved.endsWith('.md')) {
-          const targetSlugs =
-            cache.get(resolved) ?? extractHeadingSlugs(readFileSync(resolved, 'utf8'));
-          cache.set(resolved, targetSlugs);
-          if (!targetSlugs.has(anchorPart.toLowerCase())) {
-            violations.push(`${docRelPath}:${i + 1} broken anchor "${filePart}#${anchorPart}"`);
-          }
+        const err = checkMarkdownLink(m[1], `${docRelPath}:${i + 1}`, docAbs, curSlugs, cache);
+        if (err) {
+          violations.push(err);
         }
       }
     });
@@ -143,6 +152,28 @@ function extractRequiredAllowBuildPackages(lockJson: PackageLock): Set<string> {
   return required;
 }
 
+function checkDshPluginLine(line: string, required: Set<string>): string[] {
+  if (!/\bdsh\s+plugin\b/.test(line)) {
+    return [];
+  }
+  const violations: string[] = [];
+  const declared = new Set<string>();
+  for (const m of line.matchAll(/--allow-build(?:=|\s+)((?!-)[@A-Za-z0-9._/-]+)/g)) {
+    declared.add(m[1]);
+    if (!required.has(m[1]) && !m[0].includes('=')) {
+      violations.push(`stale or unknown --allow-build ${m[1]}`);
+    }
+  }
+  if (/\badd\b/.test(line)) {
+    for (const pkg of required) {
+      if (!declared.has(pkg)) {
+        violations.push(`dsh plugin add line missing --allow-build=${pkg}`);
+      }
+    }
+  }
+  return violations;
+}
+
 function findInvalidCliCommands(md: string, pkgJson: PackageJson, lockJson: PackageLock): string[] {
   const violations: string[] = [];
   const scripts = pkgJson.scripts ?? {};
@@ -154,39 +185,32 @@ function findInvalidCliCommands(md: string, pkgJson: PackageJson, lockJson: Pack
   if (scripts.prepare && (!md.includes('allowBuilds') || !md.includes('pnpm-workspace.yaml'))) {
     violations.push('missing git prepare allowBuilds / pnpm-workspace.yaml install guidance');
   }
-  for (const m of md.matchAll(/\bnpm\s+run\s+([A-Za-z0-9:_-]+)/g)) {
-    if (!(m[1] in scripts)) {
-      violations.push(`unknown npm script "npm run ${m[1]}"`);
-    }
-  }
-  for (const m of md.matchAll(/\bdsh\s+plugin\b[^\n]*?\bexec\s+([A-Za-z0-9._-]+)/g)) {
-    if (!bins.has(m[1])) {
-      violations.push(`unknown dsh plugin exec binary "${m[1]}"`);
-    }
-  }
-  for (const m of md.matchAll(/--allow-build=([@A-Za-z0-9._/-]+)/g)) {
-    if (!required.has(m[1])) {
-      violations.push(`stale or unknown --allow-build=${m[1]}`);
+  const checks: Array<[RegExp, (val: string) => boolean, (val: string) => string]> = [
+    [
+      /\bnpm\s+run\s+([A-Za-z0-9:_-]+)/g,
+      v => v in scripts,
+      v => `unknown npm script "npm run ${v}"`
+    ],
+    [
+      /\bdsh\s+plugin\b[^\n]*?\bexec\s+([A-Za-z0-9._-]+)/g,
+      v => bins.has(v),
+      v => `unknown dsh plugin exec binary "${v}"`
+    ],
+    [
+      /--allow-build=([@A-Za-z0-9._/-]+)/g,
+      v => required.has(v),
+      v => `stale or unknown --allow-build=${v}`
+    ]
+  ];
+  for (const [pattern, valid, message] of checks) {
+    for (const m of md.matchAll(pattern)) {
+      if (!valid(m[1])) {
+        violations.push(message(m[1]));
+      }
     }
   }
   for (const line of md.split(/\r?\n/)) {
-    if (!/\bdsh\s+plugin\b/.test(line)) {
-      continue;
-    }
-    const declared = new Set<string>();
-    for (const m of line.matchAll(/--allow-build(?:=|\s+)((?!-)[@A-Za-z0-9._/-]+)/g)) {
-      declared.add(m[1]);
-      if (!required.has(m[1]) && !m[0].includes('=')) {
-        violations.push(`stale or unknown --allow-build ${m[1]}`);
-      }
-    }
-    if (/\badd\b/.test(line)) {
-      for (const pkg of required) {
-        if (!declared.has(pkg)) {
-          violations.push(`dsh plugin add line missing --allow-build=${pkg}`);
-        }
-      }
-    }
+    violations.push(...checkDshPluginLine(line, required));
   }
   return violations;
 }

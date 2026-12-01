@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { unchangedArticleBlock } from '../src/reader/article-content.js';
 import { importLocalFile } from '../src/server/file-import.js';
-import { Library } from '../src/server/library.js';
 import { parseDocxBuffer } from '../src/server/ooxml-parser.js';
-import { ReaderStore } from '../src/server/reader-store.js';
-import { createServices } from '../src/server/services.js';
 import { openZip } from '../src/server/zip-reader.js';
 import { buildZip, mountPluginRoutes } from './helpers/fixtures.js';
+import { createTestEnv } from './helpers/test-env.js';
 
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -61,11 +58,7 @@ function makeDocx(bodyInner: string): Buffer {
 }
 
 test('PPTX import extracts ordered slides, bullets, tables, embedded PNG, speaker notes, FTS, and delete cleanup', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-pptx-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { root, store, library, act } = createTestEnv(t, { prefix: 'paper-reader-pptx-' });
 
   const { doc } = await importLocalFile(
     { library, store },
@@ -149,11 +142,7 @@ test('PPTX import extracts ordered slides, bullets, tables, embedded PNG, speake
 });
 
 test('DOCX import preserves headings, lists, tables, embedded PNG, and auto-shards long documents (>130 blocks)', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-docx-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { root, store, library, act } = createTestEnv(t, { prefix: 'paper-reader-docx-' });
 
   const shortBody = [
     '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Kernel Spec</w:t></w:r></w:p>',
@@ -240,10 +229,7 @@ test('DOCX import preserves headings, lists, tables, embedded PNG, and auto-shar
 });
 
 test('ZIP security guards reject bombs, path traversal, oversized/corrupt archives, and legacy .ppt returns bilingual 415', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-zip-sec-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
+  const { root, store, library } = createTestEnv(t, { prefix: 'paper-reader-zip-sec-' });
 
   assert.throws(() => openZip(buildZip([{ name: 'bomb.xml', data: Buffer.alloc(200_000, 0) }])), {
     status: 413

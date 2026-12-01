@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import {
   DEFAULT_TARGET_LANGUAGE,
   TARGET_LANGUAGE_MAX_LENGTH,
@@ -18,12 +16,15 @@ import {
 import { targetsSimplifiedChinese as reexportedTargetsSimplifiedChinese } from '../src/shared/translation-quality.js';
 import { Library, translationCacheSlug } from '../src/server/library.js';
 import { createServices } from '../src/server/services.js';
+import {
+  createTempDir,
+  openAiCompletionResponse,
+  openAiSystemFetch,
+  openDb
+} from './helpers/test-env.js';
 
-async function temporary(t: TestContext): Promise<string> {
-  const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-target-lang-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return root;
-}
+const temporary = (t: Parameters<typeof createTempDir>[0]) =>
+  createTempDir(t, 'paper-reader-target-lang-');
 
 test('curated target language presets have unique ids, labels, BCP-47 tags, and slugs', () => {
   assert.equal(DEFAULT_TARGET_LANGUAGE, 'Simplified Chinese');
@@ -190,22 +191,19 @@ test('settings.save persists preset/custom targetLanguage, rejects invalid value
   }
 
   // Legacy prefs JSON without targetLanguage defaults cleanly to Simplified Chinese.
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
-  try {
-    db.prepare('INSERT OR REPLACE INTO prefs VALUES(1, ?)').run(
-      JSON.stringify({
-        baseUrl: 'https://api.deepseek.com',
-        model: 'deepseek-flash',
-        apiKey: '',
-        vaultPath: '',
-        zoteroLibraryId: '',
-        zoteroLibraryType: 'user',
-        zoteroApiKey: ''
-      })
-    );
-  } finally {
-    db.close();
-  }
+  const db = openDb(t, root);
+  db.prepare('INSERT OR REPLACE INTO prefs VALUES(1, ?)').run(
+    JSON.stringify({
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
+      apiKey: '',
+      vaultPath: '',
+      zoteroLibraryId: '',
+      zoteroLibraryType: 'user',
+      zoteroApiKey: ''
+    })
+  );
+  db.close();
   act = createServices({ root });
   assert.equal((await act('state')).settings.targetLanguage, 'Simplified Chinese');
 });
@@ -375,14 +373,7 @@ test('Chinese quality checks and local OPUS-MT fallback are strictly gated on Si
   const act = createServices({
     root,
     fetchImpl: async () =>
-      Response.json({
-        choices: [
-          {
-            message: { content: JSON.stringify({ translations: { prose: modelReply } }) },
-            finish_reason: 'stop'
-          }
-        ]
-      })
+      openAiCompletionResponse(JSON.stringify({ translations: { prose: modelReply } }))
   });
   await act('settings.save', {
     baseUrl: 'http://127.0.0.1:8123/v1',
@@ -415,18 +406,12 @@ test('ReaderModel propagates settings.targetLanguage into passage and block prom
   const prompts: string[] = [];
   const act = createServices({
     root,
-    fetchImpl: async (_url, init) => {
-      const payload = JSON.parse(String(init?.body)) as {
-        messages: { role: string; content: string }[];
-      };
-      const system = payload.messages.find(m => m.role === 'system')?.content ?? '';
+    fetchImpl: openAiSystemFetch(system => {
       prompts.push(system);
-      const isBlocks = system.includes('Return only JSON shaped as');
-      const content = isBlocks
+      return system.includes('Return only JSON shaped as')
         ? JSON.stringify({ translations: { p1: '日本語訳: ブロック' } })
         : 'Answer in configured language.';
-      return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
-    }
+    })
   });
   await act('settings.save', {
     baseUrl: 'http://127.0.0.1:8124/v1',
@@ -473,18 +458,12 @@ test('Settings.glossary persists, validates, injects matched terms into prompts,
   let incomplete = false;
   const act = createServices({
     root,
-    fetchImpl: async (_url, init) => {
-      const payload = JSON.parse(String(init?.body)) as {
-        messages: { role: string; content: string }[];
-      };
-      const system = payload.messages.find(m => m.role === 'system')?.content ?? '';
+    fetchImpl: openAiSystemFetch(system => {
       prompts.push(system);
-      const isBlocks = system.includes('Return only JSON shaped as');
-      const content = isBlocks
+      return system.includes('Return only JSON shaped as')
         ? JSON.stringify({ translations: incomplete ? {} : { p1: '分页注意力使用键值缓存。' } })
         : '译文结果';
-      return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
-    }
+    })
   });
   await act('settings.save', {
     baseUrl: 'http://127.0.0.1:8125/v1',

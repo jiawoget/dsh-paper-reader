@@ -1,20 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { buildWatchlistScope } from '../src/shared/deep-search-filters.js';
-import { Library } from '../src/server/library.js';
-import { ReaderStore } from '../src/server/reader-store.js';
 import { ensureResearchSchema, hasResearchSchema } from '../src/server/research-store.js';
-import { createServices } from '../src/server/services.js';
-import { createLegacyResearchDb, makeMockLlmHost, mountPluginRoutes } from './helpers/fixtures.js';
+import {
+  createLegacyResearchDb,
+  makeMockLlmHost as makeHost,
+  makeOaWork,
+  mountPluginRoutes
+} from './helpers/fixtures.js';
+import {
+  countRows,
+  createMemoryResearchDb,
+  createTestEnv,
+  hasHttpStatus as statusIs,
+  jsonResponse as jsonRes,
+  mockGlobalFetch,
+  openDb,
+  postPluginAction,
+  requestUrl
+} from './helpers/test-env.js';
 
-const jsonRes = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const statusIs = (code: number) => (e: unknown) =>
-  e instanceof Error && 'status' in e && (e as { status: number }).status === code;
 const oaWork = (
   id: string,
   title: string,
@@ -22,24 +27,64 @@ const oaWork = (
   pubDate: string,
   doi: string,
   words: string[],
-  refs: string[] = []
-) => ({
-  id: `https://openalex.org/${id}`,
-  title,
-  publication_year: year,
-  publication_date: pubDate,
-  doi: `https://doi.org/${doi}`,
-  cited_by_count: 40,
-  authorships: [{ author: { display_name: 'Alice Researcher' } }],
-  referenced_works: refs.map(r => `https://openalex.org/${r}`),
-  related_works: [],
-  abstract_inverted_index: Object.fromEntries(words.map((w, i) => [w, [i]]))
-});
-const makeHost = makeMockLlmHost;
+  refs: string[] = [],
+  extra: Record<string, unknown> = {}
+) =>
+  makeOaWork(id, title, year, 40, refs, ['Alice Researcher'], {
+    publication_date: pubDate,
+    doi: `https://doi.org/${doi}`,
+    abstract_inverted_index: Object.fromEntries(words.map((w, i) => [w, [i]])),
+    ...extra
+  });
+const oaVenueWork = (
+  id: string,
+  title: string,
+  year: number,
+  doi: string,
+  words: string[],
+  type: string,
+  venue?: string,
+  extra: Record<string, unknown> = {}
+) =>
+  oaWork(id, title, year, `${year}-05-01`, doi, words, [], {
+    type,
+    ...(venue ? { primary_location: { source: { display_name: venue } } } : {}),
+    ...extra
+  });
+
+const NO_LLM_HOST = {
+  llm: {
+    listProviders: () => [],
+    listModels: async () => [],
+    stream: () => ({
+      [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error('No LLM')) })
+    })
+  }
+};
+
+function scoreHoldoutPaper(p: { id: string; title: string }) {
+  if (p.title.includes('Non-Contiguous')) {
+    return {
+      id: p.id,
+      score: 91,
+      rationale: 'Introduces virtual block table paging directly solving allocation waste.',
+      category: 'Block Paging',
+      terms: ['slab allocator']
+    };
+  }
+  if (p.title.includes('Mitigating')) {
+    return {
+      id: p.id,
+      score: 94,
+      rationale: 'Addresses memory fragmentation in autoregressive decoding.',
+      category: 'KV Allocation',
+      terms: ['virtual block table']
+    };
+  }
+  return { id: p.id, score: 10, rationale: 'Off-topic soil study.', category: 'Other', terms: [] };
+}
 
 test('deep search holdout multi-round gain finds zero-keyword target B in round 2, supports clarify, degradation, abort, and NDJSON streaming', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-deep-search-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   const paperA = oaWork(
     'W100',
     'Mitigating memory fragmentation in autoregressive inference via block tables',
@@ -92,9 +137,7 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
   let rewriteCalled = false;
   let clarifyBroken = false;
   const fetchImpl: typeof fetch = async input => {
-    const url = new URL(
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    );
+    const url = new URL(requestUrl(input));
     if (url.hostname === 'api.semanticscholar.org') {
       return s2Fail
         ? new Response('rate limit', { status: 429, headers: { 'retry-after': '0' } })
@@ -143,34 +186,7 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
     }
     if (sys.includes('Evaluate candidate')) {
       const papers = (data.papers as { id: string; title: string }[]) ?? [];
-      return JSON.stringify({
-        scores: papers.map(p =>
-          p.title.includes('Non-Contiguous')
-            ? {
-                id: p.id,
-                score: 91,
-                rationale:
-                  'Introduces virtual block table paging directly solving allocation waste.',
-                category: 'Block Paging',
-                terms: ['slab allocator']
-              }
-            : p.title.includes('Mitigating')
-              ? {
-                  id: p.id,
-                  score: 94,
-                  rationale: 'Addresses memory fragmentation in autoregressive decoding.',
-                  category: 'KV Allocation',
-                  terms: ['virtual block table']
-                }
-              : {
-                  id: p.id,
-                  score: 10,
-                  rationale: 'Off-topic soil study.',
-                  category: 'Other',
-                  terms: []
-                }
-        )
-      });
+      return JSON.stringify({ scores: papers.map(scoreHoldoutPaper) });
     }
     if (sys.includes('fresh self-contained English')) {
       rewriteCalled = true;
@@ -179,9 +195,7 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
     return 'Executive synthesis highlighting [#1] (Alice Researcher, 2023) and [#2] (Alice Researcher, 2024).';
   });
 
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx, library, store, fetchImpl });
+  const { root, act } = createTestEnv(t, { prefix: 'reader-deep-search-', ctx, fetchImpl });
   await act('library.createAbstract', {
     title: paperA.title,
     doi: '10.1000/pa',
@@ -272,18 +286,13 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
     statusIs(400)
   );
 
-  const prevFetch = globalThis.fetch;
-  globalThis.fetch = fetchImpl;
-  t.after(() => {
-    globalThis.fetch = prevFetch;
-  });
+  mockGlobalFetch(t, fetchImpl);
   const routes = mountPluginRoutes(t, root, ctx.llm);
-  const ndRes = await routes.get('/api/paper-reader/action')!(
-    new Request('http://dsh.internal/api/paper-reader/action', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-      body: JSON.stringify({ op: 'deepSearch.run', payload: { query: userQuery, rounds: 1 } })
-    })
+  const ndRes = await postPluginAction(
+    routes,
+    'deepSearch.run',
+    { query: userQuery, rounds: 1 },
+    { accept: 'application/x-ndjson' }
   );
   const frames = (await ndRes.text())
     .trim()
@@ -301,8 +310,6 @@ test('deep search holdout multi-round gain finds zero-keyword target B in round 
 });
 
 test('watchlist tracks topic and paper incrementally with zero LLM tokens, deduplicates cursor checks, and cascades on deleteDocument', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-watchlist-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   const mem = createLegacyResearchDb(t, [
     'CREATE TABLE extraction_tables(id TEXT PRIMARY KEY)',
     'CREATE TABLE extraction_cells(table_id TEXT, doc_id TEXT, col_id TEXT)'
@@ -346,32 +353,33 @@ test('watchlist tracks topic and paper incrementally with zero LLM tokens, dedup
     ['Followup'],
     ['W900']
   );
+  const handleOpenAlex = (url: URL) => {
+    if (oaFail) {
+      return new Response('rate limit', { status: 429, headers: { 'retry-after': '0' } });
+    }
+    const f = url.searchParams.get('filter') ?? '';
+    const q = url.searchParams.get('search') ?? '';
+    if (url.pathname.includes('10.1000') || url.pathname === '/works/W900') {
+      resolveCalls++;
+      return jsonRes(oaWork('W900', 'Seed Paper', 2024, '2024-01-01', '10.1000/seed', ['Seed']));
+    }
+    if (f.includes('cites:W900')) {
+      return jsonRes({ results: [cite1] });
+    }
+    if (q.includes('arxiv')) {
+      return jsonRes({ results: [oaArxiv] });
+    }
+    return jsonRes({ results: phase === 1 ? [p1] : [p1, p2] });
+  };
   const fetchImpl: typeof fetch = async input => {
     if (onFetch) {
       const fn = onFetch;
       onFetch = undefined;
       await fn();
     }
-    const url = new URL(
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    );
+    const url = new URL(requestUrl(input));
     if (url.hostname === 'api.openalex.org') {
-      if (oaFail) {
-        return new Response('rate limit', { status: 429, headers: { 'retry-after': '0' } });
-      }
-      const f = url.searchParams.get('filter') ?? '';
-      const q = url.searchParams.get('search') ?? '';
-      if (url.pathname.includes('10.1000') || url.pathname === '/works/W900') {
-        resolveCalls++;
-        return jsonRes(oaWork('W900', 'Seed Paper', 2024, '2024-01-01', '10.1000/seed', ['Seed']));
-      }
-      if (f.includes('cites:W900')) {
-        return jsonRes({ results: [cite1] });
-      }
-      if (q.includes('arxiv')) {
-        return jsonRes({ results: [oaArxiv] });
-      }
-      return jsonRes({ results: phase === 1 ? [p1] : [p1, p2] });
+      return handleOpenAlex(url);
     }
     if (url.hostname === 'api.semanticscholar.org') {
       if (url.pathname.includes('/paper/ARXIV%3A2309.06180/citations')) {
@@ -398,9 +406,7 @@ test('watchlist tracks topic and paper incrementally with zero LLM tokens, dedup
       ? jsonRes({ resultList: { result: [] } })
       : new Response('<feed></feed>', { status: 200 });
   };
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx, library, store, fetchImpl });
+  const { root, act } = createTestEnv(t, { prefix: 'reader-watchlist-', ctx, fetchImpl });
   for (const bad of [
     { kind: 'topic', query: 'x', cursorDate: '2025-02-31' },
     { kind: 'topic', query: 'x', cursorDate: '9999-99-99' },
@@ -513,97 +519,78 @@ test('watchlist tracks topic and paper incrementally with zero LLM tokens, dedup
     false
   );
   await act('library.purgeTrash', { docId: doc.id });
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
-  t.after(() => db.close());
+  const db = openDb(t, root, { readOnly: true });
   assert.ok(
     hasResearchSchema(db) &&
-      Number(
-        (
-          db.prepare('SELECT COUNT(*) AS n FROM watchlist WHERE doc_id=?').get(doc.id) as {
-            n: number;
-          }
-        ).n
-      ) === 0
+      countRows(db, 'SELECT COUNT(*) AS n FROM watchlist WHERE doc_id=?', doc.id) === 0
   );
   assert.equal((await act('watchlist.delete', { id: topicW.id })).deleted, true);
 });
 
 test('deep search enforces hard filters before ranking, marks unknown venue as needs_check, distinguishes 4 completion states, and respects ZH locale', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ds-filters-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const mkOa = (
-    id: string,
-    title: string,
-    year: number,
-    doi: string,
-    words: string[],
-    extra: Record<string, unknown> = {}
-  ) => ({
-    ...oaWork(id, title, year, `${year}-05-01`, doi, words),
-    ...extra
-  });
-  const surveyPaper = mkOa(
+  const baseWords = ['KV', 'cache', 'memory', 'fragmentation'];
+  const surveyPaper = oaVenueWork(
     'W1',
     'A Comprehensive Survey of KV-Cache Memory Fragmentation',
     2024,
     '10.1000/sv',
-    ['KV', 'cache', 'memory', 'fragmentation', 'survey'],
-    {
-      type: 'review',
-      cited_by_count: 900,
-      primary_location: { source: { display_name: 'ACM Computing Surveys' } }
-    }
+    [...baseWords, 'survey'],
+    'review',
+    'ACM Computing Surveys',
+    { cited_by_count: 900 }
   );
-  const preprintPaper = mkOa(
+  const preprintPaper = oaVenueWork(
     'W2',
     'KV-Cache Memory Fragmentation Preprint Analysis',
     2024,
     '10.48550/arxiv.2401.00001',
-    ['KV', 'cache', 'memory', 'fragmentation'],
-    {
-      type: 'preprint',
-      cited_by_count: 500,
-      primary_location: { source: { display_name: 'arXiv' } }
-    }
+    baseWords,
+    'preprint',
+    'arXiv',
+    { cited_by_count: 500 }
   );
-  const peerPaper = mkOa(
+  const peerPaper = oaVenueWork(
     'W3',
     'Block Paging for KV-Cache Memory Fragmentation',
     2023,
     '10.1000/sosp',
-    ['KV', 'cache', 'memory', 'fragmentation', 'paging'],
-    { type: 'article', cited_by_count: 120, primary_location: { source: { display_name: 'SOSP' } } }
+    [...baseWords, 'paging'],
+    'article',
+    'SOSP',
+    { cited_by_count: 120 }
   );
-  const unknownVenue = mkOa(
+  const unknownVenue = oaVenueWork(
     'W4',
     'Slab Allocation for KV-Cache Memory Fragmentation',
     2024,
     '10.1000/unk',
-    ['KV', 'cache', 'memory', 'fragmentation', 'slab'],
-    { type: 'article', cited_by_count: 180 }
+    [...baseWords, 'slab'],
+    'article',
+    undefined,
+    { cited_by_count: 180 }
   );
-  const oldPaper = mkOa(
+  const oldPaper = oaVenueWork(
     'W5',
     'Early KV-Cache Memory Fragmentation Study',
     2019,
     '10.1000/old',
-    ['KV', 'cache', 'memory', 'fragmentation'],
-    { type: 'article', primary_location: { source: { display_name: 'OSDI' } } }
+    baseWords,
+    'article',
+    'OSDI'
   );
-  const excludedTerm = mkOa(
+  const excludedTerm = oaVenueWork(
     'W6',
     'Egocentric Vision KV-Cache Memory Fragmentation',
     2024,
     '10.1000/ego',
-    ['egocentric', 'KV', 'cache', 'memory', 'fragmentation'],
-    { type: 'article', primary_location: { source: { display_name: 'CVPR' } } }
+    ['egocentric', ...baseWords],
+    'article',
+    'CVPR'
   );
 
   let mode: 'ok' | 'partial' | 'all_fail' = 'ok';
   const fetchImpl: typeof fetch = async input => {
-    const url = new URL(
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    );
+    const url = new URL(requestUrl(input));
     if (mode === 'all_fail') {
       return new Response('down', { status: 503, headers: { 'retry-after': '0' } });
     }
@@ -628,20 +615,11 @@ test('deep search enforces hard filters before ranking, marks unknown venue as n
     }
     return new Response('', { status: 404 });
   };
-  const noLlmHost = {
-    llm: {
-      listProviders: () => [],
-      listModels: async () => [],
-      stream: () => ({
-        [Symbol.asyncIterator]: () => ({
-          next: () => Promise.reject(new Error('LLM disabled'))
-        })
-      })
-    }
-  };
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx: noLlmHost, library, store, fetchImpl });
+  const { act } = createTestEnv(t, {
+    prefix: 'reader-ds-filters-',
+    ctx: NO_LLM_HOST,
+    fetchImpl
+  });
 
   const zhClarify = await act('deepSearch.clarify', {
     query: 'KV-cache memory fragmentation in LLM serving',
@@ -698,11 +676,7 @@ test('deep search enforces hard filters before ranking, marks unknown venue as n
 });
 
 test('watchlist preserves structured scope, advances cursors per-source on partial failure, recovers missed items on retry, and deduplicates replays', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-wl-scope-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const legacy = new DatabaseSync(':memory:');
-  t.after(() => legacy.close());
-  ensureResearchSchema(legacy);
+  const legacy = createMemoryResearchDb(t);
   legacy.exec('DROP TABLE watchlist');
   legacy.exec(
     `CREATE TABLE watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL, cursor_date TEXT NOT NULL, seen_keys_json TEXT NOT NULL, unread_json TEXT NOT NULL, last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`
@@ -726,32 +700,36 @@ test('watchlist preserves structured scope, advances cursors per-source on parti
   assert.deepEqual(built.preferences, ['Single GPU']);
   assert.deepEqual(built.uninheritedCriteria, ['Single GPU']);
 
-  const oaSurvey = {
-    ...oaWork('W801', 'A Comprehensive Survey of KV-Cache', 2025, '2025-02-15', '10.1000/wl-sv', [
-      'KV'
-    ]),
-    type: 'review',
-    primary_location: { source: { display_name: 'ACM Computing Surveys' } }
-  };
-  const oaExcl = {
-    ...oaWork('W802', 'Egocentric KV-Cache Serving', 2025, '2025-02-15', '10.1000/wl-ex', [
-      'egocentric'
-    ]),
-    type: 'article',
-    primary_location: { source: { display_name: 'CVPR' } }
-  };
-  const oaValid = {
-    ...oaWork(
-      'W803',
-      'Single GPU Block Paging for KV-Cache',
-      2025,
-      '2025-02-15',
-      '10.1000/oa-valid',
-      ['Single', 'GPU', 'paging']
-    ),
-    type: 'article',
-    primary_location: { source: { display_name: 'OSDI' } }
-  };
+  const oaSurvey = oaVenueWork(
+    'W801',
+    'A Comprehensive Survey of KV-Cache',
+    2025,
+    '10.1000/wl-sv',
+    ['KV'],
+    'review',
+    'ACM Computing Surveys',
+    { publication_date: '2025-02-15' }
+  );
+  const oaExcl = oaVenueWork(
+    'W802',
+    'Egocentric KV-Cache Serving',
+    2025,
+    '10.1000/wl-ex',
+    ['egocentric'],
+    'article',
+    'CVPR',
+    { publication_date: '2025-02-15' }
+  );
+  const oaValid = oaVenueWork(
+    'W803',
+    'Single GPU Block Paging for KV-Cache',
+    2025,
+    '10.1000/oa-valid',
+    ['Single', 'GPU', 'paging'],
+    'article',
+    'OSDI',
+    { publication_date: '2025-02-15' }
+  );
   const epmcMissed = {
     title: 'Adaptive KV Pool Allocation',
     pubYear: '2025',
@@ -779,9 +757,7 @@ test('watchlist preserves structured scope, advances cursors per-source on parti
   let failAll = false;
   const seenUrls: string[] = [];
   const fetchImpl: typeof fetch = async input => {
-    const url = new URL(
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    );
+    const url = new URL(requestUrl(input));
     seenUrls.push(url.href);
     if (failAll) {
       return new Response('down', { status: 503, headers: { 'retry-after': '0' } });
@@ -799,20 +775,11 @@ test('watchlist preserves structured scope, advances cursors per-source on parti
     }
     return new Response('', { status: 404 });
   };
-  const noLlm = {
-    llm: {
-      listProviders: () => [],
-      listModels: async () => [],
-      stream: () => ({
-        [Symbol.asyncIterator]: () => ({
-          next: () => Promise.reject(new Error('No LLM'))
-        })
-      })
-    }
-  };
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx: noLlm, library, store, fetchImpl });
+  const { act } = createTestEnv(t, {
+    prefix: 'reader-wl-scope-',
+    ctx: NO_LLM_HOST,
+    fetchImpl
+  });
 
   for (const bad of [
     { kind: 'topic', query: 'x', hardFilters: { yearFrom: 1800 } },

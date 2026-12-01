@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import {
   LIBRARY_PAGE_SIZE,
   rankDocsByRelevance,
@@ -33,7 +31,7 @@ import {
   type ReviewTable
 } from '../src/shared/review-types.js';
 import type { DocumentInfo } from '../src/shared/types.js';
-import { Library } from '../src/server/library.js';
+import type { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import {
   ensureResearchSchema,
@@ -41,12 +39,43 @@ import {
   replaceDocPages
 } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
-import { createLegacyResearchDb, makeMockLlmHost, mountPluginRoutes } from './helpers/fixtures.js';
+import {
+  createLegacyResearchDb,
+  makeMockLlmHost as fakeHost,
+  mountPluginRoutes
+} from './helpers/fixtures.js';
+import {
+  countRows,
+  createTestEnv,
+  hasHttpStatus as statusIs,
+  openDb,
+  postPluginAction
+} from './helpers/test-env.js';
 
 const samplePdfPath = path.resolve('public/assets/pagedattention.pdf');
-const statusIs = (code: number) => (e: unknown) =>
-  e instanceof Error && 'status' in e && (e as { status: number }).status === code;
-const fakeHost = makeMockLlmHost;
+
+function makeReviewCell(
+  docId: string,
+  colId: string,
+  value: string,
+  extra: Partial<ExtractionCell> = {}
+): ExtractionCell {
+  return {
+    tableId: 'default',
+    docId,
+    colId,
+    value,
+    quote: '',
+    page: null,
+    reasoning: '',
+    verified: false,
+    manualOverride: false,
+    sourceKind: 'abstract',
+    status: 'done',
+    updatedAt: 1,
+    ...extra
+  };
+}
 
 test('verifyQuote normalizes whitespace/hyphens/ligatures, rejects fabricated quotes, and enforces abstract rules', () => {
   const pages = [
@@ -56,63 +85,55 @@ test('verifyQuote normalizes whitespace/hyphens/ligatures, rejects fabricated qu
     },
     { page: 6, text: 'The block table maps logical KV blocks to physical GPU memory blocks.' }
   ];
-  assert.deepEqual(
-    verifyQuote({
-      quote: 'KV cache fragmentation using fine-grained virtual memory',
-      page: 1,
-      sourceKind: 'pdf',
-      pages
-    }),
-    { verified: true, page: 1 }
-  );
-  assert.deepEqual(
-    verifyQuote({ quote: 'block table maps logical KV blocks', page: 2, sourceKind: 'pdf', pages }),
-    {
-      verified: true,
-      page: 6
-    }
-  );
-  assert.deepEqual(
-    verifyQuote({
-      quote: 'fabricated nonexistent benchmark result',
-      page: 1,
-      sourceKind: 'pdf',
-      pages
-    }),
-    { verified: false, page: 1 }
-  );
-  assert.deepEqual(
-    verifyQuote({
-      quote: 'fabricated nonexistent benchmark result',
-      page: 99,
-      sourceKind: 'pdf',
-      pages
-    }),
-    { verified: false, page: null }
-  );
-  assert.deepEqual(verifyQuote({ quote: 'short', page: 1, sourceKind: 'pdf', pages }), {
-    verified: false,
-    page: 1
-  });
-  assert.deepEqual(
-    verifyQuote({
-      quote: 'mean body weight reduction of 14.9%',
-      page: 2,
-      sourceKind: 'abstract',
-      abstract:
-        'Once-weekly semaglutide produced a mean body weight reduction of 14.9% versus placebo.'
-    }),
-    { verified: true, page: null }
-  );
-  assert.deepEqual(
-    verifyQuote({
-      quote: 'hallucinated trial endpoint',
-      page: 1,
-      sourceKind: 'abstract',
-      abstract: 'Once-weekly semaglutide trial.'
-    }),
-    { verified: false, page: null }
-  );
+  const quoteCases: Array<[Parameters<typeof verifyQuote>[0], ReturnType<typeof verifyQuote>]> = [
+    [
+      {
+        quote: 'KV cache fragmentation using fine-grained virtual memory',
+        page: 1,
+        sourceKind: 'pdf',
+        pages
+      },
+      { verified: true, page: 1 }
+    ],
+    [
+      { quote: 'block table maps logical KV blocks', page: 2, sourceKind: 'pdf', pages },
+      { verified: true, page: 6 }
+    ],
+    [
+      { quote: 'fabricated nonexistent benchmark result', page: 1, sourceKind: 'pdf', pages },
+      { verified: false, page: 1 }
+    ],
+    [
+      { quote: 'fabricated nonexistent benchmark result', page: 99, sourceKind: 'pdf', pages },
+      { verified: false, page: null }
+    ],
+    [
+      { quote: 'short', page: 1, sourceKind: 'pdf', pages },
+      { verified: false, page: 1 }
+    ],
+    [
+      {
+        quote: 'mean body weight reduction of 14.9%',
+        page: 2,
+        sourceKind: 'abstract',
+        abstract:
+          'Once-weekly semaglutide produced a mean body weight reduction of 14.9% versus placebo.'
+      },
+      { verified: true, page: null }
+    ],
+    [
+      {
+        quote: 'hallucinated trial endpoint',
+        page: 1,
+        sourceKind: 'abstract',
+        abstract: 'Once-weekly semaglutide trial.'
+      },
+      { verified: false, page: null }
+    ]
+  ];
+  for (const [input, expected] of quoteCases) {
+    assert.deepEqual(verifyQuote(input), expected);
+  }
   assert.deepEqual(
     REVIEW_PRESETS.general.columns.map(c => c.id),
     ['research_question', 'method', 'key_findings', 'limitations']
@@ -124,8 +145,6 @@ test('verifyQuote normalizes whitespace/hyphens/ligatures, rejects fabricated qu
 });
 
 test('screening respects strictCriterion/threshold/manualOverride, syncs doc_meta, and upgrades legacy PR-3 schema', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-review-screen-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   const mem = createLegacyResearchDb(t);
   assert.equal(hasResearchSchema(mem), false);
   ensureResearchSchema(mem);
@@ -156,9 +175,7 @@ test('screening respects strictCriterion/threshold/manualOverride, syncs doc_met
       }
     });
   });
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx, library, store });
+  const { store, act } = createTestEnv(t, { prefix: 'reader-review-screen-', ctx });
   const initTable = (await act('review.get', {})).table;
   assert.equal(initTable.preset, 'general');
   assert.deepEqual(
@@ -259,8 +276,6 @@ test('screening respects strictCriterion/threshold/manualOverride, syncs doc_met
 });
 
 test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PDF upgrade, delete cascade, and safe CSV/MD export', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-review-ext-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   let calls = 0;
   let active = 0;
   let maxActive = 0;
@@ -269,8 +284,6 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
   let deleteMidId = '';
   let deleteQueuedId = '';
   const calledTitles: string[] = [];
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const ctx = fakeHost(async (_sys, data, sig) => {
     calls++;
     active++;
@@ -324,7 +337,7 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
       active--;
     }
   });
-  const act = createServices({ root, ctx, library, store });
+  const { root, store, library, act } = createTestEnv(t, { prefix: 'reader-review-ext-', ctx });
   await act('review.saveTable', {
     preset: 'cs_ai',
     columns: [
@@ -364,16 +377,9 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
   assert.equal(calledTitles.includes('Doc 0'), false);
   deleteMidId = docs[4].id;
   await act('review.extract', { mode: 'all', docIds: docs.map(d => d.id) });
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
-  t.after(() => db.close());
+  const db = openDb(t, root, { readOnly: true });
   const cellCount = (id: string) =>
-    Number(
-      (
-        db.prepare('SELECT COUNT(*) AS n FROM extraction_cells WHERE doc_id=?').get(id) as {
-          n: number;
-        }
-      ).n
-    );
+    countRows(db, 'SELECT COUNT(*) AS n FROM extraction_cells WHERE doc_id=?', id);
   deleteQueuedId = docs[2].id;
   const qRes = await act('review.extract', {
     mode: 'reextract',
@@ -483,15 +489,11 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
   assert.equal(cellCount(docs[0].id), 0);
 
   const routes = mountPluginRoutes(t, root, ctx.llm);
-  const streamRes = await routes.get('/api/paper-reader/action')!(
-    new Request('http://dsh.internal/api/paper-reader/action', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-      body: JSON.stringify({
-        op: 'review.extract',
-        payload: { mode: 'cell', docId: docs[1].id, colId: 'method', force: true }
-      })
-    })
+  const streamRes = await postPluginAction(
+    routes,
+    'review.extract',
+    { mode: 'cell', docId: docs[1].id, colId: 'method', force: true },
+    { accept: 'application/x-ndjson' }
   );
   const frames = (await streamRes.text())
     .trim()
@@ -502,32 +504,39 @@ test('extraction enforces manualOverride lock, Pilot(3), Abort/resume, Attach PD
   );
 });
 
+const BM25_SPECIAL_DOCS: Record<number, { title: string; abstract: string }> = {
+  42: {
+    title: 'PagedAttention Virtual Memory KV Cache Serving',
+    abstract: 'Virtual memory paging eliminates KV cache fragmentation in LLM serving.'
+  },
+  108: {
+    title: '大语言模型注意力机制与显存优化综述',
+    abstract: '系统分析大语言模型中的注意力机制与缓存管理策略。'
+  },
+  250: {
+    title: '低比特量化推理加速方法',
+    abstract: '针对大模型的权重量化与推理加速。'
+  }
+};
+const BM25_SPECIAL_TAGS: Record<number, string[]> = {
+  42: ['kv-cache', 'serving'],
+  77: ['kv-cache']
+};
+
 test('BM25 relevance ranks 520 English+CJK papers in <50ms with bounded pagination', () => {
   const docs: DocumentInfo[] = Array.from({ length: 520 }, (_, i) => ({
     id: `doc-${i}`,
     kind: 'abstract',
     authors: `Author ${i}`,
     year: String(2020 + (i % 6)),
-    title:
-      i === 42
-        ? 'PagedAttention Virtual Memory KV Cache Serving'
-        : i === 108
-          ? '大语言模型注意力机制与显存优化综述'
-          : i === 250
-            ? '低比特量化推理加速方法'
-            : `Synthetic Benchmark Study ${i}`,
+    title: BM25_SPECIAL_DOCS[i]?.title ?? `Synthetic Benchmark Study ${i}`,
     abstract:
-      i === 42
-        ? 'Virtual memory paging eliminates KV cache fragmentation in LLM serving.'
-        : i === 108
-          ? '系统分析大语言模型中的注意力机制与缓存管理策略。'
-          : i === 250
-            ? '针对大模型的权重量化与推理加速。'
-            : `Evaluation of synthetic topic cluster ${i % 17} across standard workloads.`,
+      BM25_SPECIAL_DOCS[i]?.abstract ??
+      `Evaluation of synthetic topic cluster ${i % 17} across standard workloads.`,
     meta: {
       status: 'unread',
       starred: false,
-      tags: i === 42 ? ['kv-cache', 'serving'] : i === 77 ? ['kv-cache'] : [`grp-${i % 10}`]
+      tags: BM25_SPECIAL_TAGS[i] ?? [`grp-${i % 10}`]
     }
   }));
   const t0 = performance.now();
@@ -566,27 +575,29 @@ test('BM25 relevance ranks 520 English+CJK papers in <50ms with bounded paginati
 });
 
 test('review.bulkSetCell is atomic with doc_meta sync, accepts >500 docs, and review.rerank degrades cleanly offline', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-review-bulk-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const seenAbstracts = new Map<string, string>();
   let malformed = false;
+  const malformedScores: unknown[] = [null, ''];
+  const scoreFor = (idx: number, title: string) => {
+    if (malformed) {
+      return { score: idx < 2 ? malformedScores[idx] : '82', rationale: 'Parsed' };
+    }
+    const direct = title.includes('Target');
+    return { score: direct ? 94 : 28, rationale: direct ? 'Direct match' : 'Tangential' };
+  };
   const rerankHost = fakeHost((_sys, data) => {
     const scores: Record<string, { score: unknown; rationale: string }> = {};
     const papers = (data.papers as { docId: string; title: string; abstract?: string }[]) ?? [];
     for (const [idx, p] of papers.entries()) {
       seenAbstracts.set(p.docId, p.abstract ?? '');
-      scores[p.docId] = malformed
-        ? { score: idx === 0 ? null : idx === 1 ? '' : '82', rationale: 'Parsed' }
-        : {
-            score: p.title.includes('Target') ? 94 : 28,
-            rationale: p.title.includes('Target') ? 'Direct match' : 'Tangential'
-          };
+      scores[p.docId] = scoreFor(idx, p.title);
     }
     return JSON.stringify({ scores });
   });
-  const act = createServices({ root, ctx: rerankHost, library, store });
+  const { root, store, library, act } = createTestEnv(t, {
+    prefix: 'reader-review-bulk-',
+    ctx: rerankHost
+  });
   const ids = (
     await Promise.all([
       act('library.createAbstract', {
@@ -723,85 +734,36 @@ test('review.bulkSetCell is atomic with doc_meta sync, accepts >500 docs, and re
 });
 
 test('4-state screening scope strictly authorizes yes-only inclusion, non_excluded secondary scope, empty-set 400 guards, and CSV/MD parity across 3- and 5-paper libraries', async t => {
-  const mkCell = (
-    docId: string,
-    colId: string,
-    value: string,
-    manualOverride = false,
-    status: 'done' | 'error' = 'done'
-  ): ExtractionCell => ({
-    tableId: 'default',
-    docId,
-    colId,
-    value,
-    quote: '',
-    page: null,
-    reasoning: '',
-    verified: false,
-    manualOverride,
-    sourceKind: 'abstract',
-    status,
-    updatedAt: 1
-  });
   const cr = [{ id: 'c1', label: 'River memory' }];
-  assert.deepEqual(computeScreeningStatus(cr, [], false, 0.6), {
-    status: 'unscreened',
+  const statusBase = {
+    status: 'unscreened' as const,
     decision: null,
     score: 0,
     manualOverride: false,
     included: false,
     evaluatedCount: 0
-  });
-  assert.deepEqual(
-    computeScreeningStatus(cr, [mkCell('d', 'screen:c1', '', false, 'error')], false, 0.6),
-    {
-      status: 'unscreened',
-      decision: null,
-      score: 0,
-      manualOverride: false,
-      included: false,
-      evaluatedCount: 0
-    }
-  );
-  assert.deepEqual(
-    computeScreeningStatus(cr, [mkCell('d', '__screen__', 'maybe', false)], false, 0.6),
-    {
-      status: 'maybe',
-      decision: 'maybe',
-      score: 0,
-      manualOverride: false,
-      included: false,
-      evaluatedCount: 0
-    }
-  );
-  assert.deepEqual(
-    computeScreeningStatus(cr, [mkCell('d', 'screen:c1', 'maybe', false)], false, 0.6),
-    {
-      status: 'maybe',
-      decision: 'maybe',
-      score: 0.5,
-      manualOverride: false,
-      included: false,
-      evaluatedCount: 1
-    }
-  );
-  assert.deepEqual(
-    computeScreeningStatus(cr, [mkCell('d', '__screen__', 'yes', true)], false, 0.6),
-    {
-      status: 'yes',
-      decision: 'yes',
-      score: 0,
-      manualOverride: true,
-      included: true,
-      evaluatedCount: 0
-    }
-  );
+  };
+  const statusCases: Array<[ExtractionCell[], ReturnType<typeof computeScreeningStatus>]> = [
+    [[], statusBase],
+    [[makeReviewCell('d', 'screen:c1', '', { status: 'error' })], statusBase],
+    [
+      [makeReviewCell('d', '__screen__', 'maybe')],
+      { ...statusBase, status: 'maybe', decision: 'maybe' }
+    ],
+    [
+      [makeReviewCell('d', 'screen:c1', 'maybe')],
+      { ...statusBase, status: 'maybe', decision: 'maybe', score: 0.5, evaluatedCount: 1 }
+    ],
+    [
+      [makeReviewCell('d', '__screen__', 'yes', { manualOverride: true })],
+      { ...statusBase, status: 'yes', decision: 'yes', manualOverride: true, included: true }
+    ]
+  ];
+  for (const [cells, expected] of statusCases) {
+    assert.deepEqual(computeScreeningStatus(cr, cells, false, 0.6), expected);
+  }
 
-  const root5 = await mkdtemp(path.join(tmpdir(), 'reader-review-scope5-'));
-  t.after(() => rm(root5, { recursive: true, force: true }));
   const called5: string[] = [];
-  const store5 = new ReaderStore(root5);
-  const lib5 = new Library(root5, undefined, id => store5.deleteDocument(id));
   const host5 = fakeHost((_sys, data) => {
     const title = String((data.paper as { title?: string })?.title ?? '');
     called5.push(title);
@@ -816,7 +778,7 @@ test('4-state screening scope strictly authorizes yes-only inclusion, non_exclud
       }
     });
   });
-  const act5 = createServices({ root: root5, ctx: host5, library: lib5, store: store5 });
+  const { act: act5 } = createTestEnv(t, { prefix: 'reader-review-scope5-', ctx: host5 });
   await act5('review.saveTable', {
     criteria: cr,
     columns: [{ id: 'method', name: 'Method', prompt: 'Method', type: 'text' }]
@@ -949,11 +911,7 @@ test('4-state screening scope strictly authorizes yes-only inclusion, non_exclud
     3
   );
 
-  const root3 = await mkdtemp(path.join(tmpdir(), 'reader-review-scope3-'));
-  t.after(() => rm(root3, { recursive: true, force: true }));
   const called3: string[] = [];
-  const store3 = new ReaderStore(root3);
-  const lib3 = new Library(root3, undefined, id => store3.deleteDocument(id));
   const host3 = fakeHost((_sys, data) => {
     const title = String((data.paper as { title?: string })?.title ?? '');
     called3.push(title);
@@ -961,7 +919,14 @@ test('4-state screening scope strictly authorizes yes-only inclusion, non_exclud
       cells: { method: { value: `M-${title}`, quote: '', page: null, reasoning: 'R' } }
     });
   });
-  const act3 = createServices({ root: root3, ctx: host3, library: lib3, store: store3 });
+  const {
+    root: root3,
+    library: lib3,
+    act: act3
+  } = createTestEnv(t, {
+    prefix: 'reader-review-scope3-',
+    ctx: host3
+  });
   await act3('review.saveTable', {
     columns: [{ id: 'method', name: 'Method', prompt: 'Method', type: 'text' }]
   });
@@ -1082,11 +1047,7 @@ test('ReviewCellDraftStore preserves multi-line drafts across switches, isolates
 });
 
 test('legacy verified=1 migrates to quoteStatus=located without humanVerified, human verify persists, and all 5 cell states export cleanly', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-review-hver-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const initStore = new ReaderStore(root);
-  const library = new Library(root, undefined, id => initStore.deleteDocument(id));
-  const initAct = createServices({ root, library, store: initStore });
+  const { root, library, act: initAct } = createTestEnv(t, { prefix: 'reader-review-hver-' });
   await initAct('review.saveTable', {
     preset: 'custom',
     columns: [
@@ -1103,7 +1064,7 @@ test('legacy verified=1 migrates to quoteStatus=located without humanVerified, h
         'Once-weekly semaglutide produced a mean body weight reduction of 14.9% versus placebo.'
     })
   ).doc;
-  const legacyDb = new DatabaseSync(path.join(root, 'reader.sqlite'));
+  const legacyDb = openDb(t, root);
   legacyDb.exec('DROP TABLE extraction_cells');
   legacyDb.exec(
     "CREATE TABLE extraction_cells(table_id TEXT NOT NULL, doc_id TEXT NOT NULL, col_id TEXT NOT NULL, value TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', page INTEGER, reasoning TEXT NOT NULL DEFAULT '', verified INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, source_kind TEXT NOT NULL DEFAULT 'pdf', status TEXT NOT NULL DEFAULT 'done', updated_at INTEGER NOT NULL, PRIMARY KEY(table_id, doc_id, col_id)) STRICT"
@@ -1307,38 +1268,17 @@ test('legacy verified=1 migrates to quoteStatus=located without humanVerified, h
 });
 
 test('review-design-undo counts affected cells, snapshots/restores exact order & IDs, and saveTable preserves historical cells across remove -> undo', async t => {
-  const mk = (
-    docId: string,
-    colId: string,
-    value: string,
-    status: ExtractionCell['status'] = 'done',
-    humanVerified = false
-  ): ExtractionCell => ({
-    tableId: 'default',
-    docId,
-    colId,
-    value,
-    quote: '',
-    page: null,
-    reasoning: '',
-    verified: false,
-    humanVerified,
-    manualOverride: false,
-    sourceKind: 'abstract',
-    status,
-    updatedAt: 1
-  });
   const sampleCells: ExtractionCell[] = [
-    mk('d1', 'method', 'PagedAttention'),
-    mk('d2', 'method', '   '),
-    mk('d3', 'method', '', 'not_reported', true),
-    mk('d4', 'method', '', 'not_reported', false),
-    mk('d5', 'method', '', 'error'),
-    mk('d1', 'other', 'X'),
-    mk('d1', 'screen:c1', 'yes'),
-    mk('d2', 'screen:c1', 'no'),
-    mk('d3', 'screen:c1', '', 'error'),
-    mk('d4', 'screen:c1', 'unknown')
+    makeReviewCell('d1', 'method', 'PagedAttention', { humanVerified: false }),
+    makeReviewCell('d2', 'method', '   ', { humanVerified: false }),
+    makeReviewCell('d3', 'method', '', { status: 'not_reported', humanVerified: true }),
+    makeReviewCell('d4', 'method', '', { status: 'not_reported', humanVerified: false }),
+    makeReviewCell('d5', 'method', '', { status: 'error', humanVerified: false }),
+    makeReviewCell('d1', 'other', 'X', { humanVerified: false }),
+    makeReviewCell('d1', 'screen:c1', 'yes', { humanVerified: false }),
+    makeReviewCell('d2', 'screen:c1', 'no', { humanVerified: false }),
+    makeReviewCell('d3', 'screen:c1', '', { status: 'error', humanVerified: false }),
+    makeReviewCell('d4', 'screen:c1', 'unknown', { humanVerified: false })
   ];
   assert.equal(countAffectedCells(sampleCells, 'method'), 2);
   assert.equal(countAffectedCells(sampleCells, 'screen:c1'), 2);
@@ -1359,11 +1299,7 @@ test('review-design-undo counts affected cells, snapshots/restores exact order &
     'method'
   );
 
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-review-undo-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { act } = createTestEnv(t, { prefix: 'reader-review-undo-' });
   const [p1, p2] = await Promise.all(
     ['Alpha', 'Beta'].map(title =>
       act('library.createAbstract', { title, abstract: `${title} study.` }).then(r => r.doc)

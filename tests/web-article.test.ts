@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
+import { createTempDir, miniPdf, startLoopbackServer } from './helpers/test-env.js';
 import { parse } from 'parse5';
 import { safeHtmlMeta, type ResourceReader } from '../src/server/academic-intake.js';
 import { extractHtmlMeta, htmlTree } from '../src/server/article-dom.js';
@@ -21,8 +18,7 @@ import { buildCitationMetadata, formatBibTeX, formatRIS } from '../src/shared/ci
 import { extractArticle, extractArticleMeta } from '../src/shared/web-article.js';
 
 test('HTML and saved webpages keep quote anchors, publication structure and relative figure links', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-web-article-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'dsh-web-article-');
   const url = 'https://example.org/html/article';
   const page = parseWebArticle(
     `<title>A site</title><nav>Menu</nav><article><h1>Reading experiments</h1>
@@ -135,8 +131,7 @@ test('remote articles and their images accept only public HTTP destinations', as
 });
 
 test('parseWebArticle extracts academic HTML meta tags and persists sanitized citation fields through Library', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-web-meta-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'dsh-web-meta-');
   const url = 'https://journal.example.org/papers/meta-2024';
   const html = `<!doctype html><html><head>
     <title>Journal Site</title>
@@ -332,169 +327,123 @@ test('parseAcademicInput classifies arXiv, DOI, URL, and rejects unsafe schemes 
 });
 
 test('openWebArticle resolves arXiv and DOI targets through local readResource with metadata merge and fallbacks', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-academic-intake-'));
+  const root = createTempDir(t, 'dsh-academic-intake-');
+  const htmlRoute = (body: string, status?: number) => ({ type: 'text/html', body, status });
+  const pdfRoute = (label: string) => ({ type: 'application/pdf', body: miniPdf(label) });
+  const crossrefRoute = (message: Record<string, unknown>) => ({
+    type: 'application/json',
+    body: JSON.stringify({ message })
+  });
   const routes = new Map<string, { status?: number; type: string; body: string | Buffer }>([
     [
       '/html/2606.06523v3',
-      {
-        type: 'text/html',
-        body: '<!doctype html><html><head><title>Lean4Agent</title></head><body><article><h1>Lean4Agent</h1><p>Formal verification for agent workflows and trajectories.</p><p>Detailed experimental evaluation and proofs.</p></article></body></html>'
-      }
+      htmlRoute(
+        '<!doctype html><html><head><title>Lean4Agent</title></head><body><article><h1>Lean4Agent</h1><p>Formal verification for agent workflows and trajectories.</p><p>Detailed experimental evaluation and proofs.</p></article></body></html>'
+      )
     ],
     [
       '/abs/2606.06523v3',
-      {
-        type: 'text/html',
-        body: '<meta name="citation_title" content="Lean4Agent: Formal Modeling"><meta name="citation_author" content="Doe, Jane"><meta name="citation_date" content="2026/06/10"><article><p>Abstract text.</p></article>'
-      }
+      htmlRoute(
+        '<meta name="citation_title" content="Lean4Agent: Formal Modeling"><meta name="citation_author" content="Doe, Jane"><meta name="citation_date" content="2026/06/10"><article><p>Abstract text.</p></article>'
+      )
     ],
-    [
-      '/pdf/2606.06523v3.pdf',
-      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nlean4agent-pdf') }
-    ],
+    ['/pdf/2606.06523v3.pdf', pdfRoute('lean4agent-pdf')],
     [
       '/html/2401.00003',
-      {
-        type: 'text/html',
-        body: '<title>HTML is not available for the source</title><article><p>HTML is not available for this paper.</p></article>'
-      }
+      htmlRoute(
+        '<title>HTML is not available for the source</title><article><p>HTML is not available for this paper.</p></article>'
+      )
     ],
-    [
-      '/pdf/2401.00003.pdf',
-      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nstub-fallback-pdf') }
-    ],
+    ['/pdf/2401.00003.pdf', pdfRoute('stub-fallback-pdf')],
     [
       '/abs/2309.06180v1',
-      {
-        type: 'text/html',
-        body: '<meta name="citation_title" content="PagedAttention"><meta name="citation_author" content="Kwon, Woosuk"><meta name="citation_date" content="2023/09/12"><article><p>Abstract body.</p></article>'
-      }
+      htmlRoute(
+        '<meta name="citation_title" content="PagedAttention"><meta name="citation_author" content="Kwon, Woosuk"><meta name="citation_date" content="2023/09/12"><article><p>Abstract body.</p></article>'
+      )
     ],
-    [
-      '/pdf/2309.06180v1.pdf',
-      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\narxiv-bytes') }
-    ],
+    ['/pdf/2309.06180v1.pdf', pdfRoute('arxiv-bytes')],
     [
       '/abs/2401.00002',
-      {
-        type: 'text/html',
-        body: '<meta name="citation_title" content="Fallback Abs"><article><p>Readable abs text.</p></article>'
-      }
+      htmlRoute(
+        '<meta name="citation_title" content="Fallback Abs"><article><p>Readable abs text.</p></article>'
+      )
     ],
     ['/pdf/2401.00002.pdf', { status: 404, type: 'text/plain', body: 'missing' }],
     [
       '/10.1000/pdf-land',
-      {
-        type: 'text/html',
-        body: '<meta name="citation_title" content="Landing Title"><meta name="citation_pdf_url" content="https://pub.example/full.pdf"><article><p>Landing body.</p></article>'
-      }
+      htmlRoute(
+        '<meta name="citation_title" content="Landing Title"><meta name="citation_pdf_url" content="https://pub.example/full.pdf"><article><p>Landing body.</p></article>'
+      )
     ],
-    ['/full.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\ndoi-pdf-bytes') }],
+    ['/full.pdf', pdfRoute('doi-pdf-bytes')],
     [
       '/works/10.1000%2Fpdf-land',
-      {
-        type: 'application/json',
-        body: JSON.stringify({
-          message: {
-            title: ['Crossref Title'],
-            author: [{ family: 'Ada', given: 'Lovelace' }],
-            'container-title': ['Proc. Test'],
-            published: { 'date-parts': [[2024]] },
-            publisher: 'ACM',
-            abstract: '<jats:p>Clean summary.</jats:p>'
-          }
-        })
-      }
+      crossrefRoute({
+        title: ['Crossref Title'],
+        author: [{ family: 'Ada', given: 'Lovelace' }],
+        'container-title': ['Proc. Test'],
+        published: { 'date-parts': [[2024]] },
+        publisher: 'ACM',
+        abstract: '<jats:p>Clean summary.</jats:p>'
+      })
     ],
-    ['/10.1000/paywall', { status: 403, type: 'text/html', body: 'Forbidden' }],
+    ['/10.1000/paywall', htmlRoute('Forbidden', 403)],
     [
       '/works/10.1000%2Fpaywall',
-      {
-        type: 'application/json',
-        body: JSON.stringify({
-          message: {
-            title: ['Open Crossref PDF'],
-            link: [{ 'content-type': 'application/pdf', URL: 'https://pub.example/cr.pdf' }]
-          }
-        })
-      }
+      crossrefRoute({
+        title: ['Open Crossref PDF'],
+        link: [{ 'content-type': 'application/pdf', URL: 'https://pub.example/cr.pdf' }]
+      })
     ],
-    ['/cr.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\ncr-pdf-bytes') }],
+    ['/cr.pdf', pdfRoute('cr-pdf-bytes')],
     ['/abs/2309.06182', { type: 'application/octet-stream', body: 'MAINTENANCE' }],
-    [
-      '/pdf/2309.06182.pdf',
-      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\narxiv-rescue') }
-    ],
+    ['/pdf/2309.06182.pdf', pdfRoute('arxiv-rescue')],
     ['/10.1000/non-html', { type: 'application/octet-stream', body: 'NON-HTML' }],
     [
       '/works/10.1000%2Fnon-html',
-      {
-        type: 'application/json',
-        body: JSON.stringify({
-          message: {
-            title: ['Rescued DOI'],
-            link: [{ 'content-type': 'application/pdf', URL: 'https://pub.example/cr.pdf' }]
-          }
-        })
-      }
+      crossrefRoute({
+        title: ['Rescued DOI'],
+        link: [{ 'content-type': 'application/pdf', URL: 'https://pub.example/cr.pdf' }]
+      })
     ],
     [
       '/10.1000/gated',
-      {
-        type: 'text/html',
-        body: '<meta name="citation_pdf_url" content="https://pub.example/gated.pdf"><article><p>Teaser.</p></article>'
-      }
+      htmlRoute(
+        '<meta name="citation_pdf_url" content="https://pub.example/gated.pdf"><article><p>Teaser.</p></article>'
+      )
     ],
-    ['/gated.pdf', { status: 403, type: 'text/html', body: 'Paywall' }],
+    ['/gated.pdf', htmlRoute('Paywall', 403)],
     [
       '/works/10.1000%2Fgated',
-      {
-        type: 'application/json',
-        body: JSON.stringify({
-          message: {
-            title: ['OA Fallback'],
-            link: [{ 'content-type': 'application/pdf', URL: 'https://pub.example/oa.pdf' }]
-          }
-        })
-      }
+      crossrefRoute({
+        title: ['OA Fallback'],
+        link: [{ 'content-type': 'application/pdf', URL: 'https://pub.example/oa.pdf' }]
+      })
     ],
-    ['/oa.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\noa-pdf-bytes') }],
+    ['/oa.pdf', pdfRoute('oa-pdf-bytes')],
     [
       '/10.1000/meta-only-doi',
-      {
-        type: 'text/html',
-        body: '<!doctype html><html><head><meta name="citation_title" content="Empty Body DOI"><meta name="citation_pdf_url" content="https://pub.example/meta-only.pdf"></head><body></body></html>'
-      }
+      htmlRoute(
+        '<!doctype html><html><head><meta name="citation_title" content="Empty Body DOI"><meta name="citation_pdf_url" content="https://pub.example/meta-only.pdf"></head><body></body></html>'
+      )
     ],
-    ['/meta-only.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nmeta-only-bytes') }],
+    ['/meta-only.pdf', pdfRoute('meta-only-bytes')],
     [
       '/works/10.1000%2Fmeta-only-doi',
-      {
-        type: 'application/json',
-        body: JSON.stringify({
-          message: {
-            author: [{ family: 'Noether', given: 'Emmy' }],
-            published: { 'date-parts': [[2025]] }
-          }
-        })
-      }
+      crossrefRoute({
+        author: [{ family: 'Noether', given: 'Emmy' }],
+        published: { 'date-parts': [[2025]] }
+      })
     ],
     [
       '/10.1371/journal.pone.0000308',
-      {
-        type: 'text/html',
-        body: '<meta name="citation_title" content="Open HTML Study"><article><h1>Open HTML Study</h1><p>Readable full text article body.</p></article>'
-      }
+      htmlRoute(
+        '<meta name="citation_title" content="Open HTML Study"><article><h1>Open HTML Study</h1><p>Readable full text article body.</p></article>'
+      )
     ],
-    [
-      '/works/10.1371%2Fjournal.pone.0000308',
-      {
-        type: 'application/json',
-        body: JSON.stringify({ message: { title: ['Open HTML Study'] } })
-      }
-    ]
+    ['/works/10.1371%2Fjournal.pone.0000308', crossrefRoute({ title: ['Open HTML Study'] })]
   ]);
-  const server = createServer((req, res) => {
+  const { port } = await startLoopbackServer(t, (req, res) => {
     const entry = routes.get(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
     if (!entry) {
       res.writeHead(404).end();
@@ -502,17 +451,9 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     }
     res.writeHead(entry.status ?? 200, { 'content-type': entry.type }).end(entry.body);
   });
-  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
-  const addr = server.address();
-  assert.ok(addr && typeof addr !== 'string');
-  t.after(async () => {
-    server.close();
-    server.closeAllConnections();
-    await rm(root, { recursive: true, force: true });
-  });
   const readLocal: ResourceReader = async raw => {
     const target = new URL(String(raw));
-    const res = await fetch(`http://127.0.0.1:${addr.port}${target.pathname}${target.search}`);
+    const res = await fetch(`http://127.0.0.1:${port}${target.pathname}${target.search}`);
     if (!res.ok) {
       throw Object.assign(new Error('HTTP ' + res.status), { status: 502 });
     }

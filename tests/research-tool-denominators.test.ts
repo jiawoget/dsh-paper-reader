@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import {
   formatCitationCoverageSummary,
@@ -18,17 +15,23 @@ import {
   LibraryChatBranchStore
 } from '../src/shared/library-chat-branches.js';
 import type { TrendCell, TrendTopicRow, TrendYearRange } from '../src/shared/research-types.js';
-import { registerPaperReaderTools, type HostToolDefinition } from '../src/server/host-tools.js';
 import type { SearchIndexCoverage, TopicSummaryCoverage } from '../src/server/index-coverage.js';
-import { Library } from '../src/server/library.js';
 import { publicResource } from '../src/server/public-resource.js';
-import { ReaderStore } from '../src/server/reader-store.js';
 import { saveTopic, setPaperCard, upsertCitationStances } from '../src/server/research-store.js';
-import { createServices } from '../src/server/services.js';
-import { citationCoverage, seedExtractionCells } from './helpers/fixtures.js';
-
-const jsonRes = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+import type { createServices } from '../src/server/services.js';
+import {
+  citationCoverage,
+  DEFAULT_PAPER_CARD_JSON,
+  seedExtractionCells
+} from './helpers/fixtures.js';
+import {
+  bindHostTools,
+  createTestEnv,
+  jsonResponse as jsonRes,
+  makeStreamLlmHost,
+  requestUrl,
+  yieldText
+} from './helpers/test-env.js';
 
 type TrendsRes = {
   years: number[];
@@ -45,10 +48,12 @@ async function buildRefLibrary(
   t: TestContext,
   opts?: { fetchFn?: typeof fetch; ctx?: Parameters<typeof createServices>[0]['ctx'] }
 ) {
-  const root = await mkdtemp(path.join(tmpdir(), 'ref-tool-denom-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, publicResource, id => store.deleteDocument(id));
+  const { root, store, library, act } = createTestEnv(t, {
+    prefix: 'ref-tool-denom-',
+    readResource: publicResource,
+    ctx: opts?.ctx,
+    fetchImpl: opts?.fetchFn
+  });
   const docA = (
     await library.importWebDocument({
       url: 'https://ref.example/alpha',
@@ -65,25 +70,10 @@ async function buildRefLibrary(
     doi: '10.1000/ref-beta-2021',
     abstract: 'Once-weekly treatment achieved 14.9% mean body weight reduction.'
   });
-  const tools = new Map<string, HostToolDefinition>();
-  registerPaperReaderTools(
-    {
-      inject(_s, setup) {
-        setup({
-          tools: {
-            register(def) {
-              tools.set(def.name, def);
-              return () => {};
-            }
-          }
-        });
-      }
-    },
-    { root, library, fetchFn: opts?.fetchFn, nowYear: 2026 }
-  );
+  const tools = bindHostTools(root, library, { fetchFn: opts?.fetchFn, nowYear: 2026 });
   return {
     store,
-    act: createServices({ root, library, store, ctx: opts?.ctx, fetchImpl: opts?.fetchFn }),
+    act,
     tools,
     docA,
     docB,
@@ -355,52 +345,56 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
   });
 
   test('H09a/H09b paper_reader_field_trends crops historical window cleanly and separates confirmed zero from missing years', async t => {
-    const fetchFn: typeof fetch = async input => {
-      const url = new URL(
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      );
-      if (url.hostname === 'api.openalex.org') {
-        const gb = url.searchParams.get('group_by') ?? '';
-        if (gb === 'primary_topic.id') {
-          return jsonRes({
-            group_by: [
-              { key: 'https://openalex.org/T9001', key_display_name: 'KV Cache Serving', count: 60 }
-            ]
-          });
-        }
-        if (gb === 'publication_year') {
-          return jsonRes({
-            group_by: [
-              { key: '2021', count: 4 },
-              { key: '2022', count: 12 },
-              { key: '2023', count: 18 },
-              { key: '2024', count: 30 },
-              { key: '2025', count: 55 },
-              { key: '2026', count: 19 }
-            ]
-          });
-        }
+    const handleOpenAlex = (url: URL) => {
+      const gb = url.searchParams.get('group_by') ?? '';
+      if (gb === 'primary_topic.id') {
         return jsonRes({
-          results: [
-            { publication_year: 2023, cited_by_count: 20 },
-            { publication_year: 2024, cited_by_count: 40 },
-            { publication_year: 2025, cited_by_count: 900 },
-            { publication_year: 2026, cited_by_count: 1200 }
+          group_by: [
+            { key: 'https://openalex.org/T9001', key_display_name: 'KV Cache Serving', count: 60 }
           ]
         });
       }
+      if (gb === 'publication_year') {
+        return jsonRes({
+          group_by: [
+            { key: '2021', count: 4 },
+            { key: '2022', count: 12 },
+            { key: '2023', count: 18 },
+            { key: '2024', count: 30 },
+            { key: '2025', count: 55 },
+            { key: '2026', count: 19 }
+          ]
+        });
+      }
+      return jsonRes({
+        results: [
+          { publication_year: 2023, cited_by_count: 20 },
+          { publication_year: 2024, cited_by_count: 40 },
+          { publication_year: 2025, cited_by_count: 900 },
+          { publication_year: 2026, cited_by_count: 1200 }
+        ]
+      });
+    };
+    const handleEpmc = (url: URL) => {
+      if (url.searchParams.get('resultType') === 'core') {
+        return jsonRes({ resultList: { result: [] } });
+      }
+      const yr = /PUB_YEAR:(\d{4})/.exec(url.searchParams.get('query') ?? '')?.[1];
+      if (yr === '2024') {
+        return jsonRes({}, 500);
+      }
+      if (yr === '2023' || yr === '2025') {
+        return jsonRes({ hitCount: yr === '2023' ? 0 : 7 });
+      }
+      return jsonRes({ resultList: { result: [{ pubYear: '2025', citedByCount: 14 }] } });
+    };
+    const fetchFn: typeof fetch = async input => {
+      const url = new URL(requestUrl(input));
+      if (url.hostname === 'api.openalex.org') {
+        return handleOpenAlex(url);
+      }
       if (url.hostname === 'www.ebi.ac.uk') {
-        if (url.searchParams.get('resultType') === 'core') {
-          return jsonRes({ resultList: { result: [] } });
-        }
-        const yr = /PUB_YEAR:(\d{4})/.exec(url.searchParams.get('query') ?? '')?.[1];
-        if (yr === '2024') {
-          return jsonRes({}, 500);
-        }
-        if (yr === '2023' || yr === '2025') {
-          return jsonRes({ hitCount: yr === '2023' ? 0 : 7 });
-        }
-        return jsonRes({ resultList: { result: [{ pubYear: '2025', citedByCount: 14 }] } });
+        return handleEpmc(url);
       }
       return jsonRes({}, 404);
     };
@@ -465,44 +459,25 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
   test('H08/M37 library.chat isolates A+B -> B+C scope without leaking Doc A fact 7319 or fabricating Doc B page', async t => {
     let lastPayload: Record<string, unknown> | undefined;
     let docAId = '';
-    const ctx = {
-      llm: {
-        listProviders: () => [{ id: 'ref-provider' }],
-        listModels: async () => [{ id: 'ref-model', name: 'Ref Model', inputModalities: ['text'] }],
-        stream: async function* (req: {
-          system: string;
-          messages: { content: { text?: string }[] }[];
-        }) {
-          const body = JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<
-            string,
-            unknown
-          >;
-          if (req.system.includes('structured research paper card')) {
-            yield {
-              type: 'text-delta',
-              text: JSON.stringify({
-                problem: 'P',
-                method: 'M',
-                findings: 'F',
-                limitations: 'L',
-                futureWork: 'FW'
-              })
-            };
-            yield { type: 'finish', reason: { kind: 'stop' } };
-            return;
-          }
-          lastPayload = body;
-          const hasA = ((body.papers ?? []) as { docId: string }[]).some(p => p.docId === docAId);
-          yield {
-            type: 'text-delta',
-            text: hasA
-              ? 'Alpha measured 7319 tokens/s (Alpha et al., 2024, p. 1). Beta achieved 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 4) (Abstract only).'
-              : 'PagedAttention maps KV blocks via block table (Kwon et al., 2023, p. 6). Beta achieved 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 2) (Abstract only).'
-          };
-          yield { type: 'finish', reason: { kind: 'stop' } };
+    const ctx = makeStreamLlmHost(
+      async function* (sys, body) {
+        if (sys.includes('structured research paper card')) {
+          yield* yieldText(DEFAULT_PAPER_CARD_JSON);
+          return;
         }
+        lastPayload = body;
+        const hasA = ((body.papers ?? []) as { docId: string }[]).some(p => p.docId === docAId);
+        yield* yieldText(
+          hasA
+            ? 'Alpha measured 7319 tokens/s (Alpha et al., 2024, p. 1). Beta achieved 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 4) (Abstract only).'
+            : 'PagedAttention maps KV blocks via block table (Kwon et al., 2023, p. 6). Beta achieved 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 2) (Abstract only).'
+        );
+      },
+      {
+        providerId: 'ref-provider',
+        models: [{ id: 'ref-model', name: 'Ref Model', inputModalities: ['text'] }]
       }
-    };
+    );
     const { act, docA, docB, docC } = await buildRefLibrary(t, { ctx });
     docAId = docA.id;
     await Promise.all([

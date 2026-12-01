@@ -1,9 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { upsertDocument } from '../src/server/doc-catalog.js';
 import {
@@ -27,9 +23,8 @@ import type { DocumentInfo, TopicRecord } from '../src/shared/types.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { replaceDocPages } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
-
-const hasHttpStatus = (code: number) => (err: unknown) =>
-  err instanceof Error && 'status' in err && (err as { status: number }).status === code;
+import { makeMockLlmHost } from './helpers/fixtures.js';
+import { countRows, createTempDir, hasHttpStatus, openDb } from './helpers/test-env.js';
 
 function makeSyntheticDocs(count: number): DocumentInfo[] {
   const topics = [
@@ -66,25 +61,17 @@ function makeSyntheticDocs(count: number): DocumentInfo[] {
 }
 
 function makeStubLlmHost() {
-  return {
-    llm: {
-      listProviders: () => [{ id: 'scale-mock' }],
-      listModels: async () => [{ id: 'fast', name: 'Fast', inputModalities: ['text'] }],
-      stream: async function* (req: { system: string }) {
-        const text = req.system.includes('Return ONLY valid JSON')
-          ? JSON.stringify({
-              problem: 'Memory bottleneck',
-              method: 'KV paging',
-              findings: 'Lower memory',
-              limitations: 'Abstract only',
-              futureWork: 'Extend'
-            })
-          : 'Synthesized answer across scoped library papers.';
-        yield { type: 'text-delta', text };
-        yield { type: 'finish', reason: { kind: 'stop' } };
-      }
-    }
-  };
+  return makeMockLlmHost(sys =>
+    sys.includes('Return ONLY valid JSON')
+      ? JSON.stringify({
+          problem: 'Memory bottleneck',
+          method: 'KV paging',
+          findings: 'Lower memory',
+          limitations: 'Abstract only',
+          futureWork: 'Extend'
+        })
+      : 'Synthesized answer across scoped library papers.'
+  );
 }
 
 test('520-paper BM25 relevance ranking runs in < 50ms and slicePage bounds pages', () => {
@@ -123,9 +110,9 @@ test('520-paper BM25 relevance ranking runs in < 50ms and slicePage bounds pages
   assert.equal(filterDocsByQuery('   ', docs).length, 520);
 });
 
-test('library.bulkTriage updates atomically and library.bulkDelete cascades SQLite while skipping pagedattention', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-bulk-'));
-  try {
+test('library.bulkTriage updates atomically and library.bulkDelete cascades SQLite while skipping pagedattention', async t => {
+  const root = createTempDir(t, 'paper-reader-bulk-');
+  {
     const svc = createServices({ root });
     const a = (
       await svc('library.createAbstract', {
@@ -256,31 +243,25 @@ test('library.bulkTriage updates atomically and library.bulkDelete cascades SQLi
     assert.equal((await svc('library.listTrash', {})).items.length, 2);
     await svc('library.purgeTrash', {});
 
-    const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
-    try {
-      for (const id of [a.id, b.id]) {
-        for (const [sql, params] of [
-          ['SELECT COUNT(*) AS n FROM documents WHERE id=?', [id]],
-          ['SELECT COUNT(*) AS n FROM doc_pages WHERE docId=?', [id]],
-          ['SELECT COUNT(*) AS n FROM doc_pages_fts WHERE docId=?', [id]],
-          ['SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?', [id, id]],
-          ['SELECT COUNT(*) AS n FROM entries WHERE docId=?', [id]],
-          ['SELECT COUNT(*) AS n FROM annotations WHERE docId=?', [id]]
-        ] as const) {
-          assert.equal(Number(db.prepare(sql).get(...params)?.n), 0);
-        }
+    const db = openDb(t, root);
+    for (const id of [a.id, b.id]) {
+      for (const [sql, params] of [
+        ['SELECT COUNT(*) AS n FROM documents WHERE id=?', [id]],
+        ['SELECT COUNT(*) AS n FROM doc_pages WHERE docId=?', [id]],
+        ['SELECT COUNT(*) AS n FROM doc_pages_fts WHERE docId=?', [id]],
+        ['SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?', [id, id]],
+        ['SELECT COUNT(*) AS n FROM entries WHERE docId=?', [id]],
+        ['SELECT COUNT(*) AS n FROM annotations WHERE docId=?', [id]]
+      ] as const) {
+        assert.equal(countRows(db, sql, ...params), 0);
       }
-    } finally {
-      db.close();
     }
-  } finally {
-    await rm(root, { recursive: true, force: true });
   }
 });
 
-test('520-paper backend scale: pages.search (>900 chunking), library.exportRefs, and library.chat accept >500 docIds', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-520-'));
-  try {
+test('520-paper backend scale: pages.search (>900 chunking), library.exportRefs, and library.chat accept >500 docIds', async t => {
+  const root = createTempDir(t, 'paper-reader-520-');
+  {
     const docs = makeSyntheticDocs(520);
     const store = new ReaderStore(root);
     store.withDb(true, db => {
@@ -345,8 +326,6 @@ test('520-paper backend scale: pages.search (>900 chunking), library.exportRefs,
       hasHttpStatus(400)
     );
     await assert.rejects(() => svc('library.bulkDelete', { docIds: overCap }), hasHttpStatus(400));
-  } finally {
-    await rm(root, { recursive: true, force: true });
   }
 });
 
@@ -438,42 +417,29 @@ test('tag utilities normalize, deduplicate, collect 520-doc/120-tag taxonomy, an
   );
 });
 
-test('library.suggestTags uses LLM taxonomy suggestions when configured and falls back offline when unconfigured', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-tag-sug-'));
-  try {
-    const aiHost = {
-      llm: {
-        listProviders: () => [{ id: 'tag-mock' }],
-        listModels: async () => [{ id: 'fast', name: 'Fast', inputModalities: ['text'] }],
-        stream: async function* () {
-          yield {
-            type: 'text-delta',
-            text: '```json\n{"tags":["quantization","existing-tag","screen:yes","memory-paging","kv-cache","extra-five"]}\n```'
-          };
-          yield { type: 'finish', reason: { kind: 'stop' } };
-        }
-      }
-    };
-    const svcAi = createServices({ root, ctx: aiHost });
-    const doc = (
-      await svcAi('library.createAbstract', {
-        title: 'Sparse Attention and Memory Paging for Serving',
-        abstract: 'Quantization and paging reduce GPU memory waste in long-context inference.'
-      })
-    ).doc;
-    await svcAi('library.triage', { docId: doc.id, tags: ['existing-tag'] });
-    const aiRes = await svcAi('library.suggestTags', { docId: doc.id });
-    assert.equal(aiRes.source, 'ai');
-    assert.deepEqual(aiRes.tags, ['quantization', 'memory-paging', 'kv-cache', 'extra-five']);
+test('library.suggestTags uses LLM taxonomy suggestions when configured and falls back offline when unconfigured', async t => {
+  const root = createTempDir(t, 'paper-reader-tag-sug-');
+  const aiHost = makeMockLlmHost(
+    () =>
+      '```json\n{"tags":["quantization","existing-tag","screen:yes","memory-paging","kv-cache","extra-five"]}\n```'
+  );
+  const svcAi = createServices({ root, ctx: aiHost });
+  const doc = (
+    await svcAi('library.createAbstract', {
+      title: 'Sparse Attention and Memory Paging for Serving',
+      abstract: 'Quantization and paging reduce GPU memory waste in long-context inference.'
+    })
+  ).doc;
+  await svcAi('library.triage', { docId: doc.id, tags: ['existing-tag'] });
+  const aiRes = await svcAi('library.suggestTags', { docId: doc.id });
+  assert.equal(aiRes.source, 'ai');
+  assert.deepEqual(aiRes.tags, ['quantization', 'memory-paging', 'kv-cache', 'extra-five']);
 
-    const offRes = await createServices({ root })('library.suggestTags', { docId: doc.id });
-    assert.equal(offRes.source, 'offline');
-    assert.ok(
-      offRes.tags.length >= 2 &&
-        offRes.tags.length <= 4 &&
-        offRes.tags.every(t => t.toLocaleLowerCase() !== 'existing-tag' && !isInternalTag(t))
-    );
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  const offRes = await createServices({ root })('library.suggestTags', { docId: doc.id });
+  assert.equal(offRes.source, 'offline');
+  assert.ok(
+    offRes.tags.length >= 2 &&
+      offRes.tags.length <= 4 &&
+      offRes.tags.every(tag => tag.toLocaleLowerCase() !== 'existing-tag' && !isInternalTag(tag))
+  );
 });

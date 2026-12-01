@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { rm } from 'node:fs/promises';
 import {
   classifyResourceKind,
   extractInPaperResources,
@@ -15,10 +12,9 @@ import type { ResourceReader } from '../src/server/academic-intake.js';
 import { importShardedBook } from '../src/server/book-import.js';
 import { scheduleResourceDiscovery } from '../src/server/doc-resources-discover.js';
 import { addDocResource, pendingResourceCounts } from '../src/server/doc-resources-store.js';
-import { Library } from '../src/server/library.js';
-import { ReaderStore } from '../src/server/reader-store.js';
 import { hasResearchSchema } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
+import { countRows, createTestEnv, openDb } from './helpers/test-env.js';
 
 const jsonRes = (url: string, body: unknown) => ({
   url: new URL(url),
@@ -100,11 +96,7 @@ test('URL sanitizer, domain classifier, and in-paper resource extractor handle v
 });
 
 test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete cascade hygiene', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-doc-resources-crud-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { root, store, act } = createTestEnv(t, { prefix: 'reader-doc-resources-crud-' });
 
   const paper = (
     await act('library.createAbstract', {
@@ -127,7 +119,7 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
     })
   ).doc;
 
-  const checkDb = new DatabaseSync(path.join(root, 'reader.sqlite'));
+  const checkDb = openDb(t, root);
   assert.equal(hasResearchSchema(checkDb), true);
   checkDb.exec('DROP TABLE doc_resources');
   assert.equal(hasResearchSchema(checkDb), false);
@@ -209,24 +201,21 @@ test('SQLite migration, RPC CRUD, XSS rejection, companion backlinks, and delete
     backlinks: []
   });
   await act('library.purgeTrash', {});
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
-  t.after(() => db.close());
+  const db = openDb(t, root, { readOnly: true });
   for (const id of [paper.id, slides.id, notes.id]) {
-    const row = db
-      .prepare('SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?')
-      .get(id, id) as {
-      n: number;
-    };
-    assert.equal(Number(row.n), 0);
+    assert.equal(
+      countRows(
+        db,
+        'SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?',
+        id,
+        id
+      ),
+      0
+    );
   }
 });
 
 test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respects dismissed/linked, and degrades gracefully', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-doc-resources-disc-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-
   let failApis = false;
   let variant = false;
   const readResource: ResourceReader = async raw => {
@@ -281,7 +270,10 @@ test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respect
     }
     throw Object.assign(new Error('HTTP 404'), { status: 502 });
   };
-  const act = createServices({ root, library, store, readResource });
+  const { root, store, library, act } = createTestEnv(t, {
+    prefix: 'reader-doc-resources-disc-',
+    readResource
+  });
   const paper = (
     await act('library.createAbstract', {
       title: 'Efficient Memory Management for LLM Serving with PagedAttention',
@@ -431,14 +423,19 @@ test('doc.resources.discover combines in-paper + HF + GitHub + OpenAlex, respect
     0
   );
 
-  const ephemeralRoot = await mkdtemp(path.join(tmpdir(), 'reader-doc-resources-bg-'));
-  const bgStore = new ReaderStore(ephemeralRoot);
-  const bgLib = new Library(ephemeralRoot, undefined, id => bgStore.deleteDocument(id));
+  const {
+    root: ephemeralRoot,
+    store: bgStore,
+    library: bgLib
+  } = createTestEnv(t, {
+    prefix: 'reader-doc-resources-bg-'
+  });
   const bgDoc = await bgLib.createAbstract({
     title: 'Fast Teardown Paper',
     url: 'https://arxiv.org/abs/2401.00001'
   });
-  await rm(ephemeralRoot, { recursive: true, force: true });
+  bgStore.close();
+  await rm(ephemeralRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   scheduleResourceDiscovery(
     { root: ephemeralRoot, library: bgLib, store: bgStore, readResource },
     bgDoc,

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
@@ -43,17 +42,20 @@ import {
   saveWatchlist
 } from '../src/server/watchlist.js';
 import { buildZip, makeOaWork, mountPluginRoutes } from './helpers/fixtures.js';
+import { createTempDir, onCleanup } from './helpers/test-env.js';
 
 function makeTempEnv(t: TestContext, prefix: string) {
-  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  const root = createTempDir(t, prefix);
   const store = new ReaderStore(root);
-  const library = new Library(root, async () => {
-    throw new Error('offline');
-  });
-  t.after(() => {
-    store.close();
-    rmSync(root, { recursive: true, force: true });
-  });
+  onCleanup(t, () => store.close());
+  const library = new Library(
+    root,
+    async () => {
+      throw new Error('offline');
+    },
+    undefined,
+    store
+  );
   return { root, store, library };
 }
 
@@ -462,4 +464,41 @@ test('ooxml-parser rejects invalid archives and parses minimal docx & pptx edge 
   assert.equal(parsedPptx.sharded.sections.length, 1);
   assert.ok(!parsedPptx.sharded.sections[0].paragraphs.includes('42'));
   assert.equal(parsedPptx.sharded.sections[0].articleLayout?.['p-2']?.kind, 'list');
+});
+
+test('onCleanup executes registered teardown hooks in strict LIFO order and drains all hooks on error', async t => {
+  const events: string[] = [];
+  await t.test('inner scope registers rmSync, store.close, db.close', inner => {
+    onCleanup(inner, () => {
+      events.push('rmSync');
+    });
+    onCleanup(inner, async () => {
+      await Promise.resolve();
+      events.push('store.close');
+    });
+    onCleanup(inner, () => {
+      events.push('db.close');
+    });
+  });
+  assert.deepEqual(events, ['db.close', 'store.close', 'rmSync']);
+
+  let afterFn: (() => Promise<void>) | undefined;
+  const fakeCtx = {
+    after(fn: () => Promise<void>) {
+      afterFn = fn;
+    }
+  };
+  const ran: string[] = [];
+  onCleanup(fakeCtx, () => {
+    ran.push('rmSync');
+  });
+  onCleanup(fakeCtx, () => {
+    ran.push('store.close');
+    throw new Error('first-boom');
+  });
+  onCleanup(fakeCtx, () => {
+    ran.push('db.close');
+  });
+  await assert.rejects(() => Promise.resolve(afterFn?.()), /first-boom/);
+  assert.deepEqual(ran, ['db.close', 'store.close', 'rmSync']);
 });

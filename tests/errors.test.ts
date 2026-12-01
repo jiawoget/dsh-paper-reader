@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
@@ -31,12 +29,11 @@ import { providerFailure, send } from '../src/server/provider-http.js';
 import { publicResource } from '../src/server/public-resource.js';
 import { createServices } from '../src/server/services.js';
 import { mountPluginRoutes } from './helpers/fixtures.js';
+import { createTempDir, postPluginAction } from './helpers/test-env.js';
 
-function tempRoot(t: test.TestContext): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'paper-reader-errors-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
+const tempRoot = (t: test.TestContext): string => createTempDir(t, 'paper-reader-errors-');
+const expectCode = (work: Promise<unknown>, code: string) =>
+  assert.rejects(work, err => getErrorCode(err) === code);
 
 test('AppError, isErrorCode, getErrorCode, and errorFromEnvelope handle typed and untyped errors', () => {
   const err = new AppError(403, 'Denied', {
@@ -118,13 +115,7 @@ test('HTTP JSON and NDJSON routes serialize { error, code, diagnostic } envelope
   const action = routes.get('/api/paper-reader/action')!;
   const importPdf = routes.get('/api/paper-reader/import-pdf')!;
 
-  const badDoc = await action(
-    new Request('http://dsh.internal/api/paper-reader/action', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ op: 'library.get', payload: { id: 'bad-id' } })
-    })
-  );
+  const badDoc = await postPluginAction(routes, 'library.get', { id: 'bad-id' });
   assert.equal(badDoc.status, 404);
   assert.deepEqual(await badDoc.json(), {
     error: 'Invalid document ID.',
@@ -157,18 +148,11 @@ test('HTTP JSON and NDJSON routes serialize { error, code, diagnostic } envelope
     code: 'PDF_INVALID'
   });
 
-  const streamRes = await action(
-    new Request('http://dsh.internal/api/paper-reader/action', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/x-ndjson'
-      },
-      body: JSON.stringify({
-        op: 'ai',
-        payload: { mode: 'explain', text: 'Attention is all you need.' }
-      })
-    })
+  const streamRes = await postPluginAction(
+    routes,
+    'ai',
+    { mode: 'explain', text: 'Attention is all you need.' },
+    { accept: 'application/x-ndjson' }
   );
   assert.equal(streamRes.status, 200);
   const lines = (await streamRes.text()).trim().split('\n');
@@ -188,10 +172,7 @@ test('server services emit typed ErrorCode for Zotero, LLM, resource, doc, and l
     fetchImpl: () => Promise.reject(new Error('ECONNREFUSED'))
   });
 
-  await assert.rejects(
-    offlineServices('zotero.collections', {}),
-    err => getErrorCode(err) === 'ZOTERO_DESKTOP_OFFLINE'
-  );
+  await expectCode(offlineServices('zotero.collections', {}), 'ZOTERO_DESKTOP_OFFLINE');
   const desktopStatus = await offlineServices('zotero.status', { zoteroMode: 'desktop' });
   assert.equal(desktopStatus.connected, false);
   assert.equal(desktopStatus.code, 'ZOTERO_DESKTOP_OFFLINE');
@@ -200,38 +181,31 @@ test('server services emit typed ErrorCode for Zotero, LLM, resource, doc, and l
   assert.equal(unconfiguredWeb.connected, false);
   assert.equal(unconfiguredWeb.code, 'ZOTERO_NOT_CONFIGURED');
 
-  const disabledApiServices = createServices({
-    root,
-    fetchImpl: async () => new Response('Forbidden', { status: 403 })
-  });
-  await assert.rejects(
-    disabledApiServices('zotero.collections', {}),
-    err => getErrorCode(err) === 'ZOTERO_LOCAL_API_DISABLED'
-  );
+  const forbiddenServices = () =>
+    createServices({ root, fetchImpl: async () => new Response('Forbidden', { status: 403 }) });
+  await expectCode(forbiddenServices()('zotero.collections', {}), 'ZOTERO_LOCAL_API_DISABLED');
 
   await offlineServices('settings.save', { zoteroMode: 'web', zoteroLibraryId: '42' });
-  const webAuthServices = createServices({
-    root,
-    fetchImpl: async () => new Response('Forbidden', { status: 403 })
-  });
-  await assert.rejects(
-    webAuthServices('zotero.collections', {}),
-    err => getErrorCode(err) === 'ZOTERO_AUTH_REQUIRED'
-  );
-  await assert.rejects(
+  const webAuthServices = forbiddenServices();
+  await expectCode(webAuthServices('zotero.collections', {}), 'ZOTERO_AUTH_REQUIRED');
+  await expectCode(
     webAuthServices('zotero.collections', { library: '/users/999' }),
-    err => getErrorCode(err) === 'ZOTERO_CONFLICT'
+    'ZOTERO_CONFLICT'
   );
 
-  await assert.rejects(
+  await expectCode(
     offlineServices('ai', { mode: 'explain', text: 'PagedAttention' }),
-    err => getErrorCode(err) === 'LLM_NOT_CONFIGURED'
+    'LLM_NOT_CONFIGURED'
   );
-  assert.equal(getErrorCode(providerFailure('Model service', 401)), 'LLM_AUTH_FAILED');
-  assert.equal(getErrorCode(providerFailure('Model service', 429)), 'LLM_RATE_LIMITED');
-  assert.equal(getErrorCode(providerFailure('Zotero', 403)), 'ZOTERO_AUTH_FAILED');
-  assert.equal(getErrorCode(providerFailure('Zotero', 412)), 'ZOTERO_CONFLICT');
-  await assert.rejects(
+  for (const [label, status, code] of [
+    ['Model service', 401, 'LLM_AUTH_FAILED'],
+    ['Model service', 429, 'LLM_RATE_LIMITED'],
+    ['Zotero', 403, 'ZOTERO_AUTH_FAILED'],
+    ['Zotero', 412, 'ZOTERO_CONFLICT']
+  ] as const) {
+    assert.equal(getErrorCode(providerFailure(label, status)), code);
+  }
+  await expectCode(
     send(
       () => Promise.reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })),
       'https://api.example/v1',
@@ -239,29 +213,28 @@ test('server services emit typed ErrorCode for Zotero, LLM, resource, doc, and l
       'Model service',
       100
     ),
-    err => getErrorCode(err) === 'LLM_TIMEOUT'
+    'LLM_TIMEOUT'
   );
 
-  await assert.rejects(
-    offlineServices('library.delete', { docId: 'pagedattention' }),
-    err => getErrorCode(err) === 'DOC_PROTECTED'
-  );
-  await assert.rejects(
-    offlineServices('doc.resources.add', { docId: 'pagedattention' }),
-    err => getErrorCode(err) === 'RESOURCE_TARGET_REQUIRED'
-  );
-  await assert.rejects(
-    offlineServices('doc.resources.add', { docId: 'pagedattention', url: 'ftp://bad.example' }),
-    err => getErrorCode(err) === 'RESOURCE_INVALID_URL'
-  );
-  await assert.rejects(
-    offlineServices('web.import', { url: 'https://example.org/empty', paragraphs: [] }),
-    err => getErrorCode(err) === 'RESOURCE_UNREADABLE'
-  );
-  await assert.rejects(
-    publicResource('http://127.0.0.1/private', 'document'),
-    err => getErrorCode(err) === 'RESOURCE_FORBIDDEN_ORIGIN'
-  );
+  for (const [work, code] of [
+    [() => offlineServices('library.delete', { docId: 'pagedattention' }), 'DOC_PROTECTED'],
+    [
+      () => offlineServices('doc.resources.add', { docId: 'pagedattention' }),
+      'RESOURCE_TARGET_REQUIRED'
+    ],
+    [
+      () =>
+        offlineServices('doc.resources.add', { docId: 'pagedattention', url: 'ftp://bad.example' }),
+      'RESOURCE_INVALID_URL'
+    ],
+    [
+      () => offlineServices('web.import', { url: 'https://example.org/empty', paragraphs: [] }),
+      'RESOURCE_UNREADABLE'
+    ],
+    [() => publicResource('http://127.0.0.1/private', 'document'), 'RESOURCE_FORBIDDEN_ORIGIN']
+  ] as const) {
+    await expectCode(work(), code);
+  }
 
   const missingWeightsDir = path.join(root, 'missing-mt-weights');
   await assert.rejects(
@@ -294,127 +267,121 @@ function withNavigatorLanguage<T>(lang: string, run: () => T): T {
 }
 
 test('frontend error localization and recovery branch purely on typed ErrorCode regardless of English prose', () => {
+  const errOf = (
+    status: number,
+    text: string,
+    code: (typeof ERROR_CODES)[keyof typeof ERROR_CODES]
+  ) => new AppError(status, text, { code });
   withNavigatorLanguage('zh-CN', () => {
-    const httpErr = new AppError(502, 'Rewritten upstream failure.', {
-      code: 'RESOURCE_HTTP_ERROR',
-      data: { httpStatus: 429 }
-    });
-    assert.equal(message(httpErr), '网站返回 HTTP 429。可以打开原网页，再用浏览器扩展阅读。');
-    assert.equal(
-      message(new AppError(400, 'Completely different prose', { code: 'RESOURCE_INVALID_URL' })),
-      '请输入有效的 http 或 https 网页地址。'
-    );
-    assert.equal(
-      message(new AppError(502, 'Completely different prose', { code: 'TRANSLATION_INCOMPLETE' })),
-      '本页译文未覆盖全部段落，请点击重试继续。'
-    );
-    assert.equal(
-      message(new Error('The website returned HTTP 503.')),
-      'The website returned HTTP 503.'
-    );
-    assert.equal(message(new TypeError('Failed to fetch')), '网络连接失败，请检查服务是否运行。');
-    assert.equal(message(new DOMException('aborted', 'AbortError')), '请求已取消。');
+    for (const [err, expected] of [
+      [
+        new AppError(502, 'Rewritten upstream failure.', {
+          code: 'RESOURCE_HTTP_ERROR',
+          data: { httpStatus: 429 }
+        }),
+        '网站返回 HTTP 429。可以打开原网页，再用浏览器扩展阅读。'
+      ],
+      [
+        errOf(400, 'Completely different prose', 'RESOURCE_INVALID_URL'),
+        '请输入有效的 http 或 https 网页地址。'
+      ],
+      [
+        errOf(502, 'Completely different prose', 'TRANSLATION_INCOMPLETE'),
+        '本页译文未覆盖全部段落，请点击重试继续。'
+      ],
+      [new Error('The website returned HTTP 503.'), 'The website returned HTTP 503.'],
+      [new TypeError('Failed to fetch'), '网络连接失败，请检查服务是否运行。'],
+      [new DOMException('aborted', 'AbortError'), '请求已取消。']
+    ] as const) {
+      assert.equal(message(err), expected);
+    }
 
-    assert.equal(
-      zoteroStatusText({ detail: 'Rewritten desktop message', code: 'ZOTERO_DESKTOP_OFFLINE' }),
-      '请在这台电脑上打开 Zotero，再重新测试连接。'
-    );
-    assert.equal(
-      zoteroStatusText({ detail: 'Open Zotero on this computer.' }),
-      'Open Zotero on this computer.'
-    );
-    assert.equal(
-      zoteroStatusText({ detail: 'Desktop library connected · filing authorized' }),
-      '已连接本机 Zotero · 已授权写入'
-    );
+    for (const [status, expected] of [
+      [
+        { detail: 'Rewritten desktop message', code: 'ZOTERO_DESKTOP_OFFLINE' as const },
+        '请在这台电脑上打开 Zotero，再重新测试连接。'
+      ],
+      [{ detail: 'Open Zotero on this computer.' }, 'Open Zotero on this computer.'],
+      [
+        { detail: 'Desktop library connected · filing authorized' },
+        '已连接本机 Zotero · 已授权写入'
+      ]
+    ] as const) {
+      assert.equal(zoteroStatusText(status), expected);
+    }
 
-    assert.equal(
-      zoteroBrowseProblem(
-        new AppError(503, 'Rewritten offline text', { code: 'ZOTERO_DESKTOP_OFFLINE' })
-      ),
-      '请在这台电脑上打开 Zotero 后重新连接。'
-    );
-    assert.equal(
-      zoteroBrowseProblem(
-        new AppError(409, 'Rewritten conflict text', { code: 'ZOTERO_CONFLICT' })
-      ),
-      'Zotero 资料库已切换。请刷新后重新选择文献。'
-    );
-    assert.equal(
-      zoteroBrowseProblem({ detail: 'Rewritten disabled API', code: 'ZOTERO_LOCAL_API_DISABLED' }),
-      '请在 Zotero 的「设置 → 高级」中允许其他应用与 Zotero 通信后重新连接。'
-    );
-    assert.equal(
-      isZoteroConnectionError(new AppError(503, 'Anything', { code: 'ZOTERO_DESKTOP_OFFLINE' })),
-      true
-    );
+    for (const [err, expected] of [
+      [
+        errOf(503, 'Rewritten offline text', 'ZOTERO_DESKTOP_OFFLINE'),
+        '请在这台电脑上打开 Zotero 后重新连接。'
+      ],
+      [
+        errOf(409, 'Rewritten conflict text', 'ZOTERO_CONFLICT'),
+        'Zotero 资料库已切换。请刷新后重新选择文献。'
+      ],
+      [
+        { detail: 'Rewritten disabled API', code: 'ZOTERO_LOCAL_API_DISABLED' as const },
+        '请在 Zotero 的「设置 → 高级」中允许其他应用与 Zotero 通信后重新连接。'
+      ]
+    ] as const) {
+      assert.equal(zoteroBrowseProblem(err), expected);
+    }
+    assert.equal(isZoteroConnectionError(errOf(503, 'Anything', 'ZOTERO_DESKTOP_OFFLINE')), true);
     assert.equal(isZoteroConnectionError(new Error('Open Zotero on this computer')), false);
 
-    assert.deepEqual(
-      outlineErrorPresentation(
-        new AppError(503, 'Rewritten auth error', { code: 'LLM_AUTH_FAILED' })
-      ),
-      { detail: '连接 AI 模型后即可生成目录。', showConnectModel: true }
-    );
-    assert.deepEqual(
-      outlineErrorPresentation(
-        new AppError(502, 'Rewritten bad outline', { code: 'OUTLINE_INVALID' })
-      ),
-      { detail: '模型未能生成可定位到原文的目录。请重试。', showConnectModel: false }
-    );
-    assert.deepEqual(
-      outlineErrorPresentation(
-        new AppError(400, 'Rewritten huge PDF', { code: 'RESOURCE_TOO_LARGE' })
-      ),
-      { detail: '这份 PDF 页数过多，请分卷后生成目录。', showConnectModel: false }
-    );
-    assert.deepEqual(outlineErrorPresentation(new Error('Connect a DSH model first.')), {
-      detail: 'Connect a DSH model first.',
-      showConnectModel: false
-    });
+    for (const [err, expected] of [
+      [
+        errOf(503, 'Rewritten auth error', 'LLM_AUTH_FAILED'),
+        { detail: '连接 AI 模型后即可生成目录。', showConnectModel: true }
+      ],
+      [
+        errOf(502, 'Rewritten bad outline', 'OUTLINE_INVALID'),
+        { detail: '模型未能生成可定位到原文的目录。请重试。', showConnectModel: false }
+      ],
+      [
+        errOf(400, 'Rewritten huge PDF', 'RESOURCE_TOO_LARGE'),
+        { detail: '这份 PDF 页数过多，请分卷后生成目录。', showConnectModel: false }
+      ],
+      [
+        new Error('Connect a DSH model first.'),
+        { detail: 'Connect a DSH model first.', showConnectModel: false }
+      ]
+    ] as const) {
+      assert.deepEqual(outlineErrorPresentation(err), expected);
+    }
 
-    assert.equal(
-      resourceErrorText(new AppError(400, 'Rewritten bad url', { code: 'RESOURCE_INVALID_URL' })),
-      '请输入有效的 http 或 https 链接。'
-    );
-    assert.equal(
-      resourceErrorText(
-        new AppError(400, 'Rewritten missing target', { code: 'RESOURCE_TARGET_REQUIRED' })
-      ),
-      '请输入链接或选择一个本地文档。'
-    );
-    assert.equal(
-      resourceErrorText(new Error('Provide a valid HTTP(S) URL.')),
-      'Provide a valid HTTP(S) URL.'
-    );
+    for (const [err, expected] of [
+      [
+        errOf(400, 'Rewritten bad url', 'RESOURCE_INVALID_URL'),
+        '请输入有效的 http 或 https 链接。'
+      ],
+      [
+        errOf(400, 'Rewritten missing target', 'RESOURCE_TARGET_REQUIRED'),
+        '请输入链接或选择一个本地文档。'
+      ],
+      [new Error('Provide a valid HTTP(S) URL.'), 'Provide a valid HTTP(S) URL.']
+    ] as const) {
+      assert.equal(resourceErrorText(err), expected);
+    }
   });
 
   withNavigatorLanguage('en-US', () => {
     assert.equal(
-      zoteroBrowseProblem(
-        new AppError(503, 'Rewritten offline text', { code: 'ZOTERO_DESKTOP_OFFLINE' })
-      ),
+      zoteroBrowseProblem(errOf(503, 'Rewritten offline text', 'ZOTERO_DESKTOP_OFFLINE')),
       'Open Zotero on this computer, then reconnect.'
     );
     assert.deepEqual(
-      outlineErrorPresentation(
-        new AppError(503, 'Rewritten no model', { code: 'LLM_NOT_CONFIGURED' })
-      ),
+      outlineErrorPresentation(errOf(503, 'Rewritten no model', 'LLM_NOT_CONFIGURED')),
       { detail: 'Connect an AI model to generate contents.', showConnectModel: true }
     );
     assert.deepEqual(
-      outlineErrorPresentation(
-        new AppError(400, 'Rewritten huge PDF', { code: 'RESOURCE_TOO_LARGE' })
-      ),
+      outlineErrorPresentation(errOf(400, 'Rewritten huge PDF', 'RESOURCE_TOO_LARGE')),
       {
         detail: 'Split this PDF into smaller volumes to generate contents.',
         showConnectModel: false
       }
     );
-    assert.equal(
-      isAbortError(new AppError(499, 'Rewritten stop', { code: 'REQUEST_ABORTED' })),
-      true
-    );
+    assert.equal(isAbortError(errOf(499, 'Rewritten stop', 'REQUEST_ABORTED')), true);
     assert.equal(isAbortError(new DOMException('Stopped', 'AbortError')), true);
     assert.equal(isAbortError(new Error('Request canceled.')), false);
   });

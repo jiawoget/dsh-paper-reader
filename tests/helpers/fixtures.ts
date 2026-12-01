@@ -1,21 +1,54 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import type { CitationCoverage } from '../../src/shared/citation-stance-types.js';
+import type {
+  CitationCoverage,
+  CitationStatement
+} from '../../src/shared/citation-stance-types.js';
+import type { GraphNode } from '../../src/shared/types.js';
 import { apply } from '../../src/server/index.js';
+import { makeStreamLlmHost, onCleanup, withEnv, yieldText } from './test-env.js';
+
+export const DEFAULT_PAPER_CARD_JSON = JSON.stringify({
+  problem: 'P',
+  method: 'M',
+  findings: 'F',
+  limitations: 'L',
+  futureWork: 'FW'
+});
+
+export function makeGraphNode(
+  id: string,
+  isSeed = false,
+  extra: Partial<GraphNode> = {}
+): GraphNode {
+  return {
+    id,
+    openAlexId: id.startsWith('W') ? id : undefined,
+    title: `Paper ${id}`,
+    authors: [`Author ${id}`],
+    firstAuthor: `Author ${id}`,
+    lastAuthor: `Author ${id}`,
+    year: 2023,
+    citationCount: 50,
+    source: 'openalex',
+    isSeed,
+    ...extra
+  };
+}
 
 export const PAGED_ATTENTION_AUTHORS =
   'Woosuk Kwon,Zhuohan Li,Siyuan Zhuang,Ying Sheng,Lianmin Zheng,Cody Hao Yu,Joseph E. Gonzalez,Hao Zhang,Ion Stoica'.split(
     ','
   );
-export const makeOaWork = (
+export const makeOaWork = <T extends Record<string, unknown> = Record<string, never>>(
   id: string,
   title: string,
   year: number,
   citations: number,
   refs: string[] = [],
   authors = ['Alice Smith'],
-  extra?: Record<string, unknown>
+  extra?: T
 ) => ({
   id: `https://openalex.org/${id}`,
   title,
@@ -24,37 +57,22 @@ export const makeOaWork = (
   authorships: authors.map(display_name => ({ author: { display_name } })),
   referenced_works: refs.map(r => `https://openalex.org/${r}`),
   related_works: [],
-  ...extra
+  ...(extra as T)
 });
-type StreamReq = {
-  system: string;
-  messages: { content: { text?: string }[] }[];
-  signal: AbortSignal;
-};
 type MockReply = (
   sys: string,
   data: Record<string, unknown>,
   sig?: AbortSignal
 ) => Promise<string> | string;
-export const makeMockLlmHost = (reply: MockReply) => ({
-  llm: {
-    listProviders: () => [{ id: 'mock' }],
-    listModels: async () => [{ id: 'mock-m', name: 'Mock', inputModalities: ['text'] }],
-    stream: async function* (req: StreamReq) {
-      const data = JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<string, unknown>;
-      yield { type: 'text-delta', text: await reply(req.system, data, req.signal) };
-      yield { type: 'finish', reason: { kind: 'stop' } };
-    }
-  }
-});
-export function mountPluginRoutes(t: TestContext, root: string, llm?: unknown) {
-  const prev = process.env.PAPER_READER_HOME;
-  process.env.PAPER_READER_HOME = root;
-  t.after(() =>
-    prev === undefined
-      ? delete process.env.PAPER_READER_HOME
-      : (process.env.PAPER_READER_HOME = prev)
+export const makeMockLlmHost = (reply: MockReply) =>
+  makeStreamLlmHost(
+    async function* (sys, data, sig) {
+      yield* yieldText(await reply(sys, data, sig));
+    },
+    { providerId: 'mock', models: [{ id: 'mock-m', name: 'Mock', inputModalities: ['text'] }] }
   );
+export function mountPluginRoutes(t: TestContext, root: string, llm?: unknown) {
+  withEnv(t, 'PAPER_READER_HOME', root);
   const routes = new Map<string, (req: Request) => Promise<Response>>();
   apply({
     connection: { fetch: { register: r => routes.set(r.path, r.fetch) } },
@@ -77,7 +95,11 @@ export function createLegacyResearchDb(
   extraSql: readonly string[] = []
 ): DatabaseSync {
   const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
+  onCleanup(t, () => {
+    if (db.isOpen) {
+      db.close();
+    }
+  });
   db.exec([LEGACY_DDL, ...extraSql].join(';'));
   return db;
 }
@@ -107,9 +129,45 @@ export function seedExtractionCells(
   );
   ins.run(tid, sDoc, '__screen__', 'yes', '', null, 'Included', 0, 1, kind, 'done', 1700000000000);
 }
+export function seedExtractionTable(
+  db: DatabaseSync,
+  id: string,
+  name: string,
+  columns: { id: string; name: string; type: string }[] = [
+    { id: 'method', name: 'Method', type: 'text' }
+  ]
+): void {
+  db.prepare(
+    'INSERT INTO extraction_tables(id,name,preset,criteria_json,columns_json,strict_criterion,threshold,updated_at) VALUES(?,?,?,?,?,?,?,?)'
+  ).run(id, name, 'cs_ai', '[]', JSON.stringify(columns), 0, 0.6, 1700000000000);
+}
+
+export function makeCitationStatement(extra: Partial<CitationStatement> = {}): CitationStatement {
+  return {
+    targetKey: 'doi:10.1000/target',
+    direction: 'cited_by',
+    citingKey: 's2:p0',
+    source: 's2',
+    citingTitle: 'Citing Paper 0',
+    citingAuthors: ['Alice Kim'],
+    citingYear: 2025,
+    citingDoi: '10.1000/citing-0',
+    section: 'Results',
+    context: '',
+    stance: 'unclassified',
+    rationale: '',
+    isInfluential: false,
+    isSelfCitation: false,
+    manualOverride: false,
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...extra
+  };
+}
+
 export const citationCoverage = (
   classifiedCount = 0,
-  coverageState: CitationCoverage['coverageState'] = 'unclassified'
+  coverageState: CitationCoverage['coverageState'] = 'unclassified',
+  extra: Partial<CitationCoverage> = {}
 ): CitationCoverage => ({
   citingPapers: 19,
   totalStatements: 25,
@@ -118,7 +176,8 @@ export const citationCoverage = (
   classifiedCount,
   unclassifiedCount: 25 - classifiedCount,
   coverageState,
-  scope: 'cached_external'
+  scope: 'cached_external',
+  ...extra
 });
 
 export interface ZipEntry {

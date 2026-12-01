@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
+import { createTempDir } from './helpers/test-env.js';
 import { answerMarkdown } from '../src/reader/answer-markdown.js';
 import {
   parseCustomPrompts,
@@ -92,29 +90,25 @@ test('parseCustomPrompts handles scopes, full-width delimiters, comments, malfor
   );
 });
 
-test('settings.save persists customPrompts in prefs, preserves on partial save, and validates length and control chars', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-prompts-'));
-  try {
-    const act = createServices({ root });
-    assert.equal(
-      (await act('settings.save', { customPrompts: 'paper: Brief | Check\r\nShared | Go' }))
-        .settings.customPrompts,
-      'paper: Brief | Check\nShared | Go'
-    );
-    await act('settings.save', { model: 'deepseek-chat' });
-    assert.equal(
-      (await createServices({ root })('state')).settings.customPrompts,
-      'paper: Brief | Check\nShared | Go'
-    );
-    await assert.rejects(() => act('settings.save', { customPrompts: 'bad\u0007prompt' }), {
-      status: 400
-    });
-    await assert.rejects(() => act('settings.save', { customPrompts: 'x'.repeat(8001) }), {
-      status: 400
-    });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+test('settings.save persists customPrompts in prefs, preserves on partial save, and validates length and control chars', async t => {
+  const root = createTempDir(t, 'paper-reader-prompts-');
+  const act = createServices({ root });
+  assert.equal(
+    (await act('settings.save', { customPrompts: 'paper: Brief | Check\r\nShared | Go' })).settings
+      .customPrompts,
+    'paper: Brief | Check\nShared | Go'
+  );
+  await act('settings.save', { model: 'deepseek-chat' });
+  assert.equal(
+    (await createServices({ root })('state')).settings.customPrompts,
+    'paper: Brief | Check\nShared | Go'
+  );
+  await assert.rejects(() => act('settings.save', { customPrompts: 'bad\u0007prompt' }), {
+    status: 400
+  });
+  await assert.rejects(() => act('settings.save', { customPrompts: 'x'.repeat(8001) }), {
+    status: 400
+  });
 });
 
 test('groundingPrompt prohibits unsupported whole-paper negatives and provenance matches saved note anchors', () => {

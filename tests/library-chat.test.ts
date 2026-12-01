@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import {
   buildCrossPaperNote,
   buildScopedHistory,
@@ -13,27 +11,35 @@ import {
   type ChatTurn
 } from '../src/shared/library-chat-branches.js';
 import type { LibraryChatPreset } from '../src/shared/research-types.js';
-import { apply } from '../src/server/index.js';
-import { Library } from '../src/server/library.js';
 import { MAX_LIBRARY_CHAT_DOCS, resolveLibraryCitations } from '../src/server/library-chat.js';
-import { ReaderStore } from '../src/server/reader-store.js';
 import { getDocPages, listPaperCards, replaceDocPages } from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
+import { DEFAULT_PAPER_CARD_JSON, mountPluginRoutes } from './helpers/fixtures.js';
+import {
+  countRows,
+  createTempDir,
+  createTestEnv,
+  hasHttpStatus as hasStatus,
+  makeStreamLlmHost,
+  openDb,
+  postPluginAction,
+  waitForAbort,
+  yieldText,
+  type MockStreamEvent,
+  type MockStreamRequest
+} from './helpers/test-env.js';
 
 const samplePdfPath = path.resolve('public/assets/pagedattention.pdf');
-const hasStatus = (status: number) => (err: unknown) =>
-  err instanceof Error && 'status' in err && (err as { status: number }).status === status;
 const makeLlmCtx = (
   handler: (
     sys: string,
     payload: Record<string, unknown>,
     signal?: AbortSignal,
-    req?: { provider?: string; model?: string; reasoningEffort?: string }
-  ) => AsyncIterable<{ type: string; text?: string; reason?: { kind: string } }>
-) => ({
-  llm: {
-    listProviders: () => [{ id: 'test-provider' }],
-    listModels: async () => [
+    req?: MockStreamRequest
+  ) => AsyncIterable<MockStreamEvent>
+) =>
+  makeStreamLlmHost(handler, {
+    models: [
       { id: 'test-model', name: 'Test Model', inputModalities: ['text'] },
       {
         id: 'reason-model',
@@ -42,37 +48,17 @@ const makeLlmCtx = (
         reasoning: { efforts: [{ id: 'high', name: 'High' }] }
       }
     ],
-    resolveModelInfo: async (_p: string, id: string) =>
-      id === 'reason-model'
-        ? { reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
-        : undefined,
-    stream: (req: {
-      provider?: string;
-      model?: string;
-      reasoningEffort?: string;
-      system: string;
-      messages: { content: { text?: string }[] }[];
-      signal: AbortSignal;
-    }) =>
-      handler(
-        req.system,
-        JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<string, unknown>,
-        req.signal,
-        req
-      )
-  }
-});
+    resolveModelInfo: async (_p, id) =>
+      id === 'reason-model' ? { reasoning: { efforts: [{ id: 'high', name: 'High' }] } } : undefined
+  });
 
 test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on bad JSON, and cascades atomically on delete', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-paper-cards-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   let llmCalls = 0;
   let returnBadJson = false;
   const ctx = makeLlmCtx(async function* (_sys, payload) {
     llmCalls++;
-    yield {
-      type: 'text-delta',
-      text: returnBadJson
+    yield* yieldText(
+      returnBadJson
         ? 'not json'
         : JSON.stringify({
             problem: `P:${String(payload.title)}`,
@@ -81,12 +67,9 @@ test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on 
             limitations: payload.sourceKind === 'abstract' ? 'None (Abstract only).' : 'Overhead.',
             futureWork: 'Quantize.'
           })
-    };
-    yield { type: 'finish', reason: { kind: 'stop' } };
+    );
   });
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx, library, store });
+  const { root, store, library, act } = createTestEnv(t, { prefix: 'reader-paper-cards-', ctx });
   const stub = await act('library.createAbstract', {
     title: 'Paywalled Semaglutide Trial',
     authors: 'Wilding et al.',
@@ -122,51 +105,28 @@ test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on 
   await act('library.delete', { id: stub.doc.id });
   assert.equal(store.withDb(false, d => listPaperCards(d)).length, 1);
   await act('library.purgeTrash', { docId: stub.doc.id });
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
-  t.after(() => db.close());
+  const db = openDb(t, root, { readOnly: true });
   assert.equal(
-    Number(
-      (
-        db.prepare('SELECT COUNT(*) AS n FROM paper_cards WHERE doc_id=?').get(stub.doc.id) as {
-          n: number;
-        }
-      ).n
-    ),
+    countRows(db, 'SELECT COUNT(*) AS n FROM paper_cards WHERE doc_id=?', stub.doc.id),
     0
   );
 });
 
 test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verified quotes, rejects fabricated pages, and validates inputs', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-chat-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   let lastChatPayload: Record<string, unknown> | undefined;
   let lastReq: { provider?: string; model?: string; reasoningEffort?: string } | undefined;
   const ctx = makeLlmCtx(async function* (sys, payload, _sig, req) {
     lastReq = req;
     if (sys.includes('structured research paper card')) {
-      yield {
-        type: 'text-delta',
-        text: JSON.stringify({
-          problem: 'P',
-          method: 'M',
-          findings: 'F',
-          limitations: 'L',
-          futureWork: 'FW'
-        })
-      };
-      yield { type: 'finish', reason: { kind: 'stop' } };
+      yield* yieldText(DEFAULT_PAPER_CARD_JSON);
       return;
     }
     lastChatPayload = payload;
-    yield {
-      type: 'text-delta',
-      text: 'PagedAttention manages KV cache via block table (Kwon et al., 2023, p. 6; Kwon et al., 2023, p. 99). Semaglutide achieved 14.9% loss (Wilding et al., 2021, Abstract; Wilding et al., 2021, p. 2) (Abstract only). Out of scope (Ghost et al., 2020, p. 1).'
-    };
-    yield { type: 'finish', reason: { kind: 'stop' } };
+    yield* yieldText(
+      'PagedAttention manages KV cache via block table (Kwon et al., 2023, p. 6; Kwon et al., 2023, p. 99). Semaglutide achieved 14.9% loss (Wilding et al., 2021, Abstract; Wilding et al., 2021, p. 2) (Abstract only). Out of scope (Ghost et al., 2020, p. 1).'
+    );
   });
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx, library, store });
+  const { store, library, act } = createTestEnv(t, { prefix: 'reader-library-chat-', ctx });
   await act('pages.index', { docId: 'pagedattention', force: true });
   const stub = await act('library.createAbstract', {
     title: 'Semaglutide Trial',
@@ -304,63 +264,24 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
 });
 
 test('HTTP NDJSON streaming delivers incremental deltas and AbortSignal preserves partial output mid-stream', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-stream-'));
-  const prevHome = process.env.PAPER_READER_HOME;
-  process.env.PAPER_READER_HOME = root;
-  t.after(async () => {
-    if (prevHome === undefined) {
-      delete process.env.PAPER_READER_HOME;
-    } else {
-      process.env.PAPER_READER_HOME = prevHome;
-    }
-    await rm(root, { recursive: true, force: true });
-  });
+  const root = createTempDir(t, 'reader-library-stream-');
   const ctx = makeLlmCtx(async function* (sys, payload, signal) {
     if (sys.includes('structured research paper card')) {
-      yield {
-        type: 'text-delta',
-        text: JSON.stringify({
-          problem: 'P',
-          method: 'M',
-          findings: 'F',
-          limitations: 'L',
-          futureWork: 'FW'
-        })
-      };
-      yield { type: 'finish', reason: { kind: 'stop' } };
+      yield* yieldText(DEFAULT_PAPER_CARD_JSON);
       return;
     }
     yield { type: 'text-delta', text: 'First synthesis part ' };
     if (payload.question === 'abort-midstream') {
-      if (signal?.aborted) {
-        throw new Error('aborted');
-      }
-      await new Promise((_, reject) =>
-        signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-      );
+      await waitForAbort(signal);
     }
-    yield { type: 'text-delta', text: '(Kwon et al., 2023, p. 1).' };
-    yield { type: 'finish', reason: { kind: 'stop' } };
+    yield* yieldText('(Kwon et al., 2023, p. 1).');
   });
-  const routes = new Map<string, (req: Request) => Promise<Response>>();
-  apply({
-    connection: { fetch: { register: r => routes.set(r.path, r.fetch) } },
-    inject: (svcs, setup) => {
-      if (svcs[0] === 'llm') {
-        setup({ llm: ctx.llm } as never);
-      }
-      return () => {};
-    }
-  });
-  const res = await routes.get('/api/paper-reader/action')!(
-    new Request('http://dsh.internal/api/paper-reader/action', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-      body: JSON.stringify({
-        op: 'library.chat',
-        payload: { docIds: ['pagedattention'], question: 'Summarize PagedAttention.' }
-      })
-    })
+  const routes = mountPluginRoutes(t, root, ctx.llm);
+  const res = await postPluginAction(
+    routes,
+    'library.chat',
+    { docIds: ['pagedattention'], question: 'Summarize PagedAttention.' },
+    { accept: 'application/x-ndjson' }
   );
   assert.equal(res.status, 200);
   const frames = (await res.text())
@@ -400,14 +321,10 @@ test('HTTP NDJSON streaming delivers incremental deltas and AbortSignal preserve
 });
 
 test('library.cards stops sibling worker on error and skips concurrently deleted docs', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-race-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   let failMode = true;
   let calls = 0;
   let siblingAborted = false;
   let delId = '';
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const ctx = makeLlmCtx(async function* (_s, _p, signal) {
     if (failMode) {
       const n = ++calls;
@@ -420,19 +337,9 @@ test('library.cards stops sibling worker on error and skips concurrently deleted
       await act('library.delete', { id: delId });
       delId = '';
     }
-    yield {
-      type: 'text-delta',
-      text: JSON.stringify({
-        problem: 'P',
-        method: 'M',
-        findings: 'F',
-        limitations: 'L',
-        futureWork: 'FW'
-      })
-    };
-    yield { type: 'finish', reason: { kind: 'stop' } };
+    yield* yieldText(DEFAULT_PAPER_CARD_JSON);
   });
-  const act = createServices({ root, ctx, library, store });
+  const { store, act } = createTestEnv(t, { prefix: 'reader-library-race-', ctx });
   const ids = await Promise.all(
     Array.from({ length: 6 }, (_, i) =>
       act('library.createAbstract', {
@@ -456,23 +363,11 @@ test('library.cards stops sibling worker on error and skips concurrently deleted
 });
 
 test('library.chat isolates scope history on branches and server without leaking excluded docs or abstract pages', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-scope-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   let lastSys = '';
   let lastPayload: Record<string, unknown> | undefined;
   const ctx = makeLlmCtx(async function* (sys, payload) {
     if (sys.includes('structured research paper card')) {
-      yield {
-        type: 'text-delta',
-        text: JSON.stringify({
-          problem: 'P',
-          method: 'M',
-          findings: 'F',
-          limitations: 'L',
-          futureWork: 'FW'
-        })
-      };
-      yield { type: 'finish', reason: { kind: 'stop' } };
+      yield* yieldText(DEFAULT_PAPER_CARD_JSON);
       return;
     }
     lastSys = sys;
@@ -480,17 +375,13 @@ test('library.chat isolates scope history on branches and server without leaking
     const hasA = ((payload.papers ?? []) as Array<{ docId: string }>).some(
       p => p.docId === docA.id
     );
-    yield {
-      type: 'text-delta',
-      text: hasA
+    yield* yieldText(
+      hasA
         ? 'Paper A reports UNIQUE-88412 tokens (Alpha et al., 2024, p. 1). Paper B reports 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 4) (Abstract only).'
         : 'Paper C partitions KV cache (Kwon et al., 2023, p. 6). Paper B reports 14.9% loss (Beta et al., 2021, Abstract; Beta et al., 2021, p. 3) (Abstract only).'
-    };
-    yield { type: 'finish', reason: { kind: 'stop' } };
+    );
   });
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, ctx, library, store });
+  const { act } = createTestEnv(t, { prefix: 'reader-library-scope-', ctx });
   const docA = (
     await act('web.import', {
       title: 'Alpha Fulltext Paper',
@@ -589,11 +480,7 @@ test('library.chat isolates scope history on branches and server without leaking
 });
 
 test('library chat save-note preserves multi-source provenance and honors user destination independent of citation order', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-note-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { library, act } = createTestEnv(t, { prefix: 'reader-library-note-' });
   const docA = (
     await act('web.import', {
       title: 'Alpha Fulltext',

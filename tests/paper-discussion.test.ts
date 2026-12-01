@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
 import { createServices } from '../src/server/services.js';
 import { replaceDocPages } from '../src/server/research-store.js';
 import { paperEvidence } from '../src/reader/paper-evidence.js';
+import {
+  createTempDir,
+  makeStreamLlmHost,
+  openAiCompletionResponse,
+  openDb,
+  waitForAbort
+} from './helpers/test-env.js';
 
 test('large papers retain distributed evidence on a tie and retrieve a distant passage using an English search expansion', () => {
   const pages = Array.from({ length: 180 }, (_, i) => ({
@@ -32,8 +35,7 @@ test('large papers retain distributed evidence on a tie and retrieve a distant p
 });
 
 test('paper answers use evidence from other pages and persist alongside passage chat across service restarts', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-discussion-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-discussion-');
   let calls = 0;
   const fetchImpl: typeof fetch = async (_url, options) => {
     calls++;
@@ -45,11 +47,7 @@ test('paper answers use evidence from other pages and persist alongside passage 
     if (calls === 3) {
       assert.match(JSON.stringify(data.history), /732 questions/);
     }
-    return Response.json({
-      choices: [
-        { message: { content: 'The evaluation used 732 questions.' }, finish_reason: 'stop' }
-      ]
-    });
+    return openAiCompletionResponse('The evaluation used 732 questions.');
   };
   const service = createServices({ root, fetchImpl });
   await service('settings.save', { baseUrl: 'http://127.0.0.1:4142', model: 'reading-test' });
@@ -117,8 +115,7 @@ test('paper answers use evidence from other pages and persist alongside passage 
 });
 
 test('desktop connection tests are read-only and filing uses an instance-bound key confirmed by Zotero', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-zotero-desktop-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-zotero-desktop-');
   let authorized = 0;
   let changed = false;
   const headers = { 'Zotero-Server-ID': 'disposable-instance', 'Zotero-API-Version': '3' };
@@ -172,8 +169,7 @@ test('desktop connection tests are read-only and filing uses an instance-bound k
 });
 
 test('an existing reader can keep using its v2 database alongside a paper conversation', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-compat-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-compat-');
   const service = createServices({ root });
   await service('history.add', {
     docId: 'previous',
@@ -181,17 +177,14 @@ test('an existing reader can keep using its v2 database alongside a paper conver
     text: 'Prior lookup',
     meaning: 'Previous result.'
   });
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
-  try {
-    assert.equal(
-      db.prepare('PRAGMA user_version').get()?.user_version,
-      2,
-      'Already-open v0.1 readers accept schema versions through 2.'
-    );
-    db.exec('DROP TABLE chat_exchanges; DROP TABLE zotero_authorizations');
-  } finally {
-    db.close();
-  }
+  const db = openDb(t, root);
+  assert.equal(
+    db.prepare('PRAGMA user_version').get()?.user_version,
+    2,
+    'Already-open v0.1 readers accept schema versions through 2.'
+  );
+  db.exec('DROP TABLE chat_exchanges; DROP TABLE zotero_authorizations');
+  db.close();
   assert.deepEqual(
     (await createServices({ root })('chat.history', { docId: 'previous' })).exchanges,
     []
@@ -200,8 +193,7 @@ test('an existing reader can keep using its v2 database alongside a paper conver
 });
 
 test('a public web library needs only its ID to search and link, and cannot file without a write credential', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-public-zotero-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-public-zotero-');
   const reference = {
     key: 'X42A7DEE',
     version: 4,
@@ -229,37 +221,19 @@ test('a public web library needs only its ID to search and link, and cannot file
 });
 
 test('chat.delete removes single exchanges and threads across restarts and excludes them from 12-turn context, while aborted streams do not persist', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-chat-delete-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-chat-delete-');
   let seenHistory: unknown[] = [];
-  const ctx = {
-    llm: {
-      listProviders: () => [{ id: 'p' }],
-      listModels: async () => [{ id: 'm', name: 'M' }],
-      async *stream(packet: {
-        messages?: { content: { text?: string }[] }[];
-        signal?: AbortSignal;
-      }) {
-        const payload = JSON.parse(packet.messages?.[0]?.content?.[0]?.text || '{}');
-        if (Array.isArray(payload.history)) {
-          seenHistory = payload.history;
-        }
-        yield { type: 'text-delta', text: 'First chunk ' };
-        if (payload.question === 'abort-me') {
-          if (packet.signal?.aborted) {
-            throw new Error('aborted');
-          }
-          await new Promise((_, reject) =>
-            packet.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
-              once: true
-            })
-          );
-        }
-        yield { type: 'text-delta', text: 'complete.' };
-        yield { type: 'finish', reason: { kind: 'stop' } };
-      }
+  const ctx = makeStreamLlmHost(async function* (_sys, payload, signal) {
+    if (Array.isArray(payload.history)) {
+      seenHistory = payload.history;
     }
-  };
+    yield { type: 'text-delta', text: 'First chunk ' };
+    if (payload.question === 'abort-me') {
+      await waitForAbort(signal);
+    }
+    yield { type: 'text-delta', text: 'complete.' };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  });
   const service = createServices({ root, ctx });
   const paper = {
     title: 'P',
@@ -355,8 +329,7 @@ test('chat.delete removes single exchanges and threads across restarts and exclu
 });
 
 test('crop_only isolates history and whole-paper retrieval surfaces requested figures while flagging uninspected pages', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-grounding-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-grounding-');
   const pageText = (page: number): string => {
     if (page === 4) {
       return (
@@ -390,14 +363,7 @@ test('crop_only isolates history and whole-paper retrieval surfaces requested fi
         system: packet.messages[0].content,
         data: JSON.parse(typeof user === 'string' ? user : user[0].text)
       });
-      return Response.json({
-        choices: [
-          {
-            message: { content: 'Figure 4 shows benchmark results (p. 4).' },
-            finish_reason: 'stop'
-          }
-        ]
-      });
+      return openAiCompletionResponse('Figure 4 shows benchmark results (p. 4).');
     }
   });
   await service('settings.save', { baseUrl: 'http://127.0.0.1:4142', model: 'grounding-test' });
@@ -443,18 +409,15 @@ test('crop_only isolates history and whole-paper retrieval surfaces requested fi
     calls[0].system,
     /current crop only \(Fig\. 13\(a\), p\. 10\).*Never make a whole-paper negative claim/
   );
-  const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
-  try {
-    replaceDocPages(db, 'pa', [
-      {
-        page: 4,
-        text: 'Figure 4: Benchmark comparison in samples/s across baseline and proposed methods.'
-      },
-      { page: 10, text: 'Figure 13(a): 30.42 ms vs 13.62 ms.' }
-    ]);
-  } finally {
-    db.close();
-  }
+  const db = openDb(t, root);
+  replaceDocPages(db, 'pa', [
+    {
+      page: 4,
+      text: 'Figure 4: Benchmark comparison in samples/s across baseline and proposed methods.'
+    },
+    { page: 10, text: 'Figure 13(a): 30.42 ms vs 13.62 ms.' }
+  ]);
+  db.close();
   await service('chat.ask', {
     docId: 'pa',
     requestId: randomUUID(),

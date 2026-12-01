@@ -1,15 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { Library } from '../src/server/library.js';
-import { ReaderStore } from '../src/server/reader-store.js';
-import { createServices } from '../src/server/services.js';
+import { createTempDir, createTestEnv } from './helpers/test-env.js';
 
 test('web snapshots keep paragraph links after reopening and after source edits', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-library-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-ts-library-');
   const library = new Library(root);
   const source = {
     title: 'Cache',
@@ -29,8 +24,7 @@ test('web snapshots keep paragraph links after reopening and after source edits'
 });
 
 test('identical PDFs keep one identity and corrupt uploads do not appear in the library', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-pdf-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-ts-pdf-');
   const library = new Library(root);
   const bytes = Buffer.from('%PDF-1.7\nsample bytes for the storage layer');
   const first = await library.importPdf('before.pdf', bytes);
@@ -44,8 +38,7 @@ test('identical PDFs keep one identity and corrupt uploads do not appear in the 
 });
 
 test('saved documents can be renamed and deleted with their cached translations while protecting the bundled sample', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-manage-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-ts-manage-');
   const library = new Library(root);
   const bytes = Buffer.from('%PDF-1.7\nmanageable document bytes');
   const imported = await library.importPdf('Draft.pdf', bytes);
@@ -71,14 +64,8 @@ test('saved documents can be renamed and deleted with their cached translations 
 });
 
 test('importWeb sanitizes optional bibliographic metadata without altering content-hash identity', async t => {
-  const rootA = await mkdtemp(path.join(tmpdir(), 'reader-ts-meta-a-'));
-  const rootB = await mkdtemp(path.join(tmpdir(), 'reader-ts-meta-b-'));
-  t.after(() =>
-    Promise.all([
-      rm(rootA, { recursive: true, force: true }),
-      rm(rootB, { recursive: true, force: true })
-    ])
-  );
+  const rootA = createTempDir(t, 'reader-ts-meta-a-');
+  const rootB = createTempDir(t, 'reader-ts-meta-b-');
   const libA = new Library(rootA);
   const libB = new Library(rootB);
   const base = {
@@ -110,8 +97,7 @@ test('importWeb sanitizes optional bibliographic metadata without altering conte
 });
 
 test('translate guards Object.prototype block IDs such as toString on cache lookup and model results', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-proto-block-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-ts-proto-block-');
   const library = new Library(root);
   const doc = await library.importPdf('Proto.pdf', Buffer.from('%PDF-1.7\nprototype id test'));
 
@@ -150,8 +136,7 @@ test('translate guards Object.prototype block IDs such as toString on cache look
 });
 
 test('translate with force overwrites only requested blocks and preserves cache on failure', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-force-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-ts-force-');
   const library = new Library(root);
   const doc = await library.importPdf('Force.pdf', Buffer.from('%PDF-1.7\nforce test'));
   const blocks = [
@@ -196,8 +181,7 @@ test('translate with force overwrites only requested blocks and preserves cache 
 });
 
 test('importPdf enriches missing metadata on duplicate bytes and updateMeta validates and serializes atomic writes', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-update-meta-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-ts-update-meta-');
   const library = new Library(root);
   const bytes = Buffer.from('%PDF-1.7\nmetadata enrichment and update test');
   const first = await library.importPdf('Paper.pdf', bytes, undefined, {
@@ -259,11 +243,7 @@ test('importPdf enriches missing metadata on duplicate bytes and updateMeta vali
 });
 
 test('generic is_sample flag exposes isSample and protects any sample document across library, trash, bulkDelete, and store', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-generic-sample-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id), store);
-  const svc = createServices({ root });
+  const { store, library, act: svc } = createTestEnv(t, { prefix: 'reader-ts-generic-sample-' });
 
   const bundled = await library.get('pagedattention');
   assert.equal(bundled.isSample, true);

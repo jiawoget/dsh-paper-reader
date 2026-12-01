@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { createTestEnv } from './helpers/test-env.js';
 import type { DocumentInfo } from '../src/shared/types.js';
 import {
   retryImportItem,
@@ -12,9 +10,7 @@ import {
 import type { BulkRefEntry } from '../src/shared/citation-bulk.js';
 import { exportBulkRefs, parseBulkRefs } from '../src/server/citation-bulk.js';
 import { parseAuthors } from '../src/shared/citation-export.js';
-import { Library, sample } from '../src/server/library.js';
-import { ReaderStore } from '../src/server/reader-store.js';
-import { createServices } from '../src/server/services.js';
+import { sample } from '../src/server/library.js';
 
 test('parseBulkRefs parses BibTeX with nested braces, quotes, LaTeX escapes, and multiple entries', () => {
   const bib = `@inproceedings{kwon2023paged,
@@ -163,11 +159,7 @@ test('exportBulkRefs round-trips BibTeX/RIS/CSV and neutralizes CSV formula inje
 });
 
 test('library.importRefs and library.exportRefs deduplicate, tag, index FTS5, and export', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-bulk-refs-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { act } = createTestEnv(t, { prefix: 'reader-bulk-refs-' });
   const bib = `@article{a1, title={Clinical GLP-1 Outcomes}, author={Smith, A.}, journal={NEJM}, year={2024}, doi={10.1056/test1}, abstract={Weight loss trial with semaglutide.}}
 @article{a2, title={Sparse Attention Scaling}, author={Lee, B.}, booktitle={ICML}, year={2025}, doi={10.1145/test2}, abstract={Subquadratic attention kernel.}}`;
   const first = await act('library.importRefs', { text: bib, tag: 'survey-2025' });
@@ -229,11 +221,7 @@ test('bundled pagedattention preserves all 9 ordered authors across BibTeX, RIS,
 });
 
 test('library.exportRefs filters strictly by docIds across BibTeX, RIS, CSV and never falls back on empty filter', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-export-scope-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root);
-  const library = new Library(root, undefined, id => store.deleteDocument(id));
-  const act = createServices({ root, library, store });
+  const { act } = createTestEnv(t, { prefix: 'reader-export-scope-' });
   const a = (
     await act('library.createAbstract', {
       title: 'Selected Alpha Study',

@@ -12,34 +12,17 @@ import {
   graphEdgeKey,
   resolveEdgeMeta
 } from '../src/reader/research/citation-edge-list.js';
-
-import { makeOaWork } from './helpers/fixtures.js';
-
-const jsonRes = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+import { makeGraphNode as mkNode, makeOaWork } from './helpers/fixtures.js';
+import { jsonResponse as jsonRes } from './helpers/test-env.js';
 
 const makeOa = (
   id: string,
   title: string,
   year: number,
   citations: number,
-  refs: string[] = [],
-  extra: Record<string, unknown> = {}
+  refs?: string[],
+  extra?: Record<string, unknown>
 ) => makeOaWork(id, title, year, citations, refs, ['Alice Smith'], extra);
-
-const mkNode = (id: string, isSeed = false, extra: Partial<GraphNode> = {}): GraphNode => ({
-  id,
-  openAlexId: id.startsWith('W') ? id : undefined,
-  title: `Paper ${id}`,
-  authors: [`Author ${id}`],
-  firstAuthor: `Author ${id}`,
-  lastAuthor: `Author ${id}`,
-  year: 2023,
-  citationCount: 50,
-  source: 'openalex',
-  isSeed,
-  ...extra
-});
 
 test('buildCitationGraphEdges persists direct_citation, co_citation, bib_coupling, and external_rec metadata order-invariantly', () => {
   const nodes = [

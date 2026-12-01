@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import {
+  createTempDir,
+  openAiCompletionResponse as completed,
+  yieldText
+} from './helpers/test-env.js';
 import { test } from 'node:test';
 import sharp from 'sharp';
 import { ReaderModel } from '../src/server/reader-model.js';
@@ -27,12 +29,27 @@ const settings = {
   baseUrl: 'http://127.0.0.1:49125/v1',
   model: 'custom-reader'
 };
-const completed = (answer: string) =>
-  Response.json({ choices: [{ message: { content: answer }, finish_reason: 'stop' }] });
+
+function makeSimpleHost(
+  modelId: string,
+  inputModalities: string[],
+  onStream: (input: unknown) => string,
+  attachments?: Record<string, unknown>
+) {
+  return {
+    ...(attachments ? { attachments } : {}),
+    llm: {
+      listProviders: () => [{ id: 'host' }],
+      listModels: () => [{ id: modelId, inputModalities }],
+      async *stream(input: unknown) {
+        yield* yieldText(onStream(input));
+      }
+    }
+  };
+}
 
 test('compatible endpoints receive the cropped pixels on every turn and the reader saves only the conversation', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-region-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-region-');
   const bodies: string[] = [];
   const act = createServices({
     root,
@@ -286,22 +303,19 @@ test('DSH text-only catalog entries skip attachment storage and use only in-crop
   const streams: string[] = [];
   let saves = 0;
   const model = new ReaderModel(
-    {
-      attachments: {
+    makeSimpleHost(
+      'text-reader',
+      ['text'],
+      input => {
+        streams.push(JSON.stringify(input));
+        return '右列。';
+      },
+      {
         async saveImage() {
           saves++;
         }
-      },
-      llm: {
-        listProviders: () => [{ id: 'host' }],
-        listModels: () => [{ id: 'text-reader', inputModalities: ['text'] }],
-        async *stream(input: unknown) {
-          streams.push(JSON.stringify(input));
-          yield { type: 'text-delta', text: '右列。' };
-          yield { type: 'finish', reason: { kind: 'stop' } };
-        }
       }
-    },
+    ),
     fetch
   );
   for (const question of ['写了什么？', '再解释一句。']) {
@@ -484,8 +498,7 @@ test('a text-only model can identify what the reader wrote beside an image with 
 });
 
 test('compatible vision receives both labeled figures in reading order and only the exchange is saved', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-figures-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = createTempDir(t, 'reader-figures-');
   let sent = '';
   const act = createServices({
     root,
@@ -543,8 +556,14 @@ test('DSH receives each distinct crop as an attachment in the same order as the 
   const saved: string[] = [];
   let sent = '';
   const model = new ReaderModel(
-    {
-      attachments: {
+    makeSimpleHost(
+      'vision',
+      ['text', 'image'],
+      input => {
+        sent = JSON.stringify(input);
+        return 'Two figures.';
+      },
+      {
         async saveImage(input: { data: Uint8Array }) {
           saved.push(prefix + Buffer.from(input.data).toString('base64'));
           return {
@@ -555,17 +574,8 @@ test('DSH receives each distinct crop as an attachment in the same order as the 
             height: 1
           };
         }
-      },
-      llm: {
-        listProviders: () => [{ id: 'host' }],
-        listModels: () => [{ id: 'vision', inputModalities: ['text', 'image'] }],
-        async *stream(input: unknown) {
-          sent = JSON.stringify(input);
-          yield { type: 'text-delta', text: 'Two figures.' };
-          yield { type: 'finish', reason: { kind: 'stop' } };
-        }
       }
-    },
+    ),
     fetch
   );
   await model.passage(initialSettings, comparison);
@@ -656,17 +666,13 @@ for (const provider of ['compatible', 'DSH'] as const) {
               return completed('Two block tables.');
             })
           : new ReaderModel(
-              {
-                llm: {
-                  listProviders: () => [{ id: 'host' }],
-                  listModels: () => [{ id: 'text', inputModalities: ['text'] }],
-                  async *stream(input: { messages: { content: { text: string }[] }[] }) {
-                    fallbacks.push(input.messages[0].content[0].text);
-                    yield { type: 'text-delta', text: 'Two block tables.' };
-                    yield { type: 'finish', reason: { kind: 'stop' } };
-                  }
-                }
-              },
+              makeSimpleHost('text', ['text'], input => {
+                fallbacks.push(
+                  (input as { messages: { content: { text: string }[] }[] }).messages[0].content[0]
+                    .text
+                );
+                return 'Two block tables.';
+              }),
               fetch
             );
       const config = provider === 'compatible' ? settings : initialSettings;
