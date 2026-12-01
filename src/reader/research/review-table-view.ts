@@ -33,7 +33,12 @@ import {
   type ReviewTriageStep,
   type SavedTriageState
 } from './review-triage-bar.js';
-import type { ResearchOpenContext, ResearchShellContext, ResearchViewModule } from './state.js';
+import {
+  asSavedState,
+  type ResearchOpenContext,
+  type ResearchShellContext,
+  type ResearchViewModule
+} from './state.js';
 
 interface SavedReviewState {
   step: ReviewTriageStep;
@@ -1046,7 +1051,7 @@ export function createReviewTableView(): ResearchViewModule {
   };
   return {
     id: 'review-table',
-    async mount(host, ctx) {
+    async mount(host, ctx, initialState) {
       mounted = true;
       const seq = ++mountSeq;
       shell = ctx;
@@ -1209,8 +1214,9 @@ export function createReviewTableView(): ResearchViewModule {
       splitEl.append(mainPane, inspector.backdrop, inspector.root);
       root.append(top, splitEl, colPicker.root);
       host.replaceChildren(root);
+      const saved = asSavedState<SavedReviewState>(initialState);
       const openCtx = ctx.openContext();
-      const freshCtx = openCtx && openCtx !== lastOpenCtx ? openCtx : undefined;
+      const freshCtx = !saved && openCtx && openCtx !== lastOpenCtx ? openCtx : undefined;
       if (freshCtx) {
         lastOpenCtx = freshCtx;
         if (freshCtx.docIds?.length) {
@@ -1218,14 +1224,37 @@ export function createReviewTableView(): ResearchViewModule {
         }
       }
       try {
-        await loadData(false, freshCtx, true);
+        await loadData(false, freshCtx, !saved);
       } catch (e) {
         if (mounted && seq === mountSeq) {
           setStatus(message(e));
           toast(message(e));
         }
       }
-      if (mounted && seq === mountSeq && freshCtx?.docId) {
+      if (!mounted || seq !== mountSeq) {
+        return;
+      }
+      if (saved) {
+        designUndo?.clear(false);
+        step = stepMem.resolveRestored(saved.step, table?.id);
+        selected = saved.selected ? { ...saved.selected } : null;
+        selectedPaperId = saved.selectedPaperId ?? null;
+        activeScreenDocId = saved.activeScreenDocId ?? '';
+        triage?.restoreState(saved.triage);
+        renderAll();
+        if (saved.inspectorOpen && selectedPaperId && docs.some(d => d.id === selectedPaperId)) {
+          openPaperDrawer(selectedPaperId);
+        } else if (saved.inspectorOpen && selected && hasCol(selected.colId)) {
+          openInspector(selected.docId, selected.colId);
+        }
+        if (bodyEl) {
+          bodyEl.scrollTop = saved.scrollTop ?? 0;
+          const tw = bodyEl.querySelector('.rt-table-wrap');
+          if (tw) {
+            tw.scrollLeft = saved.scrollLeft ?? 0;
+          }
+        }
+      } else if (freshCtx?.docId) {
         void runBatch('extract', 'reextract', { docId: freshCtx.docId, docIds: [freshCtx.docId] });
       }
     },
@@ -1274,31 +1303,6 @@ export function createReviewTableView(): ResearchViewModule {
         scrollLeft: bodyEl?.querySelector('.rt-table-wrap')?.scrollLeft ?? 0,
         triage: triage?.saveState()
       };
-    },
-    restoreState(raw) {
-      const s = raw as SavedReviewState | undefined;
-      if (!s || !mounted) {
-        return;
-      }
-      designUndo?.clear(false);
-      step = stepMem.resolveRestored(s.step, table?.id);
-      selected = s.selected ? { ...s.selected } : null;
-      selectedPaperId = s.selectedPaperId ?? null;
-      activeScreenDocId = s.activeScreenDocId ?? '';
-      triage?.restoreState(s.triage);
-      renderAll();
-      if (s.inspectorOpen && selectedPaperId && docs.some(d => d.id === selectedPaperId)) {
-        openPaperDrawer(selectedPaperId);
-      } else if (s.inspectorOpen && selected && hasCol(selected.colId)) {
-        openInspector(selected.docId, selected.colId);
-      }
-      if (bodyEl) {
-        bodyEl.scrollTop = s.scrollTop ?? 0;
-        const tw = bodyEl.querySelector('.rt-table-wrap');
-        if (tw) {
-          tw.scrollLeft = s.scrollLeft ?? 0;
-        }
-      }
     },
     handleEscape() {
       if (designUndo?.isOpen()) {

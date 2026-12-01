@@ -20,7 +20,7 @@ import {
   saveGraphPaper
 } from './paper-intake.js';
 import { PaperPicker } from './paper-picker.js';
-import type { ResearchShellContext, ResearchViewModule } from './state.js';
+import { asSavedState, type ResearchShellContext, type ResearchViewModule } from './state.js';
 
 interface TrailStep {
   label: string;
@@ -56,7 +56,6 @@ const seedKey = (p: GraphPaper) =>
 
 export function createCitationMapView(): ResearchViewModule {
   let mounted = false;
-  let restored = false;
   let shell: ResearchShellContext | undefined;
   const req = createRequestGuard();
   let docs: DocumentInfo[] = [];
@@ -687,14 +686,26 @@ export function createCitationMapView(): ResearchViewModule {
 
   return {
     id: 'citation-map',
-    mount(host, ctx) {
+    mount(host, ctx, initialState) {
       mounted = true;
-      restored = false;
       seedPickerOpen = false;
       shell = ctx;
       const startCtx = ctx.openContext();
-      seedDocId = startCtx?.seedDocId || ctx.activeDocId();
-      seedQuery = startCtx?.query || '';
+      const saved = asSavedState<SavedState>(initialState);
+      if (saved) {
+        req.abort();
+        trail = Array.isArray(saved.trail) ? saved.trail : [];
+        selectedId = saved.selectedId ?? null;
+        mode = saved.mode === 'timeline' ? 'timeline' : 'network';
+        authorMode = saved.authorMode === 'last' ? 'last' : 'first';
+        graphCollapsed = Boolean(saved.graphCollapsed);
+        mobilePane = saved.mobilePane === 'graph' ? 'graph' : 'list';
+        seedDocId = saved.seedDocId ?? (startCtx?.seedDocId || ctx.activeDocId());
+        seedQuery = saved.seedQuery ?? '';
+      } else {
+        seedDocId = startCtx?.seedDocId || ctx.activeDocId();
+        seedQuery = startCtx?.query || '';
+      }
       const view = el('section', 'cm-view');
       const bar = el('form', 'cm-bar');
       const dirGroup = el('div', 'cm-dir-group');
@@ -916,20 +927,19 @@ export function createCitationMapView(): ResearchViewModule {
       view.append(topEl, splitEl);
       host.append(view);
       renderStep();
+      if (saved) {
+        listEl.scrollTop = saved.listScrollTop ?? 0;
+      }
       refreshDocs();
-      const explicitSeed = Boolean(startCtx?.seedDocId || startCtx?.query);
-      if (explicitSeed || seedDocId) {
-        void Promise.resolve()
-          .then(() => Promise.resolve())
-          .then(() => {
-            if (mounted && !restored && (explicitSeed || !trail.length)) {
-              void exploreSeed(
-                isDir(startCtx?.filter) ? startCtx.filter : 'later',
-                startCtx?.seedDocId || (!startCtx?.query ? seedDocId : undefined),
-                startCtx?.query
-              );
-            }
-          });
+      if (!saved) {
+        const explicitSeed = Boolean(startCtx?.seedDocId || startCtx?.query);
+        if (explicitSeed || (seedDocId && !trail.length)) {
+          void exploreSeed(
+            isDir(startCtx?.filter) ? startCtx.filter : 'later',
+            startCtx?.seedDocId || (!startCtx?.query ? seedDocId : undefined),
+            startCtx?.query
+          );
+        }
       }
     },
     unmount() {
@@ -961,30 +971,6 @@ export function createCitationMapView(): ResearchViewModule {
       seedDocId,
       seedQuery
     }),
-    restoreState(raw) {
-      if (!raw || typeof raw !== 'object') {
-        return;
-      }
-      const s = raw as SavedState;
-      restored = true;
-      req.abort();
-      trail = Array.isArray(s.trail) ? s.trail : [];
-      selectedId = s.selectedId ?? null;
-      mode = s.mode === 'timeline' ? 'timeline' : 'network';
-      authorMode = s.authorMode === 'last' ? 'last' : 'first';
-      graphCollapsed = Boolean(s.graphCollapsed);
-      mobilePane = s.mobilePane === 'graph' ? 'graph' : 'list';
-      seedDocId = s.seedDocId ?? seedDocId;
-      seedQuery = s.seedQuery ?? '';
-      if (seedInput) {
-        seedInput.value = seedQuery;
-      }
-      syncSeedPill();
-      renderStep();
-      if (listEl) {
-        listEl.scrollTop = s.listScrollTop ?? 0;
-      }
-    },
     handleEscape() {
       if (seedPickerOpen) {
         closeSeedPicker(true);

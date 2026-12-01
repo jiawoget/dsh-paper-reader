@@ -32,7 +32,7 @@ import {
   saveGraphPaper
 } from './paper-intake.js';
 import { STANCE_ITEMS, stanceBadge, stanceText } from './reference-citations.js';
-import type { ResearchShellContext, ResearchViewModule } from './state.js';
+import { asSavedState, type ResearchShellContext, type ResearchViewModule } from './state.js';
 
 type SourceFilter = 'all' | 'local' | 'external';
 type YearFilter = 'all' | '2y' | '5y';
@@ -107,7 +107,6 @@ const mkSelect = (
 
 export function createCitationsView(): ResearchViewModule {
   let mounted = false;
-  let restored = false;
   let shell: ResearchShellContext | undefined;
   const req = createRequestGuard();
   let docs: DocumentInfo[] = [];
@@ -800,34 +799,53 @@ export function createCitationsView(): ResearchViewModule {
 
   return {
     id: 'citations',
-    mount(host, ctx) {
+    mount(host, ctx, initialState) {
       mounted = true;
-      restored = false;
       shell = ctx;
       mobileFiltersOpen = false;
       tallyBtns.clear();
       facetChecks.clear();
-      const startCtx = ctx.openContext();
-      if (startCtx) {
-        target = {
-          docId: startCtx.docId ?? '',
-          doi: startCtx.doi ?? '',
-          arxivId: startCtx.arxivId ?? '',
-          query: startCtx.query ?? ''
-        };
-        targetTitleHint = '';
-        direction = startCtx.direction === 'references' ? 'references' : 'cited_by';
-        clearFiltersOnly();
-        const initStance = startCtx.stance ?? startCtx.filter;
-        if (isStance(initStance)) {
-          preselectedStance = initStance;
-          stanceFilter.add(initStance);
+      const saved = asSavedState<SavedCitationsState>(initialState);
+      if (saved) {
+        req.abort();
+        report = saved.report ?? null;
+        otherCount = saved.otherCount ?? null;
+        direction = saved.direction === 'references' ? 'references' : 'cited_by';
+        target = { ...emptyCitationTarget(), ...(saved.target ?? {}) };
+        filters = { ...defaultFilters(), ...(saved.filters ?? {}) };
+        stanceFilter.clear();
+        for (const st of saved.stances ?? []) {
+          if (isStance(st)) {
+            stanceFilter.add(st);
+          }
         }
         expandedKeys.clear();
-        otherCount = null;
-        report = null;
-      } else if (!hasCitationTarget(target)) {
-        target.docId = ctx.activeDocId();
+        for (const k of saved.expanded ?? []) {
+          expandedKeys.add(k);
+        }
+      } else {
+        const startCtx = ctx.openContext();
+        if (startCtx) {
+          target = {
+            docId: startCtx.docId ?? '',
+            doi: startCtx.doi ?? '',
+            arxivId: startCtx.arxivId ?? '',
+            query: startCtx.query ?? ''
+          };
+          targetTitleHint = '';
+          direction = startCtx.direction === 'references' ? 'references' : 'cited_by';
+          clearFiltersOnly();
+          const initStance = startCtx.stance ?? startCtx.filter;
+          if (isStance(initStance)) {
+            preselectedStance = initStance;
+            stanceFilter.add(initStance);
+          }
+          expandedKeys.clear();
+          otherCount = null;
+          report = null;
+        } else if (!hasCitationTarget(target)) {
+          target.docId = ctx.activeDocId();
+        }
       }
 
       viewEl = el('section', 'cit-view');
@@ -1072,14 +1090,13 @@ export function createCitationsView(): ResearchViewModule {
       viewEl.append(topEl, bodyEl);
       host.append(viewEl);
       renderAll();
+      if (saved) {
+        listEl.scrollTop = saved.listScrollTop ?? 0;
+      }
       refreshDocs();
-      void Promise.resolve()
-        .then(() => Promise.resolve())
-        .then(() => {
-          if (mounted && !restored && !report) {
-            void loadReport(false);
-          }
-        });
+      if (!saved && !report) {
+        void loadReport(false);
+      }
     },
     unmount() {
       mounted = false;
@@ -1099,40 +1116,6 @@ export function createCitationsView(): ResearchViewModule {
       expanded: [...expandedKeys],
       listScrollTop: listEl?.scrollTop ?? 0
     }),
-    restoreState(raw) {
-      if (!raw || typeof raw !== 'object') {
-        return;
-      }
-      const s = raw as SavedCitationsState;
-      restored = true;
-      req.abort();
-      report = s.report ?? null;
-      otherCount = s.otherCount ?? null;
-      direction = s.direction === 'references' ? 'references' : 'cited_by';
-      target = { ...emptyCitationTarget(), ...(s.target ?? {}) };
-      filters = { ...defaultFilters(), ...(s.filters ?? {}) };
-      stanceFilter.clear();
-      for (const st of s.stances ?? []) {
-        if (isStance(st)) {
-          stanceFilter.add(st);
-        }
-      }
-      expandedKeys.clear();
-      for (const k of s.expanded ?? []) {
-        expandedKeys.add(k);
-      }
-      if (searchInput) {
-        searchInput.value = filters.search;
-      }
-      if (sortSelect) {
-        sortSelect.value = filters.sort;
-      }
-      workbench?.sync();
-      renderAll();
-      if (listEl) {
-        listEl.scrollTop = s.listScrollTop ?? 0;
-      }
-    },
     handleEscape() {
       if (workbench?.isOpen()) {
         workbench.close(true);

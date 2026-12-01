@@ -17,7 +17,7 @@ import { FieldTrendsDrilldown, type DrilldownSavedState } from './field-trends-d
 import { infoTip } from './icons.js';
 import { researchText } from './labels.js';
 import { formatCachedAt, formatDegradedSources, isAbortError, mkBtn } from './paper-intake.js';
-import type { ResearchShellContext, ResearchViewModule } from './state.js';
+import { asSavedState, type ResearchShellContext, type ResearchViewModule } from './state.js';
 
 type TrendViewMode = 'chart' | 'matrix';
 
@@ -103,7 +103,6 @@ function cellHeatLevel(cell: TrendCell, metric: TrendMetric, maxVal: number): st
 
 export function createFieldTrendsView(): ResearchViewModule {
   let mounted = false;
-  let restored = false;
   let reqSeq = 0;
   let saveVer = 0;
   let ctrl: AbortController | null = null;
@@ -721,12 +720,23 @@ export function createFieldTrendsView(): ResearchViewModule {
 
   return {
     id: 'field-trends',
-    mount(host, ctx) {
+    mount(host, ctx, initialState) {
       mounted = true;
-      restored = false;
       shell = ctx;
-      const startQ = ctx.openContext()?.query?.trim();
-      if (startQ) {
+      const saved = asSavedState<SavedTrendsState>(initialState);
+      const startQ = saved ? undefined : ctx.openContext()?.query?.trim();
+      if (saved) {
+        abortPending();
+        errorText = '';
+        query = saved.query ?? '';
+        source = saved.source ?? 'openalex';
+        windowYears = saved.windowYears ?? 5;
+        metric = saved.metric ?? 'volume';
+        sort = saved.sort ?? 'fastest_growing';
+        blindSpotsOnly = Boolean(saved.blindSpotsOnly);
+        viewMode = saved.viewMode === 'matrix' ? 'matrix' : 'chart';
+        rawResult = saved.rawResult ?? null;
+      } else if (startQ) {
         query = startQ;
       }
       const view = el('section', 'ft-view');
@@ -859,19 +869,20 @@ export function createFieldTrendsView(): ResearchViewModule {
       splitEl.append(pane, drilldown.backdrop, drilldown.root);
       view.append(topEl, splitEl);
       host.append(view);
+      if (saved) {
+        drilldown.restoreState(saved.drilldown);
+      }
       renderBody();
-      void Promise.resolve()
-        .then(() => Promise.resolve())
-        .then(() => {
-          if (!mounted) {
-            return;
-          }
-          if (startQ && !restored) {
-            void runQuery(startQ);
-          } else if (rawResult) {
-            reconcileLibrary();
-          }
-        });
+      if (saved) {
+        matrixScroll.scrollTop = saved.scrollTop ?? 0;
+        matrixScroll.scrollLeft = saved.scrollLeft ?? 0;
+        syncSelectedCells();
+      }
+      if (startQ) {
+        void runQuery(startQ);
+      } else if (rawResult) {
+        reconcileLibrary();
+      }
     },
     unmount() {
       mounted = false;
@@ -898,33 +909,6 @@ export function createFieldTrendsView(): ResearchViewModule {
       scrollTop: matrixScroll?.scrollTop ?? 0,
       scrollLeft: matrixScroll?.scrollLeft ?? 0
     }),
-    restoreState(raw) {
-      if (!raw || typeof raw !== 'object') {
-        return;
-      }
-      const s = raw as SavedTrendsState;
-      restored = true;
-      abortPending();
-      errorText = '';
-      query = s.query ?? '';
-      source = s.source ?? 'openalex';
-      windowYears = s.windowYears ?? 5;
-      metric = s.metric ?? 'volume';
-      sort = s.sort ?? 'fastest_growing';
-      blindSpotsOnly = Boolean(s.blindSpotsOnly);
-      viewMode = s.viewMode === 'matrix' ? 'matrix' : 'chart';
-      rawResult = s.rawResult ?? null;
-      if (queryInput) {
-        queryInput.value = query;
-      }
-      drilldown?.restoreState(s.drilldown);
-      renderBody();
-      if (matrixScroll) {
-        matrixScroll.scrollTop = s.scrollTop ?? 0;
-        matrixScroll.scrollLeft = s.scrollLeft ?? 0;
-      }
-      syncSelectedCells();
-    },
     handleEscape() {
       if (!drilldown?.isOpen()) {
         return false;

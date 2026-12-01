@@ -31,7 +31,12 @@ import {
   renderPaperActions,
   saveGraphPaper
 } from './paper-intake.js';
-import type { ResearchOpenContext, ResearchShellContext, ResearchViewModule } from './state.js';
+import {
+  asSavedState,
+  type ResearchOpenContext,
+  type ResearchShellContext,
+  type ResearchViewModule
+} from './state.js';
 import { WatchlistDrawer } from './watchlist-drawer.js';
 
 type DeepSearchMode = 'scoping' | 'telemetry' | 'results';
@@ -1257,17 +1262,38 @@ export function createDeepSearchView(): ResearchViewModule {
   };
   return {
     id: 'deep-search',
-    mount(host, ctx) {
+    mount(host, ctx, initialState) {
       mounted = true;
       shell = ctx;
-      const openCtx = ctx.openContext();
-      const startQ = openCtx?.query?.trim();
-      if (startQ && openCtx !== lastOpenCtx) {
-        lastOpenCtx = openCtx;
-        query = startQ;
-        questions = [];
-        answers = {};
-        mode = 'scoping';
+      const saved = asSavedState<SavedDeepSearchState>(initialState);
+      if (saved) {
+        abortActive();
+        mode = saved.mode === 'results' && saved.result ? 'results' : 'scoping';
+        query = saved.query ?? '';
+        rounds = saved.rounds === 3 ? 3 : 2;
+        hardFilters = saved.hardFilters ? { ...saved.hardFilters } : {};
+        questions = Array.isArray(saved.questions) ? saved.questions : [];
+        answers = saved.answers ? { ...saved.answers } : {};
+        result = saved.result ?? null;
+        activeCat = saved.activeCat ?? '';
+        selectedIds.clear();
+        for (const id of saved.selectedIds ?? []) {
+          selectedIds.add(id);
+        }
+        expandedAbs.clear();
+        for (const id of saved.expandedAbs ?? []) {
+          expandedAbs.add(id);
+        }
+      } else {
+        const openCtx = ctx.openContext();
+        const startQ = openCtx?.query?.trim();
+        if (startQ && openCtx !== lastOpenCtx) {
+          lastOpenCtx = openCtx;
+          query = startQ;
+          questions = [];
+          answers = {};
+          mode = 'scoping';
+        }
       }
       const view = el('section', 'ds-view');
       const top = el('header', 'ds-top');
@@ -1312,6 +1338,9 @@ export function createDeepSearchView(): ResearchViewModule {
       view.append(top, bodyEl, watchlist.backdrop, watchlist.root);
       host.replaceChildren(view);
       render();
+      if (saved) {
+        bodyEl.scrollTop = saved.scrollTop ?? 0;
+      }
       void watchlist.refresh();
     },
     unmount() {
@@ -1343,33 +1372,6 @@ export function createDeepSearchView(): ResearchViewModule {
       expandedAbs: [...expandedAbs],
       scrollTop: bodyEl?.scrollTop ?? 0
     }),
-    restoreState(raw) {
-      if (!raw || typeof raw !== 'object') {
-        return;
-      }
-      const s = raw as SavedDeepSearchState;
-      abortActive();
-      mode = s.mode === 'results' && s.result ? 'results' : 'scoping';
-      query = s.query ?? '';
-      rounds = s.rounds === 3 ? 3 : 2;
-      hardFilters = s.hardFilters ? { ...s.hardFilters } : {};
-      questions = Array.isArray(s.questions) ? s.questions : [];
-      answers = s.answers ? { ...s.answers } : {};
-      result = s.result ?? null;
-      activeCat = s.activeCat ?? '';
-      selectedIds.clear();
-      for (const id of s.selectedIds ?? []) {
-        selectedIds.add(id);
-      }
-      expandedAbs.clear();
-      for (const id of s.expandedAbs ?? []) {
-        expandedAbs.add(id);
-      }
-      render();
-      if (bodyEl) {
-        bodyEl.scrollTop = s.scrollTop ?? 0;
-      }
-    },
     handleEscape: () =>
       dismissDegradedPopover() || (watchlist?.isOpen() ? (watchlist.close(), true) : false),
     onDocumentMutated(docId, deleted) {

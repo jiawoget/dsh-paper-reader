@@ -35,7 +35,7 @@ import { infoTip } from './icons.js';
 import { researchText } from './labels.js';
 import { LibraryChatScope, SCOPE_OVERLAY_BP, type ScopeSavedState } from './library-chat-scope.js';
 import { isAbortError, mkBtn } from './paper-intake.js';
-import type { ResearchShellContext, ResearchViewModule } from './state.js';
+import { asSavedState, type ResearchShellContext, type ResearchViewModule } from './state.js';
 
 interface SavedLibraryChatState {
   branches?: ChatScopeBranch[];
@@ -163,7 +163,6 @@ function enrichCitations(
 
 export function createLibraryChatView(): ResearchViewModule {
   let mounted = false;
-  let restored = false;
   let reqSeq = 0;
   let loadSeq = 0;
   let pending = false;
@@ -764,12 +763,18 @@ export function createLibraryChatView(): ResearchViewModule {
 
   return {
     id: 'library-chat',
-    mount(host, ctx) {
+    mount(host, ctx, initialState) {
       mounted = true;
-      restored = false;
       shell = ctx;
       prevWidth = innerWidth;
       events = new AbortController();
+      const saved = asSavedState<SavedLibraryChatState>(initialState);
+      if (saved) {
+        abortStream();
+        errorText = '';
+        branchStore.restore(saved, saved.scope?.selectedIds ?? []);
+        draft = saved.draft ?? '';
+      }
       viewEl = el('section', 'lc-view');
       viewEl.ariaLabel = t('Library Chat', '文献库对话');
       const chatPane = el('div', 'lc-chat-pane');
@@ -901,7 +906,13 @@ export function createLibraryChatView(): ResearchViewModule {
       });
       viewEl.append(chatPane, scope.backdrop, scope.root, popoverEl);
       host.append(viewEl);
+      if (saved?.scope) {
+        scope.restoreState(saved.scope);
+      }
       renderLog();
+      if (saved) {
+        logEl.scrollTop = saved.logScrollTop ?? 0;
+      }
       window.addEventListener(
         'resize',
         () => {
@@ -923,14 +934,8 @@ export function createLibraryChatView(): ResearchViewModule {
         },
         { signal: events.signal }
       );
-      const topic = ctx.openContext()?.topic || ctx.activeTopic() || undefined;
-      void Promise.resolve()
-        .then(() => Promise.resolve())
-        .then(() => {
-          if (mounted) {
-            void loadLibrary(restored ? undefined : topic);
-          }
-        });
+      const topic = saved ? undefined : ctx.openContext()?.topic || ctx.activeTopic() || undefined;
+      void loadLibrary(topic);
     },
     unmount() {
       mounted = false;
@@ -957,27 +962,6 @@ export function createLibraryChatView(): ResearchViewModule {
         scrollTop: 0
       }
     }),
-    restoreState(raw) {
-      if (!raw || typeof raw !== 'object') {
-        return;
-      }
-      const s = raw as SavedLibraryChatState;
-      restored = true;
-      abortStream();
-      errorText = '';
-      branchStore.restore(s, s.scope?.selectedIds ?? []);
-      draft = s.draft ?? '';
-      if (inputEl) {
-        inputEl.value = draft;
-      }
-      if (s.scope) {
-        scope?.restoreState(s.scope);
-      }
-      renderLog();
-      if (logEl) {
-        logEl.scrollTop = s.logScrollTop ?? 0;
-      }
-    },
     handleEscape() {
       if (popoverEl && !popoverEl.hidden) {
         hidePopover();
