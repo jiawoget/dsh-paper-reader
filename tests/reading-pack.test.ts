@@ -9,6 +9,7 @@ import {
 } from '../src/shared/reading-pack.js';
 import { sample } from '../src/server/library.js';
 import type { DocumentInfo, JournalNote } from '../src/shared/types.js';
+import { parseYamlFrontmatter } from '../src/shared/yaml-frontmatter.js';
 
 const readerBase = 'http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=pdf-1';
 const makeAnn = (over: Partial<PaperAnnotation>): PaperAnnotation => ({
@@ -53,6 +54,15 @@ test('YAML frontmatter escapes adversarial scalars, supports CJK, and blocks loc
   assert.ok(fm.includes('doi: "10.1000/test:1"'));
   assert.ok(fm.includes('zotero: "zotero://select/library/items/ABCD1234"'));
   assert.doesNotMatch(fm, /\burl:|127\.0\.0\.1|localhost|user:pass|\/api\/paper-reader\/app\//);
+
+  const roundTrip = parseYamlFrontmatter(`${fm}\n\n# Body`);
+  assert.equal(roundTrip.data.title, 'Title: "quoted" \\ path --- injected: true');
+  assert.deepEqual(roundTrip.data.authors, ['- Leading Dash', '张三', '#comment &anchor']);
+  assert.equal(roundTrip.data.year, 2025);
+  assert.equal(roundTrip.data.venue, 'true');
+  assert.equal(roundTrip.data.doi, '10.1000/test:1');
+  assert.equal(roundTrip.data.zotero, 'zotero://select/library/items/ABCD1234');
+  assert.equal(roundTrip.body, '\n# Body');
 
   const localUrlDoc: DocumentInfo = {
     id: 'pdf-2',

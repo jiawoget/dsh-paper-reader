@@ -37,6 +37,7 @@ import {
   type GraphContext
 } from './academic-graph.js';
 import { activeDocSql } from './doc-catalog.js';
+import { mapConcurrent } from './async-pool.js';
 import {
   isObject,
   parseRpcInput,
@@ -124,27 +125,6 @@ export function matchLocalDocsForTopic(
     }
   }
   return matched;
-}
-
-async function mapConcurrent<T, R>(
-  items: ReadonlyArray<T>,
-  concurrency: number,
-  signal: AbortSignal | undefined,
-  fn: (item: T) => Promise<R>
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < items.length) {
-      if (signal?.aborted) {
-        throw new ServiceError(499, 'Request canceled.', 'REQUEST_ABORTED');
-      }
-      const idx = cursor++;
-      out[idx] = await fn(items[idx]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
-  return out;
 }
 
 function loadPageSnippets(ctx: TrendContext): Map<string, string> {
@@ -388,34 +368,38 @@ async function fetchEpmcRawRow(
   const counts = new Map<number, number>();
   const failedYears = new Map<number, string>();
   let anyYearOk = false;
-  await mapConcurrent(yearSeq(fetchStart, requestedEnd), 3, ctx.signal, async y => {
-    let errMsg = '';
-    const mode = forceRefresh || refreshYears.has(y) ? 'refresh' : false;
-    const res = await fetchJson(
-      'europepmc',
-      `epmc:trends:y:${normTitle(baseQuery)}:${y}`,
-      epmcUrl(`(${baseQuery}) AND PUB_YEAR:${y}`, 'lite', 1),
-      ctx,
-      degraded,
-      TTL_TRENDS,
-      { method: 'GET' },
-      mode,
-      r => {
-        errMsg = r;
+  await mapConcurrent(
+    yearSeq(fetchStart, requestedEnd),
+    { concurrency: 3, signal: ctx.signal },
+    async y => {
+      let errMsg = '';
+      const mode = forceRefresh || refreshYears.has(y) ? 'refresh' : false;
+      const res = await fetchJson(
+        'europepmc',
+        `epmc:trends:y:${normTitle(baseQuery)}:${y}`,
+        epmcUrl(`(${baseQuery}) AND PUB_YEAR:${y}`, 'lite', 1),
+        ctx,
+        degraded,
+        TTL_TRENDS,
+        { method: 'GET' },
+        mode,
+        r => {
+          errMsg = r;
+        }
+      );
+      trackCache(cache, res);
+      if (res && isObject(res.data)) {
+        const n = Number(res.data.hitCount);
+        if (Number.isFinite(n) && n >= 0) {
+          anyYearOk = true;
+          counts.set(y, n);
+          return;
+        }
+        errMsg = errMsg || 'Invalid hitCount';
       }
-    );
-    trackCache(cache, res);
-    if (res && isObject(res.data)) {
-      const n = Number(res.data.hitCount);
-      if (Number.isFinite(n) && n >= 0) {
-        anyYearOk = true;
-        counts.set(y, n);
-        return;
-      }
-      errMsg = errMsg || 'Invalid hitCount';
+      failedYears.set(y, errMsg || 'Upstream request failed');
     }
-    failedYears.set(y, errMsg || 'Upstream request failed');
-  });
+  );
   if (!anyYearOk) {
     return undefined;
   }
@@ -501,68 +485,72 @@ export async function queryFieldTrends(
       }
     }
     const oaYrMode = forceRefresh || retryMissing ? 'refresh' : false;
-    const oaRows = await mapConcurrent(discovered, 3, ctx.signal, async topic => {
-      const yrUrl = oaUrl(
-        '/works',
-        {
-          search: query,
-          filter: `primary_topic.id:${topic.id},publication_year:${fetchStart}-${requestedEnd}`,
-          group_by: 'publication_year'
-        },
-        ctx.settings
-      );
-      const ctUrl = oaUrl(
-        '/works',
-        {
-          search: query,
-          filter: `primary_topic.id:${topic.id},publication_year:${requestedStart}-${requestedEnd}`,
-          sort: 'cited_by_count:desc',
-          'per-page': '25',
-          select: 'publication_year,cited_by_count'
-        },
-        ctx.settings
-      );
-      const [yrRes, ctRes] = await Promise.all([
-        fetchJson(
-          'openalex',
-          `oa:trends:years:${normQ}:${topic.id}:${fetchStart}-${requestedEnd}`,
-          yrUrl,
-          ctx,
-          degraded,
-          TTL_TRENDS,
-          { method: 'GET' },
-          oaYrMode
-        ),
-        fetchJson(
-          'openalex',
-          `oa:trends:cites:${normQ}:${topic.id}:${requestedStart}-${requestedEnd}`,
-          ctUrl,
-          ctx,
-          degraded,
-          TTL_TRENDS,
-          { method: 'GET' },
-          forceRefresh ? 'refresh' : false
-        )
-      ]);
-      trackCache(cache, yrRes);
-      trackCache(cache, ctRes);
-      if (!yrRes) {
-        return undefined;
+    const oaRows = await mapConcurrent(
+      discovered,
+      { concurrency: 3, signal: ctx.signal },
+      async topic => {
+        const yrUrl = oaUrl(
+          '/works',
+          {
+            search: query,
+            filter: `primary_topic.id:${topic.id},publication_year:${fetchStart}-${requestedEnd}`,
+            group_by: 'publication_year'
+          },
+          ctx.settings
+        );
+        const ctUrl = oaUrl(
+          '/works',
+          {
+            search: query,
+            filter: `primary_topic.id:${topic.id},publication_year:${requestedStart}-${requestedEnd}`,
+            sort: 'cited_by_count:desc',
+            'per-page': '25',
+            select: 'publication_year,cited_by_count'
+          },
+          ctx.settings
+        );
+        const [yrRes, ctRes] = await Promise.all([
+          fetchJson(
+            'openalex',
+            `oa:trends:years:${normQ}:${topic.id}:${fetchStart}-${requestedEnd}`,
+            yrUrl,
+            ctx,
+            degraded,
+            TTL_TRENDS,
+            { method: 'GET' },
+            oaYrMode
+          ),
+          fetchJson(
+            'openalex',
+            `oa:trends:cites:${normQ}:${topic.id}:${requestedStart}-${requestedEnd}`,
+            ctUrl,
+            ctx,
+            degraded,
+            TTL_TRENDS,
+            { method: 'GET' },
+            forceRefresh ? 'refresh' : false
+          )
+        ]);
+        trackCache(cache, yrRes);
+        trackCache(cache, ctRes);
+        if (!yrRes) {
+          return undefined;
+        }
+        const counts = parseGroupByYear(yrRes.data, fetchStart, requestedEnd);
+        const citesItems = extractCitationItems(
+          arrOf(isObject(ctRes?.data) ? ctRes.data.results : undefined),
+          'publication_year',
+          'cited_by_count'
+        );
+        return {
+          topicId: topic.id,
+          topicName: topic.name,
+          counts,
+          failedYears: new Map<number, string>(),
+          citesItems
+        };
       }
-      const counts = parseGroupByYear(yrRes.data, fetchStart, requestedEnd);
-      const citesItems = extractCitationItems(
-        arrOf(isObject(ctRes?.data) ? ctRes.data.results : undefined),
-        'publication_year',
-        'cited_by_count'
-      );
-      return {
-        topicId: topic.id,
-        topicName: topic.name,
-        counts,
-        failedYears: new Map<number, string>(),
-        citesItems
-      };
-    });
+    );
     for (const row of oaRows) {
       if (row) {
         rawRows.push(row);
@@ -608,7 +596,7 @@ export async function queryFieldTrends(
       .slice(0, Math.min(topicLimit, 5))
       .map(([m]) => m);
     if (topMesh.length) {
-      const epmcRows = await mapConcurrent(topMesh, 2, ctx.signal, m =>
+      const epmcRows = await mapConcurrent(topMesh, { concurrency: 2, signal: ctx.signal }, m =>
         fetchEpmcRawRow(
           `epmc:mesh:${normTitle(m)}`,
           m,

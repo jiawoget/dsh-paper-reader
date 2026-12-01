@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { parseLlmJson } from '../shared/academic-utils.js';
+import { mapConcurrent } from './async-pool.js';
 import { recordDiagnostic } from './diagnostics.js';
 import { isAbortError } from './provider-http.js';
 import { REVIEW_PILOT_LIMIT } from '../shared/review-scope.js';
@@ -414,120 +415,109 @@ async function runBatchJobs<
   runJob: (job: J, prep: PreparedPaper, signal: AbortSignal) => Promise<ExtractionCell[]>
 ): Promise<ReviewBatchResult> {
   const savedAll: ExtractionCell[] = [];
-  const runAc = new AbortController();
-  const onAbort = () => runAc.abort();
   let processedDocs = 0;
   let failedDocs = 0;
-  let cursor = 0;
-  if (options?.signal?.aborted) {
-    return {
-      tableId: table.id,
-      cells: [],
-      processedDocs: 0,
-      skippedDocs,
-      failedDocs: 0,
-      aborted: true
-    };
-  }
-  options?.signal?.addEventListener('abort', onAbort, { once: true });
-  const worker = async () => {
-    while (cursor < jobs.length && !runAc.signal.aborted) {
-      const job = jobs[cursor++];
-      let sourceKind: 'pdf' | 'abstract' = 'pdf';
-      if (!deps.library.hasSync(job.docId)) {
-        continue;
-      }
-      try {
-        const prep = await preparePaper(job.docId, deps, job.hints, job.forceIndex);
-        sourceKind = prep.sourceKind;
-        if (runAc.signal.aborted) {
+  let aborted = false;
+  try {
+    await mapConcurrent(
+      jobs,
+      { concurrency: REVIEW_CONCURRENCY, signal: options?.signal, failFast: false },
+      async (job, _index, signal) => {
+        let sourceKind: 'pdf' | 'abstract' = 'pdf';
+        if (!deps.library.hasSync(job.docId)) {
           return;
         }
-        const cells = await runJob(job, prep, runAc.signal);
-        if (runAc.signal.aborted || !deps.library.hasSync(job.docId)) {
-          continue;
-        }
-        const persisted = deps.store.withDb(true, db => {
-          const saved = cells.map(c => writeCell(db, c, preserveManual));
-          if (kind === 'screen') {
-            const st = computeScreeningStatus(
-              table.criteria,
-              listTableCells(db, table.id, [job.docId]),
-              table.strictCriterion,
-              table.threshold
-            );
-            if (st.decision) {
-              const sum = writeCell(
-                db,
-                summaryCell(
-                  table.id,
-                  job.docId,
-                  { decision: st.decision, score: st.score },
-                  saved.some(c => c.verified),
-                  sourceKind,
-                  Date.now()
-                ),
-                true
-              );
-              saved.push(sum);
-              syncScreeningMeta(db, job.docId, isDecision(sum.value) ? sum.value : st.decision);
-            }
+        try {
+          const prep = await preparePaper(job.docId, deps, job.hints, job.forceIndex);
+          sourceKind = prep.sourceKind;
+          if (signal.aborted) {
+            return;
           }
-          return saved;
-        });
-        savedAll.push(...persisted);
-        processedDocs++;
-        options?.onDelta?.(
-          JSON.stringify({
-            kind,
-            docId: job.docId,
-            processedDocs,
-            totalDocs: jobs.length,
-            cells: persisted
-          })
-        );
-      } catch (err) {
-        if (runAc.signal.aborted || !deps.library.hasSync(job.docId)) {
-          continue;
-        }
-        failedDocs++;
-        const now = Date.now();
-        const msg = (err instanceof Error ? err.message : 'Request failed.').slice(0, 500);
-        savedAll.push(
-          ...deps.store.withDb(true, db =>
-            job.errorColIds.map(colId =>
-              writeCell(
-                db,
-                {
-                  tableId: table.id,
-                  docId: job.docId,
-                  colId,
-                  value: '',
-                  quote: '',
-                  page: null,
-                  reasoning: msg,
-                  verified: false,
-                  quoteStatus: 'none',
-                  humanVerified: false,
-                  cellState: 'failed',
-                  manualOverride: false,
-                  sourceKind,
-                  status: 'error',
-                  updatedAt: now
-                },
-                preserveManual
+          const cells = await runJob(job, prep, signal);
+          if (signal.aborted || !deps.library.hasSync(job.docId)) {
+            return;
+          }
+          const persisted = deps.store.withDb(true, db => {
+            const saved = cells.map(c => writeCell(db, c, preserveManual));
+            if (kind === 'screen') {
+              const st = computeScreeningStatus(
+                table.criteria,
+                listTableCells(db, table.id, [job.docId]),
+                table.strictCriterion,
+                table.threshold
+              );
+              if (st.decision) {
+                const sum = writeCell(
+                  db,
+                  summaryCell(
+                    table.id,
+                    job.docId,
+                    { decision: st.decision, score: st.score },
+                    saved.some(c => c.verified),
+                    sourceKind,
+                    Date.now()
+                  ),
+                  true
+                );
+                saved.push(sum);
+                syncScreeningMeta(db, job.docId, isDecision(sum.value) ? sum.value : st.decision);
+              }
+            }
+            return saved;
+          });
+          savedAll.push(...persisted);
+          processedDocs++;
+          options?.onDelta?.(
+            JSON.stringify({
+              kind,
+              docId: job.docId,
+              processedDocs,
+              totalDocs: jobs.length,
+              cells: persisted
+            })
+          );
+        } catch (err) {
+          if (signal.aborted || !deps.library.hasSync(job.docId)) {
+            return;
+          }
+          failedDocs++;
+          const now = Date.now();
+          const msg = (err instanceof Error ? err.message : 'Request failed.').slice(0, 500);
+          savedAll.push(
+            ...deps.store.withDb(true, db =>
+              job.errorColIds.map(colId =>
+                writeCell(
+                  db,
+                  {
+                    tableId: table.id,
+                    docId: job.docId,
+                    colId,
+                    value: '',
+                    quote: '',
+                    page: null,
+                    reasoning: msg,
+                    verified: false,
+                    quoteStatus: 'none',
+                    humanVerified: false,
+                    cellState: 'failed',
+                    manualOverride: false,
+                    sourceKind,
+                    status: 'error',
+                    updatedAt: now
+                  },
+                  preserveManual
+                )
               )
             )
-          )
-        );
+          );
+        }
       }
+    );
+  } catch (err) {
+    if (!isAbortError(err, options?.signal)) {
+      throw err;
     }
-  };
-  try {
-    await Promise.all(Array.from({ length: Math.min(REVIEW_CONCURRENCY, jobs.length) }, worker));
-  } finally {
-    runAc.abort();
-    options?.signal?.removeEventListener('abort', onAbort);
+    aborted = true;
   }
   return {
     tableId: table.id,
@@ -535,7 +525,7 @@ async function runBatchJobs<
     processedDocs,
     skippedDocs,
     failedDocs,
-    aborted: Boolean(options?.signal?.aborted)
+    aborted: aborted || Boolean(options?.signal?.aborted)
   };
 }
 export async function getReviewTable(

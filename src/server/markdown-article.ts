@@ -4,6 +4,7 @@ import { katex } from '@mdit/plugin-katex';
 import MarkdownIt from 'markdown-it';
 import { normalizeDoi } from '../shared/academic-utils.js';
 import type { WebArticle } from '../shared/web-article.js';
+import { parseYamlFrontmatter } from '../shared/yaml-frontmatter.js';
 import { parseWebArticle } from './web-article.js';
 
 interface MarkdownFrontmatter {
@@ -81,65 +82,57 @@ markdown.renderer.rules.math_inline = (tokens, index) => {
 markdown.renderer.rules.math_block = (tokens, index) => renderMathBlock(tokens[index].content);
 
 const defaultFence = markdown.renderer.rules.fence;
-markdown.renderer.rules.fence = (tokens, index, options, env, self) =>
-  tokens[index].info.trim().toLowerCase() === 'math'
-    ? renderMathBlock(tokens[index].content)
-    : defaultFence
-      ? defaultFence(tokens, index, options, env, self)
-      : self.renderToken(tokens, index, options);
-
-function unquoteYaml(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    trimmed.length >= 2 &&
-    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'")))
-  ) {
-    return trimmed
-      .slice(1, -1)
-      .replace(/\\(["'\\])/g, '$1')
-      .trim();
+markdown.renderer.rules.fence = (tokens, index, options, env, self) => {
+  if (tokens[index].info.trim().toLowerCase() === 'math') {
+    return renderMathBlock(tokens[index].content);
   }
-  return trimmed;
+  return defaultFence
+    ? defaultFence(tokens, index, options, env, self)
+    : self.renderToken(tokens, index, options);
+};
+
+function extractScalarText(value: unknown, limit: number): string | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return undefined;
+  }
+  const text = String(value).trim();
+  return text ? text.slice(0, limit) : undefined;
 }
 
-function stripFrontmatter(raw: string): MarkdownFrontmatter {
-  const normalized = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  if (!normalized.startsWith('---\n')) {
-    return { body: normalized };
+function extractAuthors(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    return extractScalarText(value, 300);
   }
-  const closeMatch = /\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(normalized.slice(4));
-  if (!closeMatch) {
-    return { body: normalized };
+  if (!Array.isArray(value)) {
+    return undefined;
   }
-  const header = normalized.slice(4, 4 + closeMatch.index);
-  const meta: MarkdownFrontmatter = {
-    body: normalized.slice(4 + closeMatch.index + closeMatch[0].length)
-  };
-  for (const line of header.split('\n')) {
-    const pair = /^([A-Za-z_][\w-]*)\s*:\s*(.+)$/.exec(line);
-    if (!pair) {
-      continue;
-    }
-    const key = pair[1].toLowerCase();
-    const val = unquoteYaml(pair[2]);
-    if (!val) {
-      continue;
-    }
+  const parts = value
+    .map(item => extractScalarText(item, 300))
+    .filter((item): item is string => Boolean(item));
+  return parts.length ? parts.join('; ').slice(0, 300) : undefined;
+}
+
+function extractYear(value: unknown): string | undefined {
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    return extractYear(String(value.getUTCFullYear()));
+  }
+  const text = extractScalarText(value, 64);
+  return text ? /(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/.exec(text)?.[1] : undefined;
+}
+
+function extractFrontmatter(raw: string): MarkdownFrontmatter {
+  const { data, body } = parseYamlFrontmatter(raw);
+  const meta: MarkdownFrontmatter = { body };
+  for (const [rawKey, value] of Object.entries(data)) {
+    const key = rawKey.toLowerCase();
     if (key === 'title' && !meta.title) {
-      meta.title = val.slice(0, 250);
+      meta.title = extractScalarText(value, 250);
     } else if ((key === 'author' || key === 'authors') && !meta.authors) {
-      meta.authors = val.slice(0, 300);
+      meta.authors = extractAuthors(value);
     } else if ((key === 'year' || key === 'date') && !meta.year) {
-      const year = /(?:^|\D)(1[5-9]\d{2}|20\d{2}|21\d{2})(?:\D|$)/.exec(val)?.[1];
-      if (year) {
-        meta.year = year;
-      }
-    } else if (key === 'doi' && !meta.doi) {
-      const doi = normalizeDoi(val, { strict: true });
-      if (doi) {
-        meta.doi = doi;
-      }
+      meta.year = extractYear(value);
+    } else if (key === 'doi' && !meta.doi && typeof value === 'string') {
+      meta.doi = normalizeDoi(value.trim(), { strict: true });
     }
   }
   return meta;
@@ -153,7 +146,7 @@ export function cleanFilenameTitle(filename: string | undefined): string {
 }
 
 export function parseMarkdownArticle(raw: string, filename?: string): WebArticle {
-  const frontmatter = stripFrontmatter(raw);
+  const frontmatter = extractFrontmatter(raw);
   const rendered = markdown.render(frontmatter.body, {
     slugs: new Set<string>()
   } satisfies HeadingRenderEnv);
