@@ -1,7 +1,13 @@
 import { lookup } from 'node:dns/promises';
 import type { RequestOptions } from 'node:http';
 import { BlockList, isIP } from 'node:net';
-import { EnvHttpProxyAgent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici';
+import {
+  Agent,
+  EnvHttpProxyAgent,
+  fetch as undiciFetch,
+  type Dispatcher,
+  type Response as UndiciResponse
+} from 'undici';
 import { articleUrl } from '../shared/web-article.js';
 import { fail, PDF_LIMIT } from './library-base.js';
 import { readBoundedBytes } from './provider-http.js';
@@ -108,8 +114,17 @@ const DOCUMENT_TYPES = new Set([
 const pickEnv = (upper: string, lower: string): string =>
   process.env[upper]?.trim() || process.env[lower]?.trim() || '';
 
-// COMPAT: EnvHttpProxyAgent rejects scheme-less proxies (e.g. proxy.corp:911) and enables SOCKS5;
-// normalize scheme-less values to http:// and ignore non-HTTP(S) schemes before constructing the agent.
+function sanitizeCredential(value: string): string {
+  try {
+    decodeURIComponent(value);
+    return value;
+  } catch {
+    return encodeURIComponent(value);
+  }
+}
+
+// COMPAT: EnvHttpProxyAgent rejects scheme-less proxies (e.g. proxy.corp:911), enables SOCKS5,
+// and decodes userinfo via unguarded decodeURIComponent; normalize before constructing the agent.
 function normalizeProxyUrl(raw: string): string {
   if (!raw) {
     return '';
@@ -119,19 +134,46 @@ function normalizeProxyUrl(raw: string): string {
   if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
     return '';
   }
+  if (parsed.username) {
+    parsed.username = sanitizeCredential(parsed.username);
+  }
+  if (parsed.password) {
+    parsed.password = sanitizeCredential(parsed.password);
+  }
   return parsed.href;
 }
 
-function createDispatcher(options?: PublicResourceOptions): EnvHttpProxyAgent {
+interface DispatcherPool {
+  forUrl(url: URL): Dispatcher;
+  close(aborted: boolean): Promise<void>;
+}
+
+function createDispatcherPool(options?: PublicResourceOptions): DispatcherPool {
+  const httpProxy = normalizeProxyUrl(pickEnv('HTTP_PROXY', 'http_proxy'));
+  const httpsProxy = normalizeProxyUrl(pickEnv('HTTPS_PROXY', 'https_proxy'));
+  const noProxy = pickEnv('NO_PROXY', 'no_proxy');
   const ca = options?.ca;
   const tls = ca ? { ca } : undefined;
-  return new EnvHttpProxyAgent({
-    httpProxy: normalizeProxyUrl(pickEnv('HTTP_PROXY', 'http_proxy')),
-    httpsProxy: normalizeProxyUrl(pickEnv('HTTPS_PROXY', 'https_proxy')),
-    noProxy: pickEnv('NO_PROXY', 'no_proxy'),
+  const connect = { lookup: options?.lookup ?? publicLookup, ...(ca ? { ca } : {}) };
+  const proxyAgent = new EnvHttpProxyAgent({
+    httpProxy,
+    httpsProxy,
+    noProxy,
     ...(tls ? { requestTls: tls, proxyTls: tls } : {}),
-    connect: { lookup: options?.lookup ?? publicLookup, ...(ca ? { ca } : {}) }
+    connect
   });
+  // COMPAT: EnvHttpProxyAgent falls back HTTPS traffic to HTTP_PROXY when HTTPS_PROXY is unset;
+  // route https:// hops through a dedicated direct Agent so HTTP_PROXY never intercepts HTTPS.
+  const directHttpsAgent = httpProxy && !httpsProxy ? new Agent({ connect }) : undefined;
+  const agents: Dispatcher[] = directHttpsAgent ? [proxyAgent, directHttpsAgent] : [proxyAgent];
+  return {
+    forUrl: url => (directHttpsAgent && url.protocol === 'https:' ? directHttpsAgent : proxyAgent),
+    close: async aborted => {
+      await Promise.all(
+        agents.map(agent => (aborted ? agent.destroy() : agent.close()).catch(() => undefined))
+      );
+    }
+  };
 }
 
 function validateTypeAndLimit(kind: ResourceKind, type: string): number {
@@ -157,7 +199,7 @@ async function fetchHop(
   url: URL,
   headers: Record<string, string>,
   signal: AbortSignal,
-  dispatcher: EnvHttpProxyAgent
+  dispatcher: Dispatcher
 ): Promise<UndiciResponse> {
   try {
     return await undiciFetch(url, { headers, redirect: 'manual', signal, dispatcher });
@@ -186,11 +228,11 @@ export async function publicResource(
     'Accept-Encoding': 'identity',
     'User-Agent': 'DSH-Paper-Reader/0.1 (article reader)'
   };
-  const dispatcher = createDispatcher(options);
+  const dispatchers = createDispatcherPool(options);
   let completed = false;
   try {
     for (let hops = 0; hops < 6; hops++) {
-      const response = await fetchHop(url, headers, signal, dispatcher);
+      const response = await fetchHop(url, headers, signal, dispatchers.forUrl(url));
       const location = response.headers.get('location');
       if (REDIRECT_STATUSES.has(response.status) && location) {
         await response.body?.cancel();
@@ -222,7 +264,6 @@ export async function publicResource(
     }
     return fail('This website redirects too many times.', 502);
   } finally {
-    const teardown = completed && !signal.aborted ? dispatcher.close() : dispatcher.destroy();
-    await teardown.catch(() => undefined);
+    await dispatchers.close(!completed || signal.aborted);
   }
 }

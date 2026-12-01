@@ -100,6 +100,17 @@ async function startProxyFixture(t: test.TestContext) {
         .end(gzipSync('<article>direct-gzip</article>'));
       return;
     }
+    if (req.url === '/gzip-bomb') {
+      const bomb = gzipSync('[' + '1,'.repeat(600_000) + '1]');
+      res
+        .writeHead(200, {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+          'content-length': String(bomb.byteLength)
+        })
+        .end(bomb);
+      return;
+    }
     if (req.url === '/oversize') {
       res
         .writeHead(200, {
@@ -140,6 +151,14 @@ async function startProxyFixture(t: test.TestContext) {
     }
     if (req.url === 'http://article.example/evil-redirect') {
       res.writeHead(302, { location: `http://127.0.0.1:${directPort}/secret` }).end();
+      return;
+    }
+    if (req.url === 'http://article.example/to-direct') {
+      res.writeHead(302, { location: `http://direct.example:${directPort}/pinned` }).end();
+      return;
+    }
+    if (req.url === 'http://article.example/to-https') {
+      res.writeHead(302, { location: `https://redirect.example:${httpsPort}/landed` }).end();
       return;
     }
     res
@@ -199,7 +218,7 @@ async function startProxyFixture(t: test.TestContext) {
   };
 }
 
-test('publicResource honors NO_PROXY rules, scheme-less proxies, ignored non-HTTP schemes, and percent-encoded auth', async t => {
+test('publicResource honors NO_PROXY rules, scheme-less proxies, and ignored non-HTTP schemes', async t => {
   const fx = await startProxyFixture(t);
   const proxyUrl = `http://127.0.0.1:${fx.proxyPort}`;
 
@@ -393,4 +412,82 @@ test('publicResource supports direct fetch, HTTP_PROXY auth, HTTPS_PROXY CONNECT
       assert.equal(fx.httpReqs.length, 1);
     }
   );
+});
+
+test('publicResource guards malformed proxy credentials, isolates HTTP_PROXY from HTTPS, blocks gzip bombs, and pins DNS on proxy-to-direct redirects', async t => {
+  const fx = await startProxyFixture(t);
+  const proxyUrl = `http://127.0.0.1:${fx.proxyPort}`;
+
+  for (const [proxy, expectedCreds] of [
+    [`http://alice:100%@127.0.0.1:${fx.proxyPort}`, 'alice:100%'],
+    [`http://alice%ZZ:p%FFss@127.0.0.1:${fx.proxyPort}`, 'alice%ZZ:p%FFss']
+  ]) {
+    fx.httpReqs.length = 0;
+    await withProxyEnv({ HTTP_PROXY: proxy }, async () => {
+      const res = await publicResource('http://article.example/raw-percent', 'document');
+      assert.equal(
+        res.bytes.toString('utf8'),
+        '<article>proxied:http://article.example/raw-percent</article>'
+      );
+      assert.equal(fx.httpReqs[0].auth, 'Basic ' + Buffer.from(expectedCreds).toString('base64'));
+    });
+  }
+
+  for (const env of [
+    { HTTP_PROXY: proxyUrl },
+    { HTTP_PROXY: proxyUrl, HTTPS_PROXY: `socks5://127.0.0.1:${fx.proxyPort}` }
+  ]) {
+    fx.httpReqs.length = 0;
+    fx.connectReqs.length = 0;
+    await withProxyEnv(env, async () => {
+      const direct = await publicResource(
+        `https://article.example:${fx.httpsPort}/https-direct`,
+        'document',
+        { lookup: localLookup, ca: fx.tlsCreds.cert }
+      );
+      assert.equal(
+        direct.bytes.toString('utf8'),
+        `<article>tls:article.example:${fx.httpsPort}/https-direct</article>`
+      );
+      assert.equal(fx.httpReqs.length, 0);
+      assert.equal(fx.connectReqs.length, 0);
+      const hop = await publicResource('http://article.example/to-https', 'document', {
+        lookup: localLookup,
+        ca: fx.tlsCreds.cert
+      });
+      assert.equal(
+        hop.bytes.toString('utf8'),
+        `<article>tls:redirect.example:${fx.httpsPort}/landed</article>`
+      );
+      assert.equal(fx.httpReqs.length, 1);
+      assert.equal(fx.connectReqs.length, 0);
+    });
+  }
+
+  await withProxyEnv({}, async () => {
+    await assert.rejects(
+      publicResource(`http://article.example:${fx.directPort}/gzip-bomb`, 'json', {
+        lookup: localLookup
+      }),
+      err => err instanceof Error && 'status' in err && err.status === 413
+    );
+  });
+
+  const lookedUp: string[] = [];
+  const trackingLookup: RequestOptions['lookup'] = (host, options, cb) => {
+    lookedUp.push(host);
+    localLookup(host, options, cb);
+  };
+  fx.httpReqs.length = 0;
+  await withProxyEnv({ HTTP_PROXY: proxyUrl, NO_PROXY: 'direct.example' }, async () => {
+    const res = await publicResource('http://article.example/to-direct', 'document', {
+      lookup: trackingLookup
+    });
+    assert.equal(res.bytes.toString('utf8'), '<article>direct:/pinned</article>');
+    assert.deepEqual(
+      fx.httpReqs.map(r => r.url),
+      ['http://article.example/to-direct']
+    );
+    assert.deepEqual(lookedUp, ['direct.example']);
+  });
 });
