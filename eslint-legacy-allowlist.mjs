@@ -137,7 +137,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/reader/reader-chrome.ts',
   'src/reader/reading-desk.ts',
   'src/reader/reading-provenance.ts',
-  'src/reader/reference-panel.ts',
   'src/reader/research/field-trends-chart.ts',
   'src/reader/research/field-trends-drilldown.ts',
   'src/reader/research/field-trends-view.ts',

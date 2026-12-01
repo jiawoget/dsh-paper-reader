@@ -1343,42 +1343,6 @@
   background: var(--desk-shell);
   color: var(--desk-ink);
   border-radius: var(--radius-sm);
-  padding: 9px 10px;
-  margin: 10px 0 12px;
-}
-.citation-export h3 {
-  margin: 0 0 8px;
-  color: var(--desk-ink);
-}
-.citation-export-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.citation-export .btn {
-  min-width: 0;
-  min-height: 32px;
-  padding: 5px 6px;
-  font-size: 12px;
-  background: var(--paper);
-  color: var(--desk-ink);
-  border-color: var(--line);
-  white-space: normal;
-  text-align: center;
-}
-.citation-export .btn:hover {
-  background: var(--lavender);
-  color: var(--purple);
-  border-color: var(--purple);
-}
-.citation-export-status {
-  margin: 7px 0 0;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.45;
-}
-.citation-export-status:empty {
-  display: none;
 }
 
 #shortcutsDialog {
@@ -1502,7 +1466,6 @@
   #readText,
   #placePin,
   #pageJump :is(input, .btn),
-  .citation-export .btn,
   #reader #menu :is(button, #zoom) {
     min-height: 44px;
   }

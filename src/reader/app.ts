@@ -195,7 +195,7 @@ class Reader implements ReaderPort {
   private zoom: ZoomSetting = this.desk.zoom;
   private bindings?: ReaderBindingsHandle;
   private tab: SidebarTab = 'notes';
-  private referenceDoc?: DocumentInfo;
+  private reference?: { doc: DocumentInfo; unmount: () => void };
   private get parallel(): boolean {
     return this.desk.mode === 'bilingual';
   }
@@ -607,7 +607,8 @@ class Reader implements ReaderPort {
       this.leaveProgress = undefined;
       this.notebook = undefined;
       this.notebookError = undefined;
-      this.referenceDoc = undefined;
+      this.reference?.unmount();
+      this.reference = undefined;
     }
   }
   saveHighlight(source: SourceRecord, quote: string, color?: AnnotationColor): Promise<void> {
@@ -665,7 +666,8 @@ class Reader implements ReaderPort {
     const body = byId('railBody');
     if (this.tab !== 'reference') {
       closeTagPopover();
-      this.referenceDoc = undefined;
+      this.reference?.unmount();
+      this.reference = undefined;
     }
     this.desk.setContents(this.tab === 'contents');
     const contents = syncSidebarChrome(this.tab, body);
@@ -679,12 +681,12 @@ class Reader implements ReaderPort {
       notesPanel(this, body, this.desk.notebookOpen);
     } else {
       // INVARIANT: Keep an already-mounted Reference panel for the same document intact across page renders and repeat tab clicks so in-flight pickers are not destroyed.
-      if (preserveReference && this.referenceDoc === this.doc && body.hasChildNodes()) {
+      if (preserveReference && this.reference?.doc === this.doc && body.hasChildNodes()) {
         return;
       }
+      this.reference?.unmount();
       body.replaceChildren();
-      this.referenceDoc = this.doc;
-      referencePanel(this, body);
+      this.reference = { doc: this.doc, unmount: referencePanel(this, body) };
     }
   }
   private keepSourceReply(source: URL): void {

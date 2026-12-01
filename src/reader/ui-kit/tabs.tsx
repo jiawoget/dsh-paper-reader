@@ -3,9 +3,9 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 
 export interface TabItem<T extends string> {
   key: T;
-  id: string;
+  id?: string;
   label: string;
-  controls: string;
+  controls?: string;
 }
 
 export function Tabs<T extends string>(p: {
@@ -13,6 +13,8 @@ export function Tabs<T extends string>(p: {
   active: T;
   onChange: (key: T) => void;
   ariaLabel: string;
+  listClass?: string;
+  tabClass?: string;
   autoFocusActive?: boolean;
   tabRefs?: { current: Partial<Record<T, HTMLButtonElement | null>> };
 }) {
@@ -50,7 +52,7 @@ export function Tabs<T extends string>(p: {
   };
 
   return (
-    <div class="tabs" role="tablist" aria-label={p.ariaLabel} onKeyDown={onKey}>
+    <div class={p.listClass ?? 'tabs'} role="tablist" aria-label={p.ariaLabel} onKeyDown={onKey}>
       {p.items.map(it => {
         const on = it.key === p.active;
         const bind = (n: HTMLButtonElement | null) => void (refs.current[it.key] = n);
@@ -61,7 +63,7 @@ export function Tabs<T extends string>(p: {
             id={it.id}
             type="button"
             role="tab"
-            class="btn"
+            class={p.tabClass ?? 'btn'}
             aria-controls={it.controls}
             aria-selected={on ? 'true' : 'false'}
             tabIndex={on ? 0 : -1}

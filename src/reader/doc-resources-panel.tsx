@@ -12,7 +12,6 @@ import { RESEARCH_ICON_PATHS } from './research/icons.js';
 import { researchText as T } from './research/labels.js';
 import { api, message, toast } from './ui.js';
 import { SvgIcon } from './ui-kit/icon.js';
-import { mountIsland } from './ui-kit/mount.js';
 
 type PanelOpts = {
   docId: string;
@@ -289,8 +288,4 @@ export function DocResourcesPanel(p: PanelOpts) {
       )}
     </section>
   );
-}
-
-export function mountDocResourcesPanel(container: HTMLElement, opts: PanelOpts): () => void {
-  return mountIsland(container, <DocResourcesPanel key={opts.docId} {...opts} />);
 }
