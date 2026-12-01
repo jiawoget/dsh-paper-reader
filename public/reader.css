@@ -275,14 +275,6 @@ svg {
   border-radius: var(--radius-md);
   color: var(--muted);
 }
-.trail {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 4px 0 12px;
-  color: var(--muted);
-  font-size: 12px;
-}
 .quote {
   font:
     italic 15px/1.4 'STIX Two Text',

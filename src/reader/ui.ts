@@ -371,16 +371,6 @@ export function modal(title: string): HTMLElement {
   }
   return panel;
 }
-export function inputField(label: string, value = '', type = 'text', placeholder = '') {
-  const row = el('label', 'field');
-  const input = el('input');
-  input.type = type;
-  input.value = value;
-  input.placeholder = placeholder;
-  input.autocomplete = 'off';
-  row.append(el('span', '', label), input);
-  return { row, input };
-}
 export async function copyText(text: string): Promise<boolean> {
   if (!navigator.clipboard?.writeText) {
     return false;

@@ -458,28 +458,6 @@ dialog[open]:has(.reader-library) #dialogBody,
     width: 44px;
   }
 }
-.zotero-connection {
-  border: 1px solid var(--line);
-  background: var(--surface-sunken);
-  border-radius: var(--radius-sm);
-  padding: 9px 10px;
-  margin: 7px 0 12px;
-}
-.zotero-connection [role='status'] {
-  margin: 0 0 7px;
-  font-size: 12px;
-}
-.zotero-connection[data-connected='true'] [role='status'] {
-  color: var(--success);
-}
-.zotero-connection .row {
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.zotero-connection .btn {
-  padding: 3px 7px;
-  font-size: 12px;
-}
 .zotero-offline {
   display: flex;
   flex-direction: column;
@@ -576,11 +554,6 @@ dialog[open]:has(.reader-library) #dialogBody,
   .library-zotero-link,
   .reader-library :is(.search, select) {
     min-height: 44px;
-  }
-  .zotero-connection .btn {
-    min-width: 44px;
-    min-height: 44px;
-    height: 44px;
   }
   .zotero-offline-actions .btn,
   .zotero-cached-open,
