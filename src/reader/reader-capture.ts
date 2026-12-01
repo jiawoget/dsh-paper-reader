@@ -1,7 +1,7 @@
 import { readArticleRegion } from '../shared/article-region.js';
 import type { ChatSource, DocumentInfo, RegionIntent, SelectionHit } from '../shared/types.js';
 import type { AnnotationLayer } from './annotation-layer.js';
-import type { AnnotationWorkspace } from './annotations.js';
+import type { AnnotationWorkspace } from './annotations-panel.js';
 import type { DocSearch } from './doc-search.js';
 import type { FigurePins } from './figure-pin.js';
 import type { ReadingPosition } from './jump-history.js';

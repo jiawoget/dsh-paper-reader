@@ -15,7 +15,7 @@ import {
   highlightColorLabel,
   highlightDotAriaLabel,
   highlightName
-} from '../src/reader/annotation-colors.js';
+} from '../src/reader/annotation-meta.js';
 
 const paper = {
   docId: 'pagedattention',

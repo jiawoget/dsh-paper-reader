@@ -9,9 +9,9 @@ import {
   type StoredNotebookDraft
 } from './notebook-drafts.js';
 import type { ReaderPort } from './ui.js';
-import type { NotebookInsertion } from './notebook.js';
+import type { NotebookInsertion } from './notebook-registry.js';
 
-type NotebookModule = typeof import('./notebook.js');
+type NotebookModule = typeof import('./notebook-registry.js');
 
 export { notebookDraftKey };
 export type { NotebookDraftHost, NotebookInsertion };
@@ -23,7 +23,7 @@ export function loadNotebook(): Promise<NotebookModule> {
   if (loaded) {
     return Promise.resolve(loaded);
   }
-  return (pending ??= import('./notebook.js').then(
+  return (pending ??= import('./notebook-registry.js').then(
     mod => {
       loaded = mod;
       return mod;

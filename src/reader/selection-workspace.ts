@@ -3,7 +3,7 @@ import {
   ANNOTATION_COLORS,
   highlightColorLabel,
   highlightDotAriaLabel
-} from './annotation-colors.js';
+} from './annotation-meta.js';
 import type { DiscussionRef } from './discussion-drafts.js';
 import { enhanceCitationProse } from './citation-registry.js';
 import { insertNotebookPassage } from './notebook-loader.js';
