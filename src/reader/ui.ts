@@ -12,8 +12,11 @@ import type { AnnotationColor, PaperAnnotation } from '../shared/annotations.js'
 import { errorFromEnvelope } from '../shared/errors.js';
 import type { SavedSelectionRange, TranslatedLocator } from '../shared/source-link.js';
 import type { DiscussionRef } from './discussion-drafts.js';
+import { message, zoteroStatusText } from './error-messages.js';
 import type { ResearchOpenContext, ResearchViewId } from './research/view-types.js';
 import { syncThemeColorMeta } from './shell-a11y.js';
+
+export { message, zoteroStatusText };
 
 export interface ReaderPort {
   doc: DocumentInfo;
@@ -141,113 +144,6 @@ export function icon(name: Glyph, size = 16): SVGSVGElement {
   svg.append(line);
   return svg;
 }
-const localizedErrors: Record<string, string> = {
-  'Enter a target language.': '请输入翻译目标语言。',
-  'Target language must be a non-empty string.': '请输入有效的翻译目标语言。',
-  'Target language must be at most 64 characters.': '翻译目标语言最多 64 个字符。',
-  'Target language contains invalid control characters.': '翻译目标语言包含无效控制字符。',
-  'Glossary contains invalid control characters.': '术语表包含无效控制字符。',
-  'Custom prompts contain invalid control characters.': '自定义提示词包含无效控制字符。',
-  'The translation did not cover every passage on this page. Retry to continue.':
-    '本页译文未覆盖全部段落，请点击重试继续。',
-  'Some passages on this page were missing from the translation. Try again.':
-    '本页部分段落缺少译文，请重试。',
-  'The model omitted a paragraph. Retry to resume the translation.':
-    '模型漏译了部分段落，请点击重试继续翻译。',
-  'The model returned repeated text. Retry the page translation.':
-    '模型返回了重复文本，请重试本页翻译。',
-  'The model returned the original English passage. Retry the page translation.':
-    '模型返回了英文原文而非译文，请重试本页翻译。',
-  'Enter a valid 4-digit year.': '请输入有效的 4 位年份。',
-  'Enter a valid DOI.': '请输入有效的 DOI。',
-  'The bundled sample paper metadata cannot be edited.': '内置示例论文的元数据不可编辑。',
-  'Choose a PDF file.': '请选择 PDF 文件。',
-  'Choose a valid PDF of up to 80 MB.': '请选择不超过 80 MB 的有效 PDF 文件。',
-  'The uploaded PDF is damaged or unreadable.': '上传的 PDF 已损坏或无法读取。',
-  'The uploaded PDF has no readable pages.': '上传的 PDF 中没有可读取的页面。',
-  'Only abstract-only records can attach a PDF.': '仅「仅摘要」文献支持附加 PDF。',
-  'The file exceeds the size limit.': '文件超过了大小限制。',
-  'Import at most 500 references at once.': '单次最多导入 500 条文献引文。',
-  'This document is already in your library.': '该文档已在你的资料库中。'
-};
-export const message = (error: unknown) => {
-  if (!(error instanceof Error)) {
-    return readerLabel('The request failed.', '请求失败。');
-  }
-  return Object.hasOwn(localizedErrors, error.message)
-    ? readerLabel(error.message, localizedErrors[error.message])
-    : error.message;
-};
-export function webPageError(error: unknown): string {
-  const detail = message(error);
-  const code = detail.match(/website returned HTTP (\d+)/);
-  if (code) {
-    return readerLabel(
-      detail,
-      '网站返回 HTTP ' + code[1] + '。可以打开原网页，再用浏览器扩展阅读。'
-    );
-  }
-  if (/valid http or https|Invalid URL/i.test(detail)) {
-    return readerLabel(detail, '请输入有效的 http 或 https 网页地址。');
-  }
-  if (/public webpage address|resolve to a public website/.test(detail)) {
-    return readerLabel(detail, '这个地址需要从浏览器打开。请在原网页上使用阅读器扩展。');
-  }
-  if (
-    /not be reached|No visible article text|did not return a readable|does not return an HTML/.test(
-      detail
-    )
-  ) {
-    return readerLabel(detail, '未能读取正文。请打开原网页，再用浏览器扩展阅读。');
-  }
-  if (/too large|too long/.test(detail)) {
-    return readerLabel(detail, '这篇文章超过了阅读器可以打开的大小。');
-  }
-  return detail;
-}
-export function zoteroStatusText(detail: string): string {
-  const exact: Record<string, string> = {
-    'Desktop library connected · filing authorized': '已连接本机 Zotero · 已授权写入',
-    'Desktop library connected · confirm changes in Zotero':
-      '已连接本机 Zotero · 写入时需在 Zotero 确认',
-    'Desktop library connected · read and link items': '已连接本机 Zotero · 仅读取与关联',
-    'Public web library connected · read and link items': '已连接公开网页资料库 · 仅读取与关联',
-    'Web library connected · read and write': '已连接网页资料库 · 可读取和写入',
-    'Web library connected · read only': '已连接网页资料库 · 仅只读',
-    'Web library connected · filing permission checked on save':
-      '已连接网页资料库 · 保存时校验写入权限',
-    'Enter a Zotero library ID for this Web connection.': '请填写网页资料库的 Zotero 资料库 ID。',
-    'Could not connect to Zotero.': '无法连接 Zotero。'
-  };
-  if (Object.hasOwn(exact, detail)) {
-    return readerLabel(detail, exact[detail]);
-  }
-  if (/Open Zotero on this computer/i.test(detail)) {
-    return readerLabel(detail, '请在这台电脑上打开 Zotero，再重新测试连接。');
-  }
-  if (/Allow other applications|enable the local API/i.test(detail)) {
-    return readerLabel(
-      detail,
-      '请在 Zotero 的「设置 → 高级」中启用本机 API 并允许其他应用通信，再重试。'
-    );
-  }
-  if (/requires a Zotero API key/i.test(detail)) {
-    return readerLabel(detail, '此资料库需要具有读取权限的 Zotero API 密钥。请在连接设置中填写。');
-  }
-  if (/Enter a Zotero library ID/i.test(detail)) {
-    return readerLabel(detail, '请在连接设置中填写 Zotero 资料库 ID，或切换为本机 Zotero。');
-  }
-  if (/library changed|another library|library has changed/i.test(detail)) {
-    return readerLabel(detail, '当前打开的 Zotero 资料库已切换。请测试连接后重新查找条目。');
-  }
-  if (/Add a Zotero API key with write access/i.test(detail)) {
-    return readerLabel(detail, '请在连接设置中填写具有写入权限的 Zotero API 密钥以保存条目。');
-  }
-  if (/declined the change/i.test(detail)) {
-    return readerLabel(detail, 'Zotero 拒绝了本次修改。准备好授权后再点击保存。');
-  }
-  return detail;
-}
 let timer: ReturnType<typeof setTimeout> | undefined;
 export function toast(
   text: string,
@@ -270,7 +166,7 @@ export function toast(
   clearTimeout(timer);
   node.textContent = text;
   node.hidden = false;
-  const actions = action ? (Array.isArray(action) ? action : [action]) : [];
+  const actions = [action ?? []].flat();
   for (const item of actions) {
     node.append(
       button(
@@ -590,12 +486,9 @@ export function bindTablist<T extends string>(
     }
     event.preventDefault();
     const index = tabs.findIndex(item => item.key === current);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? tabs.length - 1
-          : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    const target: Record<string, number> = { Home: 0, End: tabs.length - 1 };
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const next = target[event.key] ?? (index + step + tabs.length) % tabs.length;
     select(tabs[next].key, true);
   });
   select(initial, false);

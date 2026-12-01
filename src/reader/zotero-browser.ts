@@ -1,15 +1,7 @@
+import { getErrorCode, type ErrorCode } from '../shared/errors.js';
 import type { Collection, DocumentInfo, OpenDocument, ZoteroItem } from '../shared/types.js';
-import {
-  api,
-  button,
-  el,
-  icon,
-  message,
-  readerLabel as t,
-  safeWeb,
-  webPageError,
-  zoteroStatusText
-} from './ui.js';
+import { isZoteroConnectionError, zoteroBrowseProblem } from './error-messages.js';
+import { api, button, el, icon, message, readerLabel as t, safeWeb } from './ui.js';
 
 export interface ZoteroBrowsePosition {
   collection: string;
@@ -19,6 +11,7 @@ export interface ZoteroBrowsePosition {
 interface OfflineState {
   mode: 'web' | 'desktop';
   detail: string;
+  code?: ErrorCode;
   linkedIds: string[];
 }
 
@@ -49,41 +42,6 @@ function external(url: string, name: string): HTMLAnchorElement {
     link.rel = 'noopener noreferrer';
   }
   return link;
-}
-
-function problem(error: unknown): string {
-  const detail = message(error);
-  if (/Open Zotero on this computer/i.test(detail)) {
-    return t(
-      'Open Zotero on this computer, then reconnect.',
-      '请在这台电脑上打开 Zotero 后重新连接。'
-    );
-  }
-  if (/Allow other applications|enable the local API/i.test(detail)) {
-    return t(
-      'In Zotero Settings → Advanced, allow other applications to communicate with Zotero, then reconnect.',
-      '请在 Zotero 的「设置 → 高级」中允许其他应用与 Zotero 通信后重新连接。'
-    );
-  }
-  if (/requires a Zotero API key/i.test(detail)) {
-    return t(
-      'This library needs a Zotero key with read access. Add it in Connection settings.',
-      '此资料库需要读取权限。请在「连接设置」中填写 Zotero 密钥。'
-    );
-  }
-  if (/library changed|another library|library has changed/i.test(detail)) {
-    return t(
-      'The Zotero library has changed. Refresh to browse it.',
-      'Zotero 资料库已切换。请刷新后重新选择文献。'
-    );
-  }
-  return zoteroStatusText(detail);
-}
-
-function isConnectionError(error: unknown): boolean {
-  return /Open Zotero on this computer|Allow other applications|enable the local API|requires a Zotero API key|Enter a Zotero library ID|Could not connect|timed out|not reachable/i.test(
-    message(error)
-  );
 }
 
 function savedPageFor(doc: DocumentInfo): number {
@@ -244,11 +202,7 @@ export function browseZotero(
         : []),
       button(t('Zotero settings', 'Zotero 设置'), settings, 'btn', 'settings')
     );
-    wrap.append(
-      heading,
-      el('p', 'zotero-offline-detail', problem(new Error(state.detail))),
-      actions
-    );
+    wrap.append(heading, el('p', 'zotero-offline-detail', zoteroBrowseProblem(state)), actions);
     if (localDocs?.length) {
       const linkedSet = new Set(state.linkedIds);
       const matches = pickLocalCopies(localDocs, state.linkedIds, search.value);
@@ -406,7 +360,7 @@ export function browseZotero(
             return;
           }
           issue.replaceChildren(
-            document.createTextNode((original ? webPageError(error) : problem(error)) + ' ')
+            document.createTextNode((original ? message(error) : zoteroBrowseProblem(error)) + ' ')
           );
           if (original) {
             issue.append(external(original, t('Open original page', '打开原网页')));
@@ -490,7 +444,7 @@ export function browseZotero(
       if (!live() || version !== generation) {
         return;
       }
-      if (!start && isConnectionError(error)) {
+      if (!start && isZoteroConnectionError(error)) {
         const probe = ++probeVersion;
         const check = await api('zotero.status', {}).catch(() => null);
         if (!live() || probe !== probeVersion) {
@@ -499,11 +453,12 @@ export function browseZotero(
         await enterOffline({
           mode: check?.mode ?? mode ?? 'desktop',
           detail: check?.detail ?? message(error),
+          code: check ? check.code : getErrorCode(error),
           linkedIds: check?.linkedDocIds ?? []
         });
         return;
       }
-      status.textContent = problem(error);
+      status.textContent = zoteroBrowseProblem(error);
       if (start) {
         more.hidden = false;
       }
@@ -540,7 +495,7 @@ export function browseZotero(
       showLocation();
     } catch (error) {
       if (live() && version === collectionRequest && !offline) {
-        scopeError = problem(error);
+        scopeError = zoteroBrowseProblem(error);
         showLocation();
       }
     }
@@ -573,7 +528,12 @@ export function browseZotero(
       mode = check.mode;
       if (!check.connected) {
         await enterOffline(
-          { mode: check.mode, detail: check.detail, linkedIds: check.linkedDocIds ?? [] },
+          {
+            mode: check.mode,
+            detail: check.detail,
+            code: check.code,
+            linkedIds: check.linkedDocIds ?? []
+          },
           fromReconnect
         );
         return;
@@ -588,7 +548,12 @@ export function browseZotero(
     } catch (error) {
       if (live() && version === probeVersion) {
         await enterOffline(
-          { mode: mode ?? 'desktop', detail: message(error), linkedIds: offline?.linkedIds ?? [] },
+          {
+            mode: mode ?? 'desktop',
+            detail: message(error),
+            code: getErrorCode(error),
+            linkedIds: offline?.linkedIds ?? []
+          },
           fromReconnect
         );
       }

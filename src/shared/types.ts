@@ -211,6 +211,7 @@ export interface CaptureReceipt {
   page?: number;
   anchor?: string;
   error?: string;
+  code?: ErrorCode;
 }
 export function captureArtifactKind(doc: Pick<DocumentInfo, 'kind' | 'url'>): CaptureArtifactKind {
   return doc.kind === 'pdf'

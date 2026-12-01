@@ -142,7 +142,6 @@ export const LEGACY_COMPLEXITY_FILES = [
 export const LEGACY_NESTED_TERNARY_FILES = [
   'src/extension/background.ts',
   'src/extension/card.ts',
-  'src/extension/protocol.ts',
   'src/reader/annotation-colors.ts',
   'src/reader/annotations.ts',
   'src/reader/answer-notebook.ts',
@@ -201,8 +200,6 @@ export const LEGACY_NESTED_TERNARY_FILES = [
   'src/reader/selection-workspace.ts',
   'src/reader/settings-dialog.ts',
   'src/reader/shell-a11y.ts',
-  'src/reader/translation-recovery.ts',
-  'src/reader/ui.ts',
   'src/reader/zotero-browser.ts',
   'src/server/academic-graph.ts',
   'src/server/citation-stance.ts',

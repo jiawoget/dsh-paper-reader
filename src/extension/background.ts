@@ -119,12 +119,8 @@ async function postToReader(
         : undefined;
     if (response.status === 401 || response.status === 403) {
       // An authenticated reader can relay a provider credential failure as 403.
-      if (
-        op === 'ai' &&
-        typeof reason === 'string' &&
-        (code === 'LLM_AUTH_FAILED' || /\b(?:API key|model service)\b/i.test(reason))
-      ) {
-        return { ok: false, error: reason, ...(code ? { code } : {}) };
+      if (op === 'ai' && typeof reason === 'string' && code === 'LLM_AUTH_FAILED') {
+        return { ok: false, error: reason, code };
       }
       return {
         ok: false,
@@ -163,7 +159,8 @@ async function postToReader(
       error: t(
         'Could not reach your local DSH. Start the service and check the address in Connection settings.',
         '无法连接本机 DSH。请启动服务并在连接设置中检查地址。'
-      )
+      ),
+      code: 'PROVIDER_UNREACHABLE'
     };
   }
 }

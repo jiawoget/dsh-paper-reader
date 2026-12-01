@@ -161,7 +161,6 @@ const ACTION_TEXT: Record<'open' | 'retry' | 'saving' | 'opening', [string, stri
   saving: ['Saving…', '正在保存…'],
   opening: ['Opening…', '正在打开…']
 };
-const OFFLINE_RE = /Could not reach|无法连接|offline|ECONNREFUSED|Failed to fetch|network/i;
 export function buildCaptureReceipt(
   opened: OpenDocument,
   origin: string,
@@ -184,7 +183,16 @@ export const buildErrorReceipt = (
   error: unknown,
   title: string,
   artifactKind: CaptureArtifactKind = 'html'
-): CaptureReceipt => ({ status: 'retryable_error', title, artifactKind, error: errorText(error) });
+): CaptureReceipt => {
+  const code = getErrorCode(error);
+  return {
+    status: 'retryable_error',
+    title,
+    artifactKind,
+    error: errorText(error),
+    ...(code ? { code } : {})
+  };
+};
 export const artifactKindLabel = (
   kind: CaptureArtifactKind,
   pick: (en: string, zh: string) => string = extLabel
@@ -193,28 +201,27 @@ export const receiptActionLabel = (
   receipt: CaptureReceipt,
   pick: (en: string, zh: string) => string = extLabel,
   busy?: boolean | 'saving' | 'opening'
-): string =>
-  pick(
-    ...ACTION_TEXT[
-      busy === 'saving' || busy === 'opening'
-        ? busy
-        : receipt.status === 'retryable_error'
-          ? busy
-            ? 'saving'
-            : 'retry'
-          : busy
-            ? 'opening'
-            : 'open'
-    ]
-  );
+): string => {
+  if (busy === 'saving' || busy === 'opening') {
+    return pick(...ACTION_TEXT[busy]);
+  }
+  if (receipt.status === 'retryable_error') {
+    return pick(...ACTION_TEXT[busy ? 'saving' : 'retry']);
+  }
+  return pick(...ACTION_TEXT[busy ? 'opening' : 'open']);
+};
 export const receiptStatusLabel = (
   receipt: CaptureReceipt,
   pick: (en: string, zh: string) => string = extLabel
-): string =>
-  receipt.status === 'saved'
-    ? pick('Saved', '已保存')
-    : receipt.status === 'duplicate'
-      ? pick('Already in library', '文库中已有')
-      : OFFLINE_RE.test(receipt.error ?? '')
-        ? pick('Save failed — host offline', '保存失败 — 本机服务未连接')
-        : pick('Save failed', '保存失败');
+): string => {
+  if (receipt.status === 'saved') {
+    return pick('Saved', '已保存');
+  }
+  if (receipt.status === 'duplicate') {
+    return pick('Already in library', '文库中已有');
+  }
+  if (receipt.code === 'PROVIDER_UNREACHABLE') {
+    return pick('Save failed — host offline', '保存失败 — 本机服务未连接');
+  }
+  return pick('Save failed', '保存失败');
+};

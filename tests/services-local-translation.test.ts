@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { AppError } from '../src/shared/errors.js';
 import { parseGlossary } from '../src/shared/glossary.js';
 import {
   hasDecoderRepetition,
@@ -592,9 +593,7 @@ test('local translation diagnostics expose structured metadata and circuit-break
   );
   assert.equal(activeLocalDiagnostic(state.settings, 'Japanese'), undefined);
   const recorded = recordLocalTranslationError(
-    new Error(
-      'The local translation model could not load. Verify the installed weights and CPU runtime.'
-    ),
+    new AppError(503, 'Local load failed.', { code: 'LOCAL_TRANSLATION_LOAD_FAILED' }),
     base,
     'Simplified Chinese'
   );

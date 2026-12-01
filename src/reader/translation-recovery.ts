@@ -1,3 +1,4 @@
+import { getErrorCode } from '../shared/errors.js';
 import { targetsSimplifiedChinese } from '../shared/languages.js';
 import {
   LOCAL_MODEL_INSTALL_COMMAND,
@@ -8,8 +9,6 @@ import { infoTip } from './research/icons.js';
 import { copyText, el, readerLabel as label, toast } from './ui.js';
 
 const DEFAULT_MODEL_DIR = '.runtime/mt-weights/opus-mt-en-zh';
-const LOCAL_ERROR_RE =
-  /local translation (?:model could not load|worker stopped)|local English-to-Chinese model is unavailable/i;
 
 interface LocalDiagnosticHandlers {
   onRetry: () => void;
@@ -61,6 +60,30 @@ export function activeLocalDiagnostic(
     : serverDiag;
 }
 
+function diagnosticFromError(
+  error: unknown,
+  settings: Settings
+): LocalTranslationDiagnostic | undefined {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'diagnostic' in error &&
+    isLocalDiagnostic(error.diagnostic)
+  ) {
+    return error.diagnostic;
+  }
+  const code = getErrorCode(error);
+  if (code !== 'LOCAL_TRANSLATION_MISSING_WEIGHTS' && code !== 'LOCAL_TRANSLATION_LOAD_FAILED') {
+    return undefined;
+  }
+  return {
+    kind: code === 'LOCAL_TRANSLATION_MISSING_WEIGHTS' ? 'missing_weights' : 'load_failed',
+    modelDir: settings.localTranslationDiagnostic?.modelDir || DEFAULT_MODEL_DIR,
+    installCommand: LOCAL_MODEL_INSTALL_COMMAND,
+    detail: error instanceof Error ? error.message : ''
+  };
+}
+
 export function recordLocalTranslationError(
   error: unknown,
   settings: Settings,
@@ -69,20 +92,7 @@ export function recordLocalTranslationError(
   if (!targetsSimplifiedChinese(target)) {
     return undefined;
   }
-  const diagnostic: LocalTranslationDiagnostic | undefined =
-    typeof error === 'object' &&
-    error !== null &&
-    'diagnostic' in error &&
-    isLocalDiagnostic(error.diagnostic)
-      ? error.diagnostic
-      : error instanceof Error && LOCAL_ERROR_RE.test(error.message)
-        ? {
-            kind: /unavailable/i.test(error.message) ? 'missing_weights' : 'load_failed',
-            modelDir: settings.localTranslationDiagnostic?.modelDir || DEFAULT_MODEL_DIR,
-            installCommand: LOCAL_MODEL_INSTALL_COMMAND,
-            detail: error.message
-          }
-        : undefined;
+  const diagnostic = diagnosticFromError(error, settings);
   if (diagnostic) {
     tripped = { key: settingsKey(settings), diagnostic };
   }

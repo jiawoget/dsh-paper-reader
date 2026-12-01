@@ -6,6 +6,7 @@ import {
   type DocResourceBacklink,
   type DocResourceKind
 } from '../shared/doc-resources.js';
+import { getErrorCode } from '../shared/errors.js';
 import type { DocumentInfo } from '../shared/types.js';
 import { researchIcon, type ResearchIconName } from './research/icons.js';
 import { researchText } from './research/labels.js';
@@ -28,15 +29,15 @@ const KIND_ICON: Record<DocResourceKind, ResearchIconName> = {
 };
 let mountSeq = 0;
 
-function resourceErrorText(error: unknown): string {
-  const detail = message(error);
-  if (/valid HTTP\(S\) URL/i.test(detail)) {
+export function resourceErrorText(error: unknown): string {
+  const code = getErrorCode(error);
+  if (code === 'RESOURCE_INVALID_URL') {
     return researchText.resourceInvalidUrl();
   }
-  if (/Provide a resource URL/i.test(detail)) {
+  if (code === 'RESOURCE_TARGET_REQUIRED') {
     return researchText.resourceNeedTarget();
   }
-  return detail;
+  return message(error);
 }
 
 function externalLink(cls: string, href: string, title: string): HTMLAnchorElement {

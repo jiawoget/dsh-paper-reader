@@ -297,11 +297,11 @@ export function settingsDialog(
       try {
         const result = await api('zotero.status', zoteroSettings());
         if (version === testVersion) {
-          testResult.textContent = zoteroStatusText(result.detail);
+          testResult.textContent = zoteroStatusText(result);
         }
       } catch (error) {
         if (version === testVersion) {
-          testResult.textContent = zoteroStatusText(message(error));
+          testResult.textContent = message(error);
         }
       }
     },

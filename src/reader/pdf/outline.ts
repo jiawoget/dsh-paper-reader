@@ -5,6 +5,7 @@ import type {
   StructTreeNode,
   TextContent
 } from 'pdfjs-dist/types/src/display/api.js';
+import { AppError } from '../../shared/errors.js';
 import {
   maxOutlineLineLength,
   maxOutlineLinesPerPage,
@@ -336,7 +337,9 @@ function pageEvidence(
       // Even very long books can keep one heading or opening line on each readable page.
       const chars = Math.floor((remaining - jsonBytes({ ...line, text: '' }) - 1) / 6);
       if (chars < 4) {
-        throw new Error('This PDF has too many pages for contents generation.');
+        throw new AppError(400, 'This PDF has too many pages for contents generation.', {
+          code: 'RESOURCE_TOO_LARGE'
+        });
       }
       line.text = clipLine(line.text, chars);
       bytes = jsonBytes(line) + 1;
@@ -366,7 +369,9 @@ export async function readOutlinePages(
   const total = pdf.numPages;
   const byteBudget = Math.floor((evidenceBytes - 2) / total) - 1;
   if (byteBudget < 28) {
-    throw new Error('This PDF has too many pages for contents generation.');
+    throw new AppError(400, 'This PDF has too many pages for contents generation.', {
+      code: 'RESOURCE_TOO_LARGE'
+    });
   }
   onProgress?.(0, total);
   let lastYield = performance.now();
