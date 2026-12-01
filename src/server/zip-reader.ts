@@ -7,7 +7,6 @@ interface ZipEntryMeta {
   uncompressed: number;
   localOffset: number;
 }
-
 export interface ZipArchive {
   names(): string[];
   read(name: string): Buffer | undefined;
@@ -19,183 +18,179 @@ const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const RATIO_FLOOR = 65_536;
 const MAX_RATIO = 100;
-const SIG_EOCD = 0x06054b50;
-const SIG_CD = 0x02014b50;
-const SIG_LFH = 0x04034b50;
+const UTF8 = new TextDecoder();
+const u16 = (b: Buffer, o: number) => b.readUInt16LE(o);
+const u32 = (b: Buffer, o: number) => b.readUInt32LE(o);
+const u64 = (b: Buffer, o: number) => Number(b.readBigUInt64LE(o));
 
-function findEocd(bytes: Buffer): number {
-  if (bytes.length < 22) {
-    fail('This file is not a valid ZIP archive.', 400);
+function check(ok: boolean, message: string, status = 400): void {
+  if (!ok) {
+    fail(message, status);
   }
-  const minPos = Math.max(0, bytes.length - 22 - 65_535);
-  for (let pos = bytes.length - 22; pos >= minPos; pos--) {
-    if (
-      bytes.readUInt32LE(pos) === SIG_EOCD &&
-      bytes.readUInt16LE(pos + 20) === bytes.length - (pos + 22)
-    ) {
-      return pos;
-    }
-  }
-  fail('This file is not a valid ZIP archive.', 400);
 }
 
-function assertSafeEntryName(name: string): void {
-  if (
-    !name ||
-    name.includes('\0') ||
-    name.includes('\\') ||
-    name.startsWith('/') ||
-    /^[a-zA-Z]:/.test(name) ||
-    name.split('/').some(seg => seg === '..')
-  ) {
-    fail('The archive contains an unsafe entry path.', 400);
+function readDirectory(b: Buffer) {
+  let eocd = -1;
+  for (let p = b.length - 22; p >= Math.max(0, b.length - 65_557); p--) {
+    if (u32(b, p) === 0x06054b50 && u16(b, p + 20) === b.length - p - 22) {
+      eocd = p;
+      break;
+    }
   }
+  check(eocd >= 0, 'This file is not a valid ZIP archive.');
+  const d0 = u16(b, eocd + 4);
+  const d1 = u16(b, eocd + 6);
+  const dTotal = u16(b, eocd + 8);
+  let total = u16(b, eocd + 10);
+  let cdSize = u32(b, eocd + 12);
+  let cdOffset = u32(b, eocd + 16);
+  let multi = (d0 | d1) !== 0 || dTotal !== total;
+  if (
+    Math.max(d0, d1, dTotal, total) === 0xffff ||
+    cdSize === 0xffffffff ||
+    cdOffset === 0xffffffff
+  ) {
+    const loc = eocd - 20;
+    const z64 = loc >= 0 && u32(b, loc) === 0x07064b50 ? u64(b, loc + 8) : -1;
+    check(
+      z64 >= 0 && z64 + 56 <= loc && u32(b, z64) === 0x06064b50,
+      'The archive central directory is damaged.'
+    );
+    total = u64(b, z64 + 32);
+    cdSize = u64(b, z64 + 40);
+    cdOffset = u64(b, z64 + 48);
+    multi =
+      (u32(b, loc + 4) | u32(b, z64 + 16) | u32(b, z64 + 20)) !== 0 ||
+      u32(b, loc + 16) > 1 ||
+      u64(b, z64 + 24) !== total;
+  }
+  check(!multi, 'Multi-disk ZIP archives are not supported.', 415);
+  check(total <= MAX_ENTRIES, 'This archive contains too many entries.', 413);
+  check(cdOffset >= 0 && cdOffset + cdSize <= eocd, 'The archive central directory is damaged.');
+  return { total, cdOffset, cdEnd: cdOffset + cdSize, eocd };
+}
+
+function resolveZip64(b: Buffer, start: number, end: number, meta: ZipEntryMeta): void {
+  const keys = (['uncompressed', 'compressed', 'localOffset'] as const).filter(
+    k => meta[k] === 0xffffffff
+  );
+  for (let p = start; keys.length && p + 4 <= end;) {
+    const blockEnd = p + 4 + u16(b, p + 2);
+    if (u16(b, p) === 0x0001 && blockEnd <= end) {
+      check(p + 4 + keys.length * 8 <= blockEnd, 'The archive entry header is truncated.');
+      keys.forEach((k, i) => {
+        meta[k] = u64(b, p + 4 + i * 8);
+      });
+      return;
+    }
+    p = blockEnd;
+  }
+  check(!keys.length, 'The archive entry header is truncated.');
+}
+
+function readCdEntry(b: Buffer, pos: number, cdEnd: number, eocd: number) {
+  check(
+    pos + 46 <= cdEnd && u32(b, pos) === 0x02014b50,
+    'The archive central directory is damaged.'
+  );
+  const flags = u16(b, pos + 8);
+  const method = u16(b, pos + 10);
+  check((flags & 1) === 0, 'Password-protected archives are not supported.', 415);
+  check(method === 0 || method === 8, 'Unsupported ZIP compression method.', 415);
+  const nameEnd = pos + 46 + u16(b, pos + 28);
+  const extraEnd = nameEnd + u16(b, pos + 30);
+  const nextPos = extraEnd + u16(b, pos + 32);
+  check(nextPos <= cdEnd, 'The archive entry header is truncated.');
+  const name = b.toString(flags & 0x0800 ? 'utf8' : 'latin1', pos + 46, nameEnd);
+  check(
+    Boolean(name) && !/[\0\\]|^\/|^[a-zA-Z]:/.test(name) && !name.split('/').includes('..'),
+    'The archive contains an unsafe entry path.'
+  );
+  const meta: ZipEntryMeta = {
+    method,
+    compressed: u32(b, pos + 20),
+    uncompressed: u32(b, pos + 24),
+    localOffset: u32(b, pos + 42)
+  };
+  resolveZip64(b, nameEnd, extraEnd, meta);
+  check(meta.uncompressed <= MAX_ENTRY_BYTES, 'An archive entry exceeds the 16 MB limit.', 413);
+  check(
+    method === 0
+      ? meta.compressed === meta.uncompressed
+      : meta.compressed > 0 || meta.uncompressed === 0,
+    'Invalid archive entry size.'
+  );
+  check(
+    !(
+      meta.uncompressed > RATIO_FLOOR &&
+      meta.compressed > 0 &&
+      meta.uncompressed / meta.compressed > MAX_RATIO
+    ),
+    'The archive exceeds the safe compression ratio.',
+    413
+  );
+  check(meta.localOffset + 30 <= eocd, 'The archive entry offset is out of bounds.');
+  return { name, meta, nextPos };
+}
+
+function extractEntry(b: Buffer, entry: ZipEntryMeta, remaining: number): Buffer {
+  const off = entry.localOffset;
+  check(off + 30 <= b.length && u32(b, off) === 0x04034b50, 'The archive local header is damaged.');
+  const start = off + 30 + u16(b, off + 26) + u16(b, off + 28);
+  check(start + entry.compressed <= b.length, 'The archive entry payload is truncated.');
+  check(entry.uncompressed <= remaining, 'The archive exceeds the 64 MB uncompressed limit.', 413);
+  const raw = b.subarray(start, start + entry.compressed);
+  if (entry.method === 0) {
+    return Buffer.from(raw);
+  }
+  const cap = entry.compressed ? Math.max(RATIO_FLOOR, entry.compressed * MAX_RATIO) : 0;
+  let out: Buffer;
+  try {
+    out = inflateRawSync(raw, { maxOutputLength: Math.min(MAX_ENTRY_BYTES, remaining, cap) });
+  } catch (err) {
+    check(
+      !(isRecord(err) && err.code === 'ERR_BUFFER_TOO_LARGE'),
+      'The archive exceeds safe decompression limits.',
+      413
+    );
+    fail('The compressed archive entry is corrupted.', 400);
+  }
+  check(out.length === entry.uncompressed, 'The archive entry size does not match its header.');
+  return out;
 }
 
 export function openZip(bytes: Buffer): ZipArchive {
-  const eocd = findEocd(bytes);
-  const totalEntries = bytes.readUInt16LE(eocd + 10);
-  const cdSize = bytes.readUInt32LE(eocd + 12);
-  const cdOffset = bytes.readUInt32LE(eocd + 16);
-  if (
-    bytes.readUInt16LE(eocd + 4) !== 0 ||
-    bytes.readUInt16LE(eocd + 6) !== 0 ||
-    bytes.readUInt16LE(eocd + 8) !== totalEntries
-  ) {
-    fail('Multi-disk ZIP archives are not supported.', 415);
-  }
-  if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
-    fail('ZIP64 archives are not supported.', 415);
-  }
-  if (totalEntries > MAX_ENTRIES) {
-    fail('This archive contains too many entries.', 413);
-  }
-  if (cdOffset + cdSize > eocd) {
-    fail('The archive central directory is damaged.', 400);
-  }
-
+  const { total, cdOffset, cdEnd, eocd } = readDirectory(bytes);
   const entries = new Map<string, ZipEntryMeta>();
-  let pos = cdOffset;
-  let declaredTotal = 0;
-  const cdEnd = cdOffset + cdSize;
-  for (let i = 0; i < totalEntries; i++) {
-    if (pos + 46 > cdEnd || bytes.readUInt32LE(pos) !== SIG_CD) {
-      fail('The archive central directory is damaged.', 400);
-    }
-    const flags = bytes.readUInt16LE(pos + 8);
-    const method = bytes.readUInt16LE(pos + 10);
-    if ((flags & 1) !== 0) {
-      fail('Password-protected archives are not supported.', 415);
-    }
-    if (method !== 0 && method !== 8) {
-      fail('Unsupported ZIP compression method.', 415);
-    }
-    const compressed = bytes.readUInt32LE(pos + 20);
-    const uncompressed = bytes.readUInt32LE(pos + 24);
-    const nameLen = bytes.readUInt16LE(pos + 28);
-    const extraLen = bytes.readUInt16LE(pos + 30);
-    const commentLen = bytes.readUInt16LE(pos + 32);
-    const localOffset = bytes.readUInt32LE(pos + 42);
-    if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
-      fail('The archive entry header is truncated.', 400);
-    }
-    const name = bytes.toString(flags & 0x0800 ? 'utf8' : 'latin1', pos + 46, pos + 46 + nameLen);
-    assertSafeEntryName(name);
-    if (uncompressed > MAX_ENTRY_BYTES) {
-      fail('An archive entry exceeds the 16 MB limit.', 413);
-    }
-    declaredTotal += uncompressed;
-    if (declaredTotal > MAX_TOTAL_BYTES) {
-      fail('The archive exceeds the 64 MB uncompressed limit.', 413);
-    }
-    if (
-      (method === 0 && compressed !== uncompressed) ||
-      (method === 8 && compressed === 0 && uncompressed > 0)
-    ) {
-      fail('Invalid archive entry size.', 400);
-    }
-    if (uncompressed > RATIO_FLOOR && compressed > 0 && uncompressed / compressed > MAX_RATIO) {
-      fail('The archive exceeds the safe compression ratio.', 413);
-    }
-    if (localOffset + 30 > eocd) {
-      fail('The archive entry offset is out of bounds.', 400);
-    }
+  for (let i = 0, pos = cdOffset, declared = 0; i < total; i++) {
+    const { name, meta, nextPos } = readCdEntry(bytes, pos, cdEnd, eocd);
+    declared += meta.uncompressed;
+    check(declared <= MAX_TOTAL_BYTES, 'The archive exceeds the 64 MB uncompressed limit.', 413);
     if (!name.endsWith('/')) {
-      if (entries.has(name)) {
-        fail('The archive contains duplicate entries.', 400);
-      }
-      entries.set(name, { method, compressed, uncompressed, localOffset });
+      check(!entries.has(name), 'The archive contains duplicate entries.');
+      entries.set(name, meta);
     }
-    pos += 46 + nameLen + extraLen + commentLen;
+    pos = nextPos;
   }
-
   const cache = new Map<string, Buffer>();
-  let extractedTotal = 0;
-
-  function read(name: string): Buffer | undefined {
+  let extracted = 0;
+  const read = (name: string): Buffer | undefined => {
     const cached = cache.get(name);
-    if (cached) {
+    const entry = entries.get(name);
+    if (cached || !entry) {
       return cached;
     }
-    const entry = entries.get(name);
-    if (!entry) {
-      return;
-    }
-    if (
-      entry.localOffset + 30 > bytes.length ||
-      bytes.readUInt32LE(entry.localOffset) !== SIG_LFH
-    ) {
-      fail('The archive local header is damaged.', 400);
-    }
-    const dataStart =
-      entry.localOffset +
-      30 +
-      bytes.readUInt16LE(entry.localOffset + 26) +
-      bytes.readUInt16LE(entry.localOffset + 28);
-    if (dataStart + entry.compressed > bytes.length) {
-      fail('The archive entry payload is truncated.', 400);
-    }
-    if (extractedTotal + entry.uncompressed > MAX_TOTAL_BYTES) {
-      fail('The archive exceeds the 64 MB uncompressed limit.', 413);
-    }
-    const raw = bytes.subarray(dataStart, dataStart + entry.compressed);
-    let out: Buffer;
-    if (entry.method === 0) {
-      out = Buffer.from(raw);
-    } else {
-      const ratioCap =
-        entry.compressed > 0 ? Math.max(RATIO_FLOOR, entry.compressed * MAX_RATIO) : 0;
-      const maxOutputLength = Math.min(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - extractedTotal, ratioCap);
-      try {
-        out = inflateRawSync(raw, { maxOutputLength });
-      } catch (err) {
-        if (isRecord(err) && err.code === 'ERR_BUFFER_TOO_LARGE') {
-          fail('The archive exceeds safe decompression limits.', 413);
-        }
-        fail('The compressed archive entry is corrupted.', 400);
-      }
-    }
-    if (out.length !== entry.uncompressed) {
-      fail('The archive entry size does not match its header.', 400);
-    }
-    if (
-      out.length > RATIO_FLOOR &&
-      entry.compressed > 0 &&
-      out.length / entry.compressed > MAX_RATIO
-    ) {
-      fail('The archive exceeds the safe compression ratio.', 413);
-    }
-    extractedTotal += out.length;
+    const out = extractEntry(bytes, entry, MAX_TOTAL_BYTES - extracted);
+    extracted += out.length;
     cache.set(name, out);
     return out;
-  }
-
+  };
   return {
     names: () => [...entries.keys()],
     read,
     readText: name => {
       const buf = read(name);
-      return buf ? new TextDecoder('utf-8').decode(buf) : undefined;
+      return buf && UTF8.decode(buf);
     }
   };
 }
