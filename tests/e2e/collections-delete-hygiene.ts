@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { chromium, type Page, type Response, type Route } from '@playwright/test';
-import { parseBulkRefs } from '../../src/shared/citation-bulk.js';
+import { parseBulkRefs } from '../../src/server/citation-bulk.js';
 import { bookRoot, sections, startPublisherFixture } from './book-reading-fixture.js';
 import { assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertZeroSqliteRows, countRows } from './helpers/fixtures.js';
