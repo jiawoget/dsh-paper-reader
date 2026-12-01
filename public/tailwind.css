@@ -75,3 +75,9 @@
 @utility shadow-dialog {
   box-shadow: var(--shadow-dialog);
 }
+
+/* WHY: Unlayered rule beats @layer utilities (motion-safe:transition-colors) during theme flips without forced reflow. */
+:root[data-theme-switching],
+:root[data-theme-switching] * {
+  transition: none;
+}

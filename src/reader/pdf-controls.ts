@@ -155,7 +155,7 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
     const next = parseZoom(zoomSelect.value);
     syncZoom(next);
     host.setZoom(next);
-    if (byId('menu').contains(zoomSelect)) {
+    if (!byId('menu').hidden) {
       host.closeMenu(true);
     }
   });
@@ -217,7 +217,7 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
       if (themeMenu.matches(':popover-open')) {
         themeMenu.hidePopover();
       }
-      if (byId('menu').contains(themeControl)) {
+      if (!byId('menu').hidden) {
         host.closeMenu(true);
       } else {
         themeBtn.focus({ preventScroll: true });

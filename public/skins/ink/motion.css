@@ -131,8 +131,10 @@
       transform-origin: 0 50%;
       transform: translateX(var(--ink-glide-x)) scaleX(var(--ink-glide-w));
     }
-    #mobileBar .reader-mode-switch[data-ink-glide]::after {
-      bottom: 7px;
+    @media (max-width: 520px) {
+      #mobileBar .reader-mode-switch[data-ink-glide]::after {
+        bottom: 7px;
+      }
     }
     .rail-head [role='tablist'][data-ink-glide] [role='tab'][aria-selected='true'] {
       border-bottom-color: transparent;

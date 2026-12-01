@@ -13,6 +13,37 @@ export interface ReadingPosition {
   historyTop?: number;
 }
 
+export function captureReadingPosition(
+  doc: string,
+  page: number,
+  mode: ReadingMode,
+  text: boolean,
+  historyTop?: number
+): ReadingPosition {
+  const paper = byId('paperScroll');
+  const tr = byId('translated');
+  return {
+    doc,
+    page,
+    mode,
+    text,
+    top: paper.scrollTop,
+    left: paper.scrollLeft,
+    translationTop: tr.scrollTop,
+    translationLeft: tr.scrollLeft,
+    ...(historyTop !== undefined && { historyTop })
+  };
+}
+
+export function restoreReadingScroll(initial: ReadingPosition): void {
+  byId('paperScroll').scrollTo({ top: initial.top, left: initial.left, behavior: 'instant' });
+  byId('translated').scrollTo({
+    top: initial.translationTop,
+    left: initial.translationLeft,
+    behavior: 'instant'
+  });
+}
+
 const HISTORY_LIMIT = 50;
 const stripChat = ({
   doc,

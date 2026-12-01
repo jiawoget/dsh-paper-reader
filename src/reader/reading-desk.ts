@@ -1,50 +1,33 @@
 import type { TranslationFocus } from './pdf/focus.js';
-import { bindSplitter, clampFloat, connectFloat } from './desk-gestures.js';
+import {
+  applyDrawerModal,
+  bindDeskControls,
+  bindPositionSelect,
+  clamp,
+  clampFloat,
+  connectFloat,
+  readDeskSettings,
+  saveDeskSettings,
+  syncSliderAria,
+  type HighlightDisplay,
+  type ReadingMode,
+  type SidebarPosition
+} from './desk-gestures.js';
 import { parseZoom, type ZoomSetting } from './pdf-controls.js';
+import { syncSidebarToggleButtons } from './reader-chrome.js';
 import { runSkinLayoutTransition } from './skin/host.js';
 import { byId, el, readerLabel as label } from './ui.js';
 
-export type ReadingMode = 'source' | 'bilingual';
+export type { ReadingMode };
 export const compactReader = '(max-width: 700px), (max-width: 900px) and (max-height: 520px)';
-type SidebarPosition = 'left' | 'right' | 'float';
-type HighlightDisplay = 'inline' | 'separate';
-interface DeskSettings {
-  proportion?: number;
-  previewHeight?: number;
-  notebookWidth?: number;
-  notebookDock?: SidebarPosition;
-  highlightDisplay?: HighlightDisplay;
-  notebookFloating?: boolean;
-  notebookPosition?: { x: number; y: number };
-  notebookOpen?: boolean;
-  drawerOpen?: boolean;
-  focus?: TranslationFocus;
-  mode?: ReadingMode;
-  zoom?: ZoomSetting;
-}
-const preference = 'reader.desk.layout';
-const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
-function read(): DeskSettings {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(preference) || '{}');
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return {};
-    }
-    const settings = value as DeskSettings & { compactNotebookOpen?: boolean };
-    if (typeof settings.compactNotebookOpen === 'boolean') {
-      // Older layouts stored the sidebar's only open/closed choice under the compact key.
-      settings.notebookOpen ??= settings.compactNotebookOpen;
-      settings.drawerOpen ??= settings.compactNotebookOpen;
-      delete settings.compactNotebookOpen;
-    }
-    return settings;
-  } catch {
-    return {};
-  }
-}
+
+const setDragHandle = (el: HTMLElement, on: boolean, title: string): void => {
+  el.tabIndex = on ? 0 : -1;
+  el.title = on ? title : '';
+};
 
 export class ReadingDesk {
-  private settings = read();
+  private settings = readDeskSettings();
   private narrow = matchMedia(compactReader);
   private mobileBar = matchMedia('(max-width: 520px)');
   private readingWidth = matchMedia('(max-width: 1280px)');
@@ -55,85 +38,80 @@ export class ReadingDesk {
   private book = false;
   private contents = false;
   private effectiveFocus?: TranslationFocus;
+
   get focus(): TranslationFocus {
-    return this.settings.focus === 'column' ||
-      this.settings.focus === 'passage' ||
-      this.settings.focus === 'page'
-      ? this.settings.focus
-      : this.readingWidth.matches
-        ? 'column'
-        : 'page';
+    const s = this.settings.focus;
+    if (s === 'column' || s === 'passage' || s === 'page') {
+      return s;
+    }
+    return this.readingWidth.matches ? 'column' : 'page';
   }
-  get zoom(): ZoomSetting {
+  get zoom() {
     return parseZoom(this.settings.zoom);
   }
   get mode(): ReadingMode {
     return this.settings.mode === 'bilingual' ? 'bilingual' : 'source';
   }
-  get isNarrow(): boolean {
+  get isNarrow() {
     return this.narrow.matches;
   }
-  get isMobileBar(): boolean {
+  get isMobileBar() {
     return this.mobileBar.matches;
   }
   get visibleLanguage(): 'original' | 'translation' {
     return this.isNarrow && this.mode === 'bilingual' ? 'translation' : 'original';
   }
   get notebookOpen(): boolean {
-    if (this.isNarrow) {
-      return this.settings.drawerOpen ?? this.settings.notebookOpen ?? false;
-    }
-    return this.settings.notebookOpen ?? this.book;
+    return this.isNarrow
+      ? (this.settings.drawerOpen ?? this.settings.notebookOpen ?? false)
+      : (this.settings.notebookOpen ?? this.book);
   }
   get highlightDisplay(): HighlightDisplay {
     return this.settings.highlightDisplay === 'separate' ? 'separate' : 'inline';
   }
   private get position(): SidebarPosition {
-    const dock = this.settings.notebookDock;
-    if (dock === 'left' || dock === 'right' || dock === 'float') {
-      return dock;
+    const d = this.settings.notebookDock;
+    if (d === 'left' || d === 'right' || d === 'float') {
+      return d;
     }
     return this.settings.notebookFloating === true ? 'float' : 'right';
   }
   private get pose(): SidebarPosition | 'sheet' {
     return this.isNarrow ? 'sheet' : this.position;
   }
-  private save(): void {
-    localStorage.setItem(preference, JSON.stringify(this.settings));
-  }
-  setZoom(value: ZoomSetting): void {
-    this.settings.zoom = value;
+  private save = () => saveDeskSettings(this.settings);
+  setZoom = (v: ZoomSetting) => {
+    this.settings.zoom = v;
     this.save();
-  }
-  setMode(mode: ReadingMode): void {
+  };
+  setMode = (mode: ReadingMode) => {
     this.settings.mode = mode;
     this.apply();
     this.save();
-  }
-  setFocus(value: TranslationFocus): void {
-    this.settings.focus = value;
+  };
+  setFocus = (v: TranslationFocus) => {
+    this.settings.focus = v;
     this.effectiveFocus = undefined;
     this.apply();
     this.save();
-  }
-  setEffectiveFocus(value: TranslationFocus): void {
-    this.effectiveFocus = value;
-    this.root.dataset.translationView = this.pdf ? value : 'page';
-  }
-  setDocument(pdf: boolean, book = false): void {
+  };
+  setEffectiveFocus = (v: TranslationFocus) => {
+    this.effectiveFocus = v;
+    this.root.dataset.translationView = this.pdf ? v : 'page';
+  };
+  setDocument = (pdf: boolean, book = false) => {
     this.pdf = pdf;
     this.book = book;
     this.effectiveFocus = undefined;
     this.apply();
-  }
-  setContents(active: boolean): void {
+  };
+  setContents = (active: boolean) => {
     this.contents = active;
-    this.updateSidebarButtons();
-  }
+    syncSidebarToggleButtons(this.notebookOpen, this.contents);
+  };
   showNotebook(value = true, drawerOnly = false): void {
     const rail = byId('rail');
     const active = document.activeElement;
-    const trigger = byId(this.contents ? 'contentsToggle' : 'mobileRail');
     if (
       value &&
       active instanceof HTMLElement &&
@@ -157,12 +135,13 @@ export class ReadingDesk {
     );
     this.save();
     if (value) {
-      (this.isNarrow
+      const target = this.isNarrow
         ? byId('closeRail')
-        : rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-      )?.focus({ preventScroll: true });
+        : rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      target?.focus({ preventScroll: true });
     } else if (rail.contains(active) || this.isNarrow) {
-      (this.returnTo?.getClientRects().length ? this.returnTo : trigger).focus({
+      const fallback = byId(this.contents ? 'contentsToggle' : 'mobileRail');
+      (this.returnTo?.getClientRects().length ? this.returnTo : fallback).focus({
         preventScroll: true
       });
     }
@@ -188,72 +167,37 @@ export class ReadingDesk {
     const paper = byId('paperScroll');
     const page = byId(this.visibleLanguage === 'original' ? 'original' : 'translated');
     const offset = paper.scrollTop / Math.max(page.offsetHeight, 1);
-    const translation = byId('translated');
-    const translationOffset = translation.scrollTop / Math.max(translation.scrollHeight, 1);
+    const tr = byId('translated');
+    const tOffset = tr.scrollTop / Math.max(tr.scrollHeight, 1);
     this.apply();
     paper.scrollTop = offset * page.offsetHeight;
-    if (translationOffset) {
-      translation.scrollTop = translationOffset * translation.scrollHeight;
+    if (tOffset) {
+      tr.scrollTop = tOffset * tr.scrollHeight;
     }
   }
-  private syncMobileBar(): void {
-    const mobile = this.mobileBar.matches;
-    const bar = byId('mobileBar');
-    if (mobile === !bar.hidden) {
-      return;
-    }
-    bar.hidden = !mobile;
-    const toolbar = this.root.querySelector('.toolbar')!;
-    const capture = byId('captureRegion');
-    const zoom = byId('zoomControl');
-    const theme = byId('pdfThemeControl');
-    const chat = this.root.querySelector('.paper-chat');
-    if (mobile) {
-      bar.append(toolbar, capture, ...(chat ? [chat] : []));
-      byId('menu').append(zoom, theme);
+  private setPxVar(name: string, v: number | undefined): void {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      this.root.style.setProperty(name, v + 'px');
     } else {
-      byId('mobileRail').before(toolbar, capture);
-      toolbar.querySelector('.reader-mode-switch')!.before(zoom, theme);
-      if (chat) {
-        byId('selectionDock').after(chat);
-      }
+      this.root.style.removeProperty(name);
     }
   }
   private apply(): void {
-    this.syncMobileBar();
-    const preferred = this.pdf ? this.focus : 'page';
-    const bilingual = this.mode === 'bilingual';
-    this.root.dataset.translationView = this.pdf ? (this.effectiveFocus ?? preferred) : 'page';
+    const pref = this.pdf ? this.focus : 'page';
+    const bi = this.mode === 'bilingual';
+    this.root.dataset.translationView = this.pdf ? (this.effectiveFocus ?? pref) : 'page';
     this.root.dataset.readingMode = this.mode;
     this.root.dataset.compactLanguage = this.visibleLanguage;
-    this.root.querySelector('.workspace')?.classList.toggle('single', !bilingual);
-    byId('originalMode').setAttribute('aria-pressed', String(!bilingual));
-    byId('parallel').setAttribute('aria-pressed', String(bilingual));
+    this.root.querySelector('.workspace')?.classList.toggle('single', !bi);
+    byId('originalMode').setAttribute('aria-pressed', String(!bi));
+    byId('parallel').setAttribute('aria-pressed', String(bi));
     this.applyNotebook();
-    const previewHeight = this.settings.previewHeight;
-    if (typeof previewHeight === 'number' && Number.isFinite(previewHeight)) {
-      this.root.style.setProperty('--preview-height', previewHeight + 'px');
-    } else {
-      this.root.style.removeProperty('--preview-height');
-    }
-    const proportion = clamp(
-      this.settings.proportion ?? (preferred === 'page' ? 0.5 : 0.62),
-      0.25,
-      0.76
-    );
-    this.root.style.setProperty('--source-track', proportion + 'fr');
-    this.root.style.setProperty('--target-track', 1 - proportion + 'fr');
-    const pageSplit = byId('pageSplit');
-    pageSplit.setAttribute('aria-valuemin', '25');
-    pageSplit.setAttribute('aria-valuemax', '76');
-    pageSplit.setAttribute('aria-valuenow', String(Math.round(proportion * 100)));
-    pageSplit.setAttribute(
-      'aria-valuetext',
-      label(
-        Math.round(proportion * 100) + '% original',
-        '原文占 ' + Math.round(proportion * 100) + '%'
-      )
-    );
+    this.setPxVar('--preview-height', this.settings.previewHeight);
+    const prop = clamp(this.settings.proportion ?? (pref === 'page' ? 0.5 : 0.62), 0.25, 0.76);
+    this.root.style.setProperty('--source-track', prop + 'fr');
+    this.root.style.setProperty('--target-track', 1 - prop + 'fr');
+    const pct = Math.round(prop * 100);
+    syncSliderAria(byId('pageSplit'), 25, 76, pct, label(`${pct}% original`, `原文占 ${pct}%`));
     const scope = byId<HTMLSelectElement>('translationMode');
     scope.hidden = !this.pdf;
     scope.value =
@@ -267,81 +211,31 @@ export class ReadingDesk {
     rail.classList.toggle('open', this.notebookOpen);
     const pose = this.pose;
     this.root.dataset.notebookPose = pose;
-    const drawer = pose === 'sheet' && this.notebookOpen;
-    this.root.querySelector<HTMLElement>('.workspace')!.inert = drawer;
-    byId('card').inert = drawer;
-    if (drawer) {
-      const entering = !rail.hasAttribute('aria-modal');
-      rail.setAttribute('role', 'dialog');
-      rail.setAttribute('aria-modal', 'true');
-      if (entering && !rail.contains(document.activeElement)) {
-        byId('closeRail').focus({ preventScroll: true });
-      }
-    } else {
-      rail.removeAttribute('role');
-      rail.removeAttribute('aria-modal');
-    }
-    byId('notebookBackdrop').hidden = !drawer;
-    const handle = byId('notebookHandle');
-    const poseControl = byId<HTMLSelectElement>('notebookPose');
-    handle.tabIndex = pose === 'float' ? 0 : -1;
+    applyDrawerModal(this.root, rail, pose === 'sheet' && this.notebookOpen);
     const move = label('Drag or use the arrow keys to move', '拖动或用方向键移动');
-    handle.title = pose === 'float' ? move : '';
-    poseControl.hidden = pose === 'sheet';
-    poseControl.value = this.position;
+    setDragHandle(byId('notebookHandle'), pose === 'float', move);
+    const poseEl = byId<HTMLSelectElement>('notebookPose');
+    poseEl.hidden = pose === 'sheet';
+    poseEl.value = this.position;
     if (this.discussion) {
       this.discussion.select.value = this.position;
-      this.discussion.handle.tabIndex = pose === 'float' && !this.notebookOpen ? 0 : -1;
-      this.discussion.handle.title = this.discussion.handle.tabIndex === 0 ? move : '';
+      setDragHandle(this.discussion.handle, pose === 'float' && !this.notebookOpen, move);
     }
-    this.updateSidebarButtons();
+    syncSidebarToggleButtons(this.notebookOpen, this.contents);
     const [small, large] = this.notebookLimits();
-    const size = this.settings.notebookWidth;
-    if (typeof size === 'number' && Number.isFinite(size)) {
-      this.root.style.setProperty('--rail-width', clamp(size, small, large) + 'px');
-    } else {
-      this.root.style.removeProperty('--rail-width');
-    }
-    this.placeFloat();
-    const notesSplit = byId('notesSplit');
-    notesSplit.setAttribute('aria-valuemin', String(Math.round(small)));
-    notesSplit.setAttribute('aria-valuemax', String(Math.round(large)));
-    notesSplit.setAttribute('aria-valuenow', String(rail.offsetWidth));
-  }
-  private updateSidebarButtons(): void {
-    const notes = this.notebookOpen && !this.contents;
-    const contents = this.notebookOpen && this.contents;
-    const toggle = byId('mobileRail');
-    toggle.ariaLabel = notes ? label('Hide notes', '收起笔记') : label('Show notes', '打开笔记');
-    toggle.title = toggle.ariaLabel + ' (N)';
-    toggle.setAttribute('aria-expanded', String(notes));
-    const nav = byId('contentsToggle');
-    nav.title =
-      (contents ? label('Hide contents', '收起目录') : label('Show contents', '打开目录')) + ' (C)';
-    nav.setAttribute('aria-expanded', String(contents));
-  }
-  private bindPosition(select: HTMLSelectElement, name: string, signal?: AbortSignal): void {
-    select.ariaLabel = select.title = name;
-    for (const [value, caption] of [
-      ['left', label('Dock left', '左侧停靠')],
-      ['right', label('Dock right', '右侧停靠')],
-      ['float', label('Float', '悬浮')]
-    ]) {
-      const option = el('option', '', caption);
-      option.value = value;
-      select.append(option);
-    }
-    select.value = this.position;
-    select.addEventListener(
-      'change',
-      () => {
-        this.settings.notebookDock = select.value as SidebarPosition;
-        delete this.settings.notebookFloating;
-        this.applyKeepingPage();
-        this.save();
-      },
-      { signal }
+    const w = this.settings.notebookWidth;
+    this.setPxVar(
+      '--rail-width',
+      typeof w === 'number' && Number.isFinite(w) ? clamp(w, small, large) : undefined
     );
+    this.placeFloat();
+    syncSliderAria(byId('notesSplit'), small, large, rail.offsetWidth);
+  }
+  private setDock(next: SidebarPosition): void {
+    this.settings.notebookDock = next;
+    delete this.settings.notebookFloating;
+    this.applyKeepingPage();
+    this.save();
   }
   attachDiscussion(header: HTMLElement, signal: AbortSignal): void {
     const handle = header.querySelector('h3')!;
@@ -349,7 +243,13 @@ export class ReadingDesk {
     select.id = 'discussionPosition';
     handle.after(select);
     this.discussion = { select, handle };
-    this.bindPosition(select, label('Discussion position', '讨论栏位置'), signal);
+    bindPositionSelect(
+      select,
+      label('Discussion position', '讨论栏位置'),
+      this.position,
+      n => this.setDock(n),
+      signal
+    );
     this.bindFloat(handle, byId('selectionDock'), signal);
     signal.addEventListener(
       'abort',
@@ -366,136 +266,38 @@ export class ReadingDesk {
     onDefaultFocusChange: (mode: TranslationFocus) => void,
     onHighlightDisplay: () => void
   ): void {
-    const paper = byId('paperScroll');
-    const resize = new ResizeObserver(() =>
-      this.root.style.setProperty('--paper-height', paper.clientHeight + 'px')
-    );
-    resize.observe(paper);
-    const dock = byId('selectionDock');
-    const previewGrip = byId('passageSplit');
-    previewGrip.ariaLabel = previewGrip.title = label('Resize passage preview', '调整选段窗口高度');
-    const maxPreviewHeight = () => Math.max(64, Math.floor(innerHeight * 0.65));
-    new ResizeObserver(() => {
-      this.placeFloat();
-      previewGrip.setAttribute('aria-valuemin', '64');
-      previewGrip.setAttribute('aria-valuemax', String(maxPreviewHeight()));
-      previewGrip.setAttribute('aria-valuenow', String(dock.offsetHeight));
-    }).observe(dock);
-    bindSplitter({
-      grip: previewGrip,
-      root: this.root,
-      reversed: () => true,
-      onAdjust: (change, reset) => {
-        this.settings.previewHeight = reset
-          ? undefined
-          : clamp(dock.offsetHeight - change, 64, maxPreviewHeight());
-      },
+    bindDeskControls(this.root, {
+      settings: this.settings,
+      getPose: () => this.pose,
+      getPosition: () => this.position,
+      highlightDisplay: this.highlightDisplay,
+      limits: () => this.notebookLimits(),
+      onDock: n => this.setDock(n),
+      onClose: () => this.showNotebook(false),
+      onHighlightDisplay,
+      onPlaceFloat: () => this.placeFloat(),
       onApply: () => this.applyKeepingPage(),
       onCommit: () => this.save()
     });
     window.addEventListener('resize', () => this.apply());
-    this.mobileBar.addEventListener('change', () => this.apply());
-    const viewport = window.visualViewport;
-    if (viewport) {
-      const fitSheet = () => {
-        this.root.style.setProperty('--sheet-viewport-height', viewport.height + 'px');
-        this.root.style.setProperty(
-          '--sheet-bottom',
-          Math.max(0, this.root.clientHeight - viewport.offsetTop - viewport.height) + 'px'
-        );
-      };
-      viewport.addEventListener('resize', fitSheet);
-      viewport.addEventListener('scroll', fitSheet);
-      fitSheet();
-    }
     this.readingWidth.addEventListener('change', () => {
       if (!this.settings.focus) {
         onDefaultFocusChange(this.focus);
       }
     });
-    byId('closeRail').addEventListener('click', () => this.showNotebook(false));
-    byId('notebookBackdrop').addEventListener('click', () => this.showNotebook(false));
-    byId('rail').addEventListener('keydown', event => this.notebookKey(event));
-    this.bindPosition(
-      byId<HTMLSelectElement>('notebookPose'),
-      label('Sidebar position', '侧边栏位置')
-    );
-    const display = byId<HTMLSelectElement>('highlightDisplay');
-    display.value = this.highlightDisplay;
-    display.addEventListener('change', () => {
-      this.settings.highlightDisplay = display.value === 'separate' ? 'separate' : 'inline';
-      this.save();
-      onHighlightDisplay();
-    });
     this.bindFloat(byId('notebookHandle'), byId('rail'));
-    bindSplitter({
-      grip: byId('pageSplit'),
-      root: this.root,
-      onAdjust: (change, reset) => {
-        const grid = paper.querySelector<HTMLElement>('.pages')!;
-        const total = grid.clientWidth - byId('pageSplit').offsetWidth;
-        const width = byId('original').getBoundingClientRect().width;
-        const min = Math.min(0.43, Math.max(0.25, 200 / Math.max(total, 1)));
-        this.settings.proportion = reset
-          ? undefined
-          : clamp((width + change) / total, min, 1 - min);
-      },
-      onApply: () => this.applyKeepingPage(),
-      onCommit: () => this.save()
-    });
-    bindSplitter({
-      grip: byId('notesSplit'),
-      root: this.root,
-      reversed: () => this.pose === 'right',
-      onAdjust: (change, reset) => {
-        const width = byId('rail').getBoundingClientRect().width;
-        this.settings.notebookWidth = reset
-          ? undefined
-          : clamp(width + (this.pose === 'left' ? change : -change), ...this.notebookLimits());
-      },
-      onApply: () => this.applyKeepingPage(),
-      onCommit: () => this.save()
-    });
     this.apply();
   }
-  private notebookKey(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.showNotebook(false);
-      return;
-    }
-    if (event.key !== 'Tab' || this.pose !== 'sheet') {
-      return;
-    }
-    const candidates = byId('rail').querySelectorAll<HTMLElement>(
-      'button, input, textarea, select, a[href], summary, [tabindex], [contenteditable="true"]'
-    );
-    const controls = Array.from(candidates).filter(
-      node => node.tabIndex >= 0 && !node.matches(':disabled') && node.getClientRects().length
-    );
-    const first = controls[0];
-    const last = controls.at(-1);
-    if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
-      event.preventDefault();
-      (event.shiftKey ? last : first)?.focus({ preventScroll: true });
-    }
-  }
-  private setFloatVars(x: number, y: number): void {
-    this.root.style.setProperty('--float-x', x + 'px');
-    this.root.style.setProperty('--float-y', y + 'px');
-  }
-  private floatBounds() {
-    return { minX: 0, minY: 0, maxX: this.root.clientWidth, maxY: this.root.clientHeight };
-  }
+  private floatBounds = () => ({
+    minX: 0,
+    minY: 0,
+    maxX: this.root.clientWidth,
+    maxY: this.root.clientHeight
+  });
   private placeFloat(): void {
-    if (this.pose !== 'float') {
-      return;
-    }
-    const panel = byId(this.notebookOpen ? 'rail' : 'selectionDock');
-    if (!panel.offsetWidth) {
+    const panel =
+      this.pose === 'float' ? byId(this.notebookOpen ? 'rail' : 'selectionDock') : undefined;
+    if (!panel?.offsetWidth) {
       return;
     }
     const at = this.settings.notebookPosition;
@@ -505,7 +307,8 @@ export class ReadingDesk {
       at?.y ?? 64,
       this.floatBounds()
     );
-    this.setFloatVars(pos.x, pos.y);
+    this.setPxVar('--float-x', pos.x);
+    this.setPxVar('--float-y', pos.y);
   }
   private bindFloat(handle: HTMLElement, panel: HTMLElement, signal?: AbortSignal): void {
     connectFloat({
@@ -513,8 +316,11 @@ export class ReadingDesk {
       panel,
       signal,
       enabled: () => this.pose === 'float',
-      bounds: () => this.floatBounds(),
-      onMove: (x, y) => this.setFloatVars(x, y),
+      bounds: this.floatBounds,
+      onMove: (x, y) => {
+        this.setPxVar('--float-x', x);
+        this.setPxVar('--float-y', y);
+      },
       onCommit: (x, y) => {
         this.settings.notebookPosition = { x, y };
         this.save();
