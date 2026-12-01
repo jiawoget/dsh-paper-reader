@@ -66,7 +66,7 @@ export function createServices({
   autoDiscover = false
 }: ServiceOptions): ServiceAction {
   const database = store ?? new ReaderStore(root);
-  const documents = library ?? new Library(root, readResource, id => database.deleteDocument(id));
+  const documents = library ?? new Library(root, readResource, undefined, database);
   const resourceDeps = { root, library: documents, store: database, readResource };
   const notebooks = new PaperNotebooks(database, documents, openObsidian);
   const model = new ReaderModel(ctx, fetchImpl);
@@ -129,14 +129,6 @@ export function createServices({
       };
       job.then(clear, clear);
       return job;
-    },
-    async listDocsWithMeta(): Promise<DocumentInfo[]> {
-      const docs = await documents.list();
-      const metas = database.listDocMeta();
-      return docs.map(doc => {
-        const meta = metas.get(doc.id);
-        return meta ? { ...doc, meta } : doc;
-      });
     },
     graphCtx(docs: DocumentInfo[], signal?: AbortSignal): GraphContext {
       return {

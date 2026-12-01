@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { z } from 'zod';
 import type { PaperAnnotation } from '../shared/annotations.js';
 import { parseRpcInput, ServiceError, zPageNumber, zSingleLine, type Input } from './rpc-schema.js';
+import { activeDocSql } from './doc-catalog.js';
 import { address, single, stringValue } from './service-types.js';
 
 type Content = Omit<PaperAnnotation, 'id' | 'docId' | 'createdAt' | 'updatedAt'>;
@@ -66,7 +67,7 @@ export function listAnnotations(db: DatabaseSync, input: Input): PaperAnnotation
   const docId = single(input.docId, 'document ID', 512, true);
   return db
     .prepare(
-      'SELECT * FROM annotations WHERE docId=? AND content IS NOT NULL ORDER BY createdAt,rowid'
+      `SELECT * FROM annotations WHERE docId=? AND content IS NOT NULL${activeDocSql(db, 'docId')} ORDER BY createdAt,rowid`
     )
     .all(docId)
     .map(decode);

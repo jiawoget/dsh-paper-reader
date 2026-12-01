@@ -325,11 +325,15 @@ export class PaperNotebooks {
     return this.sources(docId, input.sourceUrl);
   }
 
-  async read(input: Input): Promise<NotebookSnapshot> {
-    const sources = await this.sources(input.docId, input.sourceUrl);
-    if (typeof input.docId === 'string' && storedDocId.test(input.docId) && !sources.doc) {
+  private assertActiveStoredDoc(id: unknown, sources: VaultSources): void {
+    if (typeof id === 'string' && storedDocId.test(id) && !sources.doc) {
       throw new ServiceError(404, 'This document has not been imported.');
     }
+  }
+
+  async read(input: Input): Promise<NotebookSnapshot> {
+    const sources = await this.sources(input.docId, input.sourceUrl);
+    this.assertActiveStoredDoc(input.docId, sources);
     return this.database.withNotebook(records => {
       const book = requestDocument(records, input, sources);
       const { docId, chapter } = book.local;
@@ -349,9 +353,7 @@ export class PaperNotebooks {
       throw new ServiceError(400, 'The full Markdown text is required.');
     }
     const sources = await this.sources(input.docId, input.sourceUrl);
-    if (typeof input.docId === 'string' && storedDocId.test(input.docId) && !sources.doc) {
-      throw new ServiceError(404, 'This document has not been imported.');
-    }
+    this.assertActiveStoredDoc(input.docId, sources);
     return this.database.withNotebook(records => {
       const book = requestDocument(records, input, sources);
       if (input.expectedRevision !== revision(book)) {
@@ -381,6 +383,7 @@ export class PaperNotebooks {
       throw new ServiceError(503, 'Open this link in the Obsidian desktop app.');
     }
     const sources = await this.sources(docId);
+    this.assertActiveStoredDoc(docId, sources);
     const chapter = chapterFor(sources.doc, input);
     const uri = this.database.withNotebook(records => {
       const doc = records.document(docId, chapter);
@@ -407,6 +410,7 @@ export class PaperNotebooks {
     input: Input
   ): Promise<{ path: string; notes: number; words: number; annotations: number }> {
     const sources = await this.sources(input.docId, input.sourceUrl);
+    this.assertActiveStoredDoc(input.docId, sources);
     if (!sources.doc?.book) {
       const docId = single(input.docId, 'document ID', 512, true);
       const notebook = this.database.withNotebook(records => {

@@ -129,10 +129,24 @@ test('abstract-only creation deduplicates by DOI, preserves docId/tags/notes acr
   assert.ok(hits.some(h => h.docId === expectedId && h.page === 6 && h.docKind === 'pdf'));
 
   await act('library.delete', { id: expectedId });
+  assert.equal(
+    (await act('pages.search', { query: '"block table"', docIds: [expectedId] })).hits.length,
+    0
+  );
+  assert.equal(
+    store.state().notes.some(n => n.docId === expectedId),
+    false
+  );
+  await act('library.purgeTrash', { docId: expectedId });
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
-  for (const table of ['doc_pages', 'doc_pages_fts', 'doc_meta', 'entries']) {
-    const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE docId=?`).get(expectedId) as {
+  for (const [table, col] of [
+    ['doc_pages', 'docId'],
+    ['doc_pages_fts', 'docId'],
+    ['documents', 'id'],
+    ['entries', 'docId']
+  ] as const) {
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${col}=?`).get(expectedId) as {
       n: number;
     };
     assert.equal(Number(row.n), 0, `${table} should have 0 orphan rows`);

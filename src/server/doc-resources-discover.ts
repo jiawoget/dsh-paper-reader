@@ -14,6 +14,7 @@ import type { DocumentInfo } from '../shared/types.js';
 import { oaUrl } from './academic-graph.js';
 import type { ResourceReader } from './academic-intake.js';
 import { recordDiagnostic } from './diagnostics.js';
+import { hasActiveDocument } from './doc-catalog.js';
 import { addDocResource, listDocResources } from './doc-resources-store.js';
 import type { Library } from './library.js';
 import { withAbortTimeout } from './provider-http.js';
@@ -235,7 +236,7 @@ export async function discoverDocResources(
   }
   const discovered = candidates.length
     ? deps.store.withDb(true, db => {
-        if (!deps.library.hasSync(full.id)) {
+        if (!hasActiveDocument(db, full.id)) {
           return 0;
         }
         let count = 0;

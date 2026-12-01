@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -9,12 +9,7 @@ import {
   parseTargetLanguage,
   targetsSimplifiedChinese
 } from '../shared/languages.js';
-import {
-  bookSlug,
-  openStaxLocation,
-  openStaxUrl,
-  type OpenStaxLocation
-} from '../shared/openstax.js';
+import { openStaxLocation, openStaxUrl, type OpenStaxLocation } from '../shared/openstax.js';
 import type {
   DocMetadata,
   DocPageRecord,
@@ -22,42 +17,30 @@ import type {
   OpenDocument,
   ReaderBlock
 } from '../shared/types.js';
-import { articleUrl, type WebArticle } from '../shared/web-article.js';
+import { articleUrl, type ArticleLayout, type WebArticle } from '../shared/web-article.js';
 import { hasDecoderRepetition, translationQualityError } from '../shared/translation-quality.js';
 import { attachPdfToRecord, createAbstractRecord, writeAtomic } from './abstract-library.js';
 import { readArticleLayout } from './article-layout.js';
 import { importShardedWebArticle } from './book-import.js';
-import { fail, hash, isFsError, isRecord, PDF_LIMIT, writeOnce } from './library-base.js';
-import { applyMetaPatch, missingDocMeta, sanitizeDocMeta } from './library-meta.js';
+import {
+  getDocument,
+  hasActiveDocument,
+  listActiveDocuments,
+  renameDocument,
+  updateDocumentMeta,
+  upsertDocument,
+  type UpsertDocumentOptions
+} from './doc-catalog.js';
+import { cascadeDeleteDocRows, removeDocBlobs } from './doc-trash.js';
+import { fail, hash, isFsError, isRecord, PDF_LIMIT, sample, writeOnce } from './library-base.js';
+import { sanitizeDocMeta } from './library-meta.js';
 import { parseOpenStaxPage, publishedEntry, type ReadBookResource } from './openstax.js';
 import { publicResource } from './public-resource.js';
+import { ReaderStore } from './reader-store.js';
 import { zDocId } from './rpc-schema.js';
 
-export { fail, isRecord, PDF_LIMIT };
+export { fail, isRecord, PDF_LIMIT, sample };
 const sampleDigest = '55b3b324d779a67c59dac2519445e3b07c14e6ff5c656fadb47a3d7b5997469e';
-const sampleAuthors = [
-  'Woosuk Kwon',
-  'Zhuohan Li',
-  'Siyuan Zhuang',
-  'Ying Sheng',
-  'Lianmin Zheng',
-  'Cody Hao Yu',
-  'Joseph E. Gonzalez',
-  'Hao Zhang',
-  'Ion Stoica'
-];
-export const sample: DocumentInfo = {
-  id: 'pagedattention',
-  kind: 'pdf',
-  title: 'PagedAttention.pdf',
-  authors: sampleAuthors.join(', '),
-  authorList: sampleAuthors,
-  venue: 'SOSP 2023',
-  paperTitle: 'Efficient Memory Management for Large Language Model Serving with PagedAttention',
-  url: 'https://arxiv.org/abs/2309.06180',
-  doi: '10.1145/3600006.3613165',
-  defaultPage: 6
-};
 export function translationCacheSlug(targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE): string {
   const parsed = parseTargetLanguage(targetLanguage);
   if (!parsed.ok) {
@@ -82,14 +65,6 @@ type Translate = (
 ) => Promise<Record<string, string>>;
 type ArticleImage = { type: string; bytes: Buffer };
 const pictureType = /^image\/(png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)$/;
-function isStoredDocument(value: unknown, id: string): value is DocumentInfo {
-  return (
-    isRecord(value) &&
-    value.id === id &&
-    typeof value.title === 'string' &&
-    ['pdf', 'web', 'abstract'].includes(String(value.kind))
-  );
-}
 
 export class Library {
   private readonly directory: string;
@@ -98,140 +73,45 @@ export class Library {
   private readonly imageJobs = new Map<string, Promise<ArticleImage>>();
   private readonly jobs = new Map<string, Promise<Record<string, string>>>();
   private readonly bookJobs = new Map<string, Promise<DocumentInfo>>();
-  private readonly metaJobs = new Map<string, Promise<unknown>>();
+  private storeInstance?: ReaderStore;
   constructor(
     readonly root: string,
     private readonly readBook: ReadBookResource = publicResource,
-    private readonly onDelete?: (id: string) => void
+    private readonly onDelete?: (id: string) => void,
+    store?: ReaderStore
   ) {
     this.directory = path.join(root, 'documents');
     this.translationDir = path.join(root, 'translations');
     this.imageDir = path.join(root, 'article-images');
+    this.storeInstance = store;
   }
-  private async store(doc: DocumentInfo): Promise<DocumentInfo> {
-    await mkdir(this.directory, { recursive: true });
-    await writeOnce(path.join(this.directory, doc.id + '.json'), JSON.stringify(doc));
-    return this.get(doc.id);
+  private db(): ReaderStore {
+    this.storeInstance ??= new ReaderStore(this.root);
+    return this.storeInstance;
+  }
+  storeCatalog(
+    doc: DocumentInfo,
+    webContent?: { paragraphs: string[]; articleLayout?: ArticleLayout },
+    opts?: Omit<UpsertDocumentOptions, 'webContent'>
+  ): DocumentInfo {
+    return this.db().withDb(true, db =>
+      upsertDocument(db, doc, { ...opts, ...(webContent ? { webContent } : {}) })
+    );
   }
   hasSync(id: unknown): boolean {
     return (
-      id === sample.id || (validDocId(id) && existsSync(path.join(this.directory, id + '.json')))
+      id === sample.id ||
+      (validDocId(id) && this.db().withDb(false, db => hasActiveDocument(db, id)))
     );
   }
   async get(id: unknown): Promise<DocumentInfo> {
     if (!validDocId(id)) {
       fail('Invalid document ID.', 404);
     }
-    if (id === sample.id) {
-      return sample;
-    }
-    try {
-      const value: unknown = JSON.parse(
-        await readFile(path.join(this.directory, id + '.json'), 'utf8')
-      );
-      if (!isStoredDocument(value, id)) {
-        fail('The document index is damaged.', 500);
-      }
-      if (id.startsWith('book-')) {
-        if (
-          value.kind !== 'web' ||
-          !isRecord(value.book) ||
-          !bookSlug(value.book.slug) ||
-          !Array.isArray(value.book.sections) ||
-          !value.book.sections.length ||
-          !value.book.sections.every(
-            (section: unknown) =>
-              isRecord(section) &&
-              bookSlug(section.slug) &&
-              typeof section.title === 'string' &&
-              typeof section.chapterId === 'string' &&
-              typeof section.chapterTitle === 'string' &&
-              typeof section.url === 'string'
-          )
-        ) {
-          fail('The saved book contents are damaged.', 500);
-        }
-        return value;
-      }
-      if (
-        value.kind === 'web' &&
-        (!Array.isArray(value.paragraphs) ||
-          !value.paragraphs.every((p: unknown) => typeof p === 'string'))
-      ) {
-        fail('The saved article is damaged.', 500);
-      }
-      const doc = value;
-      if (doc.kind === 'pdf' && !doc.url) {
-        try {
-          doc.url = await readFile(path.join(this.directory, id + '.source-url'), 'utf8');
-        } catch (error) {
-          if (!isFsError(error, 'ENOENT')) {
-            throw error;
-          }
-        }
-      }
-      if (doc.kind === 'web') {
-        try {
-          doc.articleLayout = JSON.parse(
-            await readFile(path.join(this.directory, id + '.layout.json'), 'utf8')
-          );
-        } catch (error) {
-          if (!isFsError(error, 'ENOENT')) {
-            throw error;
-          }
-        }
-      }
-      return doc;
-    } catch (error) {
-      if (isFsError(error, 'ENOENT')) {
-        fail('This document has not been imported.', 404);
-      }
-      throw error;
-    }
+    return this.db().withDb(false, db => getDocument(db, id));
   }
   async list(): Promise<DocumentInfo[]> {
-    await mkdir(this.directory, { recursive: true });
-    const names = (await readdir(this.directory)).filter(file =>
-      /^(pdf|web|book|abs)-[a-f0-9]{64}\.json$/.test(file)
-    );
-    const docs = await Promise.all(names.map(name => this.get(name.slice(0, -5))));
-    return [
-      sample,
-      ...docs
-        .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
-        .map(({ paragraphs: _p, articleLayout: _l, abstract: _a, ...meta }) => meta)
-    ];
-  }
-  private async withMetaLock<T>(id: string, run: () => Promise<T>): Promise<T> {
-    const prev = this.metaJobs.get(id);
-    const job = (async () => {
-      if (prev) {
-        await prev.catch(() => undefined);
-      }
-      return run();
-    })();
-    this.metaJobs.set(id, job);
-    try {
-      return await job;
-    } finally {
-      if (this.metaJobs.get(id) === job) {
-        this.metaJobs.delete(id);
-      }
-    }
-  }
-  private async mutateMeta(
-    id: string,
-    mutate: (saved: Record<string, unknown>) => boolean | void
-  ): Promise<DocumentInfo> {
-    return this.withMetaLock(id, async () => {
-      await this.get(id);
-      const file = path.join(this.directory, id + '.json');
-      const saved = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-      if (mutate(saved) !== false) {
-        await writeAtomic(file, JSON.stringify(saved));
-      }
-      return this.get(id);
-    });
+    return this.db().withDb(false, listActiveDocuments);
   }
   async rename(id: unknown, title: unknown): Promise<DocumentInfo> {
     if (id === sample.id) {
@@ -241,10 +121,10 @@ export class Library {
     if (!nextTitle) {
       fail('A document title is required.');
     }
-    const doc = await this.get(id);
-    return this.mutateMeta(doc.id, saved => {
-      saved.title = nextTitle;
-    });
+    if (!validDocId(id)) {
+      fail('Invalid document ID.', 404);
+    }
+    return this.db().withDb(true, db => renameDocument(db, id, nextTitle));
   }
   async updateMeta(input: unknown): Promise<DocumentInfo> {
     if (!isRecord(input)) {
@@ -253,10 +133,11 @@ export class Library {
     if (input.id === sample.id) {
       fail('The bundled sample paper metadata cannot be edited.');
     }
-    const doc = await this.get(input.id);
-    return this.mutateMeta(doc.id, saved => {
-      applyMetaPatch(saved, input);
-    });
+    if (!validDocId(input.id)) {
+      fail('Invalid document ID.', 404);
+    }
+    const docId = input.id;
+    return this.db().withDb(true, db => updateDocumentMeta(db, docId, input));
   }
   async delete(id: unknown): Promise<{ id: string; deleted: boolean }> {
     if (id === sample.id) {
@@ -265,21 +146,14 @@ export class Library {
     if (!validDocId(id)) {
       fail('Invalid document ID.', 404);
     }
-    return this.withMetaLock(id, async () => {
-      const file = path.join(this.directory, id + '.json');
-      const existed = existsSync(file);
-      await Promise.all([
-        rm(file, { force: true }),
-        rm(path.join(this.directory, id + '.pdf'), { force: true }),
-        rm(path.join(this.directory, id + '.source-url'), { force: true }),
-        rm(path.join(this.directory, id + '.layout.json'), { force: true }),
-        rm(path.join(this.directory, 'book-sections', id), { recursive: true, force: true }),
-        rm(path.join(this.translationDir, id), { recursive: true, force: true }),
-        rm(path.join(this.imageDir, id), { recursive: true, force: true })
-      ]);
-      this.onDelete?.(id);
-      return { id, deleted: existed };
+    const existed = this.db().withDb(true, db => {
+      const present = Boolean(db.prepare('SELECT 1 FROM documents WHERE id=?').get(id));
+      cascadeDeleteDocRows(db, id);
+      return present;
     });
+    await removeDocBlobs(this.root, id);
+    this.onDelete?.(id);
+    return { id, deleted: existed };
   }
   private bookJob(key: string, start: () => Promise<DocumentInfo>): Promise<DocumentInfo> {
     const pending = this.bookJobs.get(key);
@@ -355,7 +229,7 @@ export class Library {
       }
       // Publish the catalog only after the requested section is on disk.
       await this.saveSection(this.sectionFile(id, section), article);
-      return this.store({
+      return this.storeCatalog({
         ...catalog,
         kind: 'web',
         id,
@@ -486,13 +360,10 @@ export class Library {
     }
     url.hash = '';
     const id = 'web-' + hash(JSON.stringify([url.href, paragraphs]));
-    if (structured) {
-      const layout = readArticleLayout(input.articleLayout, paragraphs);
-      await mkdir(this.directory, { recursive: true });
-      await writeOnce(path.join(this.directory, id + '.layout.json'), JSON.stringify(layout));
-    }
-    return {
-      doc: await this.store({
+    const layout = structured ? readArticleLayout(input.articleLayout, paragraphs) : undefined;
+    const cleanMeta = sanitizeDocMeta(input);
+    const doc = this.storeCatalog(
+      {
         kind: 'web',
         id,
         url: url.href,
@@ -500,12 +371,16 @@ export class Library {
           typeof input.title === 'string' && input.title.trim()
             ? input.title.trim().slice(0, 250)
             : url.hostname,
-        ...sanitizeDocMeta(input),
+        ...cleanMeta,
         createdAt: new Date().toISOString(),
         defaultPage: 1,
-        paragraphs
-      })
-    };
+        paragraphs,
+        ...(layout ? { articleLayout: layout } : {})
+      },
+      { paragraphs, ...(layout ? { articleLayout: layout } : {}) },
+      { fillMissingMeta: cleanMeta, fillUrl: url.href }
+    );
+    return { doc };
   }
   async importPdf(
     title: string,
@@ -518,55 +393,35 @@ export class Library {
     }
     const digest = hash(bytes);
     if (digest === sampleDigest) {
-      return sample;
+      return this.get(sample.id);
     }
     const id = 'pdf-' + digest;
     const safeUrl = articleUrl(url)?.href;
     const cleanMeta = meta ? sanitizeDocMeta({ ...meta }) : {};
     await mkdir(this.directory, { recursive: true });
     await writeOnce(path.join(this.directory, id + '.pdf'), bytes);
-    const doc = await this.store({
-      id,
-      kind: 'pdf',
-      title: title.trim().slice(0, 250) || 'Document.pdf',
-      ...(safeUrl ? { url: safeUrl } : {}),
-      ...cleanMeta,
-      createdAt: new Date().toISOString(),
-      defaultPage: 1
-    });
-    const missing = missingDocMeta({ ...doc }, cleanMeta);
-    const needUrl = !doc.url && Boolean(safeUrl);
-    if (needUrl || Object.keys(missing).length) {
-      return this.mutateMeta(id, saved => {
-        let changed = false;
-        if (!saved.url && safeUrl) {
-          saved.url = safeUrl;
-          changed = true;
-        }
-        for (const [k, v] of Object.entries(missingDocMeta(saved, cleanMeta))) {
-          saved[k] = v;
-          changed = true;
-        }
-        return changed;
-      });
-    }
-    return doc;
+    return this.storeCatalog(
+      {
+        id,
+        kind: 'pdf',
+        title: title.trim().slice(0, 250) || 'Document.pdf',
+        ...(safeUrl ? { url: safeUrl } : {}),
+        ...cleanMeta,
+        createdAt: new Date().toISOString(),
+        defaultPage: 1
+      },
+      undefined,
+      { fillMissingMeta: cleanMeta, fillUrl: safeUrl }
+    );
   }
   async createAbstract(input: unknown): Promise<DocumentInfo> {
-    const { id } = await createAbstractRecord(this.directory, input, (key, run) =>
-      this.withMetaLock(key, run)
-    );
-    return this.get(id);
+    return createAbstractRecord(this.db(), input);
   }
   async attachPdf(
     id: unknown,
     bytes: Buffer
   ): Promise<{ doc: DocumentInfo; pages: DocPageRecord[] }> {
-    const doc = await this.get(id);
-    const { pages } = await attachPdfToRecord(this.directory, doc, bytes, PDF_LIMIT, (key, run) =>
-      this.withMetaLock(key, run)
-    );
-    return { doc: await this.get(doc.id), pages };
+    return attachPdfToRecord(this.directory, this.db(), await this.get(id), bytes, PDF_LIMIT);
   }
   async bytes(id: unknown): Promise<Buffer> {
     const doc = await this.get(id);
@@ -592,6 +447,9 @@ export class Library {
     const book = id.startsWith('book-');
     if (book && (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1)) {
       fail('A book illustration needs its section number.', 404);
+    }
+    if (!this.hasSync(id)) {
+      fail('This document has not been imported.', 404);
     }
     const directory = book
       ? path.join(this.imageDir, id, String(page))
@@ -673,6 +531,9 @@ export class Library {
     cacheScope = ''
   ): Promise<Record<string, string>> {
     const file = this.pageFile(id, page, targetLanguage, cacheScope);
+    if (!this.hasSync(id)) {
+      return {};
+    }
     const chinese = typeof targetLanguage === 'string' && targetsSimplifiedChinese(targetLanguage);
     try {
       const data: unknown = JSON.parse(await readFile(file, 'utf8'));

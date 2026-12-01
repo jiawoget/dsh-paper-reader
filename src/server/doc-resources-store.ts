@@ -9,6 +9,7 @@ import {
   type DocResourcesListResult,
   type DocResourceStatus
 } from '../shared/doc-resources.js';
+import { activeDocClause, activeDocSql, hasDocumentsTable } from './doc-catalog.js';
 
 type Row = Record<string, SQLOutputValue>;
 const VALID_KINDS = new Set<string>(DOC_RESOURCE_KINDS);
@@ -51,20 +52,29 @@ export function deleteDocResourcesForDoc(db: DatabaseSync, docId: string): void 
   db.prepare('UPDATE doc_resources SET target_doc_id=NULL WHERE target_doc_id=?').run(docId);
 }
 
+const targetGuardSql = (db: DatabaseSync): string =>
+  hasDocumentsTable(db)
+    ? ` AND (target_doc_id IS NULL OR (url IS NOT NULL AND url != '') OR ${activeDocClause('target_doc_id')})`
+    : '';
+
 export function listDocResources(
   db: DatabaseSync,
   docId: string,
   includeDismissed = false
 ): DocResourcesListResult {
   const filter = includeDismissed ? '' : " AND status!='dismissed'";
+  const hasDocs = hasDocumentsTable(db);
+  const targetCol = hasDocs
+    ? `CASE WHEN target_doc_id IS NOT NULL AND NOT ${activeDocClause('target_doc_id')} THEN NULL ELSE target_doc_id END AS target_doc_id`
+    : 'target_doc_id';
   const rows = db
     .prepare(
-      `SELECT * FROM doc_resources WHERE doc_id=?${filter} ORDER BY CASE status WHEN 'linked' THEN 0 WHEN 'suggested' THEN 1 ELSE 2 END, updated_at DESC, created_at DESC`
+      `SELECT id, doc_id, kind, title, url, ${targetCol}, status, source, created_at, updated_at FROM doc_resources WHERE doc_id=?${activeDocSql(db, 'doc_id')}${targetGuardSql(db)}${filter} ORDER BY CASE status WHEN 'linked' THEN 0 WHEN 'suggested' THEN 1 ELSE 2 END, updated_at DESC, created_at DESC`
     )
     .all(docId);
   const backlinks: DocResourceBacklink[] = db
     .prepare(
-      "SELECT id, doc_id, kind, title FROM doc_resources WHERE target_doc_id=? AND status='linked' ORDER BY updated_at DESC"
+      `SELECT id, doc_id, kind, title FROM doc_resources WHERE target_doc_id=? AND status='linked'${activeDocSql(db, 'target_doc_id')}${activeDocSql(db, 'doc_id')} ORDER BY updated_at DESC`
     )
     .all(docId)
     .map(r => ({
@@ -80,7 +90,7 @@ export function pendingResourceCounts(db: DatabaseSync): Record<string, number> 
   const counts: Record<string, number> = {};
   for (const row of db
     .prepare(
-      "SELECT doc_id, COUNT(*) AS n FROM doc_resources WHERE status='suggested' GROUP BY doc_id"
+      `SELECT doc_id, COUNT(*) AS n FROM doc_resources WHERE status='suggested'${activeDocSql(db, 'doc_id')}${targetGuardSql(db)} GROUP BY doc_id`
     )
     .all()) {
     const id = String(row.doc_id ?? '');

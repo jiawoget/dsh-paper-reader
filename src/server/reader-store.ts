@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import { listAnnotations, saveAnnotation, deleteAnnotation } from './annotations.js';
+import { activeDocSql, isSoftDeletedDoc, whereActiveDoc } from './doc-catalog.js';
 import { listDocMeta, saveDocProgress, searchLibrary, updateDocTriage } from './doc-meta.js';
 import { cascadeDeleteDocRows } from './doc-trash.js';
 import { diagnosticSummary, recordDiagnostic, type SqliteDiagnosticsInfo } from './diagnostics.js';
@@ -375,15 +376,17 @@ export class NotebookRecords {
     }
   }
   note(id: string): Entry | undefined {
-    const row = this.db.prepare("SELECT * FROM entries WHERE kind='note' AND id=?").get(id);
+    const sql = `SELECT * FROM entries WHERE kind='note' AND id=?${activeDocSql(this.db, 'docId')}`;
+    const row = this.db.prepare(sql).get(id);
     return row && decodeEntry(row);
   }
   entries(kind: 'note' | 'word', docId: string, chapter?: NotebookChapter): Entry[] {
     const pages = chapter ? [...chapter.sections.keys()] : [];
     const scope = chapter ? ' AND page IN (' + pages.map(() => '?').join(',') + ')' : '';
     const order = kind === 'note' ? 'updatedAt DESC,rowid DESC' : 'page,createdAt,rowid';
+    const sql = `SELECT * FROM entries WHERE kind=? AND docId=?${activeDocSql(this.db, 'docId')}${scope} ORDER BY ${order}`;
     return this.db
-      .prepare('SELECT * FROM entries WHERE kind=? AND docId=?' + scope + ' ORDER BY ' + order)
+      .prepare(sql)
       .all(kind, docId, ...pages)
       .map(decodeEntry);
   }
@@ -407,6 +410,9 @@ export class NotebookRecords {
     };
   }
   document(docId: string, chapter?: NotebookChapter): StoredNotebook | undefined {
+    if (isSoftDeletedDoc(this.db, docId)) {
+      return undefined;
+    }
     const row = this.db
       .prepare('SELECT * FROM notebook_documents WHERE docId=?')
       .get(notebookKey(docId, chapter));
@@ -476,7 +482,7 @@ export class ReaderStore {
     this.#db = db;
     try {
       configureDatabase(db);
-      migrateDatabase(db);
+      migrateDatabase(db, this.#root);
     } catch (error) {
       this.close();
       throw error;
@@ -581,7 +587,7 @@ export class ReaderStore {
     return this.#transaction(false, db => {
       const row = db
         .prepare(
-          'SELECT image,regionText,label FROM article_captures WHERE docId=? AND page=? AND anchor=?'
+          `SELECT image,regionText,label FROM article_captures WHERE docId=? AND page=? AND anchor=?${activeDocSql(db, 'docId')}`
         )
         .get(docId, page, anchor);
       if (!row) {
@@ -608,7 +614,8 @@ export class ReaderStore {
           JSON.stringify(completed)
         );
       }
-      const row = db.prepare('SELECT contents FROM pdf_outlines WHERE docId=?').get(docId);
+      const sql = `SELECT contents FROM pdf_outlines WHERE docId=?${activeDocSql(db, 'docId')}`;
+      const row = db.prepare(sql).get(docId);
       return row ? (JSON.parse(readColumn(row, 'contents')) as PdfOutlineEntry[]) : [];
     });
   }
@@ -617,7 +624,8 @@ export class ReaderStore {
       throw new ServiceError(400, 'Invalid book ID.');
     }
     return this.#transaction(false, db => {
-      const row = db.prepare('SELECT place FROM book_positions WHERE docId=?').get(id);
+      const sql = `SELECT place FROM book_positions WHERE docId=?${activeDocSql(db, 'docId')}`;
+      const row = db.prepare(sql).get(id);
       return row ? (bookPlace(JSON.parse(readColumn(row, 'place'))) ?? null) : null;
     });
   }
@@ -660,21 +668,16 @@ export class ReaderStore {
   }
   chatHistory(docId: string, thread?: string): ChatExchange[] {
     return this.#transaction(false, db => {
-      const rows = thread
-        ? db
-            .prepare(
-              'SELECT exchange FROM chat_exchanges WHERE docId=? AND thread=? ORDER BY rowid'
-            )
-            .all(docId, thread)
-        : db.prepare('SELECT exchange FROM chat_exchanges WHERE docId=? ORDER BY rowid').all(docId);
+      const active = activeDocSql(db, 'docId');
+      const sql = `SELECT exchange FROM chat_exchanges WHERE docId=?${thread ? ' AND thread=?' : ''}${active} ORDER BY rowid`;
+      const rows = thread ? db.prepare(sql).all(docId, thread) : db.prepare(sql).all(docId);
       return rows.map(row => JSON.parse(readColumn(row, 'exchange')) as ChatExchange);
     });
   }
   chatExchange(requestId: string): ChatExchange | undefined {
     return this.#transaction(false, db => {
-      const row = db
-        .prepare('SELECT exchange FROM chat_exchanges WHERE requestId=?')
-        .get(requestId);
+      const sql = `SELECT exchange FROM chat_exchanges WHERE requestId=?${activeDocSql(db, 'docId')}`;
+      const row = db.prepare(sql).get(requestId);
       return row && (JSON.parse(readColumn(row, 'exchange')) as ChatExchange);
     });
   }
@@ -734,10 +737,10 @@ export class ReaderStore {
     });
   }
   state(): Entries & { settings: PrivateSettings } {
-    return this.#transaction(false, db => ({
-      ...collect(db.prepare('SELECT * FROM entries ORDER BY updatedAt DESC,rowid DESC').iterate()),
-      settings: settingsFor(db)
-    }));
+    return this.#transaction(false, db => {
+      const sql = `SELECT * FROM entries${whereActiveDoc(db, 'docId')} ORDER BY updatedAt DESC,rowid DESC`;
+      return { ...collect(db.prepare(sql).iterate()), settings: settingsFor(db) };
+    });
   }
   save(kind: EntryKind, input: Input): Entry {
     return this.#transaction(true, db => storeEntry(db, kind, input));
@@ -756,11 +759,15 @@ export class ReaderStore {
         throw new ServiceError(503, 'Set your Obsidian vault directory in Settings.');
       }
       const row = db
-        .prepare('SELECT filename FROM notebooks WHERE vault=? AND docId=?')
+        .prepare(
+          `SELECT filename FROM notebooks WHERE vault=? AND docId=?${activeDocSql(db, 'docId')}`
+        )
         .get(settings.vaultPath, docId);
       const entries = collect(
         db
-          .prepare('SELECT * FROM entries WHERE docId=? ORDER BY page,createdAt,rowid')
+          .prepare(
+            `SELECT * FROM entries WHERE docId=?${activeDocSql(db, 'docId')} ORDER BY page,createdAt,rowid`
+          )
           .iterate(docId)
       );
       const result = write({
@@ -820,7 +827,7 @@ export class ReaderStore {
     return this.#transaction(false, db =>
       db
         .prepare(
-          "SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND itemKey=? AND identity LIKE 'document/%' ORDER BY rowid DESC"
+          `SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND itemKey=? AND identity LIKE 'document/%'${activeDocSql(db, 'substr(identity,10)')} ORDER BY rowid DESC`
         )
         .all(library, itemKey)
         .map(row => readColumn(row, 'docId'))

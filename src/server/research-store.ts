@@ -24,6 +24,7 @@ import type { PaperCard } from '../shared/research-types.js';
 import type { DocPageRecord, GraphSource, TopicRecord } from '../shared/types.js';
 import { isObject, single, stringValue, type Input } from './service-types.js';
 import { recordDiagnostic } from './diagnostics.js';
+import { activeDocClause, activeDocSql, hasDocumentsTable } from './doc-catalog.js';
 import { deleteDocResourcesForDoc, ensureDocResourcesSchema } from './doc-resources-store.js';
 
 type Row = Record<string, SQLOutputValue>;
@@ -64,10 +65,10 @@ function tableColumns(db: DatabaseSync, table: 'extraction_cells' | 'watchlist')
 export function hasResearchSchema(db: DatabaseSync): boolean {
   const row = db
     .prepare(
-      "SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources','doc_trash')"
+      "SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources')"
     )
     .get();
-  if (Number(row?.n ?? 0) !== 11) {
+  if (Number(row?.n ?? 0) !== 10) {
     return false;
   }
   const cellCols = tableColumns(db, 'extraction_cells');
@@ -135,9 +136,6 @@ export function ensureResearchSchema(db: DatabaseSync): void {
     'CREATE TABLE IF NOT EXISTS citation_stances(target_key TEXT NOT NULL, direction TEXT NOT NULL, citing_key TEXT NOT NULL, doc_id TEXT, source TEXT NOT NULL, citing_doc_id TEXT, citing_page INTEGER, citing_title TEXT NOT NULL, citing_authors_json TEXT NOT NULL, citing_year INTEGER, citing_doi TEXT, citing_arxiv TEXT, citing_url TEXT, section TEXT NOT NULL, context TEXT NOT NULL, stance TEXT NOT NULL, rationale TEXT NOT NULL, is_influential INTEGER NOT NULL DEFAULT 0, is_self_citation INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(target_key, direction, citing_key)) STRICT'
   );
   ensureDocResourcesSchema(db);
-  db.exec(
-    'CREATE TABLE IF NOT EXISTS doc_trash(doc_id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, deleted_at TEXT NOT NULL, counts_json TEXT NOT NULL, snapshot_json TEXT NOT NULL) STRICT'
-  );
 }
 
 // INVARIANT: Simple doc_id research tables (doc_pages, paper_cards, extraction_cells, watchlist) are deleted by cascadeDeleteDocRows via DOC_SIMPLE_TABLES.
@@ -239,13 +237,19 @@ export function replaceDocPages(
 
 export function getDocPages(db: DatabaseSync, docId: string): DocPageRecord[] {
   return db
-    .prepare('SELECT page, text FROM doc_pages WHERE docId=? ORDER BY page ASC')
+    .prepare(
+      `SELECT page, text FROM doc_pages WHERE docId=?${activeDocSql(db, 'docId')} ORDER BY page ASC`
+    )
     .all(docId)
     .map(row => ({ page: Number(row.page), text: String(row.text ?? '') }));
 }
 
 export function hasDocPages(db: DatabaseSync, docId: string): boolean {
-  return Boolean(db.prepare('SELECT 1 FROM doc_pages WHERE docId=? LIMIT 1').get(docId));
+  return Boolean(
+    db
+      .prepare(`SELECT 1 FROM doc_pages WHERE docId=?${activeDocSql(db, 'docId')} LIMIT 1`)
+      .get(docId)
+  );
 }
 
 export function searchDocPagesFts(
@@ -262,13 +266,14 @@ export function searchDocPagesFts(
   if (opts?.docIds && !docIds?.length) {
     return [];
   }
+  const activeSql = activeDocSql(db, 'doc_pages_fts.docId');
   const runSlice = (ids?: string[]): PageFtsHit[] => {
     const filterSql = ids?.length
       ? ` AND doc_pages_fts.docId IN (${ids.map(() => '?').join(',')})`
       : '';
     const sql = `SELECT doc_pages_fts.docId AS docId, doc_pages_fts.page AS page, p.text AS text, bm25(doc_pages_fts) AS score
       FROM doc_pages_fts JOIN doc_pages p ON p.docId = doc_pages_fts.docId AND p.page = doc_pages_fts.page
-      WHERE doc_pages_fts MATCH ?${filterSql} ORDER BY score ASC, doc_pages_fts.docId ASC, doc_pages_fts.page ASC LIMIT ?`;
+      WHERE doc_pages_fts MATCH ?${filterSql}${activeSql} ORDER BY score ASC, doc_pages_fts.docId ASC, doc_pages_fts.page ASC LIMIT ?`;
     const params: (string | number)[] = ids?.length ? [fts, ...ids, limit] : [fts, limit];
     return db
       .prepare(sql)
@@ -427,15 +432,16 @@ export function listPaperCards(db: DatabaseSync, docIds?: readonly string[]): Pa
   if (docIds && !docIds.length) {
     return [];
   }
+  const active = activeDocSql(db, 'doc_id');
   const rows = docIds?.length
     ? db
         .prepare(
-          `SELECT doc_id, card_json, source_hash, updated_at FROM paper_cards WHERE doc_id IN (${docIds.map(() => '?').join(',')}) ORDER BY updated_at DESC`
+          `SELECT doc_id, card_json, source_hash, updated_at FROM paper_cards WHERE doc_id IN (${docIds.map(() => '?').join(',')})${active} ORDER BY updated_at DESC`
         )
         .all(...docIds)
     : db
         .prepare(
-          'SELECT doc_id, card_json, source_hash, updated_at FROM paper_cards ORDER BY updated_at DESC'
+          `SELECT doc_id, card_json, source_hash, updated_at FROM paper_cards WHERE 1=1${active} ORDER BY updated_at DESC`
         )
         .all();
   return rows.map(decodePaperCard).filter((c): c is PaperCard => Boolean(c));
@@ -515,13 +521,20 @@ function decodeWatchlist(r: Row): WatchlistEntry {
     updatedAt: String(r.updated_at ?? '')
   };
 }
+const activeNullableDoc = (db: DatabaseSync, col: string): string =>
+  hasDocumentsTable(db) ? ` AND (${col} IS NULL OR ${activeDocClause(col)})` : '';
+
 export const listWatchlistEntries = (db: DatabaseSync): WatchlistEntry[] =>
   db
-    .prepare('SELECT * FROM watchlist ORDER BY updated_at DESC, label ASC')
+    .prepare(
+      `SELECT * FROM watchlist WHERE 1=1${activeNullableDoc(db, 'doc_id')} ORDER BY updated_at DESC, label ASC`
+    )
     .all()
     .map(decodeWatchlist);
 export const getWatchlistEntry = (db: DatabaseSync, id: string): WatchlistEntry | undefined => {
-  const r = db.prepare('SELECT * FROM watchlist WHERE id=?').get(id);
+  const r = db
+    .prepare(`SELECT * FROM watchlist WHERE id=?${activeNullableDoc(db, 'doc_id')}`)
+    .get(id);
   return r ? decodeWatchlist(r) : undefined;
 };
 export function upsertWatchlistEntry(db: DatabaseSync, e: WatchlistEntry): WatchlistEntry {
@@ -614,9 +627,10 @@ export function listCitationStances(
   targetKey: string,
   direction: CitationDirection
 ): CitationStatement[] {
+  const active = activeNullableDoc(db, 'doc_id') + activeNullableDoc(db, 'citing_doc_id');
   return db
     .prepare(
-      "SELECT * FROM citation_stances WHERE target_key=? AND direction=? ORDER BY CASE WHEN source='local' THEN 0 ELSE 1 END, is_influential DESC, citing_year DESC, updated_at DESC"
+      `SELECT * FROM citation_stances WHERE target_key=? AND direction=?${active} ORDER BY CASE WHEN source='local' THEN 0 ELSE 1 END, is_influential DESC, citing_year DESC, updated_at DESC`
     )
     .all(targetKey, direction)
     .map(decodeCitationStance);
@@ -678,9 +692,10 @@ export function reclassifyCitationStance(
   stance: CitationStance,
   rationale?: string
 ): CitationStatement | undefined {
+  const active = activeNullableDoc(db, 'doc_id') + activeNullableDoc(db, 'citing_doc_id');
   const res = db
     .prepare(
-      'UPDATE citation_stances SET stance=?, rationale=COALESCE(?, rationale), manual_override=1, updated_at=? WHERE target_key=? AND direction=? AND citing_key=?'
+      `UPDATE citation_stances SET stance=?, rationale=COALESCE(?, rationale), manual_override=1, updated_at=? WHERE target_key=? AND direction=? AND citing_key=?${active}`
     )
     .run(stance, rationale ?? null, new Date().toISOString(), targetKey, direction, citingKey);
   if (!res.changes) {

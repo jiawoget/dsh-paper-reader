@@ -26,6 +26,16 @@ export function assertZeroSqliteRows(dbPath: string, docId: string): void {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const prefix = docId + '\u001f';
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM documents WHERE id=?', docId),
+      0,
+      'documents must have 0 rows'
+    );
+    assert.equal(
+      countRows(db, 'SELECT COUNT(*) AS n FROM doc_web_content WHERE doc_id=?', docId),
+      0,
+      'doc_web_content must have 0 rows'
+    );
     for (const table of [
       'entries',
       'annotations',
@@ -33,7 +43,8 @@ export function assertZeroSqliteRows(dbPath: string, docId: string): void {
       'book_positions',
       'pdf_outlines',
       'article_captures',
-      'doc_meta'
+      'doc_pages',
+      'doc_pages_fts'
     ]) {
       assert.equal(
         countRows(db, `SELECT COUNT(*) AS n FROM ${table} WHERE docId=?`, docId),

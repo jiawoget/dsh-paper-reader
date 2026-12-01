@@ -922,6 +922,7 @@ try {
             await deleteDocInLibrary(page, opened.body.doc.title);
             await page.waitForURL(u => u.searchParams.get('doc') === 'pagedattention');
             await page.locator('#loading').waitFor({ state: 'hidden' });
+            await rpc(ctx.request, host.origin, 'library.purgeTrash', { docId: bookId });
 
             assert.equal(
               existsSync(path.join(host.scratch, 'reader', 'documents', 'book-sections', bookId)),
@@ -1138,6 +1139,7 @@ try {
 
             await deleteDocInLibrary(page, pdf1.title);
             await page.locator('#closeDialog').click();
+            await rpc(ctx.request, host.origin, 'library.purgeTrash', { docId: pdf1.id });
 
             // Verify 100% purge for PDF #1 and 100% retention for pagedattention + Web #2
             assertZeroSqliteRows(dbPath, pdf1.id);
@@ -1405,6 +1407,7 @@ try {
           await readerTab.locator('#toast').filter({ hasText: '已移入回收站。' }).waitFor();
           await readerTab.waitForURL(u => u.searchParams.get('doc') === 'pagedattention');
           await readerTab.locator('#loading').waitFor({ state: 'hidden' });
+          await rpc(readerTab.request, host.origin, 'library.purgeTrash', { docId: articleId });
 
           assertZeroSqliteRows(dbPath, articleId);
           const remaining = await readerTab.evaluate(

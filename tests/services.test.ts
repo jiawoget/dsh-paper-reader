@@ -553,11 +553,11 @@ test('unified createServices wires web.open, library.updateMeta, and library.del
   assert.equal((await act('state')).notes.length, 0);
 });
 
-test('doc_meta upgrades legacy 7-table v2 DBs and powers progress, triage, and cross-library search', async t => {
+test('canonical documents table repairs legacy/missing schema and powers progress, triage, and cross-library search', async t => {
   const { act, root } = await setup(t);
   await act('state');
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
-  db.exec('DROP TABLE doc_meta');
+  db.exec('DROP TABLE documents');
   const legacyNoteId = '11111111-1111-4111-8111-111111111111';
   const now = new Date().toISOString();
   db.prepare('INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(

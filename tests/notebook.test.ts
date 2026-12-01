@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createServices } from '../src/server/services.js';
 import { Library } from '../src/server/library.js';
+import { ReaderStore } from '../src/server/reader-store.js';
 
 const paper = {
   docId: 'paper',
@@ -361,11 +362,21 @@ async function textbook(t: TestContext) {
     url: url + slug
   }));
   const title = 'Principles of Finance';
-  await mkdir(path.join(root, 'documents'));
-  await writeFile(
-    path.join(root, 'documents', docId + '.json'),
-    JSON.stringify({ id: docId, kind: 'web', title, url, book: { slug, sections } })
-  );
+  const seedStore = new ReaderStore(root);
+  seedStore.withDb(true, db => {
+    db.prepare(
+      'INSERT INTO documents(id,kind,title,url,book_json,default_page,created_at) VALUES(?,?,?,?,?,?,?)'
+    ).run(
+      docId,
+      'web',
+      title,
+      url,
+      JSON.stringify({ slug, sections }),
+      1,
+      new Date().toISOString()
+    );
+  });
+  seedStore.close();
   const launches: string[] = [];
   const act = createServices({
     root,
@@ -540,10 +551,17 @@ test('chapter backlinks edited in Obsidian accept subsection titles and legacy p
 
 test('a new chapter leaves handwritten files and the reserved name of a moved chapter intact', async t => {
   const { root, act, at, entry, sections, vaultPath } = await textbook(t);
-  const catalog = path.join(root, 'documents', at(1).docId + '.json');
-  const metadata = JSON.parse(await readFile(catalog, 'utf8'));
-  metadata.book.sections[3].chapterTitle = sections[1].chapterTitle;
-  await writeFile(catalog, JSON.stringify(metadata));
+  const store = new ReaderStore(root);
+  store.withDb(true, db => {
+    const row = db.prepare('SELECT book_json FROM documents WHERE id=?').get(at(1).docId);
+    const book = JSON.parse(String(row?.book_json ?? '{}'));
+    book.sections[3].chapterTitle = sections[1].chapterTitle;
+    db.prepare('UPDATE documents SET book_json=? WHERE id=?').run(
+      JSON.stringify(book),
+      at(1).docId
+    );
+  });
+  store.close();
   const folder = path.join(vaultPath, 'Paper Reader', 'principles-finance');
   await mkdir(folder, { recursive: true });
   const manual = path.join(folder, sections[1].chapterTitle + '.md');
@@ -850,4 +868,32 @@ test('book chapter obsidian.export syncs chapter-scoped marks without polluting 
   });
   const afterDelete = await readFile(a.path!, 'utf8');
   assert.ok(afterDelete.includes('Capital markets') && !afterDelete.includes('Chapter one note'));
+
+  const bookDocId = at(2).docId;
+  await act('library.delete', { id: bookDocId });
+  const actWithLaunch = createServices({ root, openObsidian: async () => {} });
+  await assert.rejects(actWithLaunch('obsidian.export', at(3)), { status: 404 });
+  await assert.rejects(
+    actWithLaunch('notebook.open', { docId: bookDocId, page: 2, expectedUri: a.uri }),
+    { status: 404 }
+  );
+  const storeCheck = new ReaderStore(root);
+  t.after(() => storeCheck.close());
+  assert.equal(
+    storeCheck.withNotebook(r =>
+      r.document(bookDocId, {
+        id: 'ch-1',
+        title: '1 Markets',
+        bookSlug: 'economics',
+        firstPage: 2,
+        sections: new Map()
+      })
+    ),
+    undefined
+  );
+  storeCheck.notebook(bookDocId, input => {
+    assert.deepEqual(input.entries, { notes: [], vocabulary: [], history: [] });
+    assert.deepEqual(input.annotations, []);
+    return { path: path.join(path.dirname(a.path!), 'soft-deleted-check.md') };
+  });
 });

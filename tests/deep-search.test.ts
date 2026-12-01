@@ -508,6 +508,11 @@ test('watchlist tracks topic and paper incrementally with zero LLM tokens, dedup
   assert.ok((await act('watchlist.check', { id: axPaperW.id })).newItemsCount === 1 && s2ArxivHit);
 
   await act('library.delete', { id: doc.id });
+  assert.equal(
+    (await act('watchlist.list', {})).entries.some(e => e.docId === doc.id),
+    false
+  );
+  await act('library.purgeTrash', { docId: doc.id });
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
   assert.ok(

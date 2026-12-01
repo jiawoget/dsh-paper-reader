@@ -1,4 +1,5 @@
 import type { ZoteroStatus } from '../shared/types.js';
+import { activeDocSql } from './doc-catalog.js';
 import { providerFailure, readJson, send, type Fetcher } from './provider-http.js';
 import { ReaderStore } from './reader-store.js';
 import { isObject, ServiceError, zoteroModeFor, type PrivateSettings } from './service-types.js';
@@ -167,10 +168,11 @@ export class ZoteroConnection {
   }
   private linkedDocIds(): string[] {
     return this.store.withDb(false, db => {
+      const active = activeDocSql(db, 'substr(identity,10)');
       const sql =
         this.mode === 'desktop'
-          ? "SELECT substr(identity,10) AS docId FROM citations WHERE library LIKE 'desktop/%/users/0' AND identity LIKE 'document/%' ORDER BY rowid DESC"
-          : "SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND identity LIKE 'document/%' ORDER BY rowid DESC";
+          ? `SELECT substr(identity,10) AS docId FROM citations WHERE library LIKE 'desktop/%/users/0' AND identity LIKE 'document/%'${active} ORDER BY rowid DESC`
+          : `SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND identity LIKE 'document/%'${active} ORDER BY rowid DESC`;
       const rows =
         this.mode === 'desktop' ? db.prepare(sql).all() : db.prepare(sql).all(this.prefix);
       return [

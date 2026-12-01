@@ -812,7 +812,8 @@ export async function classifyCitationContexts(
 async function resolveLocalTarget(
   deps: Pick<CitationDeps, 'library'>,
   input: Input,
-  docs: readonly DocumentInfo[]
+  docs: readonly DocumentInfo[],
+  readOnly = false
 ): Promise<CitationTargetInfo> {
   const docId =
     input.docId !== undefined ? single(input.docId, 'document ID', 512, true) : undefined;
@@ -826,9 +827,15 @@ async function resolveLocalTarget(
   const inArxiv =
     extractArxivId(rawArxiv, rawDoi) ?? (parsed?.kind === 'arxiv' ? parsed.id : undefined);
   const inTitle = rawTitle || (parsed || pmidDirect ? '' : query);
-  const doc = docId
-    ? await deps.library.get(docId)
-    : docs.find(d => docMatchesTarget(d, { doi: inDoi, arxivId: inArxiv, title: inTitle }));
+  let doc: DocumentInfo | undefined;
+  if (docId) {
+    doc = docs.find(d => d.id === docId) ?? (readOnly ? undefined : await deps.library.get(docId));
+    if (!doc) {
+      throw new ServiceError(404, 'This document has not been imported.');
+    }
+  } else {
+    doc = docs.find(d => docMatchesTarget(d, { doi: inDoi, arxivId: inArxiv, title: inTitle }));
+  }
   const doi = inDoi ?? normalizeDoi(doc?.doi);
   const arxivId = inArxiv ?? extractArxivId(doc?.url, doc?.doi);
   const title =
@@ -1155,7 +1162,7 @@ export async function readCachedCitations(
 }> {
   const direction = readDirection(input.direction);
   const docs = deps.docs ?? (await deps.library.list());
-  const baseTarget = await resolveLocalTarget(deps, input, docs);
+  const baseTarget = await resolveLocalTarget(deps, input, docs, Boolean(deps.withDb));
   const runDb =
     deps.withDb ?? (<T>(fn: (db?: DatabaseSync) => T) => deps.store!.withDb(false, db => fn(db)));
   const { cached, local, target } = runDb(db => {

@@ -10,7 +10,13 @@ import { parseBulkRefs } from '../../src/shared/citation-bulk.js';
 import { bookRoot, sections, startPublisherFixture } from './book-reading-fixture.js';
 import { assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertZeroSqliteRows, countRows } from './helpers/fixtures.js';
-import { attachErrorGuards, makePdf, rpc, type ErrorScope } from './helpers/reader.js';
+import {
+  assertSoftDeletedHidden,
+  attachErrorGuards,
+  makePdf,
+  rpc,
+  type ErrorScope
+} from './helpers/reader.js';
 import { withHost } from './host.js';
 
 const appPath = '/api/paper-reader/app/index.html';
@@ -409,7 +415,7 @@ try {
           await page.locator('#loading').waitFor({ state: 'hidden' });
           assert.equal(await page.locator('#docTitle').innerText(), 'PagedAttention.pdf');
           const dbPath = path.join(host.scratch, 'reader', 'reader.sqlite');
-          assertZeroSqliteRows(dbPath, docA.id);
+          await assertSoftDeletedHidden(context.request, host.origin, docA.id);
           await page.locator('#toast').getByRole('button', { name: 'Undo', exact: true }).click();
           await page
             .locator('#toast')
@@ -494,10 +500,9 @@ try {
               countRows(db, 'SELECT COUNT(*) AS n FROM notebook_documents WHERE docId=?', docB.id),
               1
             );
-            assert.equal(
-              countRows(db, 'SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', docB.id),
-              1
-            );
+            const activeSql =
+              'SELECT COUNT(*) AS n FROM documents WHERE id=? AND deleted_at IS NULL';
+            assert.equal(countRows(db, activeSql, docB.id), 1);
           } finally {
             db.close();
           }
@@ -672,6 +677,7 @@ try {
             await page.locator('#loading').waitFor({ state: 'hidden' });
             await page.locator('#closeDialog').click();
             await page.waitForTimeout(600);
+            await assertSoftDeletedHidden(context.request, host.origin, bookDoc.id, 'book-purge');
             const dbAfter = new DatabaseSync(dbPath, { readOnly: true });
             try {
               assert.equal(

@@ -247,12 +247,12 @@ test('large single-page HTML technical manual (>6 MB, >1500 blocks) strips chrom
 
   const deleted = await act('library.delete', { id: doc.id });
   assert.equal(deleted.deleted, true);
-  assert.equal(existsSync(path.join(root, 'documents', doc.id + '.json')), false);
-  assert.equal(existsSync(sectionsDir), false);
   assert.equal(
     (await act('pages.search', { query: 'MIDDLE_SENTINEL_OMEGA', docIds: [doc.id] })).hits.length,
     0
   );
+  await act('library.purgeTrash', { docId: doc.id });
+  assert.equal(existsSync(sectionsDir), false);
 });
 
 test('sharding hardening: Sphinx titles, preamble dedup, non-BMP slugs, wide/empty tables, layout validation, and extension anchor mapping', async t => {

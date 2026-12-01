@@ -9,13 +9,19 @@ import {
   suggestOfflineTags
 } from '../shared/tags.js';
 import type { DocMeta, DocStatus, DocumentInfo, LibrarySearchHit } from '../shared/types.js';
-import type { Library } from './library.js';
+import {
+  activeDocSql,
+  decodeDocMetaFromRow,
+  hasDocumentsTable,
+  writeDocumentMeta
+} from './doc-catalog.js';
 import { isAbortError } from './provider-http.js';
 import type { ReaderModel, StreamOptions } from './reader-model.js';
 import { getDocPages, listTopics } from './research-store.js';
 import {
   parseLlmJsonAs,
   parseRpcInput,
+  ServiceError,
   zFiniteNumber,
   zPageNumber,
   zSingleLine,
@@ -25,11 +31,10 @@ import type { DbStorePort } from './service-types.js';
 
 type Row = Record<string, SQLOutputValue>;
 type AnnContent = Omit<PaperAnnotation, 'id' | 'docId' | 'createdAt' | 'updatedAt'>;
-
-export const docMetaSchema = `CREATE TABLE IF NOT EXISTS doc_meta(
-  docId TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'unread', starred INTEGER NOT NULL DEFAULT 0,
-  tags TEXT NOT NULL DEFAULT '[]', lastOpenedAt INTEGER, lastPage INTEGER, pageCount INTEGER, scrollFraction REAL
-) STRICT`;
+interface DocReaderPort {
+  get(id: unknown): Promise<DocumentInfo>;
+  list(): Promise<DocumentInfo[]>;
+}
 
 const TAGS_ERR = 'Tags must be an array of strings.';
 const zDocStatus = z.enum(['unread', 'reading', 'done'] as const satisfies readonly DocStatus[], {
@@ -92,7 +97,7 @@ const bulkTriageSchema = z
 
 const suggestedTagsSchema = z.object({ tags: z.array(z.unknown()) });
 
-function decodeMeta(row: Row): DocMeta {
+function decodeLegacyMeta(row: Row): DocMeta {
   let tags: string[] = [];
   if (typeof row.tags === 'string') {
     try {
@@ -114,41 +119,53 @@ function decodeMeta(row: Row): DocMeta {
   };
 }
 
+const META_COLS = 'id,status,starred,tags_json,last_opened_at,last_page,page_count,scroll_fraction';
+
 export function listDocMeta(db: DatabaseSync, docId?: string): Map<string, DocMeta> {
+  const out = new Map<string, DocMeta>();
+  if (hasDocumentsTable(db)) {
+    const rows =
+      docId !== undefined
+        ? db
+            .prepare(`SELECT ${META_COLS} FROM documents WHERE id=? AND deleted_at IS NULL`)
+            .all(docId)
+        : db.prepare(`SELECT ${META_COLS} FROM documents WHERE deleted_at IS NULL`).all();
+    for (const row of rows) {
+      const meta = decodeDocMetaFromRow(row);
+      if (typeof row.id === 'string' && meta) {
+        out.set(row.id, meta);
+      }
+    }
+    return out;
+  }
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='doc_meta'").get()) {
+    return out;
+  }
   const rows =
     docId !== undefined
       ? db.prepare('SELECT * FROM doc_meta WHERE docId=?').all(docId)
       : db.prepare('SELECT * FROM doc_meta').all();
-  const out = new Map<string, DocMeta>();
   for (const row of rows) {
     if (typeof row.docId === 'string') {
-      out.set(row.docId, decodeMeta(row));
+      out.set(row.docId, decodeLegacyMeta(row));
     }
   }
   return out;
 }
 
-function upsertMeta(db: DatabaseSync, docId: string, meta: DocMeta): DocMeta {
-  db.prepare(
-    `INSERT INTO doc_meta(docId,status,starred,tags,lastOpenedAt,lastPage,pageCount,scrollFraction) VALUES(?,?,?,?,?,?,?,?)
-    ON CONFLICT(docId) DO UPDATE SET status=excluded.status,starred=excluded.starred,tags=excluded.tags,
-    lastOpenedAt=excluded.lastOpenedAt,lastPage=excluded.lastPage,pageCount=excluded.pageCount,scrollFraction=excluded.scrollFraction`
-  ).run(
-    docId,
-    meta.status,
-    meta.starred ? 1 : 0,
-    JSON.stringify(meta.tags),
-    meta.lastOpenedAt ?? null,
-    meta.lastPage ?? null,
-    meta.pageCount ?? null,
-    meta.scrollFraction ?? null
-  );
-  return meta;
+function readActiveMetaOrThrow(db: DatabaseSync, docId: string): DocMeta {
+  const row = db
+    .prepare(`SELECT ${META_COLS} FROM documents WHERE id=? AND deleted_at IS NULL`)
+    .get(docId);
+  if (!row) {
+    throw new ServiceError(404, 'This document has not been imported.');
+  }
+  return decodeDocMetaFromRow(row) ?? { status: 'unread', starred: false, tags: [] };
 }
 
 export function saveDocProgress(db: DatabaseSync, input: Input): DocMeta {
   const { docId, lastPage, pageCount, scrollFraction } = parseRpcInput(docProgressSchema, input);
-  const prev = listDocMeta(db, docId).get(docId) ?? { status: 'unread', starred: false, tags: [] };
+  const prev = readActiveMetaOrThrow(db, docId);
   const nextCount = pageCount ?? prev.pageCount;
   let nextPage = lastPage ?? prev.lastPage;
   if (nextPage !== undefined && nextCount !== undefined) {
@@ -157,7 +174,7 @@ export function saveDocProgress(db: DatabaseSync, input: Input): DocMeta {
   const nextScroll = scrollFraction ?? prev.scrollFraction;
   const progressed =
     (nextPage !== undefined && nextPage > 1) || (nextScroll !== undefined && nextScroll > 0);
-  return upsertMeta(db, docId, {
+  return writeDocumentMeta(db, docId, {
     status: prev.status === 'unread' && progressed ? 'reading' : prev.status,
     starred: prev.starred,
     tags: prev.tags,
@@ -177,12 +194,12 @@ export function updateDocTriage(db: DatabaseSync, input: Input): DocMeta {
     removeTags,
     tags: explicitTags
   } = parseRpcInput(docTriageSchema, input);
-  const prev = listDocMeta(db, docId).get(docId) ?? { status: 'unread', starred: false, tags: [] };
+  const prev = readActiveMetaOrThrow(db, docId);
   let tags = explicitTags ?? prev.tags;
   if (addTags?.length || removeTags?.length) {
     tags = mergeTags(tags, { remove: removeTags, add: addTags });
   }
-  return upsertMeta(db, docId, {
+  return writeDocumentMeta(db, docId, {
     ...prev,
     status: status ?? prev.status,
     starred: starred ?? prev.starred,
@@ -194,31 +211,31 @@ export function readBulkDocIds(raw: unknown, required = true): string[] {
   return parseRpcInput(bulkDocIdsSchema(required), raw);
 }
 
-export function bulkUpdateDocTriage(
-  db: DatabaseSync,
-  input: Input,
-  validIds: ReadonlySet<string>
-): { updated: number } {
+export function bulkUpdateDocTriage(db: DatabaseSync, input: Input): { updated: number } {
   const { docIds, status, starred, addTags, removeTags } = parseRpcInput(bulkTriageSchema, input);
-  const targets = docIds.filter(id => validIds.has(id));
-  if (!targets.length) {
-    return { updated: 0 };
-  }
-  const existing = listDocMeta(db);
-  for (const docId of targets) {
-    const prev = existing.get(docId) ?? { status: 'unread', starred: false, tags: [] };
+  let updated = 0;
+  const selectRow = db.prepare(
+    `SELECT ${META_COLS} FROM documents WHERE id=? AND deleted_at IS NULL`
+  );
+  for (const docId of docIds) {
+    const row = selectRow.get(docId);
+    if (!row) {
+      continue;
+    }
+    const prev = decodeDocMetaFromRow(row) ?? { status: 'unread', starred: false, tags: [] };
     const tags =
       removeTags?.length || addTags?.length
         ? mergeTags(prev.tags, { remove: removeTags, add: addTags })
         : prev.tags;
-    upsertMeta(db, docId, {
+    writeDocumentMeta(db, docId, {
       ...prev,
       status: status ?? prev.status,
       starred: starred ?? prev.starred,
       tags
     });
+    updated++;
   }
-  return { updated: targets.length };
+  return { updated };
 }
 
 const TAG_SUGGEST_SYSTEM =
@@ -236,29 +253,22 @@ function parseSuggestedTags(raw: string, currentKeys: ReadonlySet<string>): stri
 
 export async function suggestDocTags(
   input: Input,
-  deps: { store: DbStorePort; library: Library; model: ReaderModel },
+  deps: { store: DbStorePort; library: DocReaderPort; model: ReaderModel },
   options?: StreamOptions
 ): Promise<{ tags: string[]; source: 'ai' | 'offline' }> {
   const docId = parseRpcInput(zSingleLine('document ID', 512), input.docId);
   const [doc, docs] = await Promise.all([deps.library.get(docId), deps.library.list()]);
-  const { metas, topics, firstPage } = deps.store.withDb(false, db => ({
-    metas: listDocMeta(db),
+  const { topics, firstPage } = deps.store.withDb(false, db => ({
     topics: listTopics(db),
     firstPage: doc.abstract ? '' : (getDocPages(db, doc.id)[0]?.text ?? '')
   }));
-  const taxonomy = collectLibraryTags(
-    docs.map(d => {
-      const m = metas.get(d.id);
-      return m ? { ...d, meta: m } : d;
-    }),
-    topics
-  );
+  const taxonomy = collectLibraryTags(docs, topics);
   const excerpt = (doc.abstract || doc.paragraphs?.slice(0, 4).join(' ') || firstPage || '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 1400);
-  const docMeta = metas.get(doc.id);
-  const docWithExcerpt: DocumentInfo = { ...doc, meta: docMeta, abstract: excerpt };
+  const docMeta = doc.meta;
+  const docWithExcerpt: DocumentInfo = { ...doc, abstract: excerpt };
   const currentKeys = new Set((docMeta?.tags ?? []).map(t => t.toLocaleLowerCase()));
   try {
     const res = await deps.model.completeText(
@@ -342,15 +352,16 @@ function searchNoteHits(
   const unicodeCased =
     /[^\x00-\x7f]/.test(query) && query.toLocaleLowerCase() !== query.toLocaleUpperCase();
   const pattern = '%' + query.replace(/[\\%_]/g, '\\$&') + '%';
+  const active = activeDocSql(db, 'docId');
   const noteRows = unicodeCased
     ? db
         .prepare(
-          "SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note' ORDER BY updatedAt DESC,rowid DESC"
+          `SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note'${active} ORDER BY updatedAt DESC,rowid DESC`
         )
         .all()
     : db
         .prepare(
-          "SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note' AND (text LIKE ? ESCAPE '\\' OR quote LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\') ORDER BY updatedAt DESC,rowid DESC"
+          `SELECT id,docId,page,anchor,text,quote,label,updatedAt FROM entries WHERE kind='note'${active} AND (text LIKE ? ESCAPE '\\' OR quote LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\') ORDER BY updatedAt DESC,rowid DESC`
         )
         .all(pattern, pattern, pattern);
   const hits: LibrarySearchHit[] = [];
@@ -389,7 +400,7 @@ function searchAnnotationHits(
   const hits: LibrarySearchHit[] = [];
   for (const row of db
     .prepare(
-      'SELECT id,docId,content,updatedAt FROM annotations WHERE content IS NOT NULL ORDER BY updatedAt DESC,rowid DESC'
+      `SELECT id,docId,content,updatedAt FROM annotations WHERE content IS NOT NULL${activeDocSql(db, 'docId')} ORDER BY updatedAt DESC,rowid DESC`
     )
     .all()) {
     const doc = typeof row.docId === 'string' ? docMap.get(row.docId) : undefined;
@@ -432,7 +443,7 @@ export function searchLibrary(
   const metas = listDocMeta(db);
   const docHits: LibrarySearchHit[] = [];
   for (const doc of docs) {
-    const meta = metas.get(doc.id);
+    const meta = doc.meta ?? metas.get(doc.id);
     const snippet = matchFields(
       [
         doc.title,

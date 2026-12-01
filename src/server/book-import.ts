@@ -139,7 +139,7 @@ export async function importShardedBook(
     defaultPage,
     createdAt: new Date().toISOString()
   };
-  await writeOnce(path.join(documentsDir, id + '.json'), JSON.stringify(catalog));
+  library.storeCatalog(catalog);
 
   const fragment = input.fragment;
   const page =
@@ -235,11 +235,9 @@ export async function importLocalArticle(
     hash(
       JSON.stringify(['local', cleanTitle, article.paragraphs, ...(mediaKeys ? [mediaKeys] : [])])
     );
-  const documentsDir = path.join(library.root, 'documents');
-  await mkdir(documentsDir, { recursive: true });
+  let layout: ArticleLayout | undefined;
   if (article.articleLayout) {
-    const layout = readArticleLayout(article.articleLayout, article.paragraphs);
-    await writeOnce(path.join(documentsDir, id + '.layout.json'), JSON.stringify(layout));
+    layout = readArticleLayout(article.articleLayout, article.paragraphs);
     await writeLocalMedia(path.join(library.root, 'article-images', id), layout, media);
   }
   const record: DocumentInfo = {
@@ -249,8 +247,13 @@ export async function importLocalArticle(
     ...meta,
     createdAt: new Date().toISOString(),
     defaultPage: 1,
-    paragraphs: article.paragraphs
+    paragraphs: article.paragraphs,
+    ...(layout ? { articleLayout: layout } : {})
   };
-  await writeOnce(path.join(documentsDir, id + '.json'), JSON.stringify(record));
-  return { doc: await library.get(id) };
+  return {
+    doc: library.storeCatalog(record, {
+      paragraphs: article.paragraphs,
+      ...(layout ? { articleLayout: layout } : {})
+    })
+  };
 }

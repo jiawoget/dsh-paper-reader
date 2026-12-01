@@ -57,7 +57,6 @@ export interface ResearchServiceRuntime {
   readonly readResource: ResourceReader;
   scheduleDiscover(doc: DocumentInfo): void;
   indexDoc(doc: DocumentInfo, force?: boolean): Promise<number>;
-  listDocsWithMeta(): Promise<DocumentInfo[]>;
   graphCtx(docs: DocumentInfo[], signal?: AbortSignal): GraphContext;
 }
 
@@ -157,12 +156,12 @@ export function createResearchHandlers(rt: ResearchServiceRuntime) {
     'trends.query': async (input: Input, options?: StreamOptions) =>
       queryFieldTrends(
         readTrendQueryInput(input),
-        graphCtx(await rt.listDocsWithMeta(), options?.signal)
+        graphCtx(await documents.list(), options?.signal)
       ),
     'trends.papers': async (input: Input, options?: StreamOptions) =>
       queryTrendPapers(
         readTrendPapersInput(input),
-        graphCtx(await rt.listDocsWithMeta(), options?.signal)
+        graphCtx(await documents.list(), options?.signal)
       ),
     'library.cards': (input: Input, options?: StreamOptions) =>
       ensurePaperCards(input, reviewDeps, options),

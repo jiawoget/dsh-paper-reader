@@ -91,18 +91,16 @@ export async function saveGraphPaper(
     abstract: paper.abstract
   };
   const applyTag = (doc: DocumentInfo): DocumentInfo => {
-    const prev = deps.store.listDocMeta(doc.id).get(doc.id);
-    return !topicTag
-      ? prev
-        ? { ...doc, meta: prev }
-        : doc
-      : {
-          ...doc,
-          meta: deps.store.updateDocTriage({
-            docId: doc.id,
-            tags: [...new Set([...(prev?.tags ?? []), topicTag])].slice(0, 50)
-          })
-        };
+    if (!topicTag) {
+      return doc;
+    }
+    return {
+      ...doc,
+      meta: deps.store.updateDocTriage({
+        docId: doc.id,
+        tags: [...new Set([...(doc.meta?.tags ?? []), topicTag])].slice(0, 50)
+      })
+    };
   };
   const savePdfBytes = async (bytes: Buffer, sourceUrl: string): Promise<SaveGraphPaperResult> => {
     const docs = await deps.library.list();

@@ -440,3 +440,35 @@ export async function openResearchDesk(browser: Browser, host: HostFixture, tag:
   const assertClean = () => assert.deepEqual([pageErrors, consoleErrors], [[], []]);
   return { ctx, page, pageErrors, consoleErrors, assertClean };
 }
+
+export async function assertSoftDeletedHidden(
+  request: APIRequestContext,
+  origin: string,
+  docId: string,
+  mode: 'doc' | 'book-purge' = 'doc'
+): Promise<void> {
+  if (mode === 'book-purge') {
+    const prog = await rpc<{ place: unknown }>(request, origin, 'book.progress.get', { docId });
+    assert.equal(prog.status, 200);
+    assert.equal(prog.body.place, null);
+    assert.equal(
+      (await rpc(request, origin, 'book.progress.save', { docId, place: { page: 2, offset: 99 } }))
+        .status,
+      404
+    );
+    const purged = await rpc<{ ok: boolean; purged: number }>(
+      request,
+      origin,
+      'library.purgeTrash',
+      { docId }
+    );
+    assert.equal(purged.status, 200);
+    assert.equal(purged.body.purged, 1);
+    return;
+  }
+  assert.equal((await rpc(request, origin, 'library.get', { id: docId })).status, 404);
+  const anns = await rpc<{ annotations: unknown[] }>(request, origin, 'annotation.list', { docId });
+  assert.equal(anns.body.annotations.length, 0);
+  const st = await rpc<{ notes: { docId: string }[] }>(request, origin, 'state');
+  assert.equal(st.body.notes.filter(n => n.docId === docId).length, 0);
+}

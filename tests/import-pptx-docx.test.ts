@@ -138,11 +138,12 @@ test('PPTX import extracts ordered slides, bullets, tables, embedded PNG, speake
     2
   );
   assert.equal((await act('library.delete', { id: doc.id })).deleted, true);
-  assert.equal(existsSync(path.join(root, 'article-images', doc.id)), false);
   assert.equal(
     (await act('pages.search', { query: 'SLIDE_TWO_TOKEN', docIds: [doc.id] })).hits.length,
     0
   );
+  await act('library.purgeTrash', { docId: doc.id });
+  assert.equal(existsSync(path.join(root, 'article-images', doc.id)), false);
 });
 
 test('DOCX import preserves headings, lists, tables, embedded PNG, and auto-shards long documents (>130 blocks)', async t => {
@@ -178,6 +179,13 @@ test('DOCX import preserves headings, lists, tables, embedded PNG, and auto-shar
   assert.equal(pic.type, 'image/png');
   assert.deepEqual(pic.bytes, PNG_1X1);
   assert.equal((await act('library.delete', { id: shortDoc.id })).deleted, true);
+  await assert.rejects(
+    library.articleImage(shortDoc.id, imgEntry[0], async () => {
+      throw new Error('unexpected remote download');
+    }),
+    { status: 404 }
+  );
+  await act('library.purgeTrash', { docId: shortDoc.id });
   assert.equal(existsSync(path.join(root, 'article-images', shortDoc.id)), false);
 
   const longParts = [

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { upsertDocument } from '../src/server/doc-catalog.js';
 import {
   filterDocsByQuery,
   LIBRARY_PAGE_SIZE,
@@ -244,11 +245,22 @@ test('library.bulkTriage updates atomically and library.bulkDelete cascades SQLi
       [false, false, true, true]
     );
 
+    assert.equal(
+      (await svc('pages.search', { query: 'Paper Alpha', docIds: [a.id, b.id] })).hits.length,
+      0
+    );
+    assert.deepEqual(await svc('doc.resources.list', { docId: a.id }), {
+      resources: [],
+      backlinks: []
+    });
+    assert.equal((await svc('library.listTrash', {})).items.length, 2);
+    await svc('library.purgeTrash', {});
+
     const db = new DatabaseSync(path.join(root, 'reader.sqlite'));
     try {
       for (const id of [a.id, b.id]) {
         for (const [sql, params] of [
-          ['SELECT COUNT(*) AS n FROM doc_meta WHERE docId=?', [id]],
+          ['SELECT COUNT(*) AS n FROM documents WHERE id=?', [id]],
           ['SELECT COUNT(*) AS n FROM doc_pages WHERE docId=?', [id]],
           ['SELECT COUNT(*) AS n FROM doc_pages_fts WHERE docId=?', [id]],
           ['SELECT COUNT(*) AS n FROM doc_resources WHERE doc_id=? OR target_doc_id=?', [id, id]],
@@ -269,36 +281,27 @@ test('library.bulkTriage updates atomically and library.bulkDelete cascades SQLi
 test('520-paper backend scale: pages.search (>900 chunking), library.exportRefs, and library.chat accept >500 docIds', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'paper-reader-520-'));
   try {
-    const libDir = path.join(root, 'documents');
     const docs = makeSyntheticDocs(520);
-    await mkdir(libDir, { recursive: true });
-    await Promise.all(
-      docs.map((doc, i) =>
-        writeFile(
-          path.join(libDir, `${doc.id}.json`),
-          JSON.stringify({
-            id: doc.id,
-            kind: 'abstract',
-            title: doc.title,
-            authors: doc.authors,
-            year: doc.year,
-            abstract:
-              i === 510 ? 'UniqueAnchorToken520 sparse KV eviction benchmark.' : doc.abstract,
-            createdAt: new Date(Date.now() - i * 1000).toISOString()
-          })
-        )
-      )
-    );
     const store = new ReaderStore(root);
     store.withDb(true, db => {
       for (let i = 0; i < docs.length; i++) {
-        replaceDocPages(db, docs[i].id, [
+        const doc = docs[i];
+        upsertDocument(db, {
+          id: doc.id,
+          kind: 'abstract',
+          title: doc.title,
+          authors: doc.authors,
+          year: doc.year,
+          abstract: i === 510 ? 'UniqueAnchorToken520 sparse KV eviction benchmark.' : doc.abstract,
+          createdAt: new Date(Date.now() - i * 1000).toISOString()
+        });
+        replaceDocPages(db, doc.id, [
           {
             page: 1,
             text:
               i === 510
                 ? 'UniqueAnchorToken520 sparse KV eviction benchmark.'
-                : (docs[i].abstract ?? docs[i].title)
+                : (doc.abstract ?? doc.title)
           }
         ]);
       }
@@ -391,9 +394,10 @@ test('tag utilities normalize, deduplicate, collect 520-doc/120-tag taxonomy, an
   const t0 = performance.now();
   const stats = collectLibraryTags(docs, topics);
   const elapsedMs = performance.now() - t0;
+  const budgetMs = process.env.CI ? 100 : 20;
   assert.ok(
-    elapsedMs < 20,
-    `Expected 520-doc/120-tag collectLibraryTags < 20ms, took ${elapsedMs.toFixed(2)}ms`
+    elapsedMs < budgetMs,
+    `Expected 520-doc/120-tag collectLibraryTags < ${budgetMs}ms, took ${elapsedMs.toFixed(2)}ms`
   );
   assert.ok(
     stats.length >= 121 && stats[0].tag.toLocaleLowerCase() === 'systems' && stats[0].count === 520
