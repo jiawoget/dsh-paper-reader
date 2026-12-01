@@ -1603,7 +1603,7 @@
     padding: 0;
     justify-content: center;
   }
-  .topbar #library {
+  .topbar :is(#library, #captureRegion) {
     border-color: transparent;
   }
   .doc-heading span,
@@ -1648,6 +1648,7 @@
   .more-menu-shell:has(> #menu:not([hidden])) {
     display: flex;
     flex-direction: column;
+    visibility: visible;
     position: fixed;
     z-index: 9;
     right: var(--menu-right, 10px);
@@ -1725,8 +1726,13 @@
     border-top: 1px solid var(--line);
     background: var(--paper);
   }
-  #mobileBar:has(#menu:not([hidden])) {
+  #mobileBar:has(#menu:not([hidden])),
+  .workspace:has(#menu:not([hidden])) > .paper-chat[data-open='false'] {
     z-index: 9;
+  }
+  .workspace:has(#menu:not([hidden])):has(.paper-chat[data-open='true'], #card:not([hidden]))
+    :is(#mobileBar, #mobileBar > *) {
+    visibility: hidden;
   }
   .workspace:has(#card[data-workspace='chat']:not([hidden])) #mobileBar {
     padding-inline-end: 2px;
@@ -1760,9 +1766,6 @@
     min-height: 44px;
     padding: 0;
     justify-content: center;
-  }
-  #mobileBar #captureRegion {
-    border-color: transparent;
   }
   .workspace > .paper-chat[data-open='false'] {
     position: fixed;

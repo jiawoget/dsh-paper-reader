@@ -173,12 +173,18 @@
       animation: ink-appear 0.3s var(--ink-ease-out) backwards;
     }
     #menu:not([hidden]),
+    .more-menu-shell:has(> #menu:not([hidden])),
     :is(.pdf-theme-menu, #pageJump, .question-model-popover, .selection-more-menu):popover-open,
     .annotation-popover:not([hidden]),
     .tp-popover,
     .citation-preview,
     .annotation-chooser {
       animation: ink-unroll 0.18s var(--ink-ease-out) backwards;
+    }
+    @media (max-width: 520px) {
+      .more-menu-shell:has(> #menu:not([hidden])) > #menu {
+        animation: none;
+      }
     }
     #card:not([hidden], [data-docked='true']) {
       animation: ink-unroll 0.22s var(--ink-ease-out) backwards;
