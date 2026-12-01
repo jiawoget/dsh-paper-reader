@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium, type Browser } from 'playwright-core';
+import { chromium, type Browser } from '@playwright/test';
 import { withHost, type HostFixture } from '../tests/e2e/host.js';
 import { openReaderPage } from '../tests/e2e/helpers/reader.js';
 import {

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
-import { chromium } from 'playwright-core';
+import { chromium } from '@playwright/test';
 import { withHost } from './host.js';
 import { fixturePdfTitle, startLibraryFixture } from './web-zotero-delivery-fixture.js';
 

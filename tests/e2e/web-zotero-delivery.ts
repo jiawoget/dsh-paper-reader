@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type BrowserContext, type Locator, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { saveOriginAndOpenReader, until } from './extension-controls.js';
 import { withHost, type HostFixture } from './host.js';
 import {

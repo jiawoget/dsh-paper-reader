@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import type { DocumentInfo, ReaderState } from '../../src/shared/types.js';
 import { bookRoot, sections, startPublisherFixture } from './book-reading-fixture.js';
 import { cardElement, clickCard, openToolbar, until } from './extension-controls.js';

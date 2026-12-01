@@ -9,7 +9,7 @@ import {
   type Page,
   type Request,
   type Route
-} from 'playwright-core';
+} from '@playwright/test';
 import sharp from 'sharp';
 import { startChatModelFixture } from './helpers/fixtures.js';
 import { samplePdfCanvas } from './helpers/reader.js';

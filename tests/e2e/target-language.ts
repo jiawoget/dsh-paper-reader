@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { chromium, type FrameLocator, type Page } from 'playwright-core';
+import { chromium, type FrameLocator, type Page } from '@playwright/test';
 import type { DocumentInfo, ReaderState } from '../../src/shared/types.js';
 import { startVersatileLlmFixture } from './helpers/fixtures.js';
 import {

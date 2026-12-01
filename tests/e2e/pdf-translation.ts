@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, type FrameLocator, type Locator, type Page } from 'playwright-core';
+import { chromium, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { localTranslationAvailable } from '../../src/server/local-translation.js';
 import { startBlockTranslationFixture } from './helpers/fixtures.js';
 import { openReader, withHost } from './host.js';

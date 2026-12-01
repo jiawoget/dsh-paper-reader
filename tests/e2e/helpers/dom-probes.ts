@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { FrameLocator, Page, Route } from 'playwright-core';
+import type { FrameLocator, Page, Route } from '@playwright/test';
 import { until } from '../extension-controls.js';
 import { assertDarkAndContrast } from './contrast.js';
 import { rpc } from './reader.js';

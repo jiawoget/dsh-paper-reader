@@ -6,14 +6,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type AddressInfo } from 'node:net';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
-import type { AnnotationLayer } from '../src/reader/annotation-layer.js';
+import { chromium } from '@playwright/test';
+import type { AnnotationLayer } from '../../src/reader/annotation-layer.js';
 import type {
   PdfDocument,
   PdfRenderOptions,
   PageView,
   SelectionHit
-} from '../src/reader/pdf-view.js';
+} from '../../src/reader/pdf-view.js';
 
 interface Harness {
   pdf: PdfDocument;
@@ -29,7 +29,7 @@ declare global {
   }
 }
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const browserCandidates = [
   process.env.PAPER_READER_TEST_BROWSER,
   chromium.executablePath(),
@@ -134,7 +134,7 @@ test('a real browser renders, selects and restores text and figures on their ori
     const file = '/view.js';
     const { openPdf, bundledPdfUrl } = (await import(
       file
-    )) as typeof import('../src/reader/pdf-view.js');
+    )) as typeof import('../../src/reader/pdf-view.js');
     const bytes = new Uint8Array(await (await fetch(bundledPdfUrl)).arrayBuffer());
     const pdf = await openPdf(bytes);
     const hits: SelectionHit[] = [];
@@ -172,7 +172,7 @@ test('a real browser renders, selects and restores text and figures on their ori
           const file = '/view.js';
           const { openPdf, bundledPdfUrl } = (await import(
             file
-          )) as typeof import('../src/reader/pdf-view.js');
+          )) as typeof import('../../src/reader/pdf-view.js');
           const pdf = await openPdf(
             new Uint8Array(await (await fetch(bundledPdfUrl)).arrayBuffer())
           );
@@ -231,7 +231,7 @@ test('a real browser renders, selects and restores text and figures on their ori
       const file = '/view.js';
       const { AnnotationLayer } = (await import(
         file
-      )) as typeof import('../src/reader/annotation-layer.js');
+      )) as typeof import('../../src/reader/annotation-layer.js');
       const h = window.pdfTests;
       h.markOpens = 0;
       h.layer = new AnnotationLayer(
@@ -316,9 +316,9 @@ test('a real browser renders, selects and restores text and figures on their ori
         const file = '/view.js';
         const { AnnotationLayer } = (await import(
           file
-        )) as typeof import('../src/reader/annotation-layer.js');
+        )) as typeof import('../../src/reader/annotation-layer.js');
         const { view } = window.pdfTests;
-        const pdfView = view as import('../src/reader/pdf-view.js').PdfPageView;
+        const pdfView = view as import('../../src/reader/pdf-view.js').PdfPageView;
         let opened = '';
         let placed = { x: 0, y: 0 };
         const layer = new AnnotationLayer(
@@ -433,8 +433,8 @@ test('a real browser renders, selects and restores text and figures on their ori
           const file = '/view.js';
           const { AnnotationLayer, renderArticle } = (await import(
             file
-          )) as typeof import('../src/reader/annotation-layer.js') &
-            typeof import('../src/reader/article-view.js');
+          )) as typeof import('../../src/reader/annotation-layer.js') &
+            typeof import('../../src/reader/article-view.js');
           const original = document.querySelector<HTMLElement>('#english')!;
           const translation = document.querySelector<HTMLElement>('#chinese')!;
           const first = 'Paper A and paper B use the same term twice: term.';
@@ -705,7 +705,7 @@ test('a real browser renders, selects and restores text and figures on their ori
     const file = '/view.js';
     const { openPdf, bundledPdfUrl } = (await import(
       file
-    )) as typeof import('../src/reader/pdf-view.js');
+    )) as typeof import('../../src/reader/pdf-view.js');
     const original = new Uint8Array(await (await fetch(bundledPdfUrl)).arrayBuffer());
     const bytes = new Uint8Array(original.length + 1);
     bytes.set(original);
@@ -771,7 +771,7 @@ test('a real browser renders, selects and restores text and figures on their ori
   await specimen.close();
   const labels = await tab.evaluate(async data => {
     const file = '/view.js';
-    const { openPdf } = (await import(file)) as typeof import('../src/reader/pdf-view.js');
+    const { openPdf } = (await import(file)) as typeof import('../../src/reader/pdf-view.js');
     const h = window.pdfTests;
     await h.pdf.destroy();
     h.pdf = await openPdf(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
@@ -846,7 +846,7 @@ test('a real browser renders, selects and restores text and figures on their ori
   await imagePage.close();
   const scanned = await tab.evaluate(async data => {
     const file = '/view.js';
-    const { openPdf } = (await import(file)) as typeof import('../src/reader/pdf-view.js');
+    const { openPdf } = (await import(file)) as typeof import('../../src/reader/pdf-view.js');
     const h = window.pdfTests;
     await h.pdf.destroy();
     h.pdf = await openPdf(Uint8Array.from(atob(data), c => c.charCodeAt(0)));

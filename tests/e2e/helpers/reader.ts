@@ -8,7 +8,7 @@ import type {
   FrameLocator,
   Locator,
   Page
-} from 'playwright-core';
+} from '@playwright/test';
 import type { Operations } from '../../../src/shared/types.js';
 import type { HostFixture } from '../host.js';
 

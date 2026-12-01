@@ -6,13 +6,13 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
-import { cardElement, clickCard, openToolbar, until } from './e2e/extension-controls.js';
-import { findBrowserExecutable } from './e2e/host.js';
-import type { PageView, SelectionHit } from '../src/shared/types.js';
-import type { renderArticle } from '../src/reader/article-view.js';
+import { chromium } from '@playwright/test';
+import { cardElement, clickCard, openToolbar, until } from '../e2e/extension-controls.js';
+import { findBrowserExecutable } from '../e2e/host.js';
+import type { PageView, SelectionHit } from '../../src/shared/types.js';
+import type { renderArticle } from '../../src/reader/article-view.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const executablePath = findBrowserExecutable();
 const skip = executablePath
   ? false
@@ -222,7 +222,7 @@ test(
     await publisher.addScriptTag({ content: captureScript.outputFiles[0].text });
     const codePick = await publisher.evaluate(() => {
       const capture = (
-        window as typeof window & { WebCapture: typeof import('../src/extension/web-page.js') }
+        window as typeof window & { WebCapture: typeof import('../../src/extension/web-page.js') }
       ).WebCapture;
       const code = document.querySelectorAll('code')[1].firstChild!;
       getSelection()!.setBaseAndExtent(code, 0, code, 3);
@@ -242,7 +242,7 @@ test(
     await zhPage.addScriptTag({ content: captureScript.outputFiles[0].text });
     const zhPick = await zhPage.evaluate(() => {
       const capture = (
-        window as typeof window & { WebCapture: typeof import('../src/extension/web-page.js') }
+        window as typeof window & { WebCapture: typeof import('../../src/extension/web-page.js') }
       ).WebCapture;
       const para = document.querySelectorAll('p')[1].firstChild!;
       getSelection()!.setBaseAndExtent(para, 0, para, 3);

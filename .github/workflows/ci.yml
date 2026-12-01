@@ -61,8 +61,6 @@ jobs:
       - name: 4D anti-gaming metrics report
         run: npm run metrics
 
-      - uses: ./.github/actions/setup-playwright
-
       - name: Run unit and integration tests
         run: npm test
 
@@ -88,6 +86,9 @@ jobs:
           mkdir -p /tmp/dsh-host
           npm --prefix /tmp/dsh-host install --no-save @deepseek-ai/dsh@0.2.2-rc.5
           echo "DSH_ENTRY=/tmp/dsh-host/node_modules/@deepseek-ai/dsh/lib/bin.js" >> "$GITHUB_ENV"
+
+      - name: Run browser component tests
+        run: npm run test:components
 
       - name: Run deterministic UX smoke
         run: npm run check:ux-smoke

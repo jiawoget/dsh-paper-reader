@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, type Locator, type Page } from 'playwright-core';
+import { chromium, type Locator, type Page } from '@playwright/test';
 import type { NotebookSnapshot } from '../../src/shared/types.js';
 import { cardMoreAction } from './helpers/reader.js';
 import { withHost } from './host.js';

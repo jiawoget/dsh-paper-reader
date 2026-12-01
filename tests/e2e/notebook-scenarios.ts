@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, type Locator, type Page } from 'playwright-core';
+import { chromium, type Locator, type Page } from '@playwright/test';
 import type { Operations } from '../../src/shared/types.js';
 import { openReader, withHost, type HostFixture } from './host.js';
 import { cardMoreAction, openCardMore } from './helpers/reader.js';

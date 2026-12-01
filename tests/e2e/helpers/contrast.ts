@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { Locator, Page } from 'playwright-core';
+import type { Locator, Page } from '@playwright/test';
 import { inCardShadow } from '../extension-controls.js';
 
 type Rgba = [number, number, number, number];

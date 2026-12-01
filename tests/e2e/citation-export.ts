@@ -4,7 +4,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium, type Page } from 'playwright-core';
+import { chromium, type Page } from '@playwright/test';
 import type { DocumentInfo } from '../../src/shared/types.js';
 import { blockClipboard, restoreClipboard } from './helpers/dom-probes.js';
 import { closeServer, startRichZoteroFixture } from './helpers/fixtures.js';

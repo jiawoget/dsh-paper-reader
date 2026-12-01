@@ -1,5 +1,5 @@
 name: Setup Playwright Chromium
-description: Cache and install Playwright Chromium matching playwright-core and export CHROME_PATH
+description: Cache and install Playwright Chromium matching @playwright/test and export CHROME_PATH
 
 runs:
   using: composite
@@ -7,7 +7,7 @@ runs:
     - name: Resolve Playwright version
       id: pw
       shell: bash
-      run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+      run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
     - name: Cache Playwright Chromium
       id: pw-cache
@@ -19,15 +19,15 @@ runs:
     - name: Install Playwright Chromium
       if: steps.pw-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: npx playwright-core install chromium --with-deps
+      run: npx playwright install chromium --with-deps
 
     - name: Install Playwright system deps on cache hit
       if: steps.pw-cache.outputs.cache-hit == 'true'
       shell: bash
-      run: npx playwright-core install-deps chromium
+      run: npx playwright install-deps chromium
 
     - name: Export CHROME_PATH for deterministic browser resolution
       shell: bash
       run: |
-        CHROME_BIN="$(node --input-type=module -e "import { chromium } from 'playwright-core'; console.log(chromium.executablePath());")"
+        CHROME_BIN="$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath());")"
         echo "CHROME_PATH=$CHROME_BIN" >> "$GITHUB_ENV"

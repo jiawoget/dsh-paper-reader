@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
+import { chromium } from '@playwright/test';
 import sharp from 'sharp';
-import { readRegionImage } from '../src/server/region-image.js';
-import { findBrowserExecutable } from './e2e/host.js';
+import { readRegionImage } from '../../src/server/region-image.js';
+import { findBrowserExecutable } from '../e2e/host.js';
 
 const executablePath = findBrowserExecutable();
 
@@ -19,12 +19,12 @@ test(
   },
   async t => {
     const bundle = await build({
-      entryPoints: [fileURLToPath(new URL('../src/reader/article-raster.ts', import.meta.url))],
+      entryPoints: [fileURLToPath(new URL('../../src/reader/article-raster.ts', import.meta.url))],
       bundle: true,
       format: 'esm',
       write: false
     });
-    const css = await readFile(new URL('../public/article-view.css', import.meta.url), 'utf8');
+    const css = await readFile(new URL('../../public/article-view.css', import.meta.url), 'utf8');
     const illustration =
       '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="60">' +
       '<rect width="90" height="60" fill="#2850d4"/><rect x="90" width="90" height="60" fill="#209742"/></svg>';
@@ -72,7 +72,7 @@ test(
       const moduleUrl = '/raster.js';
       const { captureArticleArea } = (await import(
         moduleUrl
-      )) as typeof import('../src/reader/article-raster.js');
+      )) as typeof import('../../src/reader/article-raster.js');
       const root = document.querySelector<HTMLElement>('.pages')!;
       const overlay = document.createElement('div');
       overlay.className = 'annotation-layer';
@@ -140,7 +140,7 @@ test(
         const actual = await page.screenshot({ clip: bounds });
         const crop = await page.evaluate(async bounds => {
           const url = '/raster.js';
-          const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
+          const api = (await import(url)) as typeof import('../../src/reader/article-raster.js');
           return api.captureArticleArea(
             document.querySelector('.pages')!,
             new DOMRect(bounds.x, bounds.y, bounds.width, bounds.height),
@@ -178,7 +178,7 @@ test(
       assert.equal(
         await page.evaluate(async () => {
           const url = '/raster.js';
-          const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
+          const api = (await import(url)) as typeof import('../../src/reader/article-raster.js');
           const cancel = new AbortController();
           const pending = api.captureArticleArea(
             document.querySelector('.pages')!,
@@ -202,7 +202,7 @@ test(
       async () => {
         const text = await page.evaluate(async () => {
           const url = '/raster.js';
-          const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
+          const api = (await import(url)) as typeof import('../../src/reader/article-raster.js');
           const root = document.querySelector<HTMLElement>('.pages')!;
           root.style.width = '450px';
           root.innerHTML =
@@ -231,7 +231,7 @@ test(
       await page.setViewportSize({ width: 1400, height: 820 });
       const crop = await page.evaluate(async () => {
         const url = '/raster.js';
-        const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
+        const api = (await import(url)) as typeof import('../../src/reader/article-raster.js');
         const root = document.querySelector<HTMLElement>('.pages')!;
         root.style.width = '1200px';
         root.innerHTML =

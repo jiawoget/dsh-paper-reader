@@ -5,7 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { chromium, type Page, type Response, type Route } from 'playwright-core';
+import { chromium, type Page, type Response, type Route } from '@playwright/test';
 import { parseBulkRefs } from '../../src/shared/citation-bulk.js';
 import { bookRoot, sections, startPublisherFixture } from './book-reading-fixture.js';
 import { assertMobilePanelTargets } from './helpers/dom-probes.js';
