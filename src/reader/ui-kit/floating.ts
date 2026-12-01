@@ -1,10 +1,23 @@
-import { autoUpdate, computePosition, flip, offset, shift, type Placement } from '@floating-ui/dom';
+import {
+  autoUpdate,
+  computePosition,
+  flip,
+  offset,
+  shift,
+  size,
+  type Boundary,
+  type Placement
+} from '@floating-ui/dom';
 
 export interface FloatingPopoverOptions {
   placement?: Placement;
   offset?: number;
   padding?: number;
+  boundary?: Boundary;
+  maxHeight?: number;
+  maxWidth?: number;
   onDetached?: () => void;
+  onDismiss?: (restoreFocus: boolean) => void;
 }
 
 export interface PopoverLifecycleOptions extends FloatingPopoverOptions {
@@ -14,6 +27,9 @@ export interface PopoverLifecycleOptions extends FloatingPopoverOptions {
   onKeyDown?: (event: KeyboardEvent) => void;
 }
 
+const capPx = (v: number, min: number, lim: number) =>
+  `${Math.max(min, Math.min(lim, Math.floor(v)))}px`;
+
 function positionOnce(
   anchor: Element,
   floating: HTMLElement,
@@ -22,14 +38,30 @@ function positionOnce(
 ): void {
   const rect = anchor.isConnected && floating.isConnected ? anchor.getBoundingClientRect() : null;
   if (!rect || (!rect.width && !rect.height)) {
-    opts.onDetached?.();
+    (opts.onDetached ?? (opts.onDismiss ? () => opts.onDismiss?.(false) : undefined))?.();
     return;
   }
-  const pad = opts.padding ?? 8;
+  const det = { padding: opts.padding ?? 8, ...(opts.boundary ? { boundary: opts.boundary } : {}) };
+  const mw = [offset(opts.offset ?? 6), flip(det), shift(det)];
+  if (opts.maxHeight || opts.maxWidth) {
+    mw.push(
+      size({
+        ...det,
+        apply({ availableHeight: ah, availableWidth: aw, elements: { floating: el } }) {
+          if (opts.maxHeight) {
+            el.style.maxHeight = capPx(ah, 120, opts.maxHeight);
+          }
+          if (opts.maxWidth) {
+            el.style.maxWidth = capPx(aw, 220, opts.maxWidth);
+          }
+        }
+      })
+    );
+  }
   void computePosition(anchor, floating, {
     strategy: 'fixed',
     placement: opts.placement ?? 'bottom-start',
-    middleware: [offset(opts.offset ?? 6), flip({ padding: pad }), shift({ padding: pad })]
+    middleware: mw
   }).then(({ x, y }) => {
     if (!isDead() && floating.isConnected) {
       floating.style.left = `${Math.round(x)}px`;
@@ -44,6 +76,27 @@ export function attachFloatingPopover(
   opts: FloatingPopoverOptions = {}
 ): () => void {
   let dead = false;
+  const ac = opts.onDismiss ? new AbortController() : undefined;
+  const dismiss = opts.onDismiss;
+  if (ac && dismiss) {
+    const cap = { capture: true, signal: ac.signal };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        dismiss(true);
+      }
+    };
+    const onDown = (e: PointerEvent) => {
+      const t = e.target;
+      if (t instanceof Node && !floating.contains(t) && !anchor.contains(t)) {
+        dismiss(false);
+      }
+    };
+    document.addEventListener('keydown', onKey, cap);
+    document.addEventListener('pointerdown', onDown, cap);
+  }
   const stop = autoUpdate(anchor, floating, () => {
     if (!dead) {
       positionOnce(anchor, floating, opts, () => dead);
@@ -51,6 +104,7 @@ export function attachFloatingPopover(
   });
   return () => {
     dead = true;
+    ac?.abort();
     stop();
   };
 }

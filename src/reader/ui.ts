@@ -15,6 +15,7 @@ import type { DiscussionRef } from './discussion-drafts.js';
 import { message, zoteroStatusText } from './error-messages.js';
 import type { ResearchOpenContext, ResearchViewId } from './research/view-types.js';
 import { syncThemeColorMeta } from './shell-a11y.js';
+import { unmountDialog } from './ui-kit/dialog.js';
 import { showToast } from './ui-kit/toast.js';
 
 export { message, showToast as toast, zoteroStatusText };
@@ -360,6 +361,7 @@ export function safeWeb(value: string | undefined): string | undefined {
   return undefined;
 }
 export function modal(title: string): HTMLElement {
+  unmountDialog();
   byId('dialogTitle').textContent = title;
   const panel = byId('dialogBody');
   panel.replaceChildren();

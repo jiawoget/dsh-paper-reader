@@ -282,7 +282,7 @@ export class LibraryBulkController {
         );
         if (!items.length) {
           if (this.tagMode === 'remove' && !selStats.length) {
-            chips.append(el('span', 'tp-hint', researchText.libraryBulkNoTags()));
+            chips.append(el('span', 'hint', researchText.libraryBulkNoTags()));
           }
           return;
         }
@@ -298,7 +298,9 @@ export class LibraryBulkController {
           }
           chip.append(
             el('span', '', allHave ? `✓ ${stat.tag}` : stat.tag),
-            ...(stat.count > 0 ? [el('span', 'tp-opt-cnt', String(stat.count))] : [])
+            ...(stat.count > 0
+              ? [el('span', 'text-[11px] text-muted tabular-nums', String(stat.count))]
+              : [])
           );
           chip.addEventListener('click', () => {
             void this.runBusy(() => runMode(stat.tag));

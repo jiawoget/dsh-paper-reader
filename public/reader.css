@@ -613,25 +613,6 @@ dialog:has(.dialog-footer) #dialogBody {
   font-size: 14px;
   margin: 12px 0 8px;
 }
-.settings-heading-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 12px 0 8px;
-}
-#dialogBody .settings-heading-row h3 {
-  margin: 0;
-}
-.settings-diag-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-}
-.settings-diag-row .re-info-btn:not(.is-dismissed):is(:hover, :focus-visible, .is-open)::after {
-  top: auto;
-  bottom: calc(100% + 8px);
-}
 .dialog-footer {
   position: sticky;
   bottom: 0;
@@ -643,25 +624,6 @@ dialog:has(.dialog-footer) #dialogBody {
   padding: 12px 24px;
   background: var(--paper);
   border-top: 1px solid var(--line);
-}
-:is(.settings-advanced, .settings-prompts) {
-  margin: 12px 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-}
-:is(.settings-advanced, .settings-prompts) > summary {
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--purple);
-}
-:is(.settings-advanced, .settings-prompts)[open] > summary {
-  margin-bottom: 12px;
-}
-.settings-prompts .hint {
-  margin-bottom: 4px;
 }
 .field {
   display: flex;
