@@ -5,9 +5,10 @@ import { articleUrl, extractArticle } from '../shared/web-article.js';
 import type { OpenDocument } from '../shared/types.js';
 import {
   decodeHtml,
+  failUnreadable,
   isPdfBytes,
   pdfFilename,
-  resolveAcademicIntake,
+  resolvePaperIntake,
   type AcademicIntakeOptions,
   type ResourceReader
 } from './academic-intake.js';
@@ -41,10 +42,18 @@ export async function openWebArticle(
   const target = parseAcademicInput(raw);
   const inputKind = classifyAcademicInput(raw);
   if (target && target.kind !== 'url') {
-    return resolveAcademicIntake(library, target, readResource, parseWebArticle, {
-      ...options,
-      ...(inputKind ? { inputKind } : {})
-    });
+    return (
+      (await resolvePaperIntake(
+        library,
+        {
+          ...options,
+          ...(target.kind === 'arxiv' ? { arxiv: target } : { doi: target }),
+          ...(inputKind ? { inputKind } : {})
+        },
+        readResource,
+        parseWebArticle
+      )) ?? failUnreadable()
+    );
   }
   const rawHash = typeof raw === 'string' ? (articleUrl(raw)?.hash ?? '') : '';
   const { url, bytes, type, charset } = await readResource(target ? target.url : raw, 'document');
