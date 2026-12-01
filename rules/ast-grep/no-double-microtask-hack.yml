@@ -2,10 +2,5 @@ id: no-double-microtask-hack
 language: TypeScript
 severity: error
 message: "Avoid chained Promise.resolve().then(() => Promise.resolve()) double-microtask timing hacks."
-ignores:
-  - "src/reader/research/citations-view.ts"
-  - "src/reader/research/library-chat-view.ts"
-  - "src/reader/research/citation-map-view.ts"
-  - "src/reader/research/field-trends-view.ts"
 rule:
   pattern: Promise.resolve().then(() => Promise.resolve())

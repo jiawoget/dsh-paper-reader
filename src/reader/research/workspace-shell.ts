@@ -469,13 +469,10 @@ export class ResearchWorkspace {
       syncActiveDocMeta: this.host.syncActiveDocMeta
     };
     this.shellCtx = ctx;
-    void Promise.resolve(mod.mount(this.main, ctx))
+    void Promise.resolve(mod.mount(this.main, ctx, restoredState))
       .then(() => {
         if (seq !== this.viewSeq) {
           return;
-        }
-        if (restoredState !== undefined) {
-          mod.restoreState?.(restoredState);
         }
         this.main.scrollTop = scrollTop;
       })

@@ -39,10 +39,9 @@ export interface ResearchShellContext {
 
 export interface ResearchViewModule {
   id: ResearchViewId;
-  mount(host: HTMLElement, ctx: ResearchShellContext): void | Promise<void>;
+  mount(host: HTMLElement, ctx: ResearchShellContext, initialState?: unknown): void | Promise<void>;
   unmount?(): void;
   saveState?(): unknown;
-  restoreState?(state: unknown): void;
   handleEscape?(): boolean;
   onDocumentMutated?(docId: string, deleted?: boolean): void;
 }
@@ -61,6 +60,10 @@ export interface ResearchWorkspaceHost {
   currentQuestionModel?: () => QuestionModel | undefined;
   aiConfigured?: () => boolean;
   syncActiveDocMeta?: (docId: string, meta: DocMeta) => void;
+}
+
+export function asSavedState<T extends object>(raw: unknown): T | undefined {
+  return raw && typeof raw === 'object' ? (raw as T) : undefined;
 }
 
 const norm = (value: string) => value.toLowerCase().replace(/\s+/g, ' ').trim();
