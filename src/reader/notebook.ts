@@ -11,6 +11,7 @@ import {
   markdownColors,
   refreshSources
 } from './notebook-editor.js';
+import { notebookCmTheme } from './notebook-theme.js';
 import {
   markdownPassageLabel,
   notebookBodyEnd,
@@ -62,13 +63,6 @@ const quotedAnswer = (text: string) =>
     .join('\n') + '\n>\n> AI · ';
 const editors = new WeakMap<NotebookDraftHost, NotebookEditor>();
 const pendingDrafts = new Map<string, Draft>();
-// COMPAT: CM6 drawSelection writes inline animationName/animationDuration on .cm-cursorLayer;
-// a media-scoped !important theme rule disables blinking under reduced motion without JS DOM hacks.
-const reducedMotionCursor = EditorView.theme({
-  '@media (prefers-reduced-motion: reduce)': {
-    '.cm-scroller > .cm-cursorLayer': { animation: 'none !important' }
-  }
-});
 
 function paragraphGap(left: string, right: string): string {
   if (!left || !right) {
@@ -281,7 +275,7 @@ class NotebookEditor {
         this.mode.of(this.displayMode()),
         EditorView.lineWrapping,
         drawSelection(),
-        reducedMotionCursor,
+        notebookCmTheme,
         highlightActiveLine(),
         EditorView.contentAttributes.of({
           'aria-label': label('Notes Markdown', '笔记 Markdown'),
