@@ -48,7 +48,7 @@ function ChatTurnList({
 }: {
   store: SelectionChatStore;
   app: ReaderPort;
-  onEditNote: () => void;
+  onEditNote?: () => void;
 }) {
   void store.rev.value;
   void store.notes.rev.value;
@@ -171,7 +171,7 @@ function ChatTurnList({
 export function SelectionChatView(p: {
   store: SelectionChatStore;
   onClose: () => void;
-  onEditNote: () => void;
+  onEditNote?: () => void;
 }) {
   const { store } = p;
   void store.rev.value;
@@ -243,7 +243,7 @@ export function SelectionChatView(p: {
             type="button"
             class="text-btn chat-write-note"
             onClick={() => {
-              p.onEditNote();
+              p.onEditNote?.();
               void store.notes.show();
             }}
           >

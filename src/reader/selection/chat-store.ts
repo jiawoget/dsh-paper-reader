@@ -228,10 +228,10 @@ export class SelectionChatStore {
     this.bump();
   }
 
-  insertQuoteIntoNote(quote: AnswerQuote, onEditNote: () => void): void {
+  insertQuoteIntoNote(quote: AnswerQuote, onEditNote?: () => void): void {
     this.draftExcerpt = quote;
     this.bump();
-    onEditNote();
+    onEditNote?.();
     this.notes.insertExcerpt(quote.text);
   }
 

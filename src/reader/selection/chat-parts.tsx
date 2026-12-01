@@ -6,6 +6,7 @@ import {
 } from '../../shared/languages.js';
 import type { ChatSource } from '../../shared/types.js';
 import { ChatQuestionRow, ClearChatButton } from '../chat/chat-primitives.js';
+import { keepSelection } from '../chat/markdown-body.js';
 import type { AnswerQuote } from '../discussion-drafts.js';
 import { compactReader } from '../reading-desk.js';
 import { QuestionModelPicker } from '../question-model.js';
@@ -14,6 +15,9 @@ import { GLYPH_PATHS, message, readerLabel as label, toast } from '../ui.js';
 import { SvgIcon } from '../ui-kit/icon.js';
 import { shortSummary } from './chat-payload.js';
 import type { SelectionChatStore } from './chat-store.js';
+
+const ANSWER_QUOTE_CLS =
+  'answer-quote line-clamp-2 wrap-anywhere whitespace-pre-line mt-[3px] mb-[7px] ps-[7px] border-0 border-s-2 border-solid border-s-[var(--quote-border)] text-muted text-xs';
 
 export function composerPlaceholder(store: SelectionChatStore): string {
   if (store.draft().quote) {
@@ -28,7 +32,7 @@ function SourceLink({ store, source }: { store: SelectionChatStore; source: Chat
   return (
     <button
       type="button"
-      class="text-btn material-source inline-block overflow-hidden text-ellipsis whitespace-nowrap underline underline-offset-2"
+      class="text-btn material-source inline-block overflow-hidden text-ellipsis whitespace-nowrap underline underline-offset-2 mobile:min-h-11 mobile:py-[11px]"
       title={`${label('View in paper', '查看原处')} · ${source.label}`}
       onClick={() => void store.openSource(source).catch(e => toast(message(e)))}
     >
@@ -43,7 +47,7 @@ export function SourcePreview({ store }: { store: SelectionChatStore }) {
     return (
       <button
         type="button"
-        class="discussion-region-source flex items-center self-start gap-2.5 max-w-full p-0.5 text-desk-ink text-start"
+        class="group discussion-region-source flex items-center self-start gap-2.5 max-w-full p-0.5 text-desk-ink text-start"
         onClick={() =>
           void store.app.openNotebookSource(new URL(source.sourceUrl)).catch(e => toast(message(e)))
         }
@@ -53,7 +57,7 @@ export function SourcePreview({ store }: { store: SelectionChatStore }) {
           width={104}
           height={64}
           loading="lazy"
-          class="w-[104px] h-16 object-contain border border-line rounded-sm bg-paper"
+          class="w-[104px] h-16 object-contain border border-line group-hover:border-purple rounded-sm bg-paper"
           alt={
             store.app.doc.kind === 'pdf'
               ? label('Selected PDF area', '框选的 PDF 区域')
@@ -80,7 +84,7 @@ export function SourcePreview({ store }: { store: SelectionChatStore }) {
       class="discussion-source text-muted text-[13px]"
       open={!matchMedia(compactReader).matches}
     >
-      <summary class="w-fit min-h-6 py-0.5 cursor-pointer text-purple">
+      <summary class="w-fit min-h-6 py-0.5 mobile:min-h-11 mobile:py-[11px] cursor-pointer text-purple">
         {`${side} · ${place}`}
       </summary>
       <blockquote dir="auto">{selection}</blockquote>
@@ -99,7 +103,7 @@ export function UserTurn(p: {
     <ChatQuestionRow
       rowClass="chat-turn user"
       speakerClass="speaker"
-      quoteClass="answer-quote line-clamp-2 overflow-hidden wrap-anywhere whitespace-pre-line mt-[3px] mb-[7px] ps-[7px] border-0 border-s-2 border-solid border-s-[var(--quote-border)] text-muted text-xs"
+      quoteClass={ANSWER_QUOTE_CLS}
       text={p.text}
       quote={p.quote}
       source={p.source && p.hasEarlier ? <SourceLink store={p.store} source={p.source} /> : null}
@@ -114,21 +118,16 @@ export function AnswerQuoteBar({
 }: {
   store: SelectionChatStore;
   quote: AnswerQuote;
-  onEditNote: () => void;
+  onEditNote?: () => void;
 }) {
-  const keepSel = (e: Event) => {
-    if (e.target instanceof Element && e.target.closest('button')) {
-      e.preventDefault();
-    }
-  };
   return (
     <div
       class="answer-selection"
       role="group"
       aria-label={label('Selected answer text', '选中的回答文本')}
       aria-description={quote.text}
-      onPointerDown={keepSel}
-      onMouseDown={keepSel}
+      onPointerDown={keepSelection}
+      onMouseDown={keepSelection}
     >
       {store.notes.acceptsExcerpt && (
         <button
@@ -285,11 +284,7 @@ export function ComposerPrefix({ store }: { store: SelectionChatStore }) {
           })}
         </select>
       )}
-      {draft.quote && (
-        <blockquote class="answer-quote line-clamp-2 overflow-hidden wrap-anywhere whitespace-pre-line mt-[3px] mb-[7px] ps-[7px] border-0 border-s-2 border-solid border-s-[var(--quote-border)] text-muted text-xs">
-          {draft.quote.text}
-        </blockquote>
-      )}
+      {draft.quote && <blockquote class={ANSWER_QUOTE_CLS}>{draft.quote.text}</blockquote>}
       {(canAddShot || previous.length > 0) && (
         <div class="followup-material flex items-center flex-wrap gap-x-2 gap-y-0.5 text-muted text-xs">
           {previous.length > 0 && (
@@ -301,7 +296,7 @@ export function ComposerPrefix({ store }: { store: SelectionChatStore }) {
               {showRemove && (
                 <button
                   type="button"
-                  class="material-remove inline-flex items-center justify-center gap-[5px] min-w-[26px]"
+                  class="material-remove inline-flex items-center justify-center gap-[5px] min-w-[26px] mobile:min-w-11 mobile:min-h-11"
                   aria-label={label('Remove this material', '移除刚加入的材料')}
                   title={label('Remove this material', '移除刚加入的材料')}
                   onClick={() => void app.resumeDiscussion(returnTo!).catch(e => toast(message(e)))}

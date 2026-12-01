@@ -12,6 +12,9 @@ function saveCaption(draft: NoteDraft): string {
 }
 
 function handleEditorKeyDown(event: KeyboardEvent, store: SelectionNotesStore): void {
+  if (event.isComposing) {
+    return;
+  }
   if (event.key === 'Tab') {
     store.captureCaret();
     return;

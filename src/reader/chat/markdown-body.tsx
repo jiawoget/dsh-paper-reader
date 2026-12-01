@@ -83,7 +83,7 @@ export function MarkdownBody(p: MarkdownBodyProps) {
   );
 }
 
-function keepSelection(event: MouseEvent): void {
+export function keepSelection(event: Event): void {
   if (event.target instanceof Element && event.target.closest('button')) {
     event.preventDefault();
   }

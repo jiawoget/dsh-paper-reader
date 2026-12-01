@@ -3,7 +3,7 @@ import {
   ANNOTATION_COLORS,
   highlightColorLabel,
   highlightDotAriaLabel
-} from '../annotation-colors.js';
+} from '../annotation-meta.js';
 import { chatSource } from '../selection-context.js';
 import { moveMenuFocus } from '../shell-a11y.js';
 import { byId, GLYPH_PATHS, message, readerLabel as label, toast, type Glyph } from '../ui.js';

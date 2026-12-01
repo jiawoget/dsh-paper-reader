@@ -219,10 +219,6 @@ export function bindCardTracking(
     }
   });
   resize.observe(card);
-  const main = card.querySelector('.selection-main');
-  if (main) {
-    resize.observe(main);
-  }
   resize.observe(paper);
   paper.addEventListener('scroll', onFit, { signal, passive: true });
   window.addEventListener('resize', onFit, { signal });

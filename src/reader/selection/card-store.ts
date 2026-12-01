@@ -175,7 +175,7 @@ export class SelectionCardStore {
     const card = byId('card');
     const trigger =
       this.workspace === 'chat'
-        ? this.opener
+        ? (this.opener ?? card.querySelector<HTMLButtonElement>('.selection-chat-action'))
         : card.querySelector<HTMLButtonElement>('.selection-note-action');
     this.workspace = undefined;
     delete card.dataset.workspace;
@@ -323,9 +323,7 @@ export class SelectionCardStore {
       onFit: () => this.fit()
     });
     this.bump();
-    await finalizePassageOpen(this.app, active, saved, replyId, opener =>
-      this.openWorkspace('chat', opener)
-    );
+    await finalizePassageOpen(this.app, active, saved, replyId, () => this.openWorkspace('chat'));
   }
 
   runAction(

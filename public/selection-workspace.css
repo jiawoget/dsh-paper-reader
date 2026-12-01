@@ -213,9 +213,6 @@
 #card[data-selection='region'] > .selection-chat {
   grid-column: 1 / -1;
 }
-#card .discussion-region-source:hover img {
-  border-color: var(--purple);
-}
 @media (max-width: 700px) {
   #card .selection-chat {
     border-left: 0;
@@ -228,11 +225,6 @@
   }
 }
 @media (pointer: coarse), (max-width: 700px), (max-width: 900px) and (max-height: 520px) {
-  #card .chat-starter {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 4px 8px;
-  }
   #card .followup-material button,
   #card .chat-model-bar .question-model-trigger,
   #card .chat-input-row button,

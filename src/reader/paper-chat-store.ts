@@ -328,12 +328,8 @@ export class PaperChatStore {
       settleStreamFailure({
         aborted: sig.aborted,
         streamText: st.stream.finish(),
-        restoreDraft: () => {
-          st.draft = cleared !== undefined && !st.draft ? cleared : st.draft;
-        },
-        onStopped: answer => {
-          st.stopped = { request: req, answer };
-        },
+        restoreDraft: () => void (cleared !== undefined && !st.draft && (st.draft = cleared)),
+        onStopped: answer => void (st.stopped = { request: req, answer }),
         onError: () => {
           st.issue = message(error);
           st.retry = req;

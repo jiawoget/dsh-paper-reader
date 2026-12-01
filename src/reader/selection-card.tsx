@@ -119,7 +119,9 @@ function CounterpartPreview({
           </>
         ) : (
           <details class="selection-counterpart my-[5px] text-purple text-xs">
-            <summary class="w-fit min-h-6 py-0.5 cursor-pointer">{data.tag}</summary>
+            <summary class="w-fit min-h-6 py-0.5 mobile:min-h-11 mobile:py-[11px] cursor-pointer">
+              {data.tag}
+            </summary>
             {prose}
           </details>
         ))}
@@ -141,6 +143,7 @@ function SelectionCardView({ store }: { store: SelectionCardStore }) {
   void store.rev.value;
   const active = store.active;
   const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!active) {
       return;
@@ -150,25 +153,26 @@ function SelectionCardView({ store }: { store: SelectionCardStore }) {
       store.focusTitlePending = false;
       titleRef.current.focus({ preventScroll: true });
     }
+    const main = mainRef.current;
+    if (!main) {
+      return;
+    }
+    const ro = new ResizeObserver(() => store.fit());
+    ro.observe(main);
+    return () => ro.disconnect();
   }, [active, store]);
   if (!active) {
     return null;
   }
   if (active.isRegion) {
-    return (
-      <SelectionChatView
-        store={active.chat}
-        onClose={() => store.close(true, true)}
-        onEditNote={() => store.openWorkspace('note')}
-      />
-    );
+    return <SelectionChatView store={active.chat} onClose={() => store.close(true, true)} />;
   }
   const dismissLabel = store.workspace
     ? label('Close passage workspace', '收起选段工具')
     : label('Close selection', '关闭选区');
   return (
     <>
-      <section class="selection-main">
+      <section ref={mainRef} class="selection-main">
         <header class="word-head">
           <div class="selection-heading flex-1 min-w-0">
             <h2 ref={titleRef} dir="auto" tabIndex={-1}>

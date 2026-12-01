@@ -251,11 +251,11 @@ export async function finalizePassageOpen(
   active: ActiveSelection,
   saved: DiscussionRef | undefined,
   replyId: string | undefined,
-  openChat: (opener: HTMLButtonElement | null) => void
+  openChat: () => void
 ): Promise<void> {
   const lookup = counterpartTextOf(app, active.hit, active.item.original);
   if (saved) {
-    openChat(byId('card').querySelector<HTMLButtonElement>('.selection-chat-action'));
+    openChat();
     await active.chat.open('ask', true, replyId);
   } else if (lookup && lookup !== active.item.selection) {
     void active.item
