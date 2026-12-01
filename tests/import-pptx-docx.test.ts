@@ -4,9 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import { unchangedArticleBlock } from '../src/reader/article-content.js';
 import { importLocalFile } from '../src/server/file-import.js';
 import { Library } from '../src/server/library.js';
+import { parseDocxBuffer } from '../src/server/ooxml-parser.js';
 import { ReaderStore } from '../src/server/reader-store.js';
 import { createServices } from '../src/server/services.js';
 import { openZip } from '../src/server/zip-reader.js';
@@ -263,6 +265,104 @@ test('ZIP security guards reject bombs, path traversal, oversized/corrupt archiv
     }
   );
   assert.throws(() => openZip(Buffer.from('not a zip file at all')), { status: 400 });
+
+  // Stored encrypted entry (flags & 1) must return 415.
+  const encryptedZip = buildZip([{ name: 'secret.txt', data: 'cipher', store: true }]);
+  const cdPos = encryptedZip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  encryptedZip.writeUInt16LE(0x0801, cdPos + 8);
+  assert.throws(() => openZip(encryptedZip), { status: 415 });
+
+  // Corrupted Central Directory signature must return 400.
+  const corruptCdZip = buildZip([{ name: 'a.txt', data: 'ok' }]);
+  const badCdPos = corruptCdZip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  corruptCdZip.writeUInt32LE(0xdeadbeef, badCdPos);
+  assert.throws(() => openZip(corruptCdZip), { status: 400 });
+
+  // Stored entry containing embedded PK\x03\x04 bytes (e.g., raster image) must survive uncorrupted.
+  const pkPayload = Buffer.concat([
+    Buffer.from('head'),
+    Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+    Buffer.from('tail')
+  ]);
+  const pkZip = buildZip([{ name: 'img.bin', data: pkPayload, store: true }]);
+  assert.deepEqual(openZip(pkZip).read('img.bin'), pkPayload);
+
+  // Spec-valid ZIP64 archive (LFH + CD with 0x0001 extra + ZIP64 EOCD + ZIP64 Locator + EOCD).
+  const z64Payload = deflateRawSync(Buffer.from('zip64-ok'));
+  const z64Name = Buffer.from('z64.txt');
+  const z64Extra = Buffer.alloc(20);
+  z64Extra.writeUInt16LE(0x0001, 0);
+  z64Extra.writeUInt16LE(16, 2);
+  z64Extra.writeBigUInt64LE(8n, 4);
+  z64Extra.writeBigUInt64LE(BigInt(z64Payload.length), 12);
+  const z64Lfh = Buffer.alloc(30);
+  z64Lfh.writeUInt32LE(0x04034b50, 0);
+  z64Lfh.writeUInt16LE(45, 4);
+  z64Lfh.writeUInt16LE(0x0800, 6);
+  z64Lfh.writeUInt16LE(8, 8);
+  z64Lfh.writeUInt32LE(0xffffffff, 18);
+  z64Lfh.writeUInt32LE(0xffffffff, 22);
+  z64Lfh.writeUInt16LE(z64Name.length, 26);
+  z64Lfh.writeUInt16LE(z64Extra.length, 28);
+  const z64Cd = Buffer.alloc(46);
+  z64Cd.writeUInt32LE(0x02014b50, 0);
+  z64Cd.writeUInt16LE(45, 4);
+  z64Cd.writeUInt16LE(45, 6);
+  z64Cd.writeUInt16LE(0x0800, 8);
+  z64Cd.writeUInt16LE(8, 10);
+  z64Cd.writeUInt32LE(0xffffffff, 20);
+  z64Cd.writeUInt32LE(0xffffffff, 24);
+  z64Cd.writeUInt16LE(z64Name.length, 28);
+  z64Cd.writeUInt16LE(z64Extra.length, 30);
+  const z64CdOffset = z64Lfh.length + z64Name.length + z64Extra.length + z64Payload.length;
+  const z64CdSize = z64Cd.length + z64Name.length + z64Extra.length;
+  const z64Eocd = Buffer.alloc(56);
+  z64Eocd.writeUInt32LE(0x06064b50, 0);
+  z64Eocd.writeBigUInt64LE(44n, 4);
+  z64Eocd.writeUInt16LE(45, 12);
+  z64Eocd.writeUInt16LE(45, 14);
+  z64Eocd.writeBigUInt64LE(1n, 24);
+  z64Eocd.writeBigUInt64LE(1n, 32);
+  z64Eocd.writeBigUInt64LE(BigInt(z64CdSize), 40);
+  z64Eocd.writeBigUInt64LE(BigInt(z64CdOffset), 48);
+  const z64Loc = Buffer.alloc(20);
+  z64Loc.writeUInt32LE(0x07064b50, 0);
+  z64Loc.writeBigUInt64LE(BigInt(z64CdOffset + z64CdSize), 8);
+  z64Loc.writeUInt32LE(1, 16);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0xffff, 8);
+  eocd.writeUInt16LE(0xffff, 10);
+  eocd.writeUInt32LE(0xffffffff, 12);
+  eocd.writeUInt32LE(0xffffffff, 16);
+  const z64Archive = Buffer.concat([
+    z64Lfh,
+    z64Name,
+    z64Extra,
+    z64Payload,
+    z64Cd,
+    z64Name,
+    z64Extra,
+    z64Eocd,
+    z64Loc,
+    eocd
+  ]);
+  assert.equal(openZip(z64Archive).readText('z64.txt'), 'zip64-ok');
+
+  for (const doctypeXml of [
+    '<!DOCTYPE foo SYSTEM "file:///etc/passwd"><w:document><w:body><w:p><w:r><w:t>ok</w:t></w:r></w:p></w:body></w:document>',
+    '<!DOCTYPE d [<!ENTITY a "X">]><w:document><w:body><w:p><w:r><w:t>&a;</w:t></w:r></w:p></w:body></w:document>'
+  ]) {
+    assert.throws(
+      () => parseDocxBuffer(buildZip([{ name: 'word/document.xml', data: doctypeXml }]), 'x.docx'),
+      { status: 400 }
+    );
+  }
+
+  const sdtDocx = makeDocx(
+    '<w:sdt><w:sdtContent><w:p><w:r><w:t>Line 1</w:t><w:br/><w:t>Col A</w:t><w:tab/><w:t>Col B</w:t></w:r></w:p></w:sdtContent></w:sdt>'
+  );
+  assert.equal(parseDocxBuffer(sdtDocx, 'sdt.docx').article.paragraphs[0], 'Line 1\nCol A Col B');
 
   await assert.rejects(
     importLocalFile(
