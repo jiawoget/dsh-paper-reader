@@ -222,6 +222,28 @@ export async function openToolbar(source: Page, id: string) {
   };
 }
 
+export async function savePopupOrigin(
+  popup: Awaited<ReturnType<typeof openToolbar>>,
+  origin: string,
+  options?: { expandSummary?: boolean; zhOnly?: boolean; message?: string }
+): Promise<void> {
+  if (options?.expandSummary) {
+    await popup.click('summary');
+  }
+  await popup.evaluate(value => {
+    document.querySelector<HTMLInputElement>('#origin')!.value = value;
+    document.querySelector('form')!.requestSubmit();
+  }, origin);
+  await until(
+    () =>
+      popup.evaluate(zhOnly => {
+        const text = document.querySelector('#message')?.textContent ?? '';
+        return zhOnly ? /地址已保存/.test(text) : /address was saved|地址已保存/.test(text);
+      }, Boolean(options?.zhOnly)),
+    options?.message ?? 'The extension did not save the isolated host address.'
+  );
+}
+
 export async function saveOriginAndOpenReader(
   ctx: BrowserContext,
   pub: Page,
@@ -230,16 +252,7 @@ export async function saveOriginAndOpenReader(
   route: string
 ) {
   const setup = await openToolbar(pub, id);
-  await setup.evaluate(v => {
-    document.querySelector<HTMLInputElement>('#origin')!.value = v;
-    document.querySelector('form')!.requestSubmit();
-  }, origin);
-  const saved = () =>
-    /address was saved|地址已保存/.test(document.querySelector('#message')?.textContent ?? '');
-  await until(
-    () => setup.evaluate(saved, null),
-    'The extension did not save the isolated host address.'
-  );
+  await savePopupOrigin(setup, origin);
   const opened = ctx.waitForEvent('page', { timeout: 30_000 });
   await setup.click('#read');
   await setup.detach();

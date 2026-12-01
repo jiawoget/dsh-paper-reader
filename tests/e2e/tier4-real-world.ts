@@ -9,7 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import type { DocumentInfo, ReaderState } from '../../src/shared/types.js';
 import { bookRoot, sections, startPublisherFixture } from './book-reading-fixture.js';
-import { cardElement, clickCard, openToolbar, until } from './extension-controls.js';
+import {
+  cardElement,
+  clickCard,
+  openToolbar,
+  savePopupOrigin,
+  until
+} from './extension-controls.js';
 import {
   assertDarkAndContrast,
   computeElementMetrics,
@@ -1271,19 +1277,11 @@ try {
           }, null)) as { lang: string; body: RawElementSample };
           assert.equal(rawPopup.lang, 'zh-CN');
           assert.ok(computeElementMetrics(rawPopup.body).bgLum <= 0.08);
-          await popup.click('summary');
-          await popup.evaluate(origin => {
-            document.querySelector<HTMLInputElement>('#origin')!.value = origin;
-            document.querySelector('form')!.requestSubmit();
-          }, host.origin);
-          await until(
-            () =>
-              popup.evaluate(
-                () => /地址已保存/.test(document.querySelector('#message')?.textContent ?? ''),
-                null
-              ),
-            'T4-03 popup origin save failed'
-          );
+          await savePopupOrigin(popup, host.origin, {
+            expandSummary: true,
+            zhOnly: true,
+            message: 'T4-03 popup origin save failed'
+          });
           await popup.click('#toggle');
           await popup.detach();
 
