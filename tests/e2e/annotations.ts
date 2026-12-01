@@ -97,7 +97,7 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     };
     await selectPhrase('figure-6', /Block table translation/i);
     await page.locator('#card .highlight-dot[data-color="green"]').click();
-    await selectPhrase('block-tables', /KV block manager/i);
+    await selectPhrase('p6-b2', /KV block manager/i);
     await page.locator('#card .highlight-dot[data-color="purple"]').click();
     await page.waitForFunction(
       () => document.querySelectorAll('#original .annotation-highlight').length >= 3

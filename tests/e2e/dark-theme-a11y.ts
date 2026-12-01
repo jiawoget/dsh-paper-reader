@@ -29,7 +29,7 @@ import {
   inspectTranslatedBlocks
 } from './helpers/dom-probes.js';
 import { assertLibraryA11y } from './helpers/library-probes.js';
-import { closeServer } from './helpers/fixtures.js';
+import { closeServer, withSampleTranslator } from './helpers/fixtures.js';
 import {
   action,
   attachErrorGuards,
@@ -588,31 +588,40 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await assertContrast(nbLatest, '.notebook-latest text', 4.5);
       await nbIssue.getByRole('button', { name: 'Use saved file' }).click();
 
-      // Reading guide (.notebook-guide .quote & .source-chip) contrast check (unconditional).
-      const guideSummary = rail.locator('.notebook-guide > summary');
-      await guideSummary.waitFor({ state: 'visible' });
-      await guideSummary.click();
-      await assertContrast(
-        rail.locator('.notebook-guide .quote').first(),
-        '.notebook-guide .quote',
-        4.5
-      );
-      await assertContrast(
-        rail.locator('.notebook-guide .source-chip').first(),
-        '.notebook-guide .source-chip',
-        4.5
-      );
-      await guideSummary.click();
-
-      // Selection card dark check + highlight -> Marks tab (annotations.css cascade) + stale-revision .annotation-error.
-      await selectBlockTables(page);
+      // Saved notebook source (.notebook-source .source-chip & .quote) contrast check (unconditional).
       const card = page.locator('#card');
-      await card.waitFor({ state: 'visible' });
-      await assertDarkSurface(card, '#card', 0.08);
-      await assertContrast(card.locator('.word-head h2'), '#card h2', 4.5);
-      const directMeaning = card.locator('.passage-counterpart .meaning');
-      await directMeaning.waitFor({ state: 'visible' });
-      await assertContrast(directMeaning, '#card .passage-counterpart .meaning', 4.5);
+      await withSampleTranslator(page, host.origin, 'dark-a11y-zh', async () => {
+        await action(page, host.origin, 'note.save', {
+          docId: 'pagedattention',
+          title: 'PagedAttention.pdf',
+          page: 6,
+          anchor: 'p6-b2',
+          label: 'Page 6 · Paragraph 2',
+          quote: 'the mapping between logical and physical KV blocks of each request',
+          text: 'Dark contrast note.',
+          sourceUrl: appUrl + '&anchor=p6-b2',
+          insert: true
+        });
+        await page.getByRole('button', { name: 'Refresh notes' }).click();
+        const nbSource = rail.locator('.notebook-source').first();
+        await nbSource.waitFor({ state: 'visible' });
+        await assertContrast(
+          nbSource.locator('.source-chip').first(),
+          '.notebook-source .source-chip',
+          4.5
+        );
+        await nbSource.getByRole('button', { name: 'Show quoted passage' }).click();
+        await assertContrast(nbSource.locator('.quote').first(), '.notebook-source .quote', 4.5);
+
+        // Selection card dark check + highlight -> Marks tab (annotations.css cascade) + stale-revision .annotation-error.
+        await selectBlockTables(page);
+        await card.waitFor({ state: 'visible' });
+        await assertDarkSurface(card, '#card', 0.08);
+        await assertContrast(card.locator('.word-head h2'), '#card h2', 4.5);
+        const directMeaning = card.locator('.passage-counterpart .meaning');
+        await directMeaning.waitFor({ state: 'visible' });
+        await assertContrast(directMeaning, '#card .passage-counterpart .meaning', 4.5);
+      });
       const chatBtn = card.locator('.selection-chat-action');
       await chatBtn.waitFor({ state: 'visible' });
       await assertContrast(chatBtn, '#card .selection-chat-action', 4.5);
@@ -957,7 +966,7 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         '#translationMode select'
       );
       const translatedBlock = page.locator(
-        '#translated .pdf-translated-text[data-block-id="block-tables"]'
+        '#translated .pdf-translated-text[data-block-id="p6-b2"]'
       );
       await translatedBlock.waitFor({ state: 'visible' });
       await translatedBlock.evaluate(el => {
@@ -1070,56 +1079,53 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       );
 
       // Finding #3: Page 1 at 1440x900 Bilingual Full page must stay >= 11.5px and monotonic when closing #rail.
-      await page.locator('#pageCount').click();
-      await page.locator('#pageNumber').fill('1');
-      await page.locator('#pageNumber').press('Enter');
-      await page.locator('#loading').waitFor({ state: 'hidden' });
-      const p1BodyIds = ['p1-r3', 'p1-r5', 'p1-r7', 'p1-r26', 'p1-r26-2'] as const;
-      await until(async () => {
-        const m = await inspectTranslated();
-        const byId = new Map(m.bodySizes.map(b => [b.id, b.visualFont]));
-        return p1BodyIds.every(id => (byId.get(id) ?? 0) >= 11.5);
-      }, 'Page 1 1440x900 bilingual + open rail body paragraphs must reach >= 11.5px visual font');
-      const p1Open = await inspectTranslated();
-      assert.equal(p1Open.overlaps, 0, 'Page 1 bilingual + open rail must have 0 overlaps');
-      assert.ok(
-        p1Open.pageOverflow <= 1,
-        `Page 1 bilingual + open rail overflow must be <= 1px, got ${p1Open.pageOverflow}px`
-      );
-      const openById = new Map(p1Open.bodySizes.map(b => [b.id, b.visualFont]));
-
-      await page.locator('#closeRail').click();
-      await until(
-        async () =>
-          page
-            .locator('#translated .pdf-sheet')
-            .evaluate(el => el.getBoundingClientRect().width > 640),
-        'Closing #rail at 1440x900 should widen translated sheet past 640px'
-      );
-      await until(async () => {
-        const m = await inspectTranslated();
-        const byId = new Map(m.bodySizes.map(b => [b.id, b.visualFont]));
-        return p1BodyIds.every(id => (byId.get(id) ?? 0) >= 11.5);
-      }, 'Page 1 1440x900 bilingual + closed rail body paragraphs must stay >= 11.5px visual font');
-      const p1Closed = await inspectTranslated();
-      assert.equal(p1Closed.overlaps, 0, 'Page 1 bilingual + closed rail must have 0 overlaps');
-      assert.ok(
-        p1Closed.pageOverflow <= 1,
-        `Page 1 bilingual + closed rail overflow must be <= 1px, got ${p1Closed.pageOverflow}px`
-      );
-      const closedById = new Map(p1Closed.bodySizes.map(b => [b.id, b.visualFont]));
-      for (const id of p1BodyIds) {
-        const before = openById.get(id)!;
-        const after = closedById.get(id)!;
-        assert.ok(
-          after >= 11.5,
-          `Page 1 ${id} with #rail closed must be >= 11.5px, got ${after.toFixed(2)}px`
+      await withSampleTranslator(page, host.origin, 'dark-a11y-p1-zh', async () => {
+        await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=1');
+        await page.locator('#loading').waitFor({ state: 'hidden' });
+        if (!(await page.locator('#rail').isVisible())) {
+          await page.locator('#mobileRail').click();
+          await page.locator('#rail').waitFor({ state: 'visible' });
+        }
+        await page.getByLabel('Translation scope').selectOption('page');
+        const p1BodyIds = ['p1-b6', 'p1-b8', 'p1-b12', 'p1-b13'] as const;
+        const checkP1 = async (label: string) => {
+          await until(async () => {
+            const byId = new Map(
+              (await inspectTranslated()).bodySizes.map(b => [b.id, b.visualFont])
+            );
+            return p1BodyIds.every(id => (byId.get(id) ?? 0) >= 11.5);
+          }, `Page 1 1440x900 bilingual + ${label} body paragraphs must reach >= 11.5px visual font`);
+          const m = await inspectTranslated();
+          assert.equal(m.overlaps, 0, `Page 1 bilingual + ${label} must have 0 overlaps`);
+          assert.ok(
+            m.pageOverflow <= 1,
+            `Page 1 bilingual + ${label} overflow must be <= 1px, got ${m.pageOverflow}px`
+          );
+          return new Map(m.bodySizes.map(b => [b.id, b.visualFont]));
+        };
+        const openById = await checkP1('open rail');
+        await page.locator('#closeRail').click();
+        await until(
+          async () =>
+            page
+              .locator('#translated .pdf-sheet')
+              .evaluate(el => el.getBoundingClientRect().width > 640),
+          'Closing #rail at 1440x900 should widen translated sheet past 640px'
         );
-        assert.ok(
-          after >= before - 0.1,
-          `Closing #rail must not shrink Page 1 ${id} (${before.toFixed(2)}px -> ${after.toFixed(2)}px)`
-        );
-      }
+        const closedById = await checkP1('closed rail');
+        for (const id of p1BodyIds) {
+          const before = openById.get(id)!;
+          const after = closedById.get(id)!;
+          assert.ok(
+            after >= 11.5,
+            `Page 1 ${id} with #rail closed must be >= 11.5px, got ${after.toFixed(2)}px`
+          );
+          assert.ok(
+            after >= before - 0.1,
+            `Closing #rail must not shrink Page 1 ${id} (${before.toFixed(2)}px -> ${after.toFixed(2)}px)`
+          );
+        }
+      });
 
       // Return to Page 6 with #rail open for widened-sidebar, 200% zoom, and mobile checks.
       await page.locator('#mobileRail').click();

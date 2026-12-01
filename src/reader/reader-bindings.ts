@@ -51,6 +51,7 @@ interface ReaderBindingHost {
   zoom(): ZoomSetting;
   setZoom(value: ZoomSetting): void;
   targetLanguage(): string;
+  defaultDocId(): Promise<string>;
   navigateNoHistory(
     id: string,
     page?: number,
@@ -343,14 +344,16 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
         void port.openNotebookSource(current).catch(error => toast(message(error)));
         return;
       }
-      void host
-        .navigateNoHistory(
-          query.get('doc') || 'pagedattention',
-          Number(query.get('page')) || undefined,
-          query.get('anchor') || undefined,
-          query.get('quote') || undefined,
-          readTranslatedLocator(current),
-          readSelectionRange(current)
+      void Promise.resolve(query.get('doc') || host.defaultDocId())
+        .then(docId =>
+          host.navigateNoHistory(
+            docId,
+            Number(query.get('page')) || undefined,
+            query.get('anchor') || undefined,
+            query.get('quote') || undefined,
+            readTranslatedLocator(current),
+            readSelectionRange(current)
+          )
         )
         .then(() => host.keepSourceReply(current))
         .catch(error => toast(message(error)));

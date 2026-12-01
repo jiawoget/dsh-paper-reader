@@ -1,5 +1,4 @@
 import { strict as assert } from 'node:assert';
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,22 +18,21 @@ const passages = [
 const question = 'Why does this limit wasted space?';
 const annotation = 'A partially filled block is needed only at the end of the sequence.';
 
-// This provider is a deterministic test double for the model only. Its answers
-// come from the bundled translation of the same passages. DSH, Chrome, the
-// browser extension, the notebook and the article translation cache remain real.
+// This provider is a deterministic test double for the model only. DSH, Chrome,
+// the browser extension, the notebook and the article translation cache remain real.
 async function fixtures() {
-  const sample: Record<string, string> = JSON.parse(
-    await readFile(path.join(project, 'public/assets/pagedattention-page-6.zh-CN.json'), 'utf8')
-  );
-  const sentences = (key: string) =>
-    Array.from(
-      new Intl.Segmenter('zh-Hans', { granularity: 'sentence' }).segment(sample[key]),
-      part => part.segment.trim()
-    );
-  const table = sentences('block-tables');
-  const allocation = sentences('two-requests');
+  const table = [
+    '块引擎将显存划分为物理 KV 块。',
+    'CPU 内存也以同样方式划分以便换出。',
+    '每个块表条目记录逻辑 KV 块与物理 KV 块之间的映射关系。'
+  ];
+  const allocation = [
+    '随着新 token 及其 KV 缓存的生成，物理块按需动态分配。',
+    '各个块按从左到右的顺序填满，只有在现有块写满后才分配新的物理块。',
+    '因此，每个请求浪费的显存空间至多为一个块，系统能够高效利用内存。'
+  ];
   const answers = [
-    sample['section-4-3'],
+    '4.3 使用 PagedAttention 和 vLLM 进行解码',
     table[2],
     table[0] + table[1],
     allocation[0],

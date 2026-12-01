@@ -264,16 +264,13 @@ export function syncDocumentHeader(doc: DocumentInfo, page: number, pdfPages?: n
   byId('docMeta').title = section
     ? section.chapterTitle + ' · ' + section.title
     : [fullAuthors, doc.venue].filter(Boolean).join(' · ');
-  byId('sourceInfo').textContent =
-    doc.id === 'pagedattention'
-      ? label('English', '英文')
-      : doc.book
-        ? label('Book section', '书籍小节')
-        : doc.kind === 'abstract'
-          ? abstractOnlyLabel()
-          : doc.kind === 'web'
-            ? label('Web article', '网页文章')
-            : 'PDF';
+  byId('sourceInfo').textContent = doc.book
+    ? label('Book section', '书籍小节')
+    : doc.kind === 'abstract'
+      ? abstractOnlyLabel()
+      : doc.kind === 'web'
+        ? label('Web article', '网页文章')
+        : 'PDF';
   byId('pageCount').closest<HTMLElement>('.page-navigation')!.hidden = !pdfPages;
   showSectionControls(doc, page);
   const pages = pdfPages || 1;

@@ -463,7 +463,7 @@ async function testImeEscapeGuards(host: HostFixture): Promise<void> {
     await page.locator('#readText').click();
     await page
       .getByRole('region', { name: '本页正文' })
-      .getByRole('button', { name: /选中此段 · 左栏 · 块表$/ })
+      .getByRole('button', { name: /选中此段 · 第 6 页 · 第 2 段$/ })
       .click();
     const card = page.locator('#card');
     await card.waitFor({ state: 'visible' });
@@ -566,10 +566,6 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     ]);
     assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Notes tab');
 
-    await zhPage.getByText('阅读提示', { exact: true }).click();
-    await zhPage.getByText('第 6 页要点', { exact: true }).waitFor();
-    assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Reading guide');
-
     await zhPage.locator('#annotationsTab').click();
     await zhPage
       .locator('.annotation-workspace')
@@ -603,20 +599,20 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Paper chat');
     await zhPage.locator('.paper-chat-toggle').click();
 
-    // Selection card + selection notes + selection chat (unconfigured) + Active passage & Page text sampleAreas zh-CN checks
+    // Selection card + selection notes + selection chat (unconfigured) + Active passage & Page text zh-CN checks
     await zhPage.locator('#closeRail').click();
     await zhPage.locator('#parallel').click();
     await zhPage.locator('#translationMode').selectOption('passage');
     const translationInfo = (await zhPage.locator('#translationInfo').innerText()).trim();
     assert.equal(
       translationInfo,
-      '左栏 · 块表',
+      '第 6 页 · 第 2 段',
       `Expected localized #translationInfo in Active passage mode, got: ${translationInfo}`
     );
     await zhPage.locator('#translationMode').selectOption('page');
     await zhPage.locator('#originalMode').click();
 
-    // Open Page text (#readText) and verify every .passage-pick[aria-label] & #card .selection-location has zero English leaks
+    // Open Page text (#readText) and verify .passage-pick[aria-label] & #card .selection-location use Chinese labels
     await zhPage.locator('#readText').click();
     const pickLabels = await zhPage
       .locator('.passage-pick')
@@ -628,14 +624,13 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     for (const pickLabel of pickLabels) {
       assert.doesNotMatch(
         pickLabel,
-        /\b(?:Figure|Left column|Section|Block tables|Batching|Decoding|Parallel|Memory)\b/i,
-        `Untranslated sampleAreas label in .passage-pick[aria-label]: ${pickLabel}`
+        /\b(?:Use passage|Figure|Page \d+ · Paragraph)\b/i,
+        `Untranslated passage label in .passage-pick[aria-label]: ${pickLabel}`
       );
     }
     assert.ok(pickLabels.some(l => l.includes('图 6')));
-    assert.ok(pickLabels.some(l => l.includes('左栏 · 块表')));
-    assert.ok(pickLabels.some(l => l.includes('第 4.3 节 · 并行缓存访问')));
-    assert.ok(pickLabels.some(l => l.includes('第 4.4 节 · 并行采样')));
+    assert.ok(pickLabels.some(l => l.includes('第 6 页 · 第 2 段')));
+    assert.ok(pickLabels.some(l => l.includes('图 7')));
 
     const card = zhPage.locator('#card');
     await zhPage
@@ -648,12 +643,12 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
 
     await zhPage
       .getByRole('region', { name: '本页正文' })
-      .getByRole('button', { name: /选中此段 · 左栏 · 块表$/ })
+      .getByRole('button', { name: /选中此段 · 第 6 页 · 第 2 段$/ })
       .click();
     await card.waitFor({ state: 'visible' });
     assert.equal(
       (await card.locator('.selection-location').innerText()).trim(),
-      '第 6 页 · 左栏 · 块表'
+      '第 6 页 · 第 2 段'
     );
     assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Selection card');
     await card.getByRole('button', { name: '记笔记', exact: true }).click();
@@ -775,7 +770,7 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     assert.deepEqual(zhConsoleErrors, []);
     await zhCtx.close();
 
-    // 2. T2-F7-02: Bare 'zh' activates Chinese UI (including localized sampleAreas labels)
+    // 2. T2-F7-02: Bare 'zh' activates Chinese UI (including localized passage labels)
     const bareZhCtx = await browser.newContext({
       locale: 'zh',
       viewport: { width: 1280, height: 800 }
@@ -785,7 +780,10 @@ async function testF7AndF8I18nAndTerminology(host: HostFixture): Promise<void> {
     assert.equal(await bareZhPage.locator('#annotationsTab').innerText(), '标记');
     await bareZhPage.locator('#parallel').click();
     await bareZhPage.locator('#translationMode').selectOption('passage');
-    assert.equal((await bareZhPage.locator('#translationInfo').innerText()).trim(), '左栏 · 块表');
+    assert.equal(
+      (await bareZhPage.locator('#translationInfo').innerText()).trim(),
+      '第 6 页 · 第 2 段'
+    );
     await bareZhCtx.close();
 
     // 3. T2-F7-03: Non-Chinese locale ('ja-JP') defaults cleanly to English with zero Chinese leakage in chrome

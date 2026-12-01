@@ -9,6 +9,8 @@ import {
   assertMobilePanelTargets
 } from './helpers/dom-probes.js';
 import { assertNoZhEnglishLeaks, collectChromeStrings } from './helpers/i18n.js';
+import { sampleBlockZh, startBlockTranslationFixture } from './helpers/fixtures.js';
+import { rpc } from './helpers/reader.js';
 import { openReader, withHost } from './host.js';
 import { idleDensity } from './idle-density.js';
 
@@ -18,7 +20,7 @@ const bytes = await readFile(
   filename ?? new URL('../../public/assets/pagedattention.pdf', import.meta.url)
 );
 const pageNumber = filename ? 2 : 6;
-const example = filename ? 'p2-b3' : 'block-tables';
+const example = filename ? 'p2-b3' : 'p6-b2';
 
 async function rasterMetrics(page: Page) {
   return page.locator('.pdf-raster').evaluateAll(nodes =>
@@ -355,13 +357,7 @@ async function mobileChromeJourney(
   await page.locator('#mobileRail').click();
   assert.equal(await page.locator('#rail').getAttribute('aria-modal'), 'true');
   await page.locator('#notesTab').click();
-  if (!filename) {
-    await page.locator('.notebook-guide > summary').click();
-  }
   await assertMobilePanelTargets(page, '#rail');
-  if (!filename) {
-    await page.locator('.notebook-guide > summary').click();
-  }
   for (const tab of ['#annotationsTab', '#refsTab']) {
     await page.locator(tab).click();
     await assertMobilePanelTargets(page, '#rail');
@@ -414,8 +410,32 @@ async function mobileChromeJourney(
   }
 }
 
+async function setupReadingLayoutFixture(
+  context: Awaited<ReturnType<Browser['newContext']>>,
+  host: { origin: string; scratch: string },
+  id: string
+): Promise<(() => Promise<void>) | undefined> {
+  if (filename) {
+    assert.equal(id, 'pdf-' + createHash('sha256').update(bytes).digest('hex'));
+    const translations = path.join(host.scratch, 'reader', 'translations', id);
+    await mkdir(translations, { recursive: true });
+    await copyFile(
+      new URL('../fixtures/resnet-selection-page-2.zh-CN.json', import.meta.url),
+      path.join(translations, '2.json')
+    );
+    return undefined;
+  }
+  const translator = await startBlockTranslationFixture('reading-layout-zh', sampleBlockZh);
+  await rpc(context.request, host.origin, 'settings.save', {
+    baseUrl: translator.url,
+    model: translator.model
+  });
+  return () => translator.close();
+}
+
 await withHost(async host => {
   const browser = await chromium.launch({ executablePath: host.executable });
+  let closeTranslator: (() => Promise<void>) | undefined;
   try {
     const context = await browser.newContext({
       locale: 'en-US',
@@ -436,17 +456,7 @@ await withHost(async host => {
     assert.equal(result.status(), 200);
     const { doc } = (await result.json()) as { doc: { id: string } };
     const id = doc.id;
-    if (filename) {
-      assert.equal(id, 'pdf-' + createHash('sha256').update(bytes).digest('hex'));
-    }
-    if (filename) {
-      const translations = path.join(host.scratch, 'reader', 'translations', id);
-      await mkdir(translations, { recursive: true });
-      await copyFile(
-        new URL('../fixtures/resnet-selection-page-2.zh-CN.json', import.meta.url),
-        path.join(translations, '2.json')
-      );
-    }
+    closeTranslator = await setupReadingLayoutFixture(context, host, id);
     const destination = filename
       ? path.join(host.artifacts, 'reviews', 'reading-desk')
       : path.join(host.scratch, 'review');
@@ -722,10 +732,7 @@ await withHost(async host => {
       await frame.getByRole('button', { name: 'Bilingual', exact: true }).click();
       assert.equal(await frame.getByLabel('Translation scope').inputValue(), 'column');
       await showNotebook.click();
-      await frame
-        .locator('#original .pdf-native-text [data-block-id="iteration-compute"]')
-        .first()
-        .click();
+      await frame.locator('#original .pdf-native-text [data-block-id="p6-b7"]').first().click();
       await frame.getByText('Right printed column', { exact: true }).waitFor();
       const dimensions = await desk.evaluate(el => {
         const original = el.querySelector('#original')!.getBoundingClientRect();
@@ -756,13 +763,9 @@ await withHost(async host => {
         assert.ok((await box(notebook)).width >= start + 40);
         await grip.press('ArrowRight');
         assert.ok(Math.abs((await box(notebook)).width - start - 25) < 3);
-        const guide = frame.getByText('Reading guide', { exact: true });
-        await guide.click();
-        const link = frame.getByRole('link', { name: 'p. 6 · Left column', exact: true });
-        await link.click();
         assert.ok(await notebook.isVisible());
         await selectText(
-          frame.locator('#original .pdf-native-text [data-block-id="iteration-compute"]').first()
+          frame.locator('#original .pdf-native-text [data-block-id="p6-b7"]').first()
         );
         await frame.getByRole('button', { name: 'Close selection' }).click();
       }
@@ -813,5 +816,6 @@ await withHost(async host => {
     assert.deepEqual(failures, []);
   } finally {
     await browser.close();
+    await closeTranslator?.();
   }
 });

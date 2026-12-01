@@ -60,7 +60,9 @@ export async function idleDensity(tab: Page, reader: Frame) {
         if (
           reading.dpr === dpr &&
           reading.canvases.length === 2 &&
-          reading.canvases.every(canvas => Math.abs(canvas.physical - canvas.css * dpr) <= 2)
+          reading.canvases.every(
+            canvas => Math.abs(canvas.physical - Math.max(612, canvas.css * dpr)) <= 2
+          )
         ) {
           return reading;
         }

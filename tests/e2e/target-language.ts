@@ -48,7 +48,7 @@ await withHost(async host => {
     const shellPage = await context.newPage();
     attachErrorGuards(shellPage, 'shell', {}, pageErrors, consoleErrors);
 
-    // T1-F2-01: Default target language is Simplified Chinese; bundled pagedattention p. 6 paints with 0 LLM calls.
+    // T1-F2-01: Default target language is Simplified Chinese; unconfigured sample PDF uses generic translation state with 0 LLM calls.
     const iframeReader = await openReader(shellPage, host.authenticatedUrl);
     const initialState = await rpc<ReaderState>(context.request, host.origin, 'state');
     assert.equal(initialState.status, 200);
@@ -59,17 +59,15 @@ await withHost(async host => {
       .getByRole('group', { name: 'Simplified Chinese, page 6', exact: true })
       .waitFor();
     await iframeReader.locator('#loading').waitFor({ state: 'hidden' });
-    const bundledText = await iframeReader
-      .locator('#translated .pdf-translated-text[lang="zh-CN"][data-block-id]:visible')
-      .allInnerTexts();
-    assert.ok(
-      /\p{Script=Han}/u.test(bundledText.join('')),
-      'Bundled pagedattention page 6 must render Chinese.'
-    );
+    if (!initialState.body.settings.localTranslationAvailable) {
+      await iframeReader
+        .locator('.pdf-translation-state[data-state="unavailable"]')
+        .waitFor({ state: 'visible' });
+    }
     assert.equal(await selectedLang(iframeReader), 'Simplified Chinese');
     assert.equal(fixture.calls.length, 0);
     console.log(
-      'PASS T1-F2-01: Default targetLanguage is Simplified Chinese with bundled page 6 and 0 LLM calls.'
+      'PASS T1-F2-01: Default targetLanguage is Simplified Chinese with generic translation state and 0 LLM calls.'
     );
 
     // T2-F2-04 & T2-F2-05: Unconfigured non-Simplified-Chinese gates bundled .zh-CN.json and local OPUS-MT OFF.

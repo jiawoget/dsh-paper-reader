@@ -30,7 +30,6 @@ import {
   fitText,
   makeSheet,
   newAnchor,
-  place,
   translatedText,
   type Sheet
 } from './pdf/paper.js';
@@ -43,7 +42,6 @@ import { pageText } from './pdf/reading-text.js';
 import { mountPdfLinks } from './pdf/links.js';
 import { extractPdfMetadata, type PdfMetadata } from './pdf/metadata.js';
 import { readOutlinePages, readPdfOutline, type PdfLinkDestination } from './pdf/outline.js';
-import { sampleDigest } from './pdf/sample.js';
 import { findQuote, listenForSelections, paintRange } from './pdf/selection.js';
 import { registerSheetSnapshot } from './skin/host.js';
 import { readerLabel as label } from './ui.js';
@@ -115,20 +113,8 @@ export interface PdfDocument {
   destroy(): Promise<void>;
 }
 
-export { bundledPdfUrl } from './pdf/model.js';
 const vendor = '/api/paper-reader/vendor/';
 const hostOwners = new WeakMap<HTMLElement, AbortController>();
-
-async function sampleTranslations(page: number): Promise<Readonly<Record<string, string>>> {
-  // The bundle includes the dictionaries so an already running DSH host can serve newly translated pages.
-  const { default: entries } = await import(
-    `../../public/assets/pagedattention-page-${page}.zh-CN.json`,
-    {
-      with: { type: 'json' }
-    }
-  );
-  return entries as Readonly<Record<string, string>>;
-}
 
 interface PlacedPassage {
   passage: Passage;
@@ -187,22 +173,6 @@ function mount(input: MountedPage): PdfPageView {
     const targetAnchor = newAnchor(p);
     const translated = translatedText(p, targetBcp47);
     translated.hidden = true;
-    if (layout.registered && options.page !== 6 && p.role === 'paragraph') {
-      // The final line of a passage may end well before the typeset column margin.
-      const right = p.box.x < 300 ? 296.5 : 560.5;
-      const next = layout.passages.filter(
-        other =>
-          other !== p &&
-          other.box.x > p.box.x &&
-          other.box.y < p.box.y + p.box.height &&
-          p.box.y < other.box.y + other.box.height
-      );
-      const width = Math.max(
-        p.box.width,
-        Math.min(right, ...next.map(other => other.box.x)) - p.box.x
-      );
-      place(translated, { ...p.box, width });
-    }
     const nodes = p.indices
       .map(i => nativeLayer.textDivs[i])
       .filter((n): n is HTMLElement => Boolean(n));
@@ -498,10 +468,7 @@ function mount(input: MountedPage): PdfPageView {
     return data;
   }
   function quoteRange(entry: PlacedPassage, quote?: string): Range | null {
-    return findQuote(
-      entry.runs,
-      quote || (entry.passage.id === 'block-tables' ? 'block tables' : '')
-    );
+    return quote ? findQuote(entry.runs, quote) : null;
   }
   function sourceRect(id: string): DOMRect | null {
     if (readRegion(id) && !signal.aborted) {
@@ -514,10 +481,7 @@ function mount(input: MountedPage): PdfPageView {
     if (!reading.root.hidden) {
       return reading.entries.get(entry.passage.id)?.row.getBoundingClientRect() ?? null;
     }
-    return (
-      quoteRange(entry)?.getBoundingClientRect() ??
-      (entry.sourceFigure ?? entry.source).getBoundingClientRect()
-    );
+    return (entry.sourceFigure ?? entry.source).getBoundingClientRect();
   }
   function paint(
     entry: PlacedPassage,
@@ -1083,7 +1047,6 @@ function mount(input: MountedPage): PdfPageView {
 async function renderPdfPage(
   pdf: PDFDocumentProxy,
   options: PdfRenderOptions,
-  digest: string,
   controller: AbortController
 ): Promise<PdfPageView> {
   const { signal } = controller;
@@ -1091,24 +1054,18 @@ async function renderPdfPage(
   signal.throwIfAborted();
   const viewport = page.getViewport({ scale: 1 });
   const targetLanguage = options.targetLanguage || DEFAULT_TARGET_LANGUAGE;
-  const chineseTarget = targetsSimplifiedChinese(targetLanguage);
-  const [content, imported, operators, tagged] = await Promise.all([
+  const [content, operators, tagged] = await Promise.all([
     page.getTextContent(),
-    digest === sampleDigest && chineseTarget
-      ? sampleTranslations(options.page)
-      : Promise.resolve({}),
-    digest === sampleDigest ? undefined : page.getOperatorList(),
+    page.getOperatorList(),
     // Damaged optional structure tags can still accompany an otherwise readable page.
-    digest === sampleDigest ? undefined : taggedArtwork(page).catch(() => undefined)
+    taggedArtwork(page).catch(() => undefined)
   ]);
   signal.throwIfAborted();
   const layout = extractLayout(
     content,
     viewport,
     options.page,
-    digest,
-    imported,
-    operators && pageGraphics(operators, viewport),
+    pageGraphics(operators, viewport),
     tagged
   );
   const raster = new PageRaster(
@@ -1168,12 +1125,6 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfDocument> {
   GlobalWorkerOptions.rendererSrc = vendor + 'pdf.renderer.mjs';
   // PDF.js transfers its buffer to its worker. Keep the caller's imported bytes intact.
   const data = Uint8Array.from(bytes);
-  const digest =
-    data.byteLength === 1_459_631 && globalThis.crypto?.subtle
-      ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), byte =>
-          byte.toString(16).padStart(2, '0')
-        ).join('')
-      : '';
   const task = getDocument({
     data,
     cMapUrl: vendor + 'cmaps/',
@@ -1243,7 +1194,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfDocument> {
         hostOwners.set(host, controller);
       }
       try {
-        return await renderPdfPage(pdf, options, digest, controller);
+        return await renderPdfPage(pdf, options, controller);
       } catch (error) {
         controller.signal.throwIfAborted();
         controller.abort();

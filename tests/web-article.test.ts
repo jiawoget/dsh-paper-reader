@@ -652,8 +652,9 @@ test('classifyAcademicInput, first-run sample detection, and bilingual intake fe
   assert.equal(classifyAcademicInput('https://example.org/paper.pdf'), 'pdf-url');
   assert.equal(classifyAcademicInput('https://example.org/article'), 'web-url');
   assert.equal(classifyAcademicInput('plain words'), null);
-  assert.equal(isSampleDocument({ id: 'pagedattention' }), true);
-  assert.equal(isSampleDocument({ id: 'pdf-abc' }), false);
+  assert.equal(isSampleDocument({ isSample: true }), true);
+  assert.equal(isSampleDocument({ isSample: false }), false);
+  assert.equal(isSampleDocument({}), false);
   assert.equal(isSampleDocument(null), false);
   assert.equal(intakeKindLabel('arxiv-id', false), 'arXiv ID');
   assert.equal(intakeKindLabel('arxiv-abs', true), 'arXiv 摘要页');

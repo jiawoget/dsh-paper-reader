@@ -6,6 +6,7 @@ import path from 'node:path';
 import { chromium, type Locator, type Page } from '@playwright/test';
 import type { JournalNote, ReaderState } from '../../src/shared/types.js';
 import { openReader, withHost } from './host.js';
+import { sampleBlockZh } from './helpers/fixtures.js';
 import { cardMoreAction, openCardMore } from './helpers/reader.js';
 import { dragAnswer } from './selection-gestures.js';
 
@@ -252,8 +253,7 @@ async function controlledProvider() {
           translations[block.id] =
             '\u66f4\u6df1\u7684\u795e\u7ecf\u7f51\u7edc\u66f4\u96be\u8bad\u7ec3\u3002\u7814\u7a76\u4eba\u5458\u6bd4\u8f83\u4e24\u79cd\u795e\u7ecf\u7f51\u7edc\u3002\u5feb\u6377\u8fde\u63a5\u4f20\u9012\u8f93\u5165\u3002';
         } else {
-          res.writeHead(400).end();
-          return;
+          translations[block.id] = sampleBlockZh(block.text);
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(
@@ -419,7 +419,7 @@ async function legacyNote(reader: Page): Promise<void> {
   url.search = new URLSearchParams({ doc: 'pagedattention', page: '6' }).toString();
   await reader.goto(url.href);
   await reader.getByRole('button', { name: 'Bilingual', exact: true }).click();
-  const block = reader.locator('#translated .pdf-translated-text[data-block-id="block-tables"]');
+  const block = reader.locator('#translated .pdf-translated-text[data-block-id="p6-b2"]');
   await block.waitFor();
   const card = reader.locator('#card');
   const offset = 12;
@@ -434,7 +434,7 @@ async function legacyNote(reader: Page): Promise<void> {
   await reader.evaluate(
     async ({ text, quote, selected, at }) => {
       const source = new URL(location.href);
-      source.searchParams.set('anchor', 'block-tables');
+      source.searchParams.set('anchor', 'p6-b2');
       source.searchParams.set('quote', quote.slice(0, 240));
       source.searchParams.set('targetQuote', selected);
       source.searchParams.set('targetOffset', String(at));
@@ -447,8 +447,8 @@ async function legacyNote(reader: Page): Promise<void> {
             docId: 'pagedattention',
             title: 'PagedAttention.pdf',
             page: 6,
-            anchor: 'block-tables',
-            label: 'Left column',
+            anchor: 'p6-b2',
+            label: 'Page 6 · Paragraph 2',
             text,
             quote,
             context: selected,

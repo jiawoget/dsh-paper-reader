@@ -51,8 +51,7 @@ try {
           await page.goto(host.authenticatedUrl, { waitUntil: 'domcontentloaded' });
 
           // --- Block 1: F9 Collections WAI-ARIA Tablist (T1-F9-01, T1-F9-02, T2-F9-01, T2-F9-02) ---
-          const sourceUrl =
-            host.origin + appPath + '?doc=pagedattention&page=6&anchor=block-tables';
+          const sourceUrl = host.origin + appPath + '?doc=pagedattention&page=6&anchor=p6-b2';
           for (const word of ['alpha-term', 'beta-term']) {
             const r = await rpc(context.request, host.origin, 'vocab.save', {
               docId: 'pagedattention',
@@ -61,8 +60,8 @@ try {
                   ? 'PagedAttention.pdf'
                   : '2309_06180_Efficient_Memory_Management_PagedAttention_vLLM.pdf',
               page: 6,
-              anchor: 'block-tables',
-              label: 'Left column',
+              anchor: 'p6-b2',
+              label: 'Page 6 · Paragraph 2',
               sourceUrl,
               text: word,
               meaning: word === 'alpha-term' ? 'Meaning for ' + word : '',
@@ -74,8 +73,8 @@ try {
             docId: 'pagedattention',
             title: 'PagedAttention.pdf',
             page: 6,
-            anchor: 'block-tables',
-            label: 'Left column',
+            anchor: 'p6-b2',
+            label: 'Page 6 · Paragraph 2',
             sourceUrl,
             text: 'alpha-term',
             meaning: 'History meaning',

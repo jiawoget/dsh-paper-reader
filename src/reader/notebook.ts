@@ -125,7 +125,7 @@ class NotebookEditor {
   private readonly toggle: HTMLButtonElement;
   private readonly saveButton: HTMLButtonElement;
   private readonly issue = el('div', 'notebook-issue');
-  private readonly guide = el('details', 'notebook-guide');
+  private readonly footer: HTMLElement;
   private book: NotebookSnapshot;
   private draft: Draft;
   private sourceMode = false;
@@ -228,16 +228,8 @@ class NotebookEditor {
       );
       this.root.append(chapter);
     }
-    this.root.append(tools, this.issue, mount, this.guide, footer);
-    this.guide.append(
-      el('summary', '', label('Reading guide', '阅读提示')),
-      el('div', 'notebook-guide-content')
-    );
-    this.guide.ontoggle = () => {
-      if (this.guide.open && this.root.isConnected) {
-        this.renderGuide?.(this.guide.lastElementChild as HTMLElement);
-      }
-    };
+    this.footer = footer;
+    this.root.append(tools, this.issue, mount, footer);
     this.view = new EditorView({ state: this.state(this.draft.text), parent: mount });
     this.syncCursorAnimation();
     this.reducedMotion.addEventListener('change', this.onMotionChange);
@@ -735,7 +727,6 @@ class NotebookEditor {
     }
   }
 
-  private renderGuide?: (container: HTMLElement) => void;
   setHighlights(items: readonly PaperAnnotation[]): void {
     if (
       items.length === this.highlights.length &&
@@ -753,23 +744,13 @@ class NotebookEditor {
   currentMarkdown(): string {
     return this.draft.text;
   }
-  attach(parent: HTMLElement, guide?: (parent: HTMLElement) => void, packBar?: HTMLElement): void {
+  attach(parent: HTMLElement, packBar?: HTMLElement): void {
     if (this.root.parentElement !== parent) {
       parent.replaceChildren(this.root);
       this.view.requestMeasure();
     }
     if (packBar && packBar.parentElement !== this.root) {
-      this.guide.after(packBar);
-    }
-    this.renderGuide = guide
-      ? node => {
-          node.replaceChildren();
-          guide(node);
-        }
-      : undefined;
-    this.guide.hidden = !guide;
-    if (this.guide.open) {
-      this.renderGuide?.(this.guide.lastElementChild as HTMLElement);
+      this.footer.before(packBar);
     }
     this.view.dispatch({ effects: refreshSources.of() });
     this.updateControls();

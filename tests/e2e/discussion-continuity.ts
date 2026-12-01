@@ -4,7 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type Locator, type Page } from '@playwright/test';
-import { closeServer } from './helpers/fixtures.js';
+import { closeServer, tryReplySampleTranslation } from './helpers/fixtures.js';
 import { action } from './helpers/reader.js';
 import { withHost } from './host.js';
 
@@ -82,6 +82,9 @@ async function discussionModel(hold: boolean) {
       const image = Array.isArray(input)
         ? input.find(part => part.type === 'image_url')?.image_url?.url
         : undefined;
+      if (tryReplySampleTranslation(response, json)) {
+        return;
+      }
       const payload = { ...JSON.parse(json), image } as ModelRequest;
       const reply = replies.get(payload.question);
       if (
@@ -225,11 +228,11 @@ await withHost(async host => {
     const figure = page.locator('#original .pdf-figure[data-block-id="figure-6"]');
     const sourceRun = (words: string) =>
       page
-        .locator('#original .pdf-native-text [data-block-id="block-tables"]')
+        .locator('#original .pdf-native-text [data-block-id="p6-b2"]')
         .filter({ hasText: words })
         .first();
     const translated = page
-      .locator('#translated .pdf-translated-text[data-block-id="block-tables"]')
+      .locator('#translated .pdf-translated-text[data-block-id="p6-b2"]')
       .filter({ hasText: /逻辑/ });
     const getBook = () =>
       action(page, host.origin, 'notebook.get', { docId, title, sourceUrl: entry });

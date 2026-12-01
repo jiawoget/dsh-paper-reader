@@ -450,15 +450,6 @@ export function listenForSelections(input: HitInput): void {
           false,
           event.detail > 0
         );
-      } else if (target.textContent?.trim().toLowerCase() === 'block tables') {
-        const value = target.textContent.trim();
-        emit(
-          [{ id, ...pairSelection(passage, value, from), ranges: [] }],
-          value,
-          target.getBoundingClientRect(),
-          false,
-          event.detail > 0
-        );
       }
     },
     { signal }

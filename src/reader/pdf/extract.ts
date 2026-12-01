@@ -7,9 +7,6 @@ import {
   type Passage,
   type PassageRole
 } from './model.js';
-import { sampleAreas, sampleDigest, sampleWindow } from './sample.js';
-import { alignSample } from './alignment.js';
-import regions from './paper-regions.json' with { type: 'json' };
 
 type Viewport = Pick<
   ReturnType<PDFPageProxy['getViewport']>,
@@ -22,12 +19,14 @@ interface Run {
   baseY: number;
   size: number;
   box: Box;
+  rotated: boolean;
 }
 interface Line {
   text: string;
   runs: Run[];
   box: Box;
   size: number;
+  rotated: boolean;
 }
 
 function union(boxes: Box[]): Box {
@@ -72,6 +71,7 @@ function collectRuns(content: TextContent, view: Viewport): Run[] {
       baseX,
       baseY,
       size,
+      rotated: !style?.vertical && Math.abs(Math.sin(angle)) > 0.7,
       box: box(
         Math.min(...xs),
         Math.min(...ys),
@@ -83,9 +83,43 @@ function collectRuns(content: TextContent, view: Viewport): Run[] {
   return result;
 }
 
+function continuesRow(
+  before: Run,
+  run: Run,
+  rowBaseY: number,
+  rowSize: number,
+  rowTop: number,
+  rowBottom: number
+): boolean {
+  if (before.rotated !== run.rotated) {
+    return false;
+  }
+  const maxSize = Math.max(rowSize, run.size);
+  const minSize = Math.min(rowSize, run.size);
+  const gapX = run.box.x - before.box.x - before.box.width;
+  if (gapX > maxSize * 2.7 || before.box.x - run.box.x > maxSize * 0.67) {
+    return false;
+  }
+  const baseDelta = Math.abs(run.baseY - rowBaseY);
+  if (baseDelta <= Math.max(2.5, maxSize * 0.39)) {
+    return true;
+  }
+  // WHY: Keep smaller superscript/subscript runs attached to their row's main baseline.
+  return (
+    minSize < maxSize * 0.85 &&
+    baseDelta <= maxSize * 0.6 &&
+    run.box.y < rowBottom &&
+    run.box.y + run.box.height > rowTop - maxSize * 0.25
+  );
+}
+
 function readLines(runs: Run[]): Line[] {
   const result: Line[] = [];
   let row: Run[] = [];
+  let rowBaseY = 0;
+  let rowSize = 0;
+  let rowTop = 0;
+  let rowBottom = 0;
   const end = () => {
     if (!row.length) {
       return;
@@ -96,7 +130,7 @@ function readLines(runs: Run[]): Line[] {
       const before = row[i - 1];
       if (
         before &&
-        run.box.x - before.box.x - before.box.width > run.size * 0.13 &&
+        run.box.x - before.box.x - before.box.width > Math.max(before.size, run.size) * 0.13 &&
         !/\s$/.test(before.text.str) &&
         !/^\s/.test(run.text.str)
       ) {
@@ -110,20 +144,28 @@ function readLines(runs: Run[]): Line[] {
         text,
         runs: row,
         box: union(row.map(r => r.box)),
-        size: Math.max(...row.map(r => r.size))
+        size: Math.max(...row.map(r => r.size)),
+        rotated: row.every(r => r.rotated)
       });
     }
     row = [];
+    rowBaseY = 0;
+    rowSize = 0;
+    rowTop = 0;
+    rowBottom = 0;
   };
   for (const run of runs) {
     const before = row.at(-1);
-    if (
-      before &&
-      (Math.abs(run.baseY - before.baseY) > Math.max(2.5, run.size * 0.39) ||
-        run.box.x - before.box.x - before.box.width > run.size * 2.7 ||
-        before.box.x - run.box.x > run.size * 0.67)
-    ) {
+    if (before && !continuesRow(before, run, rowBaseY, rowSize, rowTop, rowBottom)) {
       end();
+    }
+    if (!row.length || run.size >= rowSize * 0.85) {
+      rowBaseY = run.baseY;
+      rowSize = Math.max(rowSize, run.size);
+      rowTop = !row.length ? run.box.y : Math.min(rowTop, run.box.y);
+      rowBottom = !row.length
+        ? run.box.y + run.box.height
+        : Math.max(rowBottom, run.box.y + run.box.height);
     }
     row.push(run);
     if (run.text.hasEOL) {
@@ -147,35 +189,6 @@ function prose(lines: Line[]): string {
 
 function isChineseUi(): boolean {
   return typeof navigator !== 'undefined' && /^zh(?:-|$)/i.test(navigator.language || '');
-}
-
-function annotated(runs: Run[], translations: Readonly<Record<string, string>>): PageLayout {
-  const zh = isChineseUi();
-  return {
-    registered: true,
-    window: sampleWindow,
-    passages: sampleAreas.map(({ labelZh, ...area }) => {
-      const r = area.box;
-      const matches = runs.filter(
-        s =>
-          s.baseX >= r.x - 1 &&
-          s.baseX <= r.x + r.width + 1 &&
-          s.baseY >= r.y &&
-          s.baseY < r.y + r.height
-      );
-      const text = prose(readLines(matches));
-      const translation = translations[area.id];
-      return {
-        ...area,
-        label: zh ? labelZh : area.label,
-        translation,
-        text,
-        sentencePairs: alignSample(area.id, text, translation),
-        indices: matches.map(s => s.index),
-        fontSize: 10.4
-      };
-    })
-  };
 }
 
 function dominantSize(lines: Line[]): number {
@@ -291,24 +304,64 @@ function ruledAreas(rules: Box[], captions: Box[], size: number): Box[] {
 }
 
 function nearestArtwork(caption: Box, candidates: Box[], size: number): Box | undefined {
-  const nearby = candidates
+  const aligned = candidates
     .filter(r => overlapsHorizontally(r, caption))
     .map(r => {
       const above = caption.y - r.y - r.height;
       const below = r.y - caption.y - caption.height;
       return { r, above: above > below, gap: Math.max(above, below) };
-    })
+    });
+  const nearby = aligned
     .filter(item => item.gap >= -size * 0.45 && item.gap <= size * 2.5)
     .sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap));
   const closest = nearby[0];
-  if (closest) {
-    return union(
-      nearby
-        .filter(item => item.above === closest.above && Math.abs(item.gap - closest.gap) < size)
-        .map(item => item.r)
-    );
+  if (!closest) {
+    return undefined;
   }
-  return undefined;
+  const cTop = closest.r.y;
+  const cBottom = closest.r.y + closest.r.height;
+  return union(
+    aligned
+      .filter(
+        item =>
+          item.above === closest.above &&
+          item.gap >= -size * 0.45 &&
+          (Math.abs(item.gap - closest.gap) < size ||
+            (item.r.y < cBottom && item.r.y + item.r.height > cTop))
+      )
+      .map(item => item.r)
+  );
+}
+
+function expandFigureSpan(
+  illustration: Box,
+  captionBox: Box,
+  proseLines: readonly Line[],
+  printedCaption: readonly Line[],
+  size: number
+): Box {
+  if (illustration.y + illustration.height > captionBox.y + size * 0.5) {
+    return illustration;
+  }
+  const left = Math.min(captionBox.x, illustration.x);
+  const right = Math.max(captionBox.x + captionBox.width, illustration.x + illustration.width);
+  if (right - left <= illustration.width + 1) {
+    return illustration;
+  }
+  const band = box(left, illustration.y, right - left, captionBox.y - illustration.y);
+  const captionSet = new Set(printedCaption);
+  const hasProse = proseLines.some(line => {
+    const mx = line.box.x + line.box.width / 2;
+    const inOriginal = mx >= illustration.x && mx <= illustration.x + illustration.width;
+    return (
+      !captionSet.has(line) &&
+      !inOriginal &&
+      overlapsHorizontally(line.box, band) &&
+      line.box.y < band.y + band.height &&
+      line.box.y + line.box.height > band.y
+    );
+  });
+  return hasProse ? illustration : box(left, illustration.y, right - left, illustration.height);
 }
 
 function displayedMath(line: Line): boolean {
@@ -353,10 +406,14 @@ function identifyCaptions(
         printedCaption.push(lines[i]);
       }
       const candidates = isTable ? tables : graphics.forms;
-      entry.illustration =
+      const captionUnion = union(printedCaption.map(line => line.box));
+      const matched =
         nearestArtwork(caption.box, candidates, size) ??
-        nearestArtwork(union(printedCaption.map(line => line.box)), candidates, size);
-      if (entry.illustration) {
+        nearestArtwork(captionUnion, candidates, size);
+      if (matched) {
+        entry.illustration = isTable
+          ? matched
+          : expandFigureSpan(matched, captionUnion, proseLines, printedCaption, size);
         result.set(caption, entry);
         continue;
       }
@@ -385,6 +442,60 @@ function identifyCaptions(
   return result;
 }
 
+function padWithoutOverlap(areas: readonly Box[], index: number): Box {
+  const area = areas[index];
+  let left = Math.max(0, area.x - 0.6);
+  let right = area.x + area.width + 0.6;
+  let top = Math.max(0, area.y - 0.8);
+  let bottom = area.y + area.height + 1.0;
+  for (let i = 0; i < areas.length; i++) {
+    if (i === index) {
+      continue;
+    }
+    const other = areas[i];
+    if (other.y < area.y + area.height && area.y < other.y + other.height) {
+      if (other.x + other.width <= area.x + 0.01) {
+        left = Math.max(left, (other.x + other.width + area.x) / 2);
+      } else if (other.x >= area.x + area.width - 0.01) {
+        right = Math.min(right, (area.x + area.width + other.x) / 2);
+      }
+    }
+    if (overlapsHorizontally(area, other)) {
+      if (other.y < area.y && other.y + other.height <= area.y + area.height * 0.25) {
+        top = Math.max(top, (other.y + other.height + area.y) / 2);
+      } else if (area.y < other.y && area.y + area.height <= other.y + other.height * 0.25) {
+        bottom = Math.min(bottom, (area.y + area.height + other.y) / 2);
+      }
+    }
+  }
+  return box(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
+}
+
+function sameCenteredTitle(
+  previous: Line,
+  next: Line,
+  bodySize: number,
+  pageWidth: number
+): boolean {
+  const size = Math.max(previous.size, next.size);
+  const gap = next.box.y - previous.box.y;
+  if (
+    size <= bodySize * 1.35 ||
+    Math.abs(previous.size - next.size) > size * 0.15 ||
+    gap <= size * 0.45 ||
+    gap >= size * 1.65
+  ) {
+    return false;
+  }
+  const center = pageWidth / 2;
+  const prevCenter = previous.box.x + previous.box.width / 2;
+  const nextCenter = next.box.x + next.box.width / 2;
+  return (
+    Math.abs(prevCenter - center) < pageWidth * 0.08 &&
+    Math.abs(nextCenter - center) < pageWidth * 0.08
+  );
+}
+
 function automatic(
   lines: Line[],
   view: Viewport,
@@ -407,6 +518,9 @@ function automatic(
   const groups: { lines: Line[]; role: PassageRole; caption?: FigureCaption }[] = [];
   for (const line of lines) {
     const caption = captions.get(line);
+    if (!caption && line.rotated) {
+      continue;
+    }
     const mx = line.box.x + line.box.width / 2;
     const my = line.box.y + line.box.height / 2;
     if (
@@ -428,12 +542,19 @@ function automatic(
       line.text.length < 110 &&
       (line.size > size * 1.18 || /^\d+(?:\.\d+)*\s+\p{Lu}/u.test(line.text));
     const previous = groups.at(-1);
-    if (
+    const mergeTitle =
       previous &&
       !caption &&
-      !isHeading &&
-      previous.role !== 'heading' &&
-      adjacent(previous.lines[0], previous.lines[previous.lines.length - 1], line)
+      isHeading &&
+      previous.role === 'heading' &&
+      sameCenteredTitle(previous.lines[previous.lines.length - 1], line, size, view.width);
+    if (
+      mergeTitle ||
+      (previous &&
+        !caption &&
+        !isHeading &&
+        previous.role !== 'heading' &&
+        adjacent(previous.lines[0], previous.lines[previous.lines.length - 1], line))
     ) {
       previous.lines.push(line);
     } else {
@@ -444,9 +565,9 @@ function automatic(
       });
     }
   }
+  const areas = groups.map(({ lines: rows }) => union(rows.map(line => line.box)));
   const used = new Set<string>();
   return groups.map(({ lines: rows, role, caption }, index) => {
-    const area = union(rows.map(line => line.box));
     const text = prose(rows);
     const id = caption && !used.has(caption.id) ? caption.id : `p${page}-b${index + 1}`;
     used.add(id);
@@ -465,12 +586,7 @@ function automatic(
       illustration: caption?.illustration,
       indices: rows.flatMap(line => line.runs.map(r => r.index)),
       fontSize: rows[0].size,
-      box: box(
-        Math.max(0, area.x - 0.6),
-        Math.max(0, area.y - 0.8),
-        area.width + 1.2,
-        area.height + 1.8
-      )
+      box: padWithoutOverlap(areas, index)
     };
   });
 }
@@ -479,85 +595,39 @@ export function extractLayout(
   content: TextContent,
   view: Viewport,
   page: number,
-  digest: string,
-  translations: Readonly<Record<string, string>> = {},
   graphics?: PageGraphics,
   tagged?: TextContent
 ): PageLayout {
   const runs = collectRuns(content, view);
-  if (page === 6 && digest === sampleDigest) {
-    return annotated(runs, translations);
-  }
   const window = box(0, 0, view.width, view.height);
   const lines = readLines(runs);
   const previous = automatic(lines, view, page);
-  const registered: Region[] | undefined = Object.hasOwn(regions, String(page))
-    ? (regions[String(page) as keyof typeof regions] as Region[])
-    : undefined;
   const sourceOnly: Passage[] = [];
-  let passages: Passage[];
-  if (digest !== sampleDigest || !registered) {
-    // Marked and unmarked text streams can split words at different points.
-    // Match them in page coordinates, including contiguous cells sharing one run.
-    const taggedRows = Map.groupBy(tagged ? collectRuns(tagged, view) : [], run =>
-      Math.round(run.baseY)
-    );
-    const proseRuns = taggedRows.size
-      ? runs.filter(
-          run =>
-            !taggedRows
-              .get(Math.round(run.baseY))
-              ?.some(art => overlapsHorizontally(art.box, run.box))
-        )
-      : runs;
-    passages = automatic(
-      proseRuns === runs ? lines : readLines(proseRuns),
-      view,
-      page,
-      graphics ?? { forms: [], horizontalRules: [] }
-    );
-    // Imported caches contain only an ID and a translation. Reuse a legacy ID
-    // only for its original text; old table/equation entries can then be ignored.
-    const byStart = new Map(previous.map(p => [p.indices[0], p]));
-    for (const p of passages) {
-      const old = byStart.get(p.indices[0]);
-      p.id = old?.text === p.text ? old.id : `p${page}-r${p.indices[0]}-${p.indices.at(-1)}`;
-    }
-  } else {
-    passages = registered.map(([id, role, bounds, fontSize, ranges, text, picture], index) => {
-      const indices: number[] = [];
-      for (let i = 0; i < ranges.length; i += 2) {
-        for (let r = ranges[i]; r <= ranges[i + 1]; r++) {
-          indices.push(r);
-        }
-      }
-      const zh = isChineseUi();
-      const captionMatch =
-        role === 'caption' ? /^(Figure|Fig\.?|Table)\s*(\d+[a-z]?)/i.exec(text) : null;
-      const captionLabel = captionMatch
-        ? (/^Table/i.test(captionMatch[1]) ? (zh ? '表 ' : 'Table ') : zh ? '图 ' : 'Figure ') +
-          captionMatch[2]
-        : text.split('.')[0];
-      const label =
-        role === 'caption'
-          ? captionLabel
-          : role === 'heading'
-            ? text
-            : zh
-              ? `第 ${page} 页 · 第 ${index + 1} 段`
-              : `Page ${page} · Paragraph ${index + 1}`;
-      return {
-        id,
-        role,
-        box: box(...bounds),
-        fontSize,
-        indices,
-        text,
-        label,
-        translation: translations[id],
-        illustration: picture && box(...picture)
-      };
-    });
+  // Marked and unmarked text streams can split words at different points.
+  // Match them in page coordinates, including contiguous cells sharing one run.
+  const taggedRows = Map.groupBy(tagged ? collectRuns(tagged, view) : [], run =>
+    Math.round(run.baseY)
+  );
+  const proseRuns = taggedRows.size
+    ? runs.filter(
+        run =>
+          !taggedRows
+            .get(Math.round(run.baseY))
+            ?.some(art => overlapsHorizontally(art.box, run.box))
+      )
+    : runs;
+  const passages = automatic(
+    proseRuns === runs ? lines : readLines(proseRuns),
+    view,
+    page,
+    graphics ?? { forms: [], horizontalRules: [] }
+  );
+  // Imported caches contain only an ID and a translation. Reuse a legacy ID
+  // only for its original text; old table/equation entries can then be ignored.
+  const byStart = new Map(previous.map(p => [p.indices[0], p]));
+  for (const p of passages) {
+    const old = byStart.get(p.indices[0]);
+    p.id = old?.text === p.text ? old.id : `p${page}-r${p.indices[0]}-${p.indices.at(-1)}`;
   }
   const aliases = new Map<string, string[]>();
   const owners = new Map(passages.flatMap(p => p.indices.map(index => [index, p.id] as const)));
@@ -574,7 +644,7 @@ export function extractLayout(
         old.id,
         [...overlap].sort((a, b) => b[1] - a[1]).map(([id]) => id)
       );
-    } else if (digest !== sampleDigest) {
+    } else {
       sourceOnly.push(old);
     }
   }
@@ -582,18 +652,6 @@ export function extractLayout(
     window,
     passages,
     sourceOnly,
-    registered: digest === sampleDigest && Boolean(registered),
     aliases
   };
 }
-
-type Bounds = [x: number, y: number, width: number, height: number];
-type Region = [
-  id: string,
-  role: PassageRole,
-  bounds: Bounds,
-  fontSize: number,
-  runRanges: number[],
-  text: string,
-  picture?: Bounds
-];

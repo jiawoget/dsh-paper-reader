@@ -4,7 +4,7 @@ import path from 'node:path';
 import { chromium, type Locator, type Page } from '@playwright/test';
 import type { DocumentInfo, NotebookSnapshot } from '../../src/shared/types.js';
 import { localTranslationCacheScope } from '../../src/server/local-translation-terms.js';
-import { cardMoreAction } from './helpers/reader.js';
+import { cardMoreAction, selectPdfTextRun } from './helpers/reader.js';
 import { withHost } from './host.js';
 import { modelFixture } from './integration-fixtures.js';
 import { dragAnswer } from './selection-gestures.js';
@@ -590,12 +590,17 @@ await withHost(async host => {
     assert.equal(new URL(page.url()).hash, '#reader');
     await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6');
     await page.locator('#loading').waitFor({ state: 'hidden' });
+    await selectPdfTextRun(page, /^block tables$/i, 'p6-b2');
+    await card.getByRole('button', { name: 'Write note', exact: true }).click();
+    await card.getByRole('textbox', { name: 'Your note', exact: true }).fill('New-tab chip test');
+    await card.getByRole('button', { name: 'Save note', exact: true }).click();
+    await card.getByText('Note saved.', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Close passage workspace', exact: true }).click();
     if (!(await page.locator('#rail').isVisible())) {
       await page.locator('#mobileRail').click();
     }
-    await page.locator('.notebook-guide > summary').click();
     const chipHref = new URL(
-      (await page.locator('.notebook-guide a.source-chip').first().getAttribute('href'))!
+      (await page.locator('.notebook-source a.source-chip').first().getAttribute('href'))!
     );
     assert.deepEqual(
       [
@@ -603,21 +608,13 @@ await withHost(async host => {
         chipHref.searchParams.get('page'),
         chipHref.searchParams.get('anchor')
       ],
-      ['pagedattention', '6', 'block-tables']
+      ['pagedattention', '6', 'p6-b2']
     );
-    const thumbDims = await page
-      .locator('.notebook-guide .thumb img')
-      .evaluate((el: HTMLImageElement) => ({
-        w: el.getAttribute('width'),
-        h: el.getAttribute('height'),
-        loading: el.getAttribute('loading')
-      }));
-    assert.deepEqual(thumbDims, { w: '490', h: '200', loading: 'lazy' });
     const newTab = await context.newPage();
     try {
       await newTab.goto(chipHref.href);
       await newTab.locator('#loading').waitFor({ state: 'hidden' });
-      assert.equal(new URL(newTab.url()).searchParams.get('anchor'), 'block-tables');
+      assert.equal(new URL(newTab.url()).searchParams.get('anchor'), 'p6-b2');
     } finally {
       await newTab.close();
     }
