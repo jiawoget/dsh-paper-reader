@@ -802,53 +802,13 @@ dialog summary {
 .pin-replace-dialog {
   width: min(400px, calc(100vw - 24px));
 }
-.pin-replace-body {
-  padding: 12px 24px 0;
-}
-.pin-replace-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .pin-replace-option {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
   background: var(--paper);
-  color: var(--desk-ink);
-  text-align: left;
 }
 .pin-replace-option:hover {
   background: var(--lavender);
   border-color: var(--quote-border);
-}
-.pin-replace-thumb {
-  width: 48px;
-  height: 36px;
-  flex: none;
-  object-fit: contain;
-  padding: 4px;
-  background: var(--surface-sunken);
-  border-radius: var(--radius-sm);
-}
-.pin-replace-caption {
-  flex: 1 1 0;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.pin-replace-action {
-  flex: none;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--purple);
-  white-space: nowrap;
 }
 .menu-skin-group {
   margin-top: 4px;
@@ -927,14 +887,6 @@ dialog summary {
   }
   .translation-provenance {
     line-height: 18px;
-  }
-  .pin-replace-close {
-    min-width: 44px;
-    min-height: 44px;
-    height: 44px;
-  }
-  .pin-replace-option {
-    min-height: 52px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

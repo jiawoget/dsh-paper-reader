@@ -6,14 +6,16 @@ import {
   shift,
   size,
   type Boundary,
-  type Placement
+  type Placement,
+  type ReferenceElement
 } from '@floating-ui/dom';
 
 export interface FloatingPopoverOptions {
   placement?: Placement;
   offset?: number;
   padding?: number;
-  boundary?: Boundary;
+  boundary?: Boundary | (() => Boundary);
+  crossAxis?: boolean;
   maxHeight?: number;
   maxWidth?: number;
   onDetached?: () => void;
@@ -30,19 +32,26 @@ export interface PopoverLifecycleOptions extends FloatingPopoverOptions {
 const capPx = (v: number, min: number, lim: number) =>
   `${Math.max(min, Math.min(lim, Math.floor(v)))}px`;
 
-function positionOnce(
-  anchor: Element,
+export function positionFloating(
+  anchor: ReferenceElement,
   floating: HTMLElement,
   opts: FloatingPopoverOptions,
-  isDead: () => boolean
+  isDead: () => boolean = () => false
 ): void {
-  const rect = anchor.isConnected && floating.isConnected ? anchor.getBoundingClientRect() : null;
+  const ctx = anchor instanceof Element ? anchor : anchor.contextElement;
+  const connected = (!ctx || ctx.isConnected) && floating.isConnected;
+  const rect = connected ? anchor.getBoundingClientRect() : null;
   if (!rect || (!rect.width && !rect.height)) {
     (opts.onDetached ?? (opts.onDismiss ? () => opts.onDismiss?.(false) : undefined))?.();
     return;
   }
-  const det = { padding: opts.padding ?? 8, ...(opts.boundary ? { boundary: opts.boundary } : {}) };
-  const mw = [offset(opts.offset ?? 6), flip(det), shift(det)];
+  const boundary = typeof opts.boundary === 'function' ? opts.boundary() : opts.boundary;
+  const det = { padding: opts.padding ?? 8, ...(boundary ? { boundary } : {}) };
+  const mw = [
+    offset(opts.offset ?? 6),
+    flip(det),
+    shift(opts.crossAxis ? { ...det, crossAxis: true } : det)
+  ];
   if (opts.maxHeight || opts.maxWidth) {
     mw.push(
       size({
@@ -71,7 +80,7 @@ function positionOnce(
 }
 
 export function attachFloatingPopover(
-  anchor: Element,
+  anchor: ReferenceElement,
   floating: HTMLElement,
   opts: FloatingPopoverOptions = {}
 ): () => void {
@@ -90,7 +99,11 @@ export function attachFloatingPopover(
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target;
-      if (t instanceof Node && !floating.contains(t) && !anchor.contains(t)) {
+      if (
+        t instanceof Node &&
+        !floating.contains(t) &&
+        !(anchor instanceof Element && anchor.contains(t))
+      ) {
         dismiss(false);
       }
     };
@@ -99,7 +112,7 @@ export function attachFloatingPopover(
   }
   const stop = autoUpdate(anchor, floating, () => {
     if (!dead) {
-      positionOnce(anchor, floating, opts, () => dead);
+      positionFloating(anchor, floating, opts, () => dead);
     }
   });
   return () => {
@@ -131,7 +144,7 @@ export function bindPopoverLifecycle(
   const floatOpts: FloatingPopoverOptions = { ...opts, onDetached: () => close(false) };
   const reposition = (): void => {
     if (popover.matches(':popover-open')) {
-      positionOnce(anchor, popover, floatOpts, () => signal.aborted);
+      positionFloating(anchor, popover, floatOpts, () => signal.aborted);
     }
   };
   const listen = <K extends keyof HTMLElementEventMap>(
@@ -142,7 +155,7 @@ export function bindPopoverLifecycle(
   listen('beforetoggle', e => {
     if (e.newState === 'open') {
       opts.onBeforeOpen?.();
-      positionOnce(anchor, popover, { ...opts, onDetached: undefined }, () => signal.aborted);
+      positionFloating(anchor, popover, { ...opts, onDetached: undefined }, () => signal.aborted);
     }
   });
   listen('toggle', () => {
