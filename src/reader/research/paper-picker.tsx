@@ -33,10 +33,10 @@ export interface PaperPickerProps {
 
 const C = {
   root: 'absolute top-[calc(100%+4px)] z-32 p-2 border border-line rounded-md bg-surface-popover shadow-popover grid gap-2',
-  search: 'w-full box-border min-h-8 max-[700px]:min-h-11 px-3 py-1 text-xs',
-  cur: 'btn pp-current-btn w-full justify-start min-h-7 max-[700px]:min-h-11 px-3 py-1 text-xs text-purple bg-lavender border-[var(--quote-border)]',
+  search: 'w-full box-border min-h-8 mobile:min-h-11 px-3 py-1 text-xs',
+  cur: 'btn pp-current-btn w-full justify-start min-h-7 mobile:min-h-11 px-3 py-1 text-xs text-purple bg-lavender border-[var(--quote-border)]',
   list: 'max-h-[240px] overflow-auto overscroll-contain flex flex-col gap-1',
-  opt: 'flex flex-col items-start gap-1 flex-none w-full h-auto min-w-0 max-[700px]:min-h-11 px-3 py-2 rounded-sm text-start motion-safe:transition-colors motion-safe:duration-150',
+  opt: 'flex flex-col items-start gap-1 flex-none w-full h-auto min-w-0 mobile:min-h-11 px-3 py-2 rounded-sm text-start motion-safe:transition-colors motion-safe:duration-150',
   idle: 'bg-transparent text-desk-ink hover:bg-lavender hover:text-purple',
   lit: 'bg-lavender text-purple',
   title:
@@ -75,13 +75,12 @@ export function PaperPicker(p: PaperPickerProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!p.open) {
-      return;
-    }
     setQuery('');
     setIdx(-1);
     setExt(NO_EXT);
-    inputRef.current?.focus({ preventScroll: true });
+    if (p.open) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
   }, [p.open]);
 
   useEffect(() => {

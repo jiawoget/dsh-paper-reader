@@ -25,8 +25,8 @@ const WL = {
     'wl-scope-uninherited inline-flex items-center gap-1 text-warn text-xs [overflow-wrap:anywhere]',
   row: 'wl-item grid gap-1 py-2 ps-3 border-0 border-s-2 border-line rounded-none bg-transparent hover:bg-surface-sunken',
   acts: 'flex items-center flex-wrap gap-1.5',
-  close: 'icon-btn wl-close min-w-[30px] min-h-[30px] text-muted',
-  input: 'search wl-add-input flex-1 min-w-0 min-h-[34px]',
+  close: 'icon-btn wl-close min-w-[30px] min-h-[30px] mobile:min-w-11 mobile:min-h-11 text-muted',
+  input: 'search wl-add-input flex-1 min-w-0 min-h-[34px] mobile:min-h-11',
   empty: 'wl-empty my-3 text-muted text-[13px] text-center'
 };
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { GraphPaper } from '../../shared/types.js';
 import { api } from '../ui.js';
 import { SvgIcon } from '../ui-kit/icon.js';
@@ -77,7 +77,6 @@ export function CitationsWorkbenchPicker({
     return () => document.removeEventListener('pointerdown', onDown);
   }, [store]);
 
-  const extSearch = useCallback(searchExternalPapers, []);
   const setBtn = (el: HTMLButtonElement | null) => {
     store.refs.trigger = el ?? undefined;
   };
@@ -130,7 +129,7 @@ export function CitationsWorkbenchPicker({
           }
           return false;
         }}
-        externalSearch={extSearch}
+        externalSearch={searchExternalPapers}
         onClose={refocus => store.setOverlay('pickerOpen', false, refocus)}
       />
     </div>

@@ -35,7 +35,7 @@ const RW = {
   mBar: 'rw-mobile-bar hidden max-[700px]:flex max-[700px]:items-center max-[700px]:gap-2 max-[700px]:min-h-12 max-[700px]:px-2.5 max-[700px]:py-0.5 max-[700px]:bg-paper max-[700px]:border-0 max-[700px]:border-b max-[700px]:border-line',
   mCol: 'icon-btn rw-mobile-collapse mobile:min-h-11 mobile:min-w-11',
   mSel: 'rw-mobile-select flex-1 min-w-0 px-2.5 py-1.5 border border-border-strong rounded-sm bg-paper text-desk-ink font-semibold mobile:min-h-11 mobile:min-w-11',
-  rail: 'rw-rail relative z-3 flex flex-col gap-2 min-h-0 px-2 py-3 overflow-visible max-[700px]:hidden',
+  rail: 'rw-rail flex flex-col gap-2 min-h-0 px-2 py-3 overflow-visible max-[700px]:hidden',
   box: 'w-9 min-w-9 h-9 p-0 justify-center',
   colBtn:
     'rw-collapse-btn relative inline-flex items-center gap-1 rounded-sm text-xs font-medium whitespace-nowrap',

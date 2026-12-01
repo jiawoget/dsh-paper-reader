@@ -82,7 +82,7 @@ export function mountReferenceCitations(
   parent.append(section);
 
   const pillCls =
-    'ref-cit-pill inline-flex items-center min-h-[26px] min-w-6 mobile:min-h-11 mobile:min-w-11 px-2 py-0.5 rounded-pill border text-xs font-semibold tabular-nums hover:border-purple motion-safe:transition-colors motion-safe:duration-150';
+    'ref-cit-pill inline-flex items-center min-h-[26px] min-w-6 mobile:min-h-11 mobile:min-w-11 px-2 py-0.5 rounded-pill border data-[pending=true]:border-dashed text-xs font-semibold tabular-nums hover:border-purple motion-safe:transition-colors motion-safe:duration-150';
   const renderSummary = (summary: CitationSummary) => {
     const { tallies } = summary;
     const zh = isZhLocale();

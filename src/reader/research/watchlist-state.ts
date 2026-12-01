@@ -253,13 +253,21 @@ export class WatchlistStore {
     this.syncPaperInLibrary(p.id, true, prevDoc);
     try {
       const doc = await saveGraphPaper(p, { mode: 'auto', arxivFormat }, this.cb.shell());
+      if (!this.mounted) {
+        return;
+      }
       this.syncPaperInLibrary(p.id, true, doc.id);
       this.cb.onPaperSaved?.(p, doc.id);
     } catch (err) {
+      if (!this.mounted) {
+        return;
+      }
       this.syncPaperInLibrary(p.id, prevIn, prevDoc);
       toast(message(err));
     } finally {
-      this.patch({ savingIds: this.state.value.savingIds.filter(x => x !== p.id) });
+      if (this.mounted) {
+        this.patch({ savingIds: this.state.value.savingIds.filter(x => x !== p.id) });
+      }
     }
   }
   private async runAction(fn: () => Promise<void>): Promise<void> {
