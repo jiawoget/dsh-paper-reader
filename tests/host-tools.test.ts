@@ -32,6 +32,7 @@ import {
   createTempDir,
   createTestEnv,
   jsonResponse,
+  onCleanup,
   openDb,
   requestUrl
 } from './helpers/test-env.js';
@@ -500,7 +501,7 @@ describe('DSH host read-only tools', () => {
       return search;
     };
     const dbPath = path.join(legacyRoot, 'reader.sqlite');
-    tc.after(() => chmod(dbPath, 0o600).catch(() => {}));
+    onCleanup(tc, () => chmod(dbPath, 0o600).catch(() => {}));
     const searchEmpty = await runAll(emptyRoot);
     assert.ok(searchEmpty.metadataHits.some(h => h.docId === 'pagedattention'));
     assert.deepEqual(searchEmpty.indexCoverage, indexCov({ unindexedDocIds: ['pagedattention'] }));

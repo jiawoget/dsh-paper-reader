@@ -217,19 +217,23 @@ test('server services emit typed ErrorCode for Zotero, LLM, resource, doc, and l
   );
 
   for (const [work, code] of [
-    [offlineServices('library.delete', { docId: 'pagedattention' }), 'DOC_PROTECTED'],
-    [offlineServices('doc.resources.add', { docId: 'pagedattention' }), 'RESOURCE_TARGET_REQUIRED'],
+    [() => offlineServices('library.delete', { docId: 'pagedattention' }), 'DOC_PROTECTED'],
     [
-      offlineServices('doc.resources.add', { docId: 'pagedattention', url: 'ftp://bad.example' }),
+      () => offlineServices('doc.resources.add', { docId: 'pagedattention' }),
+      'RESOURCE_TARGET_REQUIRED'
+    ],
+    [
+      () =>
+        offlineServices('doc.resources.add', { docId: 'pagedattention', url: 'ftp://bad.example' }),
       'RESOURCE_INVALID_URL'
     ],
     [
-      offlineServices('web.import', { url: 'https://example.org/empty', paragraphs: [] }),
+      () => offlineServices('web.import', { url: 'https://example.org/empty', paragraphs: [] }),
       'RESOURCE_UNREADABLE'
     ],
-    [publicResource('http://127.0.0.1/private', 'document'), 'RESOURCE_FORBIDDEN_ORIGIN']
+    [() => publicResource('http://127.0.0.1/private', 'document'), 'RESOURCE_FORBIDDEN_ORIGIN']
   ] as const) {
-    await expectCode(work, code);
+    await expectCode(work(), code);
   }
 
   const missingWeightsDir = path.join(root, 'missing-mt-weights');

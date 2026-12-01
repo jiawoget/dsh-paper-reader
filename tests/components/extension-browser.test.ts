@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
 import { cardElement, clickCard, openToolbar, until } from '../e2e/extension-controls.js';
 import { findBrowserExecutable } from '../e2e/host.js';
-import { createTempDir, startLoopbackServer } from '../helpers/test-env.js';
+import { createTempDir, onCleanup, startLoopbackServer } from '../helpers/test-env.js';
 import type { PageView, SelectionHit } from '../../src/shared/types.js';
 import type { renderArticle } from '../../src/reader/article-view.js';
 
@@ -48,7 +48,7 @@ async function launchExtensionFixture(
       '--host-resolver-rules=MAP reader-fixture.test 127.0.0.1'
     ]
   });
-  t.after(() => context.close());
+  onCleanup(t, () => context.close());
   if (opts?.signInFirst) {
     await context.pages()[0].goto(origin);
   }

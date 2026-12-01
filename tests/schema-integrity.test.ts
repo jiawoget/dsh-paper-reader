@@ -14,7 +14,7 @@ import {
   DOC_SPECIAL_TABLES,
   SCHEMA_USER_VERSION
 } from '../src/server/sqlite-migrations.js';
-import { createTempDir } from './helpers/test-env.js';
+import { createTempDir, onCleanup } from './helpers/test-env.js';
 
 const LEGACY_BASE_DDL =
   'CREATE TABLE prefs(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL) STRICT; CREATE TABLE entries(id TEXT PRIMARY KEY, kind TEXT NOT NULL, identity TEXT NOT NULL, docId TEXT NOT NULL, title TEXT NOT NULL, page INTEGER NOT NULL, anchor TEXT NOT NULL, sourceUrl TEXT NOT NULL, text TEXT NOT NULL, label TEXT NOT NULL, quote TEXT NOT NULL, meaning TEXT NOT NULL, context TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, UNIQUE(kind, identity)) STRICT';
@@ -24,7 +24,7 @@ const LEGACY_V2_EXTRA_DDL =
 function makeStore(t: TestContext, prefix: string): { root: string; store: ReaderStore } {
   const root = createTempDir(t, prefix);
   const store = new ReaderStore(root);
-  t.after(() => store.close());
+  onCleanup(t, () => store.close());
   return { root, store };
 }
 

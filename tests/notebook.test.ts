@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { createServices } from '../src/server/services.js';
 import { Library } from '../src/server/library.js';
 import { ReaderStore } from '../src/server/reader-store.js';
-import { createTempDir, miniPdf } from './helpers/test-env.js';
+import { createTempDir, miniPdf, onCleanup } from './helpers/test-env.js';
 
 const paper = {
   docId: 'paper',
@@ -865,7 +865,7 @@ test('book chapter obsidian.export syncs chapter-scoped marks without polluting 
     { status: 404 }
   );
   const storeCheck = new ReaderStore(root);
-  t.after(() => storeCheck.close());
+  onCleanup(t, () => storeCheck.close());
   assert.equal(
     storeCheck.withNotebook(r =>
       r.document(bookDocId, {

@@ -15,6 +15,7 @@ import {
   createTempDir,
   createTestEnv,
   miniPdf,
+  onCleanup,
   openDb
 } from './helpers/test-env.js';
 
@@ -267,7 +268,7 @@ test('v4 migration imports legacy FS JSON, sidecars, doc_meta, and doc_trash los
   }
 
   const store = new ReaderStore(root);
-  t.after(() => store.close());
+  onCleanup(t, () => store.close());
   const library = new Library(root, publicResource, undefined, store);
   const act = createServices({ root, library, store });
 
@@ -381,7 +382,7 @@ test('host-tools performs zero writes on chmod 0444 v4 reader.sqlite and hides s
     readResource: publicResource
   });
   const dbPath = path.join(root, 'reader.sqlite');
-  t.after(() => chmod(dbPath, 0o600).catch(() => {}));
+  onCleanup(t, () => chmod(dbPath, 0o600).catch(() => {}));
 
   const active = (
     await act('web.import', {

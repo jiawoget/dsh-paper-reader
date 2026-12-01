@@ -7,7 +7,7 @@ import type {
 } from '../../src/shared/citation-stance-types.js';
 import type { GraphNode } from '../../src/shared/types.js';
 import { apply } from '../../src/server/index.js';
-import { withEnv } from './test-env.js';
+import { makeStreamLlmHost, onCleanup, withEnv, yieldText } from './test-env.js';
 
 export const DEFAULT_PAPER_CARD_JSON = JSON.stringify({
   problem: 'P',
@@ -59,27 +59,18 @@ export const makeOaWork = <T extends Record<string, unknown> = Record<string, ne
   related_works: [],
   ...(extra as T)
 });
-type StreamReq = {
-  system: string;
-  messages: { content: { text?: string }[] }[];
-  signal: AbortSignal;
-};
 type MockReply = (
   sys: string,
   data: Record<string, unknown>,
   sig?: AbortSignal
 ) => Promise<string> | string;
-export const makeMockLlmHost = (reply: MockReply) => ({
-  llm: {
-    listProviders: () => [{ id: 'mock' }],
-    listModels: async () => [{ id: 'mock-m', name: 'Mock', inputModalities: ['text'] }],
-    stream: async function* (req: StreamReq) {
-      const data = JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<string, unknown>;
-      yield { type: 'text-delta', text: await reply(req.system, data, req.signal) };
-      yield { type: 'finish', reason: { kind: 'stop' } };
-    }
-  }
-});
+export const makeMockLlmHost = (reply: MockReply) =>
+  makeStreamLlmHost(
+    async function* (sys, data, sig) {
+      yield* yieldText(await reply(sys, data, sig));
+    },
+    { providerId: 'mock', models: [{ id: 'mock-m', name: 'Mock', inputModalities: ['text'] }] }
+  );
 export function mountPluginRoutes(t: TestContext, root: string, llm?: unknown) {
   withEnv(t, 'PAPER_READER_HOME', root);
   const routes = new Map<string, (req: Request) => Promise<Response>>();
@@ -104,7 +95,7 @@ export function createLegacyResearchDb(
   extraSql: readonly string[] = []
 ): DatabaseSync {
   const db = new DatabaseSync(':memory:');
-  t.after(() => {
+  onCleanup(t, () => {
     if (db.isOpen) {
       db.close();
     }

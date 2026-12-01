@@ -11,10 +11,44 @@ import { ReaderStore } from '../../src/server/reader-store.js';
 import { ensureResearchSchema } from '../../src/server/research-store.js';
 import { createServices, type ServiceOptions } from '../../src/server/services.js';
 
+interface CleanupScope {
+  after(fn: () => Promise<void>): void;
+}
+
+const cleanupStacks = new WeakMap<CleanupScope, Array<() => unknown>>();
+
+export function onCleanup(t: CleanupScope, fn: () => unknown): void {
+  let stack = cleanupStacks.get(t);
+  if (!stack) {
+    const hooks: Array<() => unknown> = [];
+    stack = hooks;
+    cleanupStacks.set(t, hooks);
+    // WHY: node:test executes t.after hooks in FIFO order; draining one stack in reverse guarantees strict LIFO teardown (close DB/server/browser before rmSync).
+    t.after(async () => {
+      let firstError: unknown;
+      let failed = false;
+      for (let i = hooks.length - 1; i >= 0; i--) {
+        try {
+          await hooks[i]();
+        } catch (err) {
+          if (!failed) {
+            failed = true;
+            firstError = err;
+          }
+        }
+      }
+      if (failed) {
+        throw firstError;
+      }
+    });
+  }
+  stack.push(fn);
+}
+
 export function createTempDir(t: TestContext, prefix = 'paper-reader-test-'): string {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
   // WHY: Retry recursive removal to prevent transient Linux CI ENOTEMPTY races from SQLite WAL handles.
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+  onCleanup(t, () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   return dir;
 }
 
@@ -25,7 +59,7 @@ export function withEnv(t: TestContext, key: string, value: string | undefined):
   } else {
     process.env[key] = value;
   }
-  t.after(() => {
+  onCleanup(t, () => {
     if (prev === undefined) {
       delete process.env[key];
     } else {
@@ -43,7 +77,7 @@ export function createTestEnv(t: TestContext, opts: TestEnvOptions = {}) {
   const { prefix = 'paper-reader-test-', vault = false, ...serviceOpts } = opts;
   const root = createTempDir(t, prefix);
   const store = new ReaderStore(root);
-  t.after(() => store.close());
+  onCleanup(t, () => store.close());
   const library = new Library(
     root,
     serviceOpts.readResource,
@@ -71,13 +105,13 @@ export function openDb(
 ): DatabaseSync {
   const dbPath = path.join(root, 'reader.sqlite');
   const db = options ? new DatabaseSync(dbPath, options) : new DatabaseSync(dbPath);
-  t.after(() => closeIfOpen(db));
+  onCleanup(t, () => closeIfOpen(db));
   return db;
 }
 
 export function createMemoryResearchDb(t: TestContext): DatabaseSync {
   const db = new DatabaseSync(':memory:');
-  t.after(() => closeIfOpen(db));
+  onCleanup(t, () => closeIfOpen(db));
   ensureResearchSchema(db);
   return db;
 }
@@ -136,7 +170,7 @@ export function openAiSystemFetch(
 export function mockGlobalFetch(t: TestContext, impl: typeof fetch): void {
   const prev = globalThis.fetch;
   globalThis.fetch = impl;
-  t.after(() => {
+  onCleanup(t, () => {
     globalThis.fetch = prev;
   });
 }
@@ -147,7 +181,8 @@ export async function startLoopbackServer(
 ): Promise<{ port: number; origin: string }> {
   const server = createServer(handler);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(
+  onCleanup(
+    t,
     () =>
       new Promise<void>((resolve, reject) => {
         server.closeAllConnections();
