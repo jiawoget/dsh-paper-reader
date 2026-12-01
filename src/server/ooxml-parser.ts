@@ -2,8 +2,9 @@ import { toSlug } from '../shared/doc-sharding.js';
 import type { ArticleBlock } from '../shared/web-article.js';
 import { fail } from './library-base.js';
 import { cleanFilenameTitle } from './markdown-article.js';
-import { collect, extractRuns, first, isWordDel, openOoxml } from './ooxml-xml.js';
-import type { BlockCollector, OoxmlPackage, XmlNode } from './ooxml-xml.js';
+import { extractRuns, isWordDel, openOoxml } from './ooxml-xml.js';
+import type { BlockCollector, OoxmlPackage } from './ooxml-xml.js';
+import { collect, first, type XmlNode } from './xml-tree.js';
 
 export type { LocalMediaAsset } from './ooxml-xml.js';
 
