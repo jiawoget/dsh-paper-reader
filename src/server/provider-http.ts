@@ -123,7 +123,7 @@ export async function readBoundedBytes(
   return Buffer.concat(chunks, size);
 }
 
-export async function readBoundedText(response: Response, maxChars: number): Promise<string> {
+export async function readTruncatedText(response: Response, maxChars: number): Promise<string> {
   if (!response.body) {
     return (await response.text()).slice(0, maxChars);
   }
@@ -142,10 +142,6 @@ export async function readBoundedText(response: Response, maxChars: number): Pro
   } finally {
     reader.cancel().catch(() => undefined);
   }
-}
-
-export function boundedResponseBytes(response: Response, limit: number): Promise<Buffer> {
-  return readBoundedBytes(response, limit);
 }
 
 export async function boundedResponseText(response: Response, limit: number): Promise<string> {

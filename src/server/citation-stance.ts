@@ -38,7 +38,7 @@ import {
 } from './academic-graph.js';
 import type { Library } from './library.js';
 import { completeWithBackoff } from './library-chat.js';
-import { isAbortError, readBoundedText } from './provider-http.js';
+import { isAbortError, readTruncatedText } from './provider-http.js';
 import type { ReaderModel, StreamOptions } from './reader-model.js';
 import type { ReaderStore } from './reader-store.js';
 import {
@@ -669,7 +669,7 @@ async function fetchExternalCitations(
               TTL_CITATIONS,
               async r =>
                 extractEpmcXmlContext(
-                  await readBoundedText(r, MAX_EPMC_XML),
+                  await readTruncatedText(r, MAX_EPMC_XML),
                   pmid!,
                   nonArxivDoi,
                   normSurname(target.authors[0]),

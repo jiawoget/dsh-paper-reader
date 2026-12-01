@@ -16,7 +16,7 @@ import {
 import {
   isAbortError,
   readBoundedBytes,
-  readBoundedText,
+  readTruncatedText,
   sleepAbortable,
   withAbortTimeout
 } from '../src/server/provider-http.js';
@@ -35,6 +35,15 @@ test('normalizeDoi handles permissive vs strict validation and security boundari
   assert.equal(normalizeDoi('10.1000/a%5Cb', { strict: true }), undefined);
   assert.equal(normalizeDoi('10.1000/a/../b', { strict: true }), undefined);
   assert.equal(normalizeDoi('10.1000/a/..', { strict: true, stripTrailingPunct: true }), undefined);
+  assert.equal(normalizeDoi('10.1000/a/..%20', { strict: true }), undefined);
+  assert.equal(
+    normalizeDoi('10.1000/a/..%20', { strict: true, stripTrailingPunct: true }),
+    undefined
+  );
+  assert.equal(
+    normalizeDoi('10.1000/a/..%20,', { strict: true, stripTrailingPunct: true }),
+    undefined
+  );
   assert.equal(
     normalizeDoi('https://doi.org/10.1000/xyz.,;', { strict: true, stripTrailingPunct: true }),
     '10.1000/xyz'
@@ -169,7 +178,7 @@ test('withAbortTimeout fires TimeoutError on timeout and propagates parent abort
   assert.equal(observedAborted, true);
 });
 
-test('readBoundedBytes rejects overflow while readBoundedText truncates cleanly', async () => {
+test('readBoundedBytes rejects overflow while readTruncatedText truncates cleanly', async () => {
   const ok = await readBoundedBytes(new Response('hello'), 10);
   assert.equal(ok.toString('utf8'), 'hello');
 
@@ -204,10 +213,10 @@ test('readBoundedBytes rejects overflow while readBoundedText truncates cleanly'
       canceled = true;
     }
   });
-  const truncated = await readBoundedText(new Response(stream), 7);
+  const truncated = await readTruncatedText(new Response(stream), 7);
   assert.equal(truncated, 'abcdefg');
   assert.equal(canceled, true);
 
-  const emptyText = await readBoundedText(new Response(null), 10);
+  const emptyText = await readTruncatedText(new Response(null), 10);
   assert.equal(emptyText, '');
 });

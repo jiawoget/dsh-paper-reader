@@ -119,13 +119,17 @@ export function normalizeDoi(
   try {
     decoded = decodeURIComponent(stripped);
   } catch {}
-  // SECURITY: Reject backslash and path-traversal segments before stripping trailing punctuation.
-  if (/\\/.test(decoded) || /(?:^|\/)\.\.(?:\/|$)/.test(decoded)) {
+  decoded = decoded.trim();
+  const hasUnsafeSegment = (value: string) =>
+    /\\/.test(value) || /(?:^|\/)\.\.(?:\/|$)/.test(value);
+  // SECURITY: Reject backslash and path-traversal segments before AND after stripping trailing punctuation.
+  if (hasUnsafeSegment(decoded)) {
     return undefined;
   }
-  const candidate = opts.stripTrailingPunct
-    ? decoded.replace(/[.,;]+$/, '').trim()
-    : decoded.trim();
+  const candidate = opts.stripTrailingPunct ? decoded.replace(/[.,;]+$/, '').trim() : decoded;
+  if (hasUnsafeSegment(candidate)) {
+    return undefined;
+  }
   return DOI_RE.test(candidate) ? candidate : undefined;
 }
 

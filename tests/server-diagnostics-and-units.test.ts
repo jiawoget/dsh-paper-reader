@@ -18,7 +18,7 @@ import { cascadeDeleteDocRows, createTrashHandlers } from '../src/server/doc-tra
 import { Library } from '../src/server/library.js';
 import { parseDocxBuffer, parsePptxBuffer } from '../src/server/ooxml-parser.js';
 import {
-  boundedResponseBytes,
+  readBoundedBytes,
   boundedResponseText,
   providerFailure,
   readJson,
@@ -253,8 +253,8 @@ test('provider-http send, providerFailure, bounded responses, and readJson', asy
     assert.equal(providerFailure('Svc', code).status, expected);
   }
   assert.equal(await boundedResponseText(new Response('hello world'), 64), 'hello world');
-  await assert.rejects(() => boundedResponseBytes(new Response('0123456789'), 5), /size limit/i);
-  await assert.rejects(() => boundedResponseBytes(new Response(null), 10), /Empty response/);
+  await assert.rejects(() => readBoundedBytes(new Response('0123456789'), 5), /size limit/i);
+  await assert.rejects(() => readBoundedBytes(new Response(null), 10), /Empty response/);
   assert.deepEqual(await readJson(new Response('{"a":1}'), 'Svc', 64), { a: 1 });
   await assert.rejects(() => readJson(new Response('not-json'), 'Svc', 64), hasStatus(502));
   await assert.rejects(
