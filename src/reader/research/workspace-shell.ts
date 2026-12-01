@@ -16,6 +16,7 @@ import type {
   InspectTarget,
   ResearchOpenContext,
   ResearchShellContext,
+  ResearchViewLoader,
   ResearchViewModule,
   ResearchWorkspaceHost,
   ReturnAnchor,
@@ -34,7 +35,9 @@ export class ResearchWorkspace {
   private readonly navButtons = new Map<ResearchViewId, HTMLAnchorElement>();
   private readonly returnPill = el('div', 'return-workspace');
   private readonly returnGo = el('button', 'return-workspace-go');
+  private readonly loaders = new Map<ResearchViewId, ResearchViewLoader>();
   private readonly modules = new Map<ResearchViewId, ResearchViewModule>();
+  private readonly loading = new Map<ResearchViewId, Promise<ResearchViewModule>>();
   private readonly railPref: Record<'dense' | 'regular', boolean | undefined> = {
     dense: undefined,
     regular: undefined
@@ -50,7 +53,7 @@ export class ResearchWorkspace {
   private activeModule?: ResearchViewModule;
   private shellCtx?: ResearchShellContext;
   private viewSeq = 0;
-  private viewsPromise?: Promise<void>;
+  private registryPromise?: Promise<void>;
 
   constructor(private readonly host: ResearchWorkspaceHost) {
     this.root.id = 'researchWorkspace';
@@ -160,7 +163,7 @@ export class ResearchWorkspace {
     researchBtn.addEventListener(
       'pointerenter',
       () => {
-        void this.ensureViews().catch(() => undefined);
+        void this.loadView(this.activeView).catch(() => undefined);
       },
       { once: true }
     );
@@ -188,8 +191,8 @@ export class ResearchWorkspace {
     });
   }
 
-  registerView(mod: ResearchViewModule): void {
-    this.modules.set(mod.id, mod);
+  registerView(id: ResearchViewId, loader: ResearchViewLoader): void {
+    this.loaders.set(id, loader);
   }
   isOpen(): boolean {
     return this.opened;
@@ -387,67 +390,58 @@ export class ResearchWorkspace {
     this.railToggle.ariaLabel = this.railToggle.title = this.railToggle.dataset.tooltip = tip;
   }
 
-  private ensureViews(): Promise<void> {
-    if (this.modules.size) {
+  private ensureRegistry(): Promise<void> {
+    if (this.loaders.size) {
       return Promise.resolve();
     }
-    return (this.viewsPromise ??= import('./index.js').then(
+    return (this.registryPromise ??= import('./index.js').then(
       ({ registerResearchViews }) => {
         registerResearchViews(this);
       },
       err => {
-        this.viewsPromise = undefined;
+        this.registryPromise = undefined;
         throw err;
       }
     ));
   }
 
-  private switchView(
-    view: ResearchViewId,
+  private loadView(view: ResearchViewId): Promise<ResearchViewModule> {
+    const existing = this.modules.get(view);
+    if (existing) {
+      return Promise.resolve(existing);
+    }
+    const inflight = this.loading.get(view);
+    if (inflight) {
+      return inflight;
+    }
+    const task = this.ensureRegistry()
+      .then(() => {
+        const loader = this.loaders.get(view);
+        if (!loader) {
+          throw new Error(`Unknown research view: ${view}`);
+        }
+        return loader();
+      })
+      .then(mod => {
+        this.modules.set(view, mod);
+        this.loading.delete(view);
+        return mod;
+      })
+      .catch(err => {
+        this.loading.delete(view);
+        throw err;
+      });
+    this.loading.set(view, task);
+    return task;
+  }
+
+  private mountModule(
+    mod: ResearchViewModule,
+    seq: number,
     restoredState?: unknown,
-    scrollTop = 0,
-    syncHistory = true
+    scrollTop = 0
   ): void {
-    const seq = ++this.viewSeq;
-    closeTagPopover();
-    this.floatBar.hide();
-    this.activeModule?.unmount?.();
-    this.activeModule = undefined;
-    this.activeView = view;
-    this.mobileSelect.value = view;
-    if (syncHistory) {
-      pushWorkspaceHash(view);
-    }
-    for (const [id, btn] of this.navButtons) {
-      if (id === view) {
-        btn.setAttribute('aria-current', 'page');
-      } else {
-        btn.removeAttribute('aria-current');
-      }
-    }
-    this.syncRail();
     this.main.replaceChildren();
-    const mod = this.modules.get(view);
-    if (!mod) {
-      if (!this.modules.size) {
-        this.main.append(el('p', 'hint', label('Loading…', '正在加载…')));
-        void this.ensureViews()
-          .then(() => {
-            if (seq === this.viewSeq && this.modules.has(view)) {
-              this.switchView(view, restoredState, scrollTop, false);
-            }
-          })
-          .catch(error => {
-            if (seq !== this.viewSeq) {
-              return;
-            }
-            const text = message(error);
-            this.main.replaceChildren(el('p', 'hint', text));
-            toast(text);
-          });
-      }
-      return;
-    }
     this.activeModule = mod;
     const ctx: ResearchShellContext = {
       activeDocId: () => this.host.activeDocId(),
@@ -480,6 +474,54 @@ export class ResearchWorkspace {
         if (seq === this.viewSeq) {
           toast(message(error));
         }
+      });
+  }
+
+  private switchView(
+    view: ResearchViewId,
+    restoredState?: unknown,
+    scrollTop = 0,
+    syncHistory = true
+  ): void {
+    const seq = ++this.viewSeq;
+    closeTagPopover();
+    this.floatBar.hide();
+    this.activeModule?.unmount?.();
+    this.activeModule = undefined;
+    this.activeView = view;
+    this.mobileSelect.value = view;
+    if (syncHistory) {
+      pushWorkspaceHash(view);
+    }
+    for (const [id, btn] of this.navButtons) {
+      if (id === view) {
+        btn.setAttribute('aria-current', 'page');
+      } else {
+        btn.removeAttribute('aria-current');
+      }
+    }
+    this.syncRail();
+    this.main.replaceChildren();
+    const mod = this.modules.get(view);
+    if (mod) {
+      this.mountModule(mod, seq, restoredState, scrollTop);
+      return;
+    }
+    this.main.append(el('p', 'hint', label('Loading…', '正在加载…')));
+    void this.loadView(view)
+      .then(loaded => {
+        if (seq !== this.viewSeq || !this.opened) {
+          return;
+        }
+        this.mountModule(loaded, seq, restoredState, scrollTop);
+      })
+      .catch(error => {
+        if (seq !== this.viewSeq || !this.opened) {
+          return;
+        }
+        const text = message(error);
+        this.main.replaceChildren(el('p', 'hint', text));
+        toast(text);
       });
   }
 }
