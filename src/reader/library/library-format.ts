@@ -8,6 +8,10 @@ import { researchText } from '../research/labels.js';
 import { GLYPH_PATHS, message, readerLabel as t, toast } from '../ui.js';
 
 export const MOB_BTN = 'mobile:min-w-11 mobile:min-h-11';
+export const DOC_BTN =
+  'library-document flex items-center gap-3 w-full min-h-[54px] py-2 px-1.5 text-left no-underline text-inherit rounded-sm hover:text-purple [&>svg]:text-muted [&>svg]:flex-none motion-safe:transition-colors motion-safe:duration-150';
+export const LIB_STATUS =
+  'library-status text-[13px] leading-[1.55] my-3 text-muted break-words empty:hidden';
 export const DANGER_BTN = `btn library-delete-confirm text-danger border-danger-border ${MOB_BTN}`;
 const NEXT: Record<DocStatus, DocStatus> = { unread: 'reading', reading: 'done', done: 'unread' };
 const LABELS: Record<DocStatus, readonly [string, string]> = {

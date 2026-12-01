@@ -30,6 +30,7 @@ export const Btn = (p: {
   elRef?: Ref<HTMLButtonElement>;
   cls: string;
   off?: boolean;
+  busy?: boolean;
   on?: () => void;
   lbl?: string;
   pressed?: 'true' | 'false';
@@ -42,6 +43,7 @@ export const Btn = (p: {
     type={p.type ?? 'button'}
     class={p.cls}
     aria-pressed={p.pressed}
+    aria-busy={p.busy ? 'true' : undefined}
     aria-label={p.lbl}
     title={p.lbl}
     disabled={p.off}
@@ -269,7 +271,7 @@ export function DocumentRow({
       </label>
       <div class="library-doc-main grid gap-1 min-w-0">
         <a
-          class="doc-row library-document"
+          class={`doc-row ${fmt.DOC_BTN}`}
           href={docHref(doc.id)}
           aria-current={isCurrent ? 'true' : undefined}
           onClick={onOpen}
@@ -315,7 +317,7 @@ export function DocumentRow({
           />
           <button
             type="button"
-            class={`btn library-status-btn ${MA}`}
+            class={`btn library-status-btn min-h-7 py-0.5 px-2 data-[status=done]:text-success data-[status=done]:border-success ${MA}`}
             data-status={curStatus}
             aria-label={statusLbl}
             title={statusLbl}

@@ -75,7 +75,7 @@ export function TrashView({ store }: { store: LibraryStore }) {
         )}
       </div>
       {!items.length ? (
-        <p class="library-status">{t('Trash is empty.', '回收站为空。')}</p>
+        <p class={fmt.LIB_STATUS}>{t('Trash is empty.', '回收站为空。')}</p>
       ) : (
         <div class={C.list}>
           {items.map(it => {

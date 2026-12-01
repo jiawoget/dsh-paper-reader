@@ -14,19 +14,22 @@ import { api, GLYPH_PATHS, message, readerLabel as t, toast, type ReaderPort } f
 import { closeDialog } from '../ui-kit/dialog.js';
 import { SvgIcon } from '../ui-kit/icon.js';
 import { Tabs, type TabItem } from '../ui-kit/tabs.js';
-import { browseZotero, type ZoteroBrowsePosition } from '../zotero-browser.js';
 import { BulkRefDisclosure, ImportReceipt } from './BulkRefSection.js';
 import { mountDeviceLibrary } from './DeviceLibraryPanel.js';
+import { LIB_STATUS } from './library-format.js';
 import { UrlIntakeForm } from './UrlIntakeForm.js';
+import { ZoteroBrowser } from './ZoteroBrowser.js';
+import type { ZoteroBrowsePosition } from './zotero-controller.js';
 
 export type LibrarySource = 'zotero' | 'device';
 const C = {
-  root: 'reader-library flex-1 min-h-0 flex flex-col overflow-hidden text-sm',
+  root: 'reader-library flex-1 min-h-0 flex flex-col overflow-hidden text-sm [&>:not(.library-holder)]:flex-none',
   bar: 'library-toolbar flex items-center justify-between flex-wrap gap-x-[18px] gap-y-1.5 max-[520px]:flex-col max-[520px]:items-stretch max-[520px]:gap-1',
   tabs: 'library-tabs flex items-center gap-4 self-stretch max-[520px]:border-0 max-[520px]:border-b max-[520px]:border-line',
-  imp: 'library-imports flex items-center flex-wrap gap-2 mt-0.5 mb-2 max-[520px]:my-1 max-[520px]:gap-1',
+  imp: 'library-imports flex items-center flex-wrap gap-2 mt-0.5 mb-2 max-[520px]:my-1 max-[520px]:gap-1 [.reader-library:has(.library-bulk-actions:not([hidden]))_&]:max-[520px]:hidden',
+  tab: "library-tab relative min-h-10 mobile:min-h-11 px-0 pt-1.5 pb-2.5 text-sm font-[550] aria-selected:font-[650] motion-safe:transition-colors motion-safe:duration-150 aria-selected:after:content-[''] aria-selected:after:absolute aria-selected:after:inset-x-0 aria-selected:after:-bottom-px aria-selected:after:h-0.5 aria-selected:after:bg-current",
   hold: 'library-holder flex-1 min-h-0 flex flex-col overflow-hidden',
-  src: 'library-source flex-1 min-h-0 flex flex-col overflow-hidden pt-4 max-[520px]:pt-2 min-w-0'
+  src: 'library-source flex-1 min-h-0 flex flex-col overflow-hidden pt-4 max-[520px]:pt-2 min-w-0 has-[>.library-results:empty]:min-h-[180px] [&>:not(.library-results,.library-scroll,.library-trash-view)]:flex-none'
 };
 
 async function importLocalFiles(
@@ -186,21 +189,17 @@ export function LibraryDialogShell(p: {
 
   useEffect(() => {
     const panel = panelRef.current;
-    if (!panel) {
+    if (source !== 'device' || !panel) {
       return;
     }
     panel.replaceChildren();
-    const cleanup =
-      source === 'device'
-        ? mountDeviceLibrary(p.app, panel, doc => read({ doc }), close, setSelectedDocIds)
-        : browseZotero(
-            panel,
-            p.position,
-            read,
-            () => settingsDialog(p.app, 'zotero', p.onReopenZotero),
-            () => localStorage.setItem('reader.zotero-connected', '1'),
-            () => changeSource('device')
-          );
+    const cleanup = mountDeviceLibrary(
+      p.app,
+      panel,
+      doc => read({ doc }),
+      close,
+      setSelectedDocIds
+    );
     return () => {
       cleanup();
       panel.replaceChildren();
@@ -230,7 +229,7 @@ export function LibraryDialogShell(p: {
           onChange={changeSource}
           ariaLabel={t('Library source', '资料库来源')}
           listClass={C.tabs}
-          tabClass="library-tab"
+          tabClass={C.tab}
           autoFocusActive
         />
         <div class={C.imp}>
@@ -268,7 +267,7 @@ export function LibraryDialogShell(p: {
           />
         </div>
       </div>
-      <p class="library-status" role="status">
+      <p class={LIB_STATUS} role="status">
         {importStatus}
       </p>
       <ImportReceipt
@@ -286,12 +285,22 @@ export function LibraryDialogShell(p: {
       <div class={C.hold}>
         <section
           key={`${source}-${epoch}`}
-          ref={panelRef}
+          ref={source === 'device' ? panelRef : undefined}
           id="library-source"
           class={C.src}
           role="tabpanel"
           aria-labelledby={`library-tab-${source}`}
-        />
+        >
+          {source === 'zotero' && (
+            <ZoteroBrowser
+              position={p.position}
+              onRead={read}
+              onSettings={() => settingsDialog(p.app, 'zotero', p.onReopenZotero)}
+              onConnected={() => localStorage.setItem('reader.zotero-connected', '1')}
+              onOpenLocal={() => changeSource('device')}
+            />
+          )}
+        </section>
       </div>
       <BulkRefDisclosure
         scopedIds={source === 'device' ? selectedDocIds : []}

@@ -10,7 +10,7 @@ import { GLYPH_PATHS, readerLabel as t, type ReaderPort } from '../ui.js';
 import { mountIsland } from '../ui-kit/mount.js';
 import { BulkActionsBar } from './BulkActionsBar.js';
 import { Btn, DocumentRow } from './DocumentRow.js';
-import { MOB_BTN as M } from './library-format.js';
+import { LIB_STATUS, MOB_BTN as M } from './library-format.js';
 import { createLibraryStore, type LibraryStore } from './library-store.js';
 import { SearchMatches } from './SearchMatches.js';
 import { TrashView } from './TrashView.js';
@@ -150,7 +150,7 @@ function DeviceLibraryPanel({ store, floatBar }: { store: LibraryStore; floatBar
       </div>
       <BulkActionsBar store={store} hidden={u.trashOpen} />
       <p
-        class="library-status"
+        class={LIB_STATUS}
         role="status"
         aria-live="polite"
         aria-atomic="true"
@@ -159,7 +159,7 @@ function DeviceLibraryPanel({ store, floatBar }: { store: LibraryStore; floatBar
         {store.statusLine.value}
       </p>
       <div class={SCR} hidden={u.trashOpen}>
-        <div class="library-results m-0">
+        <div class="library-results m-0 empty:hidden">
           {page.items.map(doc => {
             const g = editions.get(doc.title.toLocaleLowerCase()) ?? [doc];
             return (
