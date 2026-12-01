@@ -4,6 +4,7 @@ import path from 'node:path';
 import { chromium, type Locator, type Page } from '@playwright/test';
 import type { Operations } from '../../src/shared/types.js';
 import { openReader, withHost, type HostFixture } from './host.js';
+import { sampleBlockZh, startBlockTranslationFixture } from './helpers/fixtures.js';
 import { cardMoreAction, openCardMore } from './helpers/reader.js';
 import { modelFixture } from './integration-fixtures.js';
 
@@ -60,13 +61,13 @@ async function open(page: Page, host: HostFixture, doc = pdfId, number = 6): Pro
 
 function sourceRun(page: Page) {
   return page
-    .locator('#original .pdf-native-text [data-block-id="block-tables"]')
+    .locator('#original .pdf-native-text [data-block-id="p6-b2"]')
     .filter({ hasText: sourceQuote })
     .first();
 }
 
 function translatedRun(page: Page) {
-  return page.locator('#translated .pdf-translated-text[data-block-id="block-tables"]');
+  return page.locator('#translated .pdf-translated-text[data-block-id="p6-b2"]');
 }
 
 function figureCaption(page: Page) {
@@ -201,6 +202,7 @@ async function hasVisibleSourceMark(page: Page, side = 'original'): Promise<void
 await withHost(async host => {
   const browser = await chromium.launch({ executablePath: host.executable });
   const model = await modelFixture();
+  const translator = await startBlockTranslationFixture('notebook-scenarios-zh', sampleBlockZh);
   const directory = path.join(host.artifacts, 'reviews', 'notebook-scenarios');
   const failures: string[] = [];
   await mkdir(directory, { recursive: true });
@@ -241,6 +243,10 @@ await withHost(async host => {
     await scenario('pdf-reading', async page => {
       const pane = await openReader(page, host.authenticatedUrl);
       await pane.locator('[data-pdf-side="source"]').first().waitFor();
+      await action(page, host, 'settings.save', {
+        baseUrl: translator.url,
+        model: translator.model
+      });
       await page.goto(readerUrl(host));
       const card = page.locator('#card');
       const original = page.getByRole('button', { name: 'Original', exact: true });
@@ -320,7 +326,7 @@ await withHost(async host => {
       const textToggle = page.locator('#readText');
       await textToggle.press('Enter');
       const text = page.getByRole('region', { name: 'Page text' });
-      const block = text.locator('[data-passage-id="block-tables"]');
+      const block = text.locator('[data-passage-id="p6-b2"]');
       const use = block.getByRole('button', { name: /Use passage/ });
       await text.waitFor();
       assert.equal(await textToggle.innerText(), 'View PDF page');
@@ -356,7 +362,7 @@ await withHost(async host => {
       await rail.locator('.source-chip[data-note-id=' + JSON.stringify(noteId) + ']').click();
       await hasVisibleSourceMark(page);
       assert.equal(await text.isVisible(), false, 'The note should reopen the original PDF page.');
-      assert.equal(new URL(page.url()).searchParams.get('anchor'), 'block-tables');
+      assert.equal(new URL(page.url()).searchParams.get('anchor'), 'p6-b2');
     });
 
     await scenario('discussion', async page => {
@@ -630,8 +636,7 @@ await withHost(async host => {
       const source = highlight.getByRole('button', { name: 'View source · p. 6', exact: true });
       await source.click();
       await page.waitForURL(
-        url =>
-          url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === 'block-tables'
+        url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === 'p6-b2'
       );
       await hasVisibleSourceMark(page);
       assert.equal(new URL(page.url()).searchParams.get('quote'), sourceQuote);
@@ -919,6 +924,7 @@ await withHost(async host => {
   } finally {
     await browser.close();
     await model.close();
+    await translator.close();
   }
   assert.deepEqual(failures, [], 'Reader scenarios with failures');
 });

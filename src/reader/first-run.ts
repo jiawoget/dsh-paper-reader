@@ -8,9 +8,8 @@ import type { DocumentInfo } from '../shared/types.js';
 import { IMPORT_FILE_ACCEPT } from './pdf-import.js';
 import { byId, el, icon, isZhLocale, message, readerLabel as t, toast } from './ui.js';
 
-const SAMPLE_DOC_ID = 'pagedattention';
-export const isSampleDocument = (doc: Pick<DocumentInfo, 'id'> | null | undefined): boolean =>
-  doc?.id === SAMPLE_DOC_ID;
+export const isSampleDocument = (doc: Pick<DocumentInfo, 'isSample'> | null | undefined): boolean =>
+  Boolean(doc?.isSample);
 
 const KIND_LABELS: Record<IntakeInputKind, readonly [string, string]> = {
   'arxiv-id': ['arXiv ID', 'arXiv 编号'],
@@ -48,7 +47,10 @@ export function intakePreviewText(
   if (kind === 'web-url') {
     return '';
   }
-  return preferred === 'pdf' ? 'PDF' : zh ? '偏好 HTML · 不可用时回退 PDF' : 'HTML · PDF fallback';
+  if (preferred === 'pdf') {
+    return 'PDF';
+  }
+  return zh ? '偏好 HTML · 不可用时回退 PDF' : 'HTML · PDF fallback';
 }
 
 export function formatIntakeToast(intake: IntakeMetadata | undefined, zh = isZhLocale()): string {

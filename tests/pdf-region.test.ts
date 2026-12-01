@@ -7,21 +7,34 @@ import {
   regionBox
 } from '../src/reader/pdf/region-geometry.js';
 import * as geometry from '../src/reader/pdf/region-geometry.js';
+import { box } from '../src/reader/pdf/model.js';
 import { serializePageRender } from '../src/reader/pdf/raster.js';
-import { sampleAreas } from '../src/reader/pdf/sample.js';
 import { pngDataUrlToBlob, regionPngFilename } from '../src/reader/region-png.js';
+
+const figurePassages = [
+  {
+    label: 'Figure 6',
+    box: box(54, 194, 240, 17),
+    illustration: box(54, 70, 240, 118)
+  },
+  {
+    label: 'Figure 7',
+    box: box(317.5, 176, 241, 26),
+    illustration: box(317.5, 70, 241, 100)
+  }
+];
 
 test('a cropped detail names its figure, while a rectangle across figures keeps a neutral page label', () => {
   assert.equal(
-    geometry.figureAtRegion({ x: 82, y: 80, width: 95, height: 70 }, sampleAreas),
+    geometry.figureAtRegion({ x: 82, y: 80, width: 95, height: 70 }, figurePassages),
     'Figure 6'
   );
   assert.equal(
-    geometry.figureAtRegion({ x: 55, y: 70, width: 475, height: 115 }, sampleAreas),
+    geometry.figureAtRegion({ x: 55, y: 70, width: 475, height: 115 }, figurePassages),
     undefined
   );
   assert.equal(
-    geometry.figureAtRegion({ x: 82, y: 315, width: 80, height: 18 }, sampleAreas),
+    geometry.figureAtRegion({ x: 82, y: 315, width: 80, height: 18 }, figurePassages),
     undefined
   );
 });

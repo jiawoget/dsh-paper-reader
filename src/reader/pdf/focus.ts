@@ -15,12 +15,17 @@ interface Column {
 }
 
 /** Infer printed gutters from overlapping runs of prose. Wide titles and abstracts can span them. */
-function columns(layout: PageLayout): Column[] {
+export function columns(layout: PageLayout): Column[] {
   const page = layout.window;
   const prose = layout.passages
     .filter(
       p =>
-        p.role === 'paragraph' && p.box.width > page.width * 0.18 && p.box.width < page.width * 0.66
+        p.role === 'paragraph' &&
+        p.box.width > page.width * 0.18 &&
+        p.box.width < page.width * 0.66 &&
+        !(
+          p.box.x < page.x + page.width * 0.45 && p.box.x + p.box.width > page.x + page.width * 0.55
+        )
     )
     .map(p => p.box)
     .sort((a, b) => a.x - b.x);
@@ -35,7 +40,7 @@ function columns(layout: PageLayout): Column[] {
   }
   const boundaries = [page.x];
   for (let i = 1; i < groups.length; i++) {
-    const left = groups[i - 1];
+    const left = groups.slice(0, i).flat();
     const right = groups[i];
     const ends = left.flatMap(a =>
       right.some(
@@ -51,6 +56,16 @@ function columns(layout: PageLayout): Column[] {
   }
   boundaries.push(page.x + page.width);
   return boundaries.slice(1).map((right, i) => ({ left: boundaries[i], right }));
+}
+
+export function defaultFocusId(layout: PageLayout, cols: readonly Column[]): string {
+  const inColumn = (p: Passage) =>
+    cols.some(c => p.box.x >= c.left - 3 && p.box.x + p.box.width <= c.right + 3);
+  const first =
+    layout.passages.find(p => p.role === 'paragraph' && inColumn(p)) ??
+    layout.passages.find(p => p.role === 'paragraph') ??
+    layout.passages[0];
+  return first?.id ?? '';
 }
 
 export class PdfFocus {
@@ -82,7 +97,7 @@ export class PdfFocus {
     this.id =
       initial && layout.passages.some(p => p.id === initial)
         ? initial
-        : ((layout.passages.find(p => p.role === 'paragraph') ?? layout.passages[0])?.id ?? '');
+        : defaultFocusId(layout, this.columns);
     this.apply();
     source.outer.addEventListener(
       'click',

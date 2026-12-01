@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type Locator } from '@playwright/test';
-import { cardMoreAction, openCardMore } from './helpers/reader.js';
+import { sampleBlockZh, startBlockTranslationFixture } from './helpers/fixtures.js';
+import { cardMoreAction, openCardMore, rpc } from './helpers/reader.js';
 import { withHost } from './host.js';
 
 async function selectPassage(run: Locator): Promise<void> {
@@ -18,6 +19,7 @@ async function selectPassage(run: Locator): Promise<void> {
 }
 
 await withHost(async ({ origin, authenticatedUrl, executable }) => {
+  const translator = await startBlockTranslationFixture('reading-modes-zh', sampleBlockZh);
   const browser = await chromium.launch({ executablePath: executable });
   try {
     const desktop = await browser.newContext({
@@ -35,6 +37,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
       }
     };
     await page.goto(authenticatedUrl);
+    await rpc(desktop.request, origin, 'settings.save', {
+      baseUrl: translator.url,
+      model: translator.model
+    });
     await page.goto(origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6');
     const reader = page.locator('#reader');
     const original = reader.locator('#original');
@@ -42,7 +48,7 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     const card = page.locator('#card');
     const dock = reader.locator('#selectionDock');
     const renderPage = async () => {
-      await original.locator('.pdf-native-text [data-block-id="block-tables"]').first().waitFor();
+      await original.locator('.pdf-native-text [data-block-id="p6-b2"]').first().waitFor();
       await reader.locator('#loading').waitFor({ state: 'hidden' });
     };
     await renderPage();
@@ -52,7 +58,7 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     assert.ok(sourceWidth >= 720, 'The source-first page should use the available reading space.');
 
     const passage = original
-      .locator('.pdf-native-text [data-block-id="block-tables"]')
+      .locator('.pdf-native-text [data-block-id="p6-b2"]')
       .filter({ hasText: /mapping between logical/i })
       .first();
     await selectPassage(passage);
@@ -235,8 +241,8 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     savedSource.search = new URLSearchParams({
       doc: 'pagedattention',
       page: '6',
-      anchor: 'parallel-sampling',
-      targetQuote: '并行采样'
+      anchor: 'p6-b2',
+      targetQuote: '逻辑 KV 块'
     }).toString();
     await page.goto(savedSource.href);
     const mark = translated.locator('.pdf-quote-mark').first();
@@ -269,7 +275,7 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await page.keyboard.press('Enter');
     const text = reader.getByRole('region', { name: 'Page text' });
     await text.waitFor();
-    const block = text.locator('[data-passage-id="block-tables"]');
+    const block = text.locator('[data-passage-id="p6-b2"]');
     assert.ok(
       await block.locator('p').evaluate(node => parseFloat(getComputedStyle(node).fontSize) >= 16)
     );
@@ -350,7 +356,7 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await phone.locator('#more').tap();
     await phone.locator('#menu').getByRole('button', { name: 'Read text' }).tap();
     const phoneText = phone.getByRole('region', { name: 'Page text' });
-    const phoneBlock = phoneText.locator('[data-passage-id="block-tables"]');
+    const phoneBlock = phoneText.locator('[data-passage-id="p6-b2"]');
     const phoneCard = phone.locator('#card');
     await phoneBlock.getByRole('button', { name: /Use passage/ }).tap();
     await phoneCard.getByRole('heading', { name: 'Passage translation' }).waitFor();
@@ -459,5 +465,6 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     );
   } finally {
     await browser.close();
+    await translator.close();
   }
 });

@@ -69,7 +69,7 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   let editBtn: HTMLButtonElement | undefined;
   let metaForm: HTMLFormElement | undefined;
   let syncPreview = () => {};
-  if (doc.id !== 'pagedattention') {
+  if (!doc.isSample) {
     const fTitle = inputField(label('Paper title', '论文标题'), doc.paperTitle ?? '');
     const fAuthors = inputField(
       label('Authors', '作者'),

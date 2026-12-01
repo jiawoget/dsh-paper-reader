@@ -3,7 +3,8 @@ import { mkdir, readFile, readdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { openReader, withHost } from './e2e/host.js';
-import { cardMoreAction } from './e2e/helpers/reader.js';
+import { sampleBlockZh, startBlockTranslationFixture } from './e2e/helpers/fixtures.js';
+import { cardMoreAction, rpc } from './e2e/helpers/reader.js';
 import { markdownLinks, vaultSource, visibleMarkdown } from './e2e/vault-links.js';
 
 async function screen(pane: FrameLocator, page: number): Promise<void> {
@@ -64,6 +65,7 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
     body: JSON.stringify({ op: 'state' })
   });
   assert.ok([401, 403].includes(unauthorized.status));
+  const translator = await startBlockTranslationFixture('browser-test-zh', sampleBlockZh);
   const browser = await chromium.launch({
     executablePath: executable,
     headless: process.env.PAPER_READER_HEADED !== '1'
@@ -78,6 +80,11 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
     page.setDefaultTimeout(12_000);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
+    await page.goto(authenticatedUrl);
+    await rpc(browserContext.request, origin, 'settings.save', {
+      baseUrl: translator.url,
+      model: translator.model
+    });
     const pane = await openReader(page, authenticatedUrl);
     await screen(pane, 6);
     assert.equal(await pane.locator('#pageCount').innerText(), '6 / 16');
@@ -117,17 +124,8 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
       .filter({ hasText: 'Trace how the block table maps the physical cache.' });
     await saved.waitFor();
 
-    const translated = pane.locator(
-      '#translated .pdf-translated-text[data-block-id="block-tables"]'
-    );
-    const dictionary: Record<string, string> = JSON.parse(
-      await readFile(
-        new URL('../public/assets/pagedattention-page-6.zh-CN.json', import.meta.url),
-        'utf8'
-      )
-    );
-    const chineseTerm = dictionary['block-tables'].match(/\u5757\u8868/u)?.[0];
-    assert.ok(chineseTerm);
+    const translated = pane.locator('#translated .pdf-translated-text[data-block-id="p6-b2"]');
+    const chineseTerm = '块表';
     await dragWord(page, translated, chineseTerm);
     await card.waitFor();
     assert.equal(await card.getByRole('heading').innerText(), chineseTerm);
@@ -155,8 +153,7 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
     assert.equal(await translatedSource.locator('.notebook-selection').innerText(), chineseTerm);
     await cardMoreAction(card, 'Locate');
     assert.ok((await pane.locator('#original .pdf-quote-mark').count()) >= 2);
-    const secondTerm = dictionary['block-tables'].match(/\u903b\u8f91/u)?.[0];
-    assert.ok(secondTerm);
+    const secondTerm = '逻辑';
     await dragWord(page, translated, secondTerm);
     await card.getByRole('heading', { name: secondTerm, exact: true }).waitFor();
     assert.equal(await sourceContext.getAttribute('open'), null);
@@ -166,13 +163,6 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
     );
     await closePassage(card);
 
-    await pane.getByText('Reading guide', { exact: true }).click();
-    const thumbnail = pane.getByRole('button', { name: 'Locate Figure 6' });
-    assert.ok(
-      (await thumbnail.locator('img').getAttribute('src'))?.startsWith('data:image/png;base64,')
-    );
-    await thumbnail.click();
-    await pane.locator('#original .pdf-figure.is-active[data-block-id="figure-6"]').waitFor();
     await pane.locator('#original .pdf-figure[data-block-id="figure-6"]').click();
     await card
       .getByRole('heading', { name: /Figure 6\. Block table translation in vLLM/ })
@@ -210,7 +200,7 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
       .click();
     await screen(pane, 6);
     const recorded = new URL(await pane.locator('body').evaluate(() => location.href));
-    assert.equal(recorded.searchParams.get('anchor'), 'block-tables');
+    assert.equal(recorded.searchParams.get('anchor'), 'p6-b2');
     assert.equal(recorded.searchParams.get('quote'), 'block tables');
     await pane.locator('#original .pdf-quote-mark').first().waitFor();
 
@@ -365,5 +355,6 @@ await withHost(async ({ origin, authenticatedUrl, scratch, executable }) => {
     );
   } finally {
     await browser.close();
+    await translator.close();
   }
 });

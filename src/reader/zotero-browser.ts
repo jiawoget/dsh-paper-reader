@@ -70,8 +70,8 @@ function pickLocalCopies(
       if (al !== bl) {
         return al ? -1 : 1;
       }
-      if (!al && (a.id === 'pagedattention') !== (b.id === 'pagedattention')) {
-        return a.id === 'pagedattention' ? 1 : -1;
+      if (!al && Boolean(a.isSample) !== Boolean(b.isSample)) {
+        return a.isSample ? 1 : -1;
       }
       if ((a.kind === 'abstract') !== (b.kind === 'abstract')) {
         return a.kind === 'abstract' ? 1 : -1;

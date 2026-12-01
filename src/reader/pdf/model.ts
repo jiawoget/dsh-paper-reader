@@ -1,7 +1,5 @@
 import type { ReaderBlock } from '../../shared/types.js';
 
-export const bundledPdfUrl = '/api/paper-reader/app/assets/pagedattention.pdf';
-
 /** Coordinates are PDF.js viewport points at scale one, measured from the top-left. */
 export interface Box {
   x: number;
@@ -33,7 +31,6 @@ export interface PageLayout {
   passages: Passage[];
   /** Earlier versions allowed saved selections on blocks now recognized as artwork. */
   sourceOnly?: Passage[];
-  registered?: boolean;
   /** Old extraction anchors may overlap several of the paper's printed paragraphs. */
   aliases?: Map<string, string[]>;
 }

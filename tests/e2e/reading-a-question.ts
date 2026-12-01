@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type Browser, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
-import { startChatModelFixture } from './helpers/fixtures.js';
+import { sampleTranslationJson, startChatModelFixture } from './helpers/fixtures.js';
 import { samplePdfCanvas } from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
 import { dragBox } from './selection-gestures.js';
@@ -38,12 +38,19 @@ const localModel = () =>
   startChatModelFixture<ModelCall>(
     'reading-two-figures',
     ({ model, userText, allImages }, record) => {
-      const input = JSON.parse(userText || '{}') as { question: string; history?: unknown };
+      const input = JSON.parse(userText || '{}') as {
+        question: string;
+        history?: unknown;
+        blocks?: { id: string; text: string }[];
+      };
+      if (model === 'reading-two-figures' && input.blocks) {
+        return { content: sampleTranslationJson(input.blocks) };
+      }
       const answer = answers.get(input.question);
       if (model !== 'reading-two-figures' || !answer) {
         return { status: 422 };
       }
-      record({ ...input, images: allImages });
+      record({ question: input.question, history: input.history, images: allImages });
       return { content: answer };
     }
   );
@@ -271,7 +278,7 @@ async function readTranslation(page: Page, mobile: boolean) {
   const selection = page.locator('#card');
   await selection.getByRole('heading', { name: '选段译文' }).waitFor();
   await selection
-    .getByText('每个表项记录该逻辑块对应的物理块，以及已填入多少个位置。', { exact: true })
+    .getByText('每个块表条目记录逻辑块对应的物理块及已填充槽位数。', { exact: true })
     .waitFor();
   return selection;
 }
@@ -488,7 +495,7 @@ for (const mobile of mode) {
         }
         const text = page
           .getByRole('region', { name: '本页正文' })
-          .getByRole('button', { name: /选中此段.*并行采样/ });
+          .getByRole('button', { name: /选中此段 · 第 6 页 · 第 10 段$/ });
         await activate(text, mobile);
         const card = page.locator('#card');
         await card.getByRole('button', { name: '接着问', exact: true }).waitFor();

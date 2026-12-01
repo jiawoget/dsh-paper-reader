@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import sharp from 'sharp';
-import { cardMoreAction } from './helpers/reader.js';
+import { tryReplySampleTranslation } from './helpers/fixtures.js';
+import { cardMoreAction, selectPdfTextRun } from './helpers/reader.js';
 import { withHost } from './host.js';
 
 const twin = 'Edition.pdf';
@@ -205,6 +206,9 @@ async function visionFixture() {
         messages: { role: string; content: string | ModelPart[] }[];
       };
       const content = body.messages.find(turn => turn.role === 'user')?.content;
+      if (model.images && tryReplySampleTranslation(res, content, '块表')) {
+        return;
+      }
       const png = Array.isArray(content)
         ? content.find(part => part.type === 'image_url')?.image_url?.url
         : undefined;
@@ -351,11 +355,10 @@ async function vocabulary(page: Page) {
   );
   await page.locator('#dialog .doc-row').filter({ hasText: 'PagedAttention.pdf' }).click();
   await loaded(page);
-  await page
-    .locator('#original .pdf-native-text [data-block-id]')
-    .filter({ hasText: /^block tables$/i })
-    .first()
-    .click();
+  await page.getByRole('button', { name: 'Bilingual', exact: true }).click();
+  await page.locator('#translated .pdf-translated-text[data-block-id="p6-b2"]').waitFor();
+  await selectPdfTextRun(page, /^block tables$/i);
+  await page.locator('#card').waitFor({ state: 'visible' });
   await cardMoreAction(page.locator('#card'), 'Save word');
   await page.getByText('Saved to vocabulary.', { exact: true }).waitFor();
   await page.locator('#more').click();
@@ -375,7 +378,7 @@ async function vocabulary(page: Page) {
   await row.getByRole('button', { name: 'PagedAttention.pdf', exact: true }).click();
   await loaded(page);
   await page.locator('#original .pdf-quote-mark').first().waitFor();
-  assert.equal(new URL(page.url()).searchParams.get('anchor'), 'block-tables');
+  assert.equal(new URL(page.url()).searchParams.get('anchor'), 'p6-b2');
   assert.equal(new URL(page.url()).searchParams.get('page'), '6');
   console.log(
     'PASS J18 - saved and filtered "block tables", removed its vocabulary entry, then found exactly one history row. Its source reopened the marked passage on page 6.'

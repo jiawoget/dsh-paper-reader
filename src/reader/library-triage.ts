@@ -271,7 +271,10 @@ export function renderDeviceLibrary(
       searchCtrl.onDocsDeleted(deletedSet, search.value);
       bulk.clear();
       if (wasActive) {
-        await app.navigate('pagedattention');
+        const fallback = allDocs.find(d => d.isSample)?.id ?? allDocs[0]?.id;
+        if (fallback) {
+          await app.navigate(fallback);
+        }
       } else if (res.deletedIds.length) {
         await app.refresh();
       }
@@ -598,7 +601,10 @@ export function renderDeviceLibrary(
                 confirmingId = '';
                 trash.clearPreview(doc.id);
                 if (wasActive) {
-                  await app.navigate('pagedattention');
+                  const fallback = allDocs.find(d => d.isSample)?.id ?? allDocs[0]?.id;
+                  if (fallback) {
+                    await app.navigate(fallback);
+                  }
                 } else {
                   await app.refresh();
                 }
@@ -650,7 +656,7 @@ export function renderDeviceLibrary(
             '阅读状态：' + statusText(curStatus)
           );
           actions.append(starBtn, statusBtn);
-          if (doc.id !== 'pagedattention') {
+          if (!doc.isSample) {
             const renameBtn = button(
               '',
               () => {

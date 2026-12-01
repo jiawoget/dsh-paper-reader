@@ -8,8 +8,42 @@ import {
   type ServerResponse
 } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { startJsonFixture } from '../integration-fixtures.js';
-import { isRecord } from './reader.js';
+import type { Page } from '@playwright/test';
+import { action, isRecord } from './reader.js';
+
+interface JsonReply {
+  status: number;
+  value?: unknown;
+  headers?: Record<string, string>;
+}
+type JsonHandler = (request: IncomingMessage, url: URL, body: unknown) => JsonReply;
+
+export async function startJsonFixture(handle: JsonHandler) {
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      const input: Buffer[] = [];
+      for await (const chunk of req) {
+        input.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      }
+      const raw = Buffer.concat(input).toString('utf8');
+      const body: unknown = raw ? JSON.parse(raw) : undefined;
+      const reply = handle(req, new URL(req.url ?? '/', 'http://localhost'), body);
+      res.writeHead(reply.status, { 'Content-Type': 'application/json', ...reply.headers });
+      res.end(reply.value === undefined ? undefined : JSON.stringify(reply.value));
+    } catch {
+      res.writeHead(500).end();
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('Test fixture did not bind a loopback port.');
+  }
+  return {
+    origin: 'http://127.0.0.1:' + address.port,
+    close: () => closeServer(server)
+  };
+}
 
 export function closeServer(server: Server): Promise<void> {
   return new Promise<void>(resolve => {
@@ -418,6 +452,63 @@ async function startCompletionServer(
   const addr = server.address();
   assert.ok(addr && typeof addr === 'object');
   return { url: `http://127.0.0.1:${addr.port}/v1`, close: () => closeServer(server) };
+}
+
+export function sampleBlockZh(text: string): string {
+  if (/block tables—the mapping between logical and physical KV blocks/i.test(text)) {
+    return '将其划分为物理 KV 块（用于换出的 CPU RAM 亦同，见 §4.5）。KV 块管理器还维护块表，即每个请求的逻辑 KV 块与物理 KV 块映射。每个块表条目记录逻辑块对应的物理块及已填充槽位数。分离逻辑与物理 KV 块使 vLLM 能动态按需增长显存，无需预留。';
+  }
+  const nums = Array.from(new Set(text.match(/\d+(?:\.\d+)?/g) ?? [])).join(' ');
+  return `本段中文译文${nums ? `（${nums}）` : ''}：已翻译内容。`;
+}
+
+export function sampleTranslationJson(blocks: readonly { id: string; text: string }[]): string {
+  return JSON.stringify({
+    translations: Object.fromEntries(blocks.map(b => [b.id, sampleBlockZh(b.text)]))
+  });
+}
+
+export function tryReplySampleTranslation(
+  res: ServerResponse,
+  rawContent: unknown,
+  fallback?: string
+): boolean {
+  if (typeof rawContent !== 'string' || !rawContent.trimStart().startsWith('{')) {
+    return false;
+  }
+  const parsed = JSON.parse(rawContent) as { blocks?: { id: string; text: string }[] };
+  if (parsed.blocks) {
+    sendCompletion(res, sampleTranslationJson(parsed.blocks));
+    return true;
+  }
+  if (fallback !== undefined) {
+    sendCompletion(res, fallback);
+    return true;
+  }
+  return false;
+}
+
+export async function withSampleTranslator<T>(
+  page: Page,
+  origin: string,
+  model: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prior = (await action(page, origin, 'state', {})).settings;
+  const translator = await startBlockTranslationFixture(model, sampleBlockZh);
+  try {
+    await action(page, origin, 'settings.save', {
+      baseUrl: translator.url,
+      model: translator.model
+    });
+    return await fn();
+  } finally {
+    await action(page, origin, 'settings.save', {
+      baseUrl: prior.baseUrl,
+      model: prior.model
+    });
+    await translator.close();
+  }
 }
 
 export async function startBlockTranslationFixture(

@@ -1,44 +1,12 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { sampleTranslationJson, startJsonFixture } from './helpers/fixtures.js';
 
-interface Reply {
-  status: number;
-  value?: unknown;
-  headers?: Record<string, string>;
-}
-type Handler = (request: IncomingMessage, url: URL, body: unknown) => Reply;
+export { startJsonFixture };
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-export async function startJsonFixture(handle: Handler) {
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    try {
-      const input: Buffer[] = [];
-      for await (const chunk of req) {
-        input.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-      }
-      const raw = Buffer.concat(input).toString('utf8');
-      const body: unknown = raw ? JSON.parse(raw) : undefined;
-      const reply = handle(req, new URL(req.url ?? '/', 'http://localhost'), body);
-      res.writeHead(reply.status, { 'Content-Type': 'application/json', ...reply.headers });
-      res.end(reply.value === undefined ? undefined : JSON.stringify(reply.value));
-    } catch {
-      res.writeHead(500).end();
-    }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    throw new Error('Test fixture did not bind a loopback port.');
-  }
-  return {
-    origin: 'http://127.0.0.1:' + address.port,
-    close: () =>
-      new Promise<void>((resolve, reject) =>
-        server.close(error => (error ? reject(error) : resolve()))
-      )
-  };
-}
+
 export async function modelFixture(
   answer = 'The request receives free physical blocks as its logical KV cache grows.',
   expectedContext = 'KV'
@@ -53,12 +21,26 @@ export async function modelFixture(
     if (req.headers.authorization !== 'Bearer ' + key) {
       return { status: 403 };
     }
-    if (
-      !record(body) ||
-      body.model !== model ||
-      !Array.isArray(body.messages) ||
-      !JSON.stringify(body.messages).includes(expectedContext)
-    ) {
+    if (!record(body) || body.model !== model || !Array.isArray(body.messages)) {
+      return { status: 400 };
+    }
+    const userMsg = body.messages.find(m => record(m) && m.role === 'user');
+    const userText = record(userMsg) && typeof userMsg.content === 'string' ? userMsg.content : '';
+    if (!answer.startsWith('{') && userText.startsWith('{"blocks":')) {
+      const parsed = JSON.parse(userText) as { blocks: { id: string; text: string }[] };
+      return {
+        status: 200,
+        value: {
+          choices: [
+            {
+              message: { role: 'assistant', content: sampleTranslationJson(parsed.blocks) },
+              finish_reason: 'stop'
+            }
+          ]
+        }
+      };
+    }
+    if (!JSON.stringify(body.messages).includes(expectedContext)) {
       return { status: 400 };
     }
     completed++;

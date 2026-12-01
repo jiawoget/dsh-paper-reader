@@ -4,7 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { chromium, type Locator, type Page } from '@playwright/test';
-import { closeServer } from './helpers/fixtures.js';
+import { closeServer, tryReplySampleTranslation } from './helpers/fixtures.js';
 import { action } from './helpers/reader.js';
 import { openReader, withHost } from './host.js';
 import { dragBox } from './selection-gestures.js';
@@ -79,6 +79,9 @@ async function visionFixture() {
       }
       const users = body.messages.filter(message => message.role === 'user');
       const latest = users.at(-1)?.content;
+      if (tryReplySampleTranslation(res, latest)) {
+        return;
+      }
       const image = Array.isArray(latest)
         ? latest.find(part => part.type === 'image_url')?.image_url?.url
         : undefined;

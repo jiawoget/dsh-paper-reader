@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { localTranslationAvailable } from '../../src/server/local-translation.js';
-import { startBlockTranslationFixture } from './helpers/fixtures.js';
+import { sampleBlockZh, startBlockTranslationFixture } from './helpers/fixtures.js';
 import { openReader, withHost } from './host.js';
 
 type Reader = Page | FrameLocator;
-const pageTopics: string[][][] = JSON.parse(
-  await readFile(new URL('../fixtures/pagedattention-topics.zh-CN.json', import.meta.url), 'utf8')
-);
 
 function sheet(reader: Reader, side: 'source' | 'translated', pageNumber: number): Locator {
   const label = side === 'source' ? 'Original' : 'Simplified Chinese';
@@ -44,24 +40,23 @@ function han(text: string): number {
   return Array.from(text.matchAll(/\p{Unified_Ideograph}/gu)).length;
 }
 
-async function verifyBundledPage(reader: Reader, number: number): Promise<number> {
+async function verifyTranslatedPage(reader: Reader, number: number): Promise<number> {
   const target = sheet(reader, 'translated', number);
+  await target
+    .locator('[lang="zh-CN"][data-block-id]:visible')
+    .first()
+    .waitFor({ timeout: 60_000 });
+  await target.locator('.pdf-translation-state').waitFor({ state: 'hidden', timeout: 60_000 });
   const text = await targetText(reader, number);
   const characters = han(text);
   assert.ok(
-    characters >= (number === 16 ? 35 : 110),
+    characters >= 20,
     'Page ' +
       number +
       ' must paint its Chinese translation when opened. Found ' +
       characters +
       ' Chinese characters.'
   );
-  for (const alternatives of pageTopics[number - 1]) {
-    assert.ok(
-      alternatives.some(term => text.includes(term)),
-      'Missing a page-specific topic on page ' + number + ': ' + alternatives.join(' / ')
-    );
-  }
   const readIds = (nodes: Element[]) =>
     Array.from(
       new Set(nodes.map(node => (node as HTMLElement).dataset.blockId).filter(Boolean))
@@ -178,130 +173,130 @@ async function verifyFigureAndTextPixels(page: Page, reader: Reader): Promise<vo
 const translationFixture = () =>
   startBlockTranslationFixture('paper-reader-zh-fixture', text => {
     const count = /\b(\d+)\b/.exec(text)?.[1];
-    if (/library|table/i.test(text)) {
+    if (/library has \d+ books/i.test(text)) {
       return `图书馆有 ${count ?? ''} 本书。蓝色盒子在桌子上。`;
     }
-    if (/cat|chair|water/i.test(text)) {
+    if (/cat is sleeping/i.test(text)) {
       return '猫正在椅子上睡觉。水在零度结冰。';
     }
-    return '中文译文：' + text;
+    return sampleBlockZh(text);
   });
 
-async function importedPdf(browserPage: Page, reader: Reader, scratch: string): Promise<void> {
-  const useLocalModel = localTranslationAvailable();
-  const provider = useLocalModel ? undefined : await translationFixture();
-  try {
-    if (provider) {
-      await reader.getByRole('button', { name: 'More actions' }).click();
-      await reader.getByRole('button', { name: 'Connections', exact: true }).click();
-      const dialog = reader.getByRole('dialog');
-      await dialog.getByLabel('API base URL').fill(provider.url);
-      await dialog.getByLabel('Model', { exact: true }).fill(provider.model);
-      await dialog.getByRole('button', { name: 'Save connections' }).click();
-      await dialog.waitFor({ state: 'hidden' });
+async function connectFixture(
+  reader: Reader,
+  provider: Awaited<ReturnType<typeof translationFixture>>
+): Promise<void> {
+  await reader.getByRole('button', { name: 'More actions' }).click();
+  await reader.getByRole('button', { name: 'Connections', exact: true }).click();
+  const dialog = reader.getByRole('dialog');
+  await dialog.getByLabel('API base URL').fill(provider.url);
+  await dialog.getByLabel('Model', { exact: true }).fill(provider.model);
+  await dialog.getByRole('button', { name: 'Save connections' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+}
+
+async function importedPdf(
+  browserPage: Page,
+  reader: Reader,
+  scratch: string,
+  useLocalModel: boolean
+): Promise<void> {
+  const number = randomInt(20, 90);
+  const fixture = await browserPage.context().newPage();
+  await fixture.setContent(
+    '<style>@page{size:letter;margin:1in}body{font:18pt Georgia}section+section{break-before:page}</style>' +
+      '<section>The library has ' +
+      number +
+      ' books. The blue box is on the table.</section>' +
+      '<section>The cat is sleeping on a chair. Water freezes at zero degrees.</section>'
+  );
+  const file = path.join(scratch, 'New reading sample.pdf');
+  await fixture.pdf({ path: file, preferCSSPageSize: true });
+  await fixture.close();
+  const requests: string[] = [];
+  browserPage.on('request', req => {
+    if (
+      req.method() === 'POST' &&
+      new URL(req.url()).pathname.endsWith('/paper-reader/action') &&
+      req.postDataJSON()?.op === 'translation.page'
+    ) {
+      requests.push('translation.page');
     }
-    const number = randomInt(20, 90);
-    const fixture = await browserPage.context().newPage();
-    await fixture.setContent(
-      '<style>@page{size:letter;margin:1in}body{font:18pt Georgia}section+section{break-before:page}</style>' +
-        '<section>The library has ' +
-        number +
-        ' books. The blue box is on the table.</section>' +
-        '<section>The cat is sleeping on a chair. Water freezes at zero degrees.</section>'
-    );
-    const file = path.join(scratch, 'New reading sample.pdf');
-    await fixture.pdf({ path: file, preferCSSPageSize: true });
-    await fixture.close();
-    const requests: string[] = [];
-    browserPage.on('request', req => {
-      if (
-        req.method() === 'POST' &&
-        new URL(req.url()).pathname.endsWith('/paper-reader/action') &&
-        req.postDataJSON()?.op === 'translation.page'
-      ) {
-        requests.push('translation.page');
-      }
-    });
-    await reader.getByRole('button', { name: 'Open library' }).click();
-    const [chooser] = await Promise.all([
-      browserPage.waitForEvent('filechooser'),
-      reader.getByRole('button', { name: 'Open file' }).click()
-    ]);
-    await chooser.setFiles(file);
-    await reader.getByRole('dialog').waitFor({ state: 'hidden' });
-    await ready(reader, 1);
-    const first = sheet(reader, 'translated', 1);
-    await first
-      .getByText(/\u4e66/u)
-      .first()
-      .waitFor({ timeout: 150_000 });
-    const firstText = await targetText(reader, 1);
-    assert.ok(
-      firstText.includes(String(number)) && /\u684c/u.test(firstText),
-      'Fresh inference must preserve the input quantity and the table.'
-    );
-    const prov = reader.locator('#translationProvenance');
-    await prov.waitFor({ state: 'visible' });
-    assert.match(
-      await prov.innerText(),
-      new RegExp((useLocalModel ? 'Local EN→ZH' : 'Online model') + ' · Live · 1/2')
-    );
-    await turn(reader, 1, 2);
-    await sheet(reader, 'translated', 2)
-      .getByText(/\u732b/u)
-      .first()
-      .waitFor({ timeout: 150_000 });
-    const secondText = await targetText(reader, 2);
-    assert.ok(
-      /\u6c34/u.test(secondText) && /\u6905/u.test(secondText),
-      'The second page must translate water and chair.'
-    );
-    assert.match(await prov.innerText(), /Live · 2\/2/);
-    assert.ok(
-      requests.length >= 2,
-      'Newly imported pages must go through the translation service.'
-    );
-    const before = requests.length;
-    await turn(reader, 2, 1);
-    assert.equal(await targetText(reader, 1), firstText);
-    assert.match(await prov.innerText(), /Cached · 2\/2/);
-    const sourceUrl = await reader
-      .locator('body')
-      .evaluate(body => body.ownerDocument.location.href);
-    const reopened = await browserPage.context().newPage();
-    let repeated = 0;
-    reopened.on('request', req => {
-      if (
-        req.method() === 'POST' &&
-        new URL(req.url()).pathname.endsWith('/paper-reader/action') &&
-        req.postDataJSON()?.op === 'translation.page'
-      ) {
-        repeated++;
-      }
-    });
-    await reopened.goto(sourceUrl);
-    await ready(reopened, 1);
-    assert.equal(await targetText(reopened, 1), firstText);
-    await reopened.locator('#translationProvenance').waitFor({ state: 'visible' });
-    assert.match(await reopened.locator('#translationProvenance').innerText(), /Cached · 2\/2/);
-    assert.equal(requests.length, before);
-    assert.equal(
-      repeated,
-      0,
-      'Reopening a translated PDF must read its saved page without another inference request.'
-    );
-    await reopened.close();
-    console.log(
-      'PASS imported PDF: two new pages translated through ' +
-        (useLocalModel ? 'real local inference' : 'local HTTP translation fixture') +
-        ', including the random input quantity. Reopen used the cached result.'
-    );
-  } finally {
-    await provider?.close();
-  }
+  });
+  await reader.getByRole('button', { name: 'Open library' }).click();
+  const [chooser] = await Promise.all([
+    browserPage.waitForEvent('filechooser'),
+    reader.getByRole('button', { name: 'Open file' }).click()
+  ]);
+  await chooser.setFiles(file);
+  await reader.getByRole('dialog').waitFor({ state: 'hidden' });
+  await ready(reader, 1);
+  const first = sheet(reader, 'translated', 1);
+  await first
+    .getByText(/\u4e66/u)
+    .first()
+    .waitFor({ timeout: 150_000 });
+  const firstText = await targetText(reader, 1);
+  assert.ok(
+    firstText.includes(String(number)) && /\u684c/u.test(firstText),
+    'Fresh inference must preserve the input quantity and the table.'
+  );
+  const prov = reader.locator('#translationProvenance');
+  await prov.waitFor({ state: 'visible' });
+  assert.match(
+    await prov.innerText(),
+    new RegExp((useLocalModel ? 'Local EN→ZH' : 'Online model') + ' · Live · 1/2')
+  );
+  await turn(reader, 1, 2);
+  await sheet(reader, 'translated', 2)
+    .getByText(/\u732b/u)
+    .first()
+    .waitFor({ timeout: 150_000 });
+  const secondText = await targetText(reader, 2);
+  assert.ok(
+    /\u6c34/u.test(secondText) && /\u6905/u.test(secondText),
+    'The second page must translate water and chair.'
+  );
+  assert.match(await prov.innerText(), /Live · 2\/2/);
+  assert.ok(requests.length >= 2, 'Newly imported pages must go through the translation service.');
+  const before = requests.length;
+  await turn(reader, 2, 1);
+  assert.equal(await targetText(reader, 1), firstText);
+  assert.match(await prov.innerText(), /Cached · 2\/2/);
+  const sourceUrl = await reader.locator('body').evaluate(body => body.ownerDocument.location.href);
+  const reopened = await browserPage.context().newPage();
+  let repeated = 0;
+  reopened.on('request', req => {
+    if (
+      req.method() === 'POST' &&
+      new URL(req.url()).pathname.endsWith('/paper-reader/action') &&
+      req.postDataJSON()?.op === 'translation.page'
+    ) {
+      repeated++;
+    }
+  });
+  await reopened.goto(sourceUrl);
+  await ready(reopened, 1);
+  assert.equal(await targetText(reopened, 1), firstText);
+  await reopened.locator('#translationProvenance').waitFor({ state: 'visible' });
+  assert.match(await reopened.locator('#translationProvenance').innerText(), /Cached · 2\/2/);
+  assert.equal(requests.length, before);
+  assert.equal(
+    repeated,
+    0,
+    'Reopening a translated PDF must read its saved page without another inference request.'
+  );
+  await reopened.close();
+  console.log(
+    'PASS imported PDF: two new pages translated through ' +
+      (useLocalModel ? 'real local inference' : 'local HTTP translation fixture') +
+      ', including the random input quantity. Reopen used the cached result.'
+  );
 }
 
 await withHost(async host => {
+  const useLocalModel = localTranslationAvailable();
+  const provider = useLocalModel ? undefined : await translationFixture();
   const browser = await chromium.launch({
     executablePath: host.executable,
     headless: process.env.PAPER_READER_HEADED !== '1'
@@ -316,12 +311,16 @@ await withHost(async host => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     const reader = await openReader(page, host.authenticatedUrl);
+    if (provider) {
+      await connectFixture(reader, provider);
+    }
     await reader.getByRole('button', { name: 'Bilingual', exact: true }).click();
     await ready(reader, 6);
+    const page6Chars = await verifyTranslatedPage(reader, 6);
     await reader.locator('#translationProvenance').waitFor({ state: 'visible' });
-    assert.equal(
+    assert.match(
       (await reader.locator('#translationProvenance').innerText()).trim(),
-      'Bundled · 16/16'
+      new RegExp((useLocalModel ? 'Local EN→ZH' : 'Online model') + ' · Live · 1/16')
     );
     assert.ok(
       await reader
@@ -340,28 +339,20 @@ await withHost(async host => {
     await page.keyboard.press('Escape');
     await reader.locator('#docSearch').waitFor({ state: 'hidden' });
     await turn(reader, 6, 4);
-    await verifyBundledPage(reader, 4);
+    const page4Chars = await verifyTranslatedPage(reader, 4);
     await verifyFigureAndTextPixels(page, reader);
-    await turn(reader, 4, 1);
-    const counts: number[] = [];
-    for (let number = 1; number <= 16; number++) {
-      if (number > 1) {
-        await turn(reader, number - 1, number);
-      }
-      counts.push(await verifyBundledPage(reader, number));
-    }
-    await turn(reader, 16, 4);
-    await verifyBundledPage(reader, 4);
     const reopened = await page.context().newPage();
     await reopened.goto(
       await reader.locator('body').evaluate(body => body.ownerDocument.location.href)
     );
     await reopened.reload();
     await ready(reopened, 4);
-    await verifyBundledPage(reopened, 4);
+    await verifyTranslatedPage(reopened, 4);
+    await reopened.locator('#translationProvenance').waitFor({ state: 'visible' });
+    assert.match(await reopened.locator('#translationProvenance').innerText(), /Cached · 3\/16/);
     await reopened.close();
     if (!process.argv.includes('--bundled-only')) {
-      await importedPdf(page, reader, host.scratch);
+      await importedPdf(page, reader, host.scratch, useLocalModel);
       await reader.getByRole('button', { name: 'Open library' }).click();
       await reader.getByRole('tab', { name: 'On this device' }).click();
       await reader
@@ -382,10 +373,14 @@ await withHost(async host => {
       }
     });
     console.log(
-      'PASS bundled PDF: 16/16 pages painted Chinese, page 4 retained its diagram and distinct Chinese text after navigation and reload. Chinese characters by page: ' +
-        counts.join(', ')
+      'PASS generic PDF translation: sample PDF translated via generic pipeline (p.6=' +
+        page6Chars +
+        ' chars, p.4=' +
+        page4Chars +
+        ' chars), retained colored Figure 3 and distinct Chinese text after reload.'
     );
   } finally {
     await browser.close();
+    await provider?.close();
   }
 });

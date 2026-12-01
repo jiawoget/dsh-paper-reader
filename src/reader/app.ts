@@ -47,7 +47,7 @@ import {
 import { formatIntakeToast } from './first-run.js';
 import { installCitationPreviews } from './citation-preview.js';
 import type { PdfDocument, PdfPageView } from './pdf-view.js';
-import { bundledPdfUrl, loadPdfView } from './pdf-loader.js';
+import { loadPdfView } from './pdf-loader.js';
 import { notesPanel, readingPackBar } from './notes-panel.js';
 import { referencePanel } from './reference-panel.js';
 import { broadcastDocTags, closeTagPopover } from './tag-picker.js';
@@ -100,12 +100,12 @@ function needsTranslation(anchor: string, target?: TranslatedLocator): boolean {
 
 class Reader implements ReaderPort {
   doc: DocumentInfo = {
-    id: 'pagedattention',
-    title: 'PagedAttention.pdf',
+    id: '',
+    title: '',
     kind: 'pdf',
-    defaultPage: 6
+    defaultPage: 1
   };
-  page = 6;
+  page = 1;
   state: ReaderState = {
     notes: [],
     vocabulary: [],
@@ -301,6 +301,7 @@ class Reader implements ReaderPort {
         this.zoom = value;
       },
       targetLanguage: () => this.translation.targetLanguage,
+      defaultDocId: () => this.defaultDocId(),
       navigateNoHistory: (id, page, anchor, quote, target, range) =>
         this.navigate(id, page, anchor, quote, target, range, { skipHistory: true }),
       keepSourceReply: url => this.keepSourceReply(url),
@@ -314,7 +315,9 @@ class Reader implements ReaderPort {
     const address = new URL(location.href);
     const params = address.searchParams;
     const id =
-      params.get('doc') || localStorage.getItem('reader.last-document') || 'pagedattention';
+      params.get('doc') ||
+      localStorage.getItem('reader.last-document') ||
+      (await this.defaultDocId());
     const page = Number(params.get('page')) || undefined;
     await this.navigate(
       id,
@@ -332,6 +335,10 @@ class Reader implements ReaderPort {
       this.research.syncFromHash(address.hash, true);
     }
     this.bindings.bindWindowEvents();
+  }
+  private async defaultDocId(): Promise<string> {
+    const { docs } = await api('library.list', {});
+    return docs.find(doc => doc.isSample)?.id ?? docs[0]?.id ?? '';
   }
   async refresh(): Promise<void> {
     const version = ++this.stateEpoch;
@@ -800,12 +807,9 @@ class Reader implements ReaderPort {
       let pdf = changed ? undefined : this.pdf;
       if (changed && doc.kind === 'pdf') {
         const [res, { openPdf }] = await Promise.all([
-          fetch(
-            doc.id === 'pagedattention' ? bundledPdfUrl : '../pdf?id=' + encodeURIComponent(doc.id),
-            {
-              credentials: 'same-origin'
-            }
-          ),
+          fetch('../pdf?id=' + encodeURIComponent(doc.id), {
+            credentials: 'same-origin'
+          }),
           loadPdfView()
         ]);
         if (!res.ok) {

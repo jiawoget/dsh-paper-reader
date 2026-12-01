@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { extractLayout } from '../src/reader/pdf/extract.js';
+import { columns, defaultFocusId } from '../src/reader/pdf/focus.js';
+import { pageGraphics } from '../src/reader/pdf/graphics.js';
 import { correspondingText } from '../src/reader/pdf/alignment.js';
 import type { Passage } from '../src/reader/pdf/model.js';
 import { restoreSelection } from '../src/reader/saved-selection.js';
@@ -96,36 +97,23 @@ test('matching scientific landmarks recover exact sentence spans from saved para
   );
 });
 
-test('a selected block-table definition and its Chinese passage point into the real page-six text layer', async () => {
+test('generic layout extraction recovers passages, figures, and text runs on real PDF pages', async () => {
   const bytes = await readFile(new URL('../public/assets/pagedattention.pdf', import.meta.url));
-  const hash = createHash('sha256').update(bytes).digest('hex');
   const task = getDocument({ data: Uint8Array.from(bytes) });
   try {
     const book = await task.promise;
     assert.equal(book.numPages, 16);
     const page = await book.getPage(6);
-    const content = await page.getTextContent();
+    const [content, operators] = await Promise.all([page.getTextContent(), page.getOperatorList()]);
     const viewport = page.getViewport({ scale: 1 });
-    const translations: Record<string, string> = JSON.parse(
-      await readFile(
-        new URL('../public/assets/pagedattention-page-6.zh-CN.json', import.meta.url),
-        'utf8'
-      )
+    const layout = extractLayout(content, viewport, 6, pageGraphics(operators, viewport));
+    assert.ok(layout.passages.length >= 8);
+    assert.ok(layout.passages.every(p => !p.translation));
+    assert.deepEqual(layout.window, { x: 0, y: 0, width: 612, height: 792 });
+    const definition = layout.passages.find(p =>
+      p.text.includes('block tables—the mapping between logical and physical KV blocks')
     );
-    const layout = extractLayout(content, viewport, 6, hash, translations);
-    const definition = layout.passages.find(p => p.id === 'block-tables');
     assert.ok(definition);
-    assert.match(
-      definition.text,
-      /block tables—the mapping between logical and physical KV blocks of each request/
-    );
-    assert.equal(definition.translation, translations['block-tables']);
-    assert.match(definition.translation ?? '', /\p{Script=Han}/u);
-    const lastOccurrence = definition.translation!.lastIndexOf('KV');
-    assert.match(
-      correspondingText(definition, 'KV', 'translated', lastOccurrence) ?? '',
-      /^Separating logical and physical/
-    );
     assert.ok(
       definition.indices.some(i => {
         const run = content.items[i];
@@ -139,23 +127,49 @@ test('a selected block-table definition and its Chinese passage point into the r
     assert.ok(left.illustration.x + left.illustration.width < right.illustration.x);
     assert.ok(left.illustration.y + left.illustration.height < definition.box.y);
     assert.match(right.text, /two requests at the same time/);
-    assert.match(
-      layout.passages.find(p => p.id === 'decoding-steps')?.text ?? '',
-      /to demonstrate/
-    );
-    assert.ok(layout.window.x > 20 && layout.window.x < 54);
-    assert.ok(layout.window.y > 25 && layout.window.y < 72);
+    assert.ok(layout.passages.some(p => p.text.includes('to demonstrate')));
 
-    const unrecognized = extractLayout(content, viewport, 6, 'other bytes', translations);
-    assert.ok(unrecognized.passages.length > 2);
-    assert.ok(unrecognized.passages.every(p => !p.translation));
-    assert.deepEqual(unrecognized.window, { x: 0, y: 0, width: 612, height: 792 });
+    const page1 = await book.getPage(1);
+    const [content1, ops1] = await Promise.all([page1.getTextContent(), page1.getOperatorList()]);
+    const vp1 = page1.getViewport({ scale: 1 });
+    const layout1 = extractLayout(content1, vp1, 1, pageGraphics(ops1, vp1));
+    const title = layout1.passages[0];
+    assert.equal(title?.role, 'heading');
+    assert.equal(
+      title.text,
+      'Efficient Memory Management for Large Language Model Serving with PagedAttention'
+    );
+    assert.ok(
+      layout1.passages.some(
+        p => p.text.startsWith('Woosuk Kwon1,') && p.text.includes('Cody Hao Yu3')
+      )
+    );
+    assert.ok(
+      layout1.passages.some(
+        p => p.text.startsWith('1UC Berkeley') && p.text.includes('4UC San Diego')
+      )
+    );
+    assert.equal(
+      layout1.passages.some(p => /arXiv:2309\.06180/i.test(p.text)),
+      false
+    );
+    const fig1 = layout1.passages.find(p => p.id === 'figure-1');
+    assert.ok(fig1?.illustration);
+    assert.ok(fig1.illustration.width >= 230);
+    assert.equal(
+      layout1.passages.some(p => /NVIDIA A100 40GB|Parameters \(26GB/i.test(p.text)),
+      false
+    );
+    const cols1 = columns(layout1);
+    assert.equal(cols1.length, 2);
+    const default1 = layout1.passages.find(p => p.id === defaultFocusId(layout1, cols1));
+    assert.ok(default1 && default1.box.x + default1.box.width <= cols1[0].right + 3);
+
     const otherPage = await book.getPage(5);
     const other = extractLayout(
       await otherPage.getTextContent(),
       otherPage.getViewport({ scale: 1 }),
-      5,
-      hash
+      5
     );
     assert.ok(other.passages.every(p => !p.translation));
     assert.ok(other.passages.some(p => p.text.includes('virtual memory')));

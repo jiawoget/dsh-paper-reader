@@ -83,7 +83,7 @@ async function connections(
   await pane.getByLabel('API key', { exact: true }).fill(fixture.key);
   await saveConnections(pane);
   await reloadReader(session);
-  await pane.locator('#translated .pdf-translated-text[data-block-id="two-requests"]').click();
+  await pane.locator('#translated .pdf-translated-text[data-block-id="p6-b8"]').click();
   const card = pane.locator('#card');
   await card.getByRole('button', { name: 'Ask AI', exact: true }).click();
   const question = card.getByRole('textbox', { name: 'Message about this selection' });
@@ -171,7 +171,7 @@ async function zotero(
       op: 'note.save',
       payload: {
         ...notebook,
-        anchor: 'block-tables',
+        anchor: 'p6-b2',
         label: 'Block tables',
         quote: 'block tables',
         text: 'Compare the allocation scheme.',
@@ -251,7 +251,7 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
     ...args,
     page: 6,
     label: 'Left column',
-    anchor: 'block-tables',
+    anchor: 'p6-b2',
     quote: 'block tables'
   };
   const notebook = async () => {
@@ -432,7 +432,7 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
   );
   const link = markdownLinks(connected.markdown)
     .map(cite => new URL(cite.target))
-    .find(url => url.searchParams.get('anchor') === 'block-tables');
+    .find(url => url.searchParams.get('anchor') === 'p6-b2');
   assert.ok(link);
   assert.equal(link.searchParams.get('page'), '6');
   assert.equal(link.searchParams.get('quote'), 'block tables');
@@ -561,7 +561,7 @@ async function obsidian({ host, page, pane, context }: ReaderSession): Promise<v
   await editor.locator('.source-chip[data-note-id="' + ids[0] + '"]').click();
   await pane.locator('#original .pdf-quote-mark').first().waitFor();
   const target = new URL(await pane.locator('body').evaluate(() => location.href));
-  assert.equal(target.searchParams.get('anchor'), 'block-tables');
+  assert.equal(target.searchParams.get('anchor'), 'p6-b2');
   assert.equal(target.searchParams.get('page'), '6');
   assert.equal(target.searchParams.get('quote'), 'block tables');
   await pane.locator('#toast').waitFor({ state: 'hidden' });

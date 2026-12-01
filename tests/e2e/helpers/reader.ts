@@ -367,7 +367,7 @@ export async function cardMoreAction(
 }
 
 export async function selectBlockTables(page: Page): Promise<void> {
-  const sel = '#original .pdf-native-text [data-block-id="block-tables"]';
+  const sel = '#original .pdf-native-text [data-block-id="p6-b2"]';
   await page
     .locator(sel)
     .filter({ hasText: /mapping between logical/i })
@@ -387,6 +387,25 @@ export async function selectBlockTables(page: Page): Promise<void> {
       document.getSelection()!.setBaseAndExtent(text, start, last, end);
       e.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
     }, sel);
+}
+
+export async function selectPdfTextRun(
+  page: Page,
+  matcher: RegExp,
+  blockId?: string
+): Promise<void> {
+  const sel = blockId
+    ? `#original .pdf-native-text [data-block-id="${blockId}"]`
+    : '#original .pdf-native-text [data-block-id]';
+  await page
+    .locator(sel)
+    .filter({ hasText: matcher })
+    .first()
+    .evaluate(el => {
+      const node = el.firstChild as Text;
+      document.getSelection()!.setBaseAndExtent(node, 0, node, node.data.length);
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    });
 }
 
 export async function samplePdfCanvas<T extends 'rgba' | 'png'>(

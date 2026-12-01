@@ -281,9 +281,6 @@ svg {
   color: var(--muted);
   font-size: 12px;
 }
-.sample-section {
-  margin: 0 0 16px;
-}
 .quote {
   font:
     italic 15px/1.4 'STIX Two Text',
