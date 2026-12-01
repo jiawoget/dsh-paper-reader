@@ -1,5 +1,6 @@
 import type { JournalNote, SourceRecord } from '../shared/types.js';
 import { answerMarkdown } from './answer-markdown.js';
+import { enhanceCitationProse } from './citation-registry.js';
 import { notesForSelection, selectionKey, type SelectionContext } from './selection-context.js';
 import { api, button, el, icon, message, readerLabel, toast, type ReaderPort } from './ui.js';
 
@@ -360,6 +361,7 @@ export class SelectionNotes {
         const body = el('div', 'selection-prose');
         body.dir = 'auto';
         body.innerHTML = answerMarkdown(note.text);
+        enhanceCitationProse(body);
         const edit = button(
           readerLabel('Edit', '编辑'),
           () => this.begin(note),

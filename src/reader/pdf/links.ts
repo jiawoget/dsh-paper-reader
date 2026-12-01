@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/types/src/display/api.js';
-import { dedupeCitePdfLinks } from '../citation-preview.js';
+import { registerPdfCiteLinks, type PlaneBox } from '../citation-registry.js';
 import { el, readerLabel as label, safeWeb } from '../ui.js';
 import { resolvePdfDestination, type PdfDestCache, type PdfLinkDestination } from './outline.js';
 
@@ -29,6 +29,41 @@ export function viewportBox(
   return undefined;
 }
 
+function makeLinkNode(
+  annot: LinkAnnotation,
+  isDrag: (e: MouseEvent) => boolean,
+  onDest: (dest: string | unknown[]) => void
+): HTMLElement | undefined {
+  const href = safeWeb(annot.url) ?? safeWeb(annot.unsafeUrl);
+  if (href) {
+    const link = Object.assign(el('a', 'pdf-link pdf-link-external'), {
+      href,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      title: href,
+      ariaLabel: label('Open external link', '打开外部链接')
+    });
+    link.addEventListener('click', e => isDrag(e) && e.preventDefault());
+    return link;
+  }
+  if (!annot.dest) {
+    return undefined;
+  }
+  const rawDest = annot.dest;
+  const btn = Object.assign(el('button', 'pdf-link pdf-link-internal'), {
+    type: 'button',
+    ariaLabel: label('Jump to linked location', '跳转到链接位置')
+  });
+  btn.dataset.linkKind =
+    typeof rawDest === 'string' && /^cite\./i.test(rawDest) ? 'cite' : 'internal';
+  btn.addEventListener('click', e => {
+    if (!isDrag(e)) {
+      onDest(rawDest);
+    }
+  });
+  return btn;
+}
+
 export async function mountPdfLinks(
   pdf: PDFDocumentProxy,
   page: PDFPageProxy,
@@ -44,8 +79,9 @@ export async function mountPdfLinks(
     return;
   }
   const layer = el('div', 'pdf-link-layer');
+  const citeLinks: { node: HTMLElement; box: PlaneBox }[] = [];
   let down: { x: number; y: number } | undefined;
-  const isDragOrSelect = (e: MouseEvent) => {
+  const isDrag = (e: MouseEvent) => {
     const moved =
       e.detail > 0 && down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 : false;
     down = undefined;
@@ -54,64 +90,30 @@ export async function mountPdfLinks(
   const cache =
     destCaches.get(pdf) ??
     destCaches.set(pdf, { pages: new Map(), viewports: new Map() }).get(pdf)!;
+  const onDest = (rawDest: string | unknown[]) => {
+    void resolvePdfDestination(pdf, rawDest, cache)
+      .catch(() => undefined)
+      .then(target => !signal.aborted && target && onInternal?.(target));
+  };
   for (const annot of annots) {
-    if (annot.subtype !== 'Link') {
+    const box = annot.subtype === 'Link' ? viewportBox(viewport, annot.rect) : undefined;
+    const node = box ? makeLinkNode(annot, isDrag, onDest) : undefined;
+    if (!box || !node) {
       continue;
     }
-    const box = viewportBox(viewport, annot.rect);
-    if (!box) {
-      continue;
-    }
-    const href = safeWeb(annot.url) ?? safeWeb(annot.unsafeUrl);
-    let node: HTMLElement;
-    if (href) {
-      const link = el('a', 'pdf-link pdf-link-external');
-      link.href = href;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.title = href;
-      link.ariaLabel = label('Open external link', '打开外部链接');
-      link.addEventListener('click', e => {
-        if (isDragOrSelect(e)) {
-          e.preventDefault();
-        }
-      });
-      node = link;
-    } else if (annot.dest) {
-      const btn = el('button', 'pdf-link pdf-link-internal');
-      const rawDest = annot.dest;
-      btn.type = 'button';
-      btn.dataset.linkKind =
-        typeof rawDest === 'string' && /^cite\./i.test(rawDest) ? 'cite' : 'internal';
-      btn.ariaLabel = label('Jump to linked location', '跳转到链接位置');
-      btn.addEventListener('click', async e => {
-        if (isDragOrSelect(e)) {
-          return;
-        }
-        const target = await resolvePdfDestination(pdf, rawDest, cache).catch(() => undefined);
-        if (!signal.aborted && target) {
-          onInternal?.(target);
-        }
-      });
-      node = btn;
-    } else {
-      continue;
+    if (node.dataset.linkKind === 'cite') {
+      citeLinks.push({ node, box });
     }
     node.draggable = false;
     node.addEventListener('pointerdown', e => {
       down = { x: e.clientX, y: e.clientY };
     });
-    Object.assign(node.style, {
-      left: box.x + 'px',
-      top: box.y + 'px',
-      width: box.width + 'px',
-      height: box.height + 'px'
-    });
+    node.style.cssText = `left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px`;
     layer.append(node);
   }
   if (!layer.childElementCount || signal.aborted || !plane.isConnected) {
     return;
   }
   plane.append(layer);
-  dedupeCitePdfLinks(plane);
+  registerPdfCiteLinks(plane, citeLinks);
 }

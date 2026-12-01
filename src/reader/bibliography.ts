@@ -140,6 +140,61 @@ function extractAuthors(joined: string, title?: string): string | undefined {
   return undefined;
 }
 
+function findBibliographyStart(lines: readonly string[]): number {
+  const after = lines.findIndex(line => heading.test(line)) + 1;
+  if (after) {
+    return after;
+  }
+  return lines.findIndex((line, i) => {
+    if (!/^\[1\]\s/u.test(line)) {
+      return false;
+    }
+    const next = lines.slice(i + 1, i + 22).findIndex(v => /^\[2\]\s/u.test(v));
+    return next >= 0 && /\b(?:18|19|20)\d{2}\b/u.test(lines.slice(i, i + next + 1).join(' '));
+  });
+}
+
+function parseEntry(parts: readonly string[], page: number): BibliographyEntry {
+  let printed = parts.join('\n');
+  for (let prev = ''; prev !== printed;) {
+    prev = printed;
+    printed = printed.replace(
+      /((?:https?:\/\/|doi:\s*10\.\d{4,9}\/)(?:\S*[-/.])?)\n(?=\S)/giu,
+      '$1'
+    );
+  }
+  const entry = printed.replace(/\s+/gu, ' ').trim();
+  const joined = printed
+    .replace(/(\p{L})-\n(?=(?:aware|based|level|scale|free|efficient)\b)/giu, '$1-')
+    .replace(/\b(self|cross|fine|multi|single|real|large|fixed|end)-\n(?=\p{Ll})/gu, '$1-')
+    .replace(/(\p{L})-\n(?=\p{Ll})/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const url = safeWeb(/https?:\/\/[^\s<>()[\]"']+/u.exec(joined)?.[0]?.replace(/[.,;:)\]]+$/u, ''));
+  const doi = /\b(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[^\s<>()[\]"']+)/iu
+    .exec(joined)?.[1]
+    ?.replace(/[.,;:)\]]+$/u, '');
+  const arxivId =
+    extractArxivId(url, doi) ??
+    /\barXiv:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\b/iu
+      .exec(joined)?.[1]
+      ?.toLowerCase();
+  const yearRe = /\b((?:18|19|20)\d{2})[a-z]?\b/u;
+  const year = yearRe.exec(joined.replace(/https?:\/\/\S+/gu, ''))?.[1] ?? yearRe.exec(joined)?.[1];
+  const title = printedTitle(joined);
+  const authors = extractAuthors(joined, title);
+  return {
+    entry,
+    page,
+    ...(title && { title }),
+    ...(authors && { authors }),
+    ...(year && { year }),
+    ...(arxivId && { arxivId }),
+    ...(doi && { doi }),
+    ...(url && { url })
+  };
+}
+
 export function parseBibliography(
   pages: string[][],
   firstPage = 1
@@ -147,71 +202,18 @@ export function parseBibliography(
   const tagged = pages.flatMap((pageLines, i) =>
     pageLines.map(text => ({ text, page: firstPage + i }))
   );
-  const lines = tagged.map(item => item.text);
-  let first = lines.findIndex(line => heading.test(line)) + 1;
-  if (!first) {
-    first = lines.findIndex((line, index) => {
-      const start = /^\[1\]\s/u.test(line);
-      if (!start) {
-        return false;
-      }
-      const next = lines.slice(index + 1, index + 22).findIndex(value => /^\[2\]\s/u.test(value));
-      return (
-        next >= 0 && /\b(?:18|19|20)\d{2}\b/u.test(lines.slice(index, index + next + 1).join(' '))
-      );
-    });
-    if (first < 0) {
-      return new Map();
-    }
+  const first = findBibliographyStart(tagged.map(item => item.text));
+  if (first < 0) {
+    return new Map();
   }
   const refs = new Map<number, BibliographyEntry>();
-  let number = 0;
+  let num = 0;
   let entryPage = firstPage;
   let parts: string[] = [];
   let bracketed: boolean | undefined;
   const finish = () => {
-    if (number && parts.length) {
-      let printed = parts.join('\n');
-      for (let prev = ''; prev !== printed;) {
-        prev = printed;
-        printed = printed.replace(
-          /((?:https?:\/\/|doi:\s*10\.\d{4,9}\/)(?:\S*[-/.])?)\n(?=\S)/giu,
-          '$1'
-        );
-      }
-      const entry = printed.replace(/\s+/gu, ' ').trim();
-      const joined = printed
-        .replace(/(\p{L})-\n(?=(?:aware|based|level|scale|free|efficient)\b)/giu, '$1-')
-        .replace(/\b(self|cross|fine|multi|single|real|large|fixed|end)-\n(?=\p{Ll})/gu, '$1-')
-        .replace(/(\p{L})-\n(?=\p{Ll})/gu, '$1')
-        .replace(/\s+/gu, ' ')
-        .trim();
-      const rawUrl = /https?:\/\/[^\s<>()[\]"']+/u.exec(joined)?.[0]?.replace(/[.,;:)\]]+$/u, '');
-      const url = safeWeb(rawUrl);
-      const doi = /\b(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/[^\s<>()[\]"']+)/iu
-        .exec(joined)?.[1]
-        ?.replace(/[.,;:)\]]+$/u, '');
-      const arxivId =
-        extractArxivId(url, doi) ??
-        /\barXiv:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\b/iu
-          .exec(joined)?.[1]
-          ?.toLowerCase();
-      const noUrl = joined.replace(/https?:\/\/\S+/gu, '');
-      const year =
-        /\b((?:18|19|20)\d{2})[a-z]?\b/u.exec(noUrl)?.[1] ??
-        /\b((?:18|19|20)\d{2})[a-z]?\b/u.exec(joined)?.[1];
-      const title = printedTitle(joined);
-      const authors = extractAuthors(joined, title);
-      refs.set(number, {
-        entry,
-        page: entryPage,
-        ...(title && { title }),
-        ...(authors && { authors }),
-        ...(year && { year }),
-        ...(arxivId && { arxivId }),
-        ...(doi && { doi }),
-        ...(url && { url })
-      });
+    if (num && parts.length) {
+      refs.set(num, parseEntry(parts, entryPage));
     }
   };
   for (const { text: line, page } of tagged.slice(first)) {
@@ -229,10 +231,10 @@ export function parseBibliography(
     ) {
       finish();
       bracketed = Boolean(start[1]);
-      number = Number(start[1] || start[2]);
+      num = Number(start[1] || start[2]);
       entryPage = page;
       parts = start[3] ? [start[3]] : [];
-    } else if (number) {
+    } else if (num) {
       parts.push(line);
     }
   }

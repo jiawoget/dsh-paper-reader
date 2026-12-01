@@ -6,6 +6,7 @@ import {
   writeTranslatedLocator
 } from '../shared/source-link.js';
 import { hasPassageGutter, positionPassageCard } from './floating-position.js';
+import { enhanceCitationProse } from './citation-registry.js';
 import type { PdfPageView } from './pdf-view.js';
 import type { DiscussionRef } from './discussion-drafts.js';
 import { discussionId } from './passage-links.js';
@@ -601,6 +602,7 @@ export class SelectionCard {
           sourceMode && !term ? excerpt(text, 260) : text
         );
         content.dir = 'auto';
+        enhanceCitationProse(content);
         if (hit.side === 'source') {
           const lang = targetLanguageBcp47(
             app.state.settings.targetLanguage || DEFAULT_TARGET_LANGUAGE
