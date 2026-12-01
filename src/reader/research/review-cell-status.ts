@@ -10,16 +10,17 @@ import {
 import { quoteLocator } from '../../shared/source-link.js';
 import type { DocumentInfo } from '../../shared/types.js';
 import { abstractOnlyLabel } from '../abstract-attach.js';
-import { el, readerLabel as t } from '../ui.js';
+import { readerLabel as t } from '../ui.js';
 import { researchText } from './labels.js';
 
-type CellBadgeKind = 'human-verified' | 'located' | 'manual' | 'unverified' | 'error' | 'empty';
-interface CellBadgeInfo {
+export type CellBadgeKind =
+  'human-verified' | 'located' | 'manual' | 'unverified' | 'error' | 'empty';
+export interface CellBadgeInfo {
   kind: CellBadgeKind;
   short: string;
   full: string;
 }
-interface CellDisplayInfo {
+export interface CellDisplayInfo {
   state: ExtractionCellState;
   text: string;
   isStatePill: boolean;
@@ -57,40 +58,8 @@ export const reviewColLabel = (col: Pick<ReviewColumn, 'id' | 'name'>): string =
   Object.hasOwn(COL_ZH, col.id) ? t(col.name, COL_ZH[col.id]) : col.name;
 export const coverageLabel = (kind: DocumentInfo['kind']): string =>
   kind === 'abstract' ? abstractOnlyLabel() : t('Full text', '全文');
-export const sourceCoverageBadge = (doc: Pick<DocumentInfo, 'kind'>): HTMLElement =>
-  el(
-    'span',
-    `rt-src-badge ${doc.kind === 'abstract' ? 'is-abstract' : 'is-pdf'}`,
-    coverageLabel(doc.kind)
-  );
 export const decisionLabel = (d: ReviewDecision): string =>
   d === 'yes' ? t('Yes', '纳入') : d === 'no' ? t('No', '排除') : t('Maybe', '待定');
-
-export function miniCellBadge(b: CellBadgeInfo): HTMLElement {
-  const s = el('span', `rt-cell-badge is-${b.kind}`, b.short);
-  s.title = b.full;
-  return s;
-}
-
-export function renderCellContent(
-  target: HTMLElement,
-  valCls: string,
-  info: CellDisplayInfo,
-  prefix?: HTMLElement
-): void {
-  const valWrap = el('span', valCls);
-  if (info.isStatePill) {
-    valWrap.append(el('span', `rt-state-pill is-${info.state}`, info.text));
-  } else {
-    valWrap.textContent = info.text;
-  }
-  target.dataset.cellState = info.state;
-  target.append(
-    ...(prefix ? [prefix] : []),
-    valWrap,
-    ...(info.badge.short ? [miniCellBadge(info.badge)] : [])
-  );
-}
 
 export function canHumanVerify(
   cell: ExtractionCell | undefined,

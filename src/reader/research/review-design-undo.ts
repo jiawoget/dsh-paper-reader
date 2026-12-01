@@ -72,8 +72,19 @@ export function restoreAt<T extends { id: string }>(
   return [...list.slice(0, at), { ...snapshot.item }, ...list.slice(at)];
 }
 
+const DU = {
+  strip:
+    'rt-design-confirm flex items-center justify-between flex-wrap gap-x-3 gap-y-2 px-3 py-2 border-t border-line bg-surface-sunken',
+  input: 'search rt-crit-in flex-1 min-w-[120px] min-h-[30px] px-2 py-[3px] text-xs',
+  chip: 'rt-crit-chip inline-flex items-center gap-1 px-1.5 py-0.5 border border-line rounded-pill bg-paper text-xs data-[pending-remove=true]:border-danger-border data-[pending-remove=true]:bg-danger-bg',
+  req: 'rt-crit-req min-h-6 min-w-6 px-1.5 py-px rounded-pill text-[11px] text-muted aria-pressed:bg-warn-bg aria-pressed:text-warn aria-pressed:font-semibold',
+  del: 'rt-crit-del min-w-6 min-h-6 px-1 py-0 rounded-sm text-muted text-sm leading-none hover:bg-danger-bg hover:text-danger',
+  rm: 'btn rt-design-remove text-danger border-danger-border bg-danger-bg font-semibold hover:border-danger focus-visible:border-danger',
+  msg: 'rt-design-msg m-0 text-[13px] leading-[1.45] text-desk-ink tabular-nums'
+};
+
 export class ReviewDesignUndoController {
-  readonly stripEl = el('div', 'rt-design-confirm');
+  readonly stripEl = el('div', DU.strip);
   private pending: {
     kind: DesignKind;
     id: string;
@@ -115,15 +126,15 @@ export class ReviewDesignUndoController {
   }
 
   buildCriteriaRow(table: ReviewTable): HTMLElement {
-    const row = el('div', 'rt-screen-row');
-    const chips = el('div', 'rt-crit-list');
-    const form = el('form', 'rt-crit-form');
-    const input = el('input', 'search rt-crit-in');
+    const row = el('div', 'rt-screen-row flex items-center flex-wrap gap-2');
+    const chips = el('div', 'rt-crit-list flex items-center flex-wrap gap-2');
+    const form = el('form', 'rt-crit-form flex items-center gap-1.5 flex-1 min-w-[200px]');
+    const input = el('input', DU.input);
     const addBtn = el('button', 'btn rt-crit-add', t('+ Add Criterion', '+ 添加条件'));
     for (const cr of table.criteria) {
-      const chip = el('span', 'rt-crit-chip');
+      const chip = el('span', DU.chip);
       const reqBtn = mkBtn(
-        'rt-crit-req',
+        DU.req,
         cr.required ? t('Required', '必选') : t('Optional', '可选'),
         () => {
           const cur = this.cb.getTable();
@@ -138,7 +149,7 @@ export class ReviewDesignUndoController {
         }
       );
       reqBtn.setAttribute('aria-pressed', String(Boolean(cr.required)));
-      const delBtn = mkBtn('rt-crit-del', '×', () =>
+      const delBtn = mkBtn(DU.del, '×', () =>
         this.requestRemove('criterion', cr.id, cr.label, delBtn)
       );
       delBtn.dataset.critDelId = cr.id;
@@ -265,8 +276,8 @@ export class ReviewDesignUndoController {
             `Remove "${label}"? ${affected} ${affected === 1 ? 'paper has' : 'papers have'} decisions.`,
             `移除「${label}」？已有 ${affected} 篇文献包含筛选记录。`
           );
-    const actions = el('div', 'rt-design-actions');
-    const confirmBtn = mkBtn('btn rt-design-remove', removeLabel(), () => {
+    const actions = el('div', 'rt-design-actions flex items-center gap-2 flex-none');
+    const confirmBtn = mkBtn(DU.rm, removeLabel(), () => {
       void this.commitRemove(kind, id, confirmBtn, cancelBtn);
     });
     const cancelBtn = mkBtn('btn rt-design-cancel', researchText.resourceCancel(), () =>
@@ -275,7 +286,7 @@ export class ReviewDesignUndoController {
     actions.append(confirmBtn, cancelBtn);
     this.stripEl.dataset.kind = kind;
     this.stripEl.dataset.targetId = id;
-    this.stripEl.replaceChildren(el('p', 'rt-design-msg', msg), actions);
+    this.stripEl.replaceChildren(el('p', DU.msg, msg), actions);
     this.stripEl.hidden = false;
     cancelBtn.focus({ preventScroll: true });
   }

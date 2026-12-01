@@ -61,20 +61,48 @@ const SCREEN_FILTERS: readonly ReviewScreeningFilter[] = [
   'no'
 ];
 const EXTRACT_SCOPES: readonly ReviewExtractScope[] = ['included', 'non_excluded', 'all'];
+const SM_BTN = 'min-h-8 px-3 py-1 text-xs whitespace-nowrap';
+const BAR = 'flex items-center flex-wrap gap-2 flex-none px-4 py-2 max-[700px]:p-2';
+const PILL =
+  'inline-flex items-center rounded-pill bg-lavender text-purple border border-[var(--quote-border)] text-xs font-semibold tabular-nums whitespace-nowrap';
+const TB = {
+  bar: `rt-triage-bar ${BAR} border-b border-line bg-paper`,
+  bulk: `rt-bulk-bar ${BAR} border-b border-[var(--quote-border)] bg-surface-tint [&_.btn]:min-h-8 [&_.btn]:px-3 [&_.btn]:py-1 [&_.btn]:text-xs [&_.btn]:whitespace-nowrap`,
+  pager:
+    'rt-pager flex items-center justify-between flex-wrap gap-2 flex-none px-4 py-3 border-t border-line bg-paper max-[700px]:px-2',
+  batch: `rt-batch-pill ${PILL} gap-2 min-h-8 py-1 ps-3 pe-1`,
+  batchClr:
+    'text-btn rt-batch-clear min-h-6 min-w-6 px-2 py-1 rounded-pill text-purple text-xs font-semibold hover:bg-lavender-strong hover:text-purple focus-visible:bg-lavender-strong focus-visible:text-purple mobile:px-3 mobile:py-2 motion-safe:transition-colors motion-safe:duration-150',
+  topic:
+    'search rt-topic-in flex-[1_1_220px] min-w-[160px] max-w-[360px] min-h-8 px-3 py-1 text-[13px] rounded-md max-[700px]:flex-[1_1_100%] max-[700px]:max-w-none',
+  tag: 'rt-select rt-tag-filter flex-[0_1_180px] min-w-[120px] max-w-[220px] min-h-8 px-2 py-1 border border-border-strong rounded-sm bg-paper text-desk-ink text-xs max-[700px]:flex-[1_1_140px] max-[700px]:max-w-none',
+  seg: 'rt-seg inline-flex items-center gap-1 p-1 border border-line rounded-sm bg-surface-sunken max-[700px]:max-w-full max-[700px]:flex-wrap',
+  segBtn:
+    'btn rt-seg-btn flex-none min-h-6 px-2 py-1 border-transparent bg-transparent text-xs whitespace-nowrap aria-pressed:bg-lavender aria-pressed:text-purple aria-pressed:border-[var(--quote-border)] aria-pressed:font-semibold mobile:px-3 mobile:py-2 motion-safe:transition-colors motion-safe:duration-150',
+  stop: `btn rt-rerank-stop ${SM_BTN} border-danger-border text-danger bg-danger-bg font-semibold`,
+  incTop: `btn rt-include-top-btn ${SM_BTN} bg-lavender text-purple border-[var(--quote-border)] font-semibold`,
+  bCount: `rt-bulk-count ${PILL} px-3 py-1`,
+  bClr: 'btn rt-bulk-clear ms-auto max-[700px]:ms-0',
+  chkW: 'rt-check-wrap inline-flex items-center justify-center flex-none min-w-6 min-h-6 cursor-pointer rounded-sm mobile:min-w-11 mobile:min-h-11',
+  chk: 'rt-check size-4 m-0 accent-accent-solid cursor-pointer mobile:size-6',
+  rel: 'rt-rel-pill inline-flex items-center px-2 py-1 rounded-pill text-[11px] font-semibold tabular-nums whitespace-nowrap data-[tier=high]:bg-[var(--cm-lib-bg)] data-[tier=high]:text-[var(--cm-lib-ink)] data-[tier=high]:border data-[tier=high]:border-[var(--cm-lib)] data-[tier=mid]:bg-lavender data-[tier=mid]:text-purple data-[tier=mid]:border data-[tier=mid]:border-[var(--quote-border)] data-[tier=low]:bg-surface-sunken data-[tier=low]:text-muted data-[tier=low]:border data-[tier=low]:border-line motion-safe:transition-colors motion-safe:duration-150',
+  pCnt: 'rt-pager-count text-xs text-muted tabular-nums whitespace-nowrap',
+  eAct: 'rt-empty-actions flex items-center justify-center flex-wrap gap-2 mt-3'
+};
 
 export class ReviewTriageBar {
-  readonly barEl = el('div', 'rt-triage-bar');
-  readonly bulkEl = el('div', 'rt-bulk-bar');
-  readonly pagerEl = el('div', 'rt-pager');
-  private readonly batchEl = el('div', 'rt-batch-pill');
+  readonly barEl = el('div', TB.bar);
+  readonly bulkEl = el('div', TB.bulk);
+  readonly pagerEl = el('div', TB.pager);
+  private readonly batchEl = el('div', TB.batch);
   private readonly batchLabel = el('span', 'rt-batch-label');
   private readonly batchClearBtn: HTMLButtonElement;
-  private readonly topicIn = el('input', 'search rt-topic-in');
-  private readonly tagSel = el('select', 'rt-select rt-tag-filter');
-  private readonly topicSeg = el('div', 'rt-seg rt-topic-seg');
-  private readonly screenSeg = el('div', 'rt-seg rt-screen-seg');
-  private readonly extractSeg = el('div', 'rt-seg rt-extract-seg');
-  private readonly pagerCount = el('span', 'rt-pager-count');
+  private readonly topicIn = el('input', TB.topic);
+  private readonly tagSel = el('select', TB.tag);
+  private readonly topicSeg = el('div', `${TB.seg} rt-topic-seg`);
+  private readonly screenSeg = el('div', `${TB.seg} rt-screen-seg`);
+  private readonly extractSeg = el('div', `${TB.seg} rt-extract-seg`);
+  private readonly pagerCount = el('span', TB.pCnt);
   private readonly matchesBtn: HTMLButtonElement;
   private readonly allLibBtn: HTMLButtonElement;
   private readonly screenBtns = new Map<ReviewScreeningFilter, HTMLButtonElement>();
@@ -112,7 +140,7 @@ export class ReviewTriageBar {
     this.batchEl.hidden = true;
     this.batchEl.setAttribute('role', 'group');
     this.batchEl.ariaLabel = researchText.triageBatchScopeLabel();
-    this.batchClearBtn = mkBtn('text-btn rt-batch-clear', researchText.triageBatchShowAll(), () =>
+    this.batchClearBtn = mkBtn(TB.batchClr, researchText.triageBatchShowAll(), () =>
       this.clearBatch()
     );
     this.batchClearBtn.ariaLabel = this.batchClearBtn.title = researchText.triageBatchShowAllTip();
@@ -145,7 +173,7 @@ export class ReviewTriageBar {
       val: string,
       fn: () => void
     ) => {
-      const b = mkBtn('btn rt-seg-btn', '', fn);
+      const b = mkBtn(TB.segBtn, '', fn);
       b.dataset[attr] = val;
       return b;
     };
@@ -189,23 +217,21 @@ export class ReviewTriageBar {
       this.extractBtns.set(s, b);
       this.extractSeg.append(b);
     }
-    this.rerankBtn = mkBtn('btn rt-rerank-btn', researchText.triageAiRerank(), () => {
+    this.rerankBtn = mkBtn(`btn rt-rerank-btn ${SM_BTN}`, researchText.triageAiRerank(), () => {
       void this.runRerank();
     });
-    this.rerankStopBtn = mkBtn('btn rt-rerank-stop', researchText.stop(), () =>
-      this.rerankAbort?.abort()
-    );
+    this.rerankStopBtn = mkBtn(TB.stop, researchText.stop(), () => this.rerankAbort?.abort());
     this.rerankStopBtn.hidden = true;
-    this.includeTopBtn = mkBtn('btn rt-include-top-btn', '', () => {
+    this.includeTopBtn = mkBtn(TB.incTop, '', () => {
       const t = this.matchedIds.slice(0, TOP_INCLUDE_CAP);
       if (t.length) {
         void this.cb.onBulkDecision(t, 'yes');
       }
     });
-    this.selVisBtn = mkBtn('btn rt-sel-vis-btn', researchText.triageSelectVisible(), () =>
+    this.selVisBtn = mkBtn(`btn rt-sel-vis-btn ${SM_BTN}`, researchText.triageSelectVisible(), () =>
       this.toggleVisibleSelection()
     );
-    this.selMatchedBtn = mkBtn('btn rt-sel-matched-btn', '', () => {
+    this.selMatchedBtn = mkBtn(`btn rt-sel-matched-btn ${SM_BTN}`, '', () => {
       for (const id of this.selectableMatchedIds) {
         this.selectedIds.add(id);
       }
@@ -228,7 +254,7 @@ export class ReviewTriageBar {
     this.bulkEl.setAttribute('role', 'region');
     this.bulkEl.ariaLabel = researchText.paperActions();
     this.showMoreBtn = mkBtn(
-      'btn rt-show-more-btn',
+      `btn rt-show-more-btn ${SM_BTN}`,
       researchText.triageShowMore(LIBRARY_PAGE_SIZE),
       () => {
         this.pageLimit += LIBRARY_PAGE_SIZE;
@@ -299,8 +325,11 @@ export class ReviewTriageBar {
     return researchText.triageNoMatches();
   }
   makeEmptyNode(total: number): HTMLElement {
-    const box = el('div', 'rt-empty');
-    const acts = el('div', 'rt-empty-actions');
+    const box = el(
+      'div',
+      'rt-empty max-w-[480px] mx-auto my-12 text-center text-muted text-[13px]'
+    );
+    const acts = el('div', TB.eAct);
     if (
       this.step === 'extraction' &&
       !this.topicQuery.trim() &&
@@ -470,15 +499,15 @@ export class ReviewTriageBar {
     if (!entry) {
       return null;
     }
-    const pill = el('span', 'rt-rel-pill', `${entry.ai ? '★ ' : ''}${entry.score}%`);
+    const pill = el('span', TB.rel, `${entry.ai ? '★ ' : ''}${entry.score}%`);
     pill.dataset.tier = entry.score >= 70 ? 'high' : entry.score >= 35 ? 'mid' : 'low';
     pill.dataset.ai = String(entry.ai);
     pill.title = researchText.triageRelTitle(entry.score, entry.ai, entry.rationale);
     return pill;
   }
   makeCheckbox(docId: string): HTMLLabelElement {
-    const wrap = el('label', 'rt-check-wrap');
-    const input = el('input', 'rt-check');
+    const wrap = el('label', TB.chkW);
+    const input = el('input', TB.chk);
     input.type = 'checkbox';
     input.dataset.docId = docId;
     input.checked = this.selectedIds.has(docId);
@@ -511,8 +540,8 @@ export class ReviewTriageBar {
     return wrap;
   }
   makeHeaderCheckbox(): HTMLLabelElement {
-    const wrap = el('label', 'rt-check-wrap rt-head-check-wrap');
-    const input = el('input', 'rt-check rt-head-check');
+    const wrap = el('label', `${TB.chkW} rt-head-check-wrap`);
+    const input = el('input', `${TB.chk} rt-head-check`);
     input.type = 'checkbox';
     input.ariaLabel = researchText.triageSelectVisible();
     input.addEventListener('click', e => {
@@ -654,9 +683,9 @@ export class ReviewTriageBar {
             })
           ];
     this.bulkEl.replaceChildren(
-      el('span', 'rt-bulk-count', researchText.triageSelectedCount(n)),
+      el('span', TB.bCount, researchText.triageSelectedCount(n)),
       ...btns,
-      mkBtn('btn rt-bulk-clear', researchText.triageClearSel(), () => this.clearSelection())
+      mkBtn(TB.bClr, researchText.triageClearSel(), () => this.clearSelection())
     );
     this.syncControlsDisabled();
   }

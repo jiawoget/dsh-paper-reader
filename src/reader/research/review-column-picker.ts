@@ -50,7 +50,7 @@ export const bindEsc = (node: HTMLElement, close: () => void) =>
       close();
     }
   });
-export const closeIconBtn = (cls: string, label: string, onClick: () => void) => {
+const closeIconBtn = (cls: string, label: string, onClick: () => void) => {
   const b = el('button', `icon-btn ${cls}`);
   b.type = 'button';
   b.ariaLabel = b.title = label;
@@ -62,18 +62,32 @@ export const closeIconBtn = (cls: string, label: string, onClick: () => void) =>
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
+const CP = {
+  root: 'rt-col-picker w-[min(440px,calc(100vw-24px))] max-w-[calc(100vw-24px)] max-h-[min(560px,85dvh)] rounded-lg overflow-hidden overscroll-contain open:flex open:flex-col',
+  prompt:
+    'rt-col-prompt-in w-full box-border px-[9px] py-[7px] border border-border-strong rounded-sm bg-surface-sunken text-desk-ink font-[inherit] text-[13px] resize-y',
+  type: 'rt-select rt-col-type-in min-h-8 px-2 py-1 border border-border-strong rounded-sm bg-paper text-desk-ink text-xs',
+  title:
+    'rt-col-title text-[15px] font-[650] leading-[1.3] m-0 text-balance [overflow-wrap:anywhere]',
+  head: 'rt-picker-head flex items-center justify-between gap-2 px-3 py-2.5 border-b border-line flex-none',
+  body: 'rt-col-body flex-1 min-h-0 overflow-auto overscroll-contain p-3 grid content-start gap-3',
+  foot: 'rt-col-foot flex items-center justify-end flex-wrap gap-2 px-3 py-2.5 border-t border-line bg-paper flex-none',
+  lbl: 'rt-insp-label text-[11.5px] font-[650] text-muted',
+  tpl: 'btn rt-tpl-btn min-h-7 px-3 py-1 text-xs aria-pressed:bg-lavender aria-pressed:text-purple aria-pressed:border-[var(--quote-border)] aria-pressed:font-semibold motion-safe:transition-colors motion-safe:duration-150'
+};
+
 export class ReviewColumnPicker {
-  readonly root = el('dialog', 'rt-col-picker');
+  readonly root = el('dialog', CP.root);
   private readonly closeBtn = closeIconBtn(
-    'rt-col-close',
+    'rt-col-close flex-none min-w-[30px] min-h-[30px] text-muted',
     t('Close column picker', '关闭添加列窗口'),
     () => this.dismiss()
   );
-  private readonly tplList = el('div', 'rt-tpl-list');
-  private readonly sugList = el('div', 'rt-col-sug');
+  private readonly tplList = el('div', 'rt-tpl-list flex items-center flex-wrap gap-2');
+  private readonly sugList = el('div', 'rt-col-sug flex items-center flex-wrap gap-2');
   private readonly nameIn = el('input', 'search rt-col-name-in');
-  private readonly promptIn = el('textarea', 'rt-col-prompt-in');
-  private readonly typeSel = el('select', 'rt-select rt-col-type-in');
+  private readonly promptIn = el('textarea', CP.prompt);
+  private readonly typeSel = el('select', CP.type);
   private readonly addBtn = el('button', 'btn primary rt-col-submit', t('Add column', '添加列'));
   private existing = new Set<string>();
   private activePreset: ReviewPresetId = 'general';
@@ -87,7 +101,7 @@ export class ReviewColumnPicker {
     private readonly onAdd: (col: ReviewColumn) => Promise<boolean>,
     private readonly onApplyPreset: (preset: ReviewPresetId) => Promise<boolean>
   ) {
-    const title = el('h2', 'rt-col-title', t('Add Column', '添加提取列'));
+    const title = el('h2', CP.title, t('Add Column', '添加提取列'));
     title.id = 'rtColPickerTitle';
     this.root.setAttribute('aria-labelledby', title.id);
     const isBackdropHit = (e: MouseEvent) => {
@@ -152,10 +166,10 @@ export class ReviewColumnPicker {
             ].find(n => n.getClientRects().length > 0);
       next?.focus({ preventScroll: true });
     });
-    const head = el('div', 'rt-picker-head');
-    const body = el('div', 'rt-col-body');
-    const form = el('form', 'rt-col-form');
-    const foot = el('div', 'rt-col-foot');
+    const head = el('div', CP.head);
+    const body = el('div', CP.body);
+    const form = el('form', 'rt-col-form grid gap-[5px]');
+    const foot = el('div', CP.foot);
     head.append(title, this.closeBtn);
     this.tplList.setAttribute('role', 'group');
     this.tplList.ariaLabel = researchText.templates();
@@ -185,8 +199,8 @@ export class ReviewColumnPicker {
       this.typeSel.append(new Option(t(en, zh), val));
     }
     const field = (lbl: string, ctrl: HTMLElement) => {
-      const f = el('label', 'rt-col-field');
-      f.append(el('span', 'rt-insp-label', lbl), ctrl);
+      const f = el('label', 'rt-col-field grid gap-[5px]');
+      f.append(el('span', CP.lbl, lbl), ctrl);
       return f;
     };
     form.append(
@@ -208,11 +222,11 @@ export class ReviewColumnPicker {
       });
     });
     body.append(
-      el('span', 'rt-insp-label', researchText.templates()),
+      el('span', CP.lbl, researchText.templates()),
       this.tplList,
-      el('span', 'rt-insp-label', t('Suggested columns', '推荐列')),
+      el('span', CP.lbl, t('Suggested columns', '推荐列')),
       this.sugList,
-      el('span', 'rt-insp-label', t('Custom column', '自定义列')),
+      el('span', CP.lbl, t('Custom column', '自定义列')),
       form
     );
     this.addBtn.type = 'submit';
@@ -327,7 +341,7 @@ export class ReviewColumnPicker {
     this.tplList.replaceChildren();
     this.sugList.replaceChildren();
     for (const preset of REVIEW_PRESET_IDS) {
-      const btn = mkBtn('btn rt-tpl-btn', PRESET_LABEL[preset](), () => {
+      const btn = mkBtn(CP.tpl, PRESET_LABEL[preset](), () => {
         void this.applyPreset(preset);
       });
       btn.dataset.preset = preset;
@@ -336,11 +350,15 @@ export class ReviewColumnPicker {
     }
     for (const col of SUGGESTED_REVIEW_COLUMNS) {
       const added = this.existing.has(col.id);
-      const btn = mkBtn('btn rt-sug-btn', (added ? '✓ ' : '+ ') + reviewColLabel(col), () => {
-        if (!added) {
-          void this.submit({ ...col });
+      const btn = mkBtn(
+        'btn rt-sug-btn min-h-7 px-2.5 py-0.5 text-xs',
+        (added ? '✓ ' : '+ ') + reviewColLabel(col),
+        () => {
+          if (!added) {
+            void this.submit({ ...col });
+          }
         }
-      });
+      );
       btn.disabled = added;
       btn.dataset.colId = col.id;
       btn.title = Object.hasOwn(SUG_HINT_ZH, col.id)
