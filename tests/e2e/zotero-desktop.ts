@@ -33,13 +33,18 @@ async function disposableOwner(profile: string): Promise<number> {
     'if ($owner) { $target = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $owner)',
     'if ($target.Name -eq "zotero.exe" -and $target.CommandLine -and $target.CommandLine.IndexOf($env:READER_TEST_DISPOSABLE_PROFILE,[StringComparison]::OrdinalIgnoreCase) -ge 0) { Write-Output $owner } }'
   ].join('\n');
-  const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', check], {
-    windowsHide: true,
-    env: { ...process.env, READER_TEST_DISPOSABLE_PROFILE: profile }
-  });
+  const { stdout } = await run(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', check],
+    {
+      windowsHide: true,
+      env: { ...process.env, READER_TEST_DISPOSABLE_PROFILE: profile }
+    }
+  );
   const processId = Number(stdout.trim());
-  if (!Number.isSafeInteger(processId) || processId <= 1)
+  if (!Number.isSafeInteger(processId) || processId <= 1) {
     throw Error('Zotero is not running from the disposable test profile.');
+  }
   return processId;
 }
 async function desktop(): Promise<void> {
@@ -49,12 +54,14 @@ async function desktop(): Promise<void> {
     return;
   }
   if (await inUse()) {
-    console.log('SKIP desktop Zotero because another program owns port 23119. Its library was left untouched.');
+    console.log(
+      'SKIP desktop Zotero because another program owns port 23119. Its library was left untouched.'
+    );
     return;
   }
-  const root = await mkdtemp(path.join(os.tmpdir(), 'reader-zotero-e2e-')),
-    profile = path.join(root, 'profile'),
-    library = path.join(root, 'library');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'reader-zotero-e2e-'));
+  const profile = path.join(root, 'profile');
+  const library = path.join(root, 'library');
   await Promise.all([mkdir(profile), mkdir(library)]);
   await writeFile(
     path.join(profile, 'user.js'),
@@ -68,7 +75,10 @@ async function desktop(): Promise<void> {
       'user_pref("intl.locale.requested", "en-US");'
     ].join('\n')
   );
-  const child = spawn(installed, ['-no-remote', '-profile', profile], { windowsHide: true, stdio: 'ignore' });
+  const child = spawn(installed, ['-no-remote', '-profile', profile], {
+    windowsHide: true,
+    stdio: 'ignore'
+  });
   let owner: number | undefined;
   try {
     let response: Response | undefined;
@@ -76,7 +86,9 @@ async function desktop(): Promise<void> {
       await delay(350);
       response = await fetch(local + '/').catch(() => undefined);
     }
-    if (!response?.ok) throw Error('The disposable Zotero profile did not open.');
+    if (!response?.ok) {
+      throw Error('The disposable Zotero profile did not open.');
+    }
     owner = await disposableOwner(profile);
     assert.ok(existsSync(path.join(library, 'zotero.sqlite')));
     const instance = response.headers.get('Zotero-Server-ID');
@@ -84,7 +96,11 @@ async function desktop(): Promise<void> {
       console.log('SKIP native write acceptance requires Zotero 10 or newer.');
       return;
     }
-    const headers = { 'Content-Type': 'application/json', 'Zotero-Server-ID': instance, 'Zotero-API-Version': '3' };
+    const headers = {
+      'Content-Type': 'application/json',
+      'Zotero-Server-ID': instance,
+      'Zotero-API-Version': '3'
+    };
     const empty = await (await fetch(local + '/users/0/items/top', { headers })).json();
     assert.deepEqual(empty, [], 'The test needs a new empty disposable library.');
     // Import a fixture through Zotero's citation importer. Only a user-requested product write asks for API authorization.
@@ -129,7 +145,11 @@ async function desktop(): Promise<void> {
         ]
       })
     });
-    assert.equal(citation.status, 201, 'The temporary Zotero library must contain the parent paper.');
+    assert.equal(
+      citation.status,
+      201,
+      'The temporary Zotero library must contain the parent paper.'
+    );
     const bytes = Buffer.concat([
       await readFile(new URL('../../public/assets/pagedattention.pdf', import.meta.url)),
       Buffer.from('\n% native Zotero attachment\n')
@@ -162,7 +182,11 @@ async function desktop(): Promise<void> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionID, target: target.id })
     });
-    assert.equal(filed.status, 200, 'Zotero Connector must file the sample in the temporary collection.');
+    assert.equal(
+      filed.status,
+      200,
+      'Zotero Connector must file the sample in the temporary collection.'
+    );
     const contents: { data: { title: string } }[] = await (
       await fetch(local + '/users/0/collections/' + collection.key + '/items/top', { headers })
     ).json();
@@ -175,8 +199,11 @@ async function desktop(): Promise<void> {
     await withHost(async host => {
       const browser = await chromium.launch({ executablePath: host.executable });
       try {
-        const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1480, height: 940 } }),
-          page = await context.newPage();
+        const context = await browser.newContext({
+          locale: 'en-US',
+          viewport: { width: 1480, height: 940 }
+        });
+        const page = await context.newPage();
         await page.goto(host.authenticatedUrl);
         await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention');
         await page.locator('[data-pdf-side="source"] canvas').first().waitFor();
@@ -187,7 +214,9 @@ async function desktop(): Promise<void> {
         const row = libraryDialog.getByRole('button', { name: paperTitle, exact: true });
         await row.waitFor();
         assert.equal(
-          await libraryDialog.getByRole('tab', { name: 'Zotero', exact: true }).getAttribute('aria-selected'),
+          await libraryDialog
+            .getByRole('tab', { name: 'Zotero', exact: true })
+            .getAttribute('aria-selected'),
           'true'
         );
         const collectionFilter = libraryDialog.getByRole('combobox', { name: 'Collection' });
@@ -195,17 +224,25 @@ async function desktop(): Promise<void> {
         await row.waitFor();
         const evidence = path.join(host.artifacts, 'reviews', 'web-zotero');
         await mkdir(evidence, { recursive: true });
-        await page.screenshot({ path: path.join(evidence, 'zotero-desktop-library.png'), animations: 'disabled' });
+        await page.screenshot({
+          path: path.join(evidence, 'zotero-desktop-library.png'),
+          animations: 'disabled'
+        });
         await row.click();
         await page.waitForURL(url => url.searchParams.get('doc') === expected);
         await page.locator('[data-pdf-side="source"] canvas').first().waitFor();
-        const readerPdf = await context.request.get(host.origin + '/api/paper-reader/pdf?id=' + expected);
+        const readerPdf = await context.request.get(
+          host.origin + '/api/paper-reader/pdf?id=' + expected
+        );
         assert.deepEqual(
           await readerPdf.body(),
           bytes,
           'The reader must render the exact attachment returned by desktop Zotero.'
         );
-        await page.screenshot({ path: path.join(evidence, 'zotero-desktop-pdf.png'), animations: 'disabled' });
+        await page.screenshot({
+          path: path.join(evidence, 'zotero-desktop-pdf.png'),
+          animations: 'disabled'
+        });
         console.log(
           'Verified default Zotero library, collection filtering and native PDF attachment bytes in the reader.'
         );
@@ -242,7 +279,9 @@ async function desktop(): Promise<void> {
             'Submitting the single native Paper Reader write for approval in the disposable Reading desk tests library.'
           );
           await page.getByRole('button', { name: 'Save to Zotero' }).click();
-          await page.getByRole('button', { name: 'Manage collections' }).waitFor({ timeout: 125_000 });
+          await page
+            .getByRole('button', { name: 'Manage collections' })
+            .waitFor({ timeout: 125_000 });
         }
         const query = write ? 'PagedAttention' : 'Reading desk methods';
         const endpoint = local + '/users/0/items/top?q=' + encodeURIComponent(query);
@@ -274,11 +313,17 @@ async function desktop(): Promise<void> {
         }
         assert.equal((await (await fetch(endpoint, { headers })).json()).length, 1);
         const card = page.getByRole('button', { name: 'Close selection' });
-        if (await card.isVisible()) await card.click();
+        if (await card.isVisible()) {
+          await card.click();
+        }
         const destination = path.join(host.artifacts, 'reviews', 'reading-desk');
         await mkdir(destination, { recursive: true });
-        if (write)
-          await page.screenshot({ path: path.join(destination, 'zotero-desktop.png'), animations: 'disabled' });
+        if (write) {
+          await page.screenshot({
+            path: path.join(destination, 'zotero-desktop.png'),
+            animations: 'disabled'
+          });
+        }
         console.log(
           'Verified native Zotero ' +
             response!.headers.get('X-Zotero-Version') +
@@ -291,10 +336,18 @@ async function desktop(): Promise<void> {
     });
   } finally {
     if (owner) {
-      if ((await disposableOwner(profile)) === owner) process.kill(owner);
-    } else if (child.exitCode === null) child.kill();
-    if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith('reader-zotero-e2e-'))
+      if ((await disposableOwner(profile)) === owner) {
+        process.kill(owner);
+      }
+    } else if (child.exitCode === null) {
+      child.kill();
+    }
+    if (
+      path.dirname(root) === os.tmpdir() &&
+      path.basename(root).startsWith('reader-zotero-e2e-')
+    ) {
       await rm(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
+    }
   }
 }
 async function reconnectRecovery(): Promise<void> {
@@ -305,11 +358,16 @@ async function reconnectRecovery(): Promise<void> {
       async host => {
         const browser = await chromium.launch({ executablePath: host.executable });
         try {
-          const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } }),
-            page = await context.newPage();
+          const context = await browser.newContext({
+            locale: 'en-US',
+            viewport: { width: 1440, height: 900 }
+          });
+          const page = await context.newPage();
           const status503: string[] = [];
           page.on('response', response => {
-            if (response.status() === 503) status503.push(response.url());
+            if (response.status() === 503) {
+              status503.push(response.url());
+            }
           });
           const openSample = async () => {
             await page.goto(host.origin + '/api/paper-reader/app/index.html?doc=pagedattention', {
@@ -340,15 +398,23 @@ async function reconnectRecovery(): Promise<void> {
           const settingsDlg = page.getByRole('dialog', { name: 'Zotero connection', exact: true });
           await settingsDlg.getByRole('button', { name: 'Back to library', exact: true }).click();
           await lib.getByText('Zotero desktop is not connected.').waitFor();
-          assert.equal(status503.length, 0, 'Disconnected Zotero flow must not emit HTTP 503 storms.');
+          assert.equal(
+            status503.length,
+            0,
+            'Disconnected Zotero flow must not emit HTTP 503 storms.'
+          );
 
-          const cachedRow = lib.locator('.zotero-cached-item').filter({ hasText: fixturePdfTitle }).first();
+          const cachedRow = lib
+            .locator('.zotero-cached-item')
+            .filter({ hasText: fixturePdfTitle })
+            .first();
           await cachedRow.waitFor();
           assert.match(await cachedRow.innerText(), /Zotero copy.*p\. 2/);
           await cachedRow.getByRole('button', { name: 'Open', exact: true }).click();
           await lib.waitFor({ state: 'hidden' });
           await page.waitForURL(
-            url => url.searchParams.get('doc') === zoteroDocId && url.searchParams.get('page') === '2'
+            url =>
+              url.searchParams.get('doc') === zoteroDocId && url.searchParams.get('page') === '2'
           );
           await page.locator('[data-pdf-side="source"] canvas').first().waitFor();
 
@@ -357,15 +423,24 @@ async function reconnectRecovery(): Promise<void> {
           await lib.getByText('Zotero desktop is not connected.').waitFor();
           for (const name of ['Reconnect', 'Open local library', 'Zotero settings']) {
             const box = await lib.getByRole('button', { name, exact: true }).boundingBox();
-            assert.ok(box && box.width >= 44 && box.height >= 44, `${name} mobile touch target must be >= 44x44`);
+            assert.ok(
+              box && box.width >= 44 && box.height >= 44,
+              `${name} mobile touch target must be >= 44x44`
+            );
           }
-          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+          assert.ok(
+            await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+          );
 
           fixture.setOffline(false);
           await lib.getByRole('button', { name: 'Reconnect', exact: true }).click();
           await lib.getByRole('button', { name: fixturePdfTitle, exact: true }).waitFor();
           assert.equal(await lib.isVisible(), true);
-          assert.equal(status503.length, 0, 'Reconnecting in-place must not emit HTTP 503 responses.');
+          assert.equal(
+            status503.length,
+            0,
+            'Reconnecting in-place must not emit HTTP 503 responses.'
+          );
           console.log(
             'PASS Zotero desktop disconnect recovery, cached local copy resume, zero-503 probe, and in-place reconnect.'
           );
@@ -374,7 +449,9 @@ async function reconnectRecovery(): Promise<void> {
         }
       },
       {
-        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + fixturePreload].filter(Boolean).join(' '),
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + fixturePreload]
+          .filter(Boolean)
+          .join(' '),
         PAPER_READER_TEST_DESKTOP_ZOTERO: fixture.origin
       }
     );

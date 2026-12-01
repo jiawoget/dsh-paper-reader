@@ -9,10 +9,17 @@ test('web snapshots keep paragraph links after reopening and after source edits'
   const root = await mkdtemp(path.join(tmpdir(), 'reader-ts-library-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const library = new Library(root);
-  const source = { title: 'Cache', url: 'https://example.org/article#intro', paragraphs: ['One.', 'Two.'] };
+  const source = {
+    title: 'Cache',
+    url: 'https://example.org/article#intro',
+    paragraphs: ['One.', 'Two.']
+  };
   const [a, b] = await Promise.all([library.importWeb(source), library.importWeb(source)]);
   assert.equal(a.id, b.id);
-  const changed = await library.importWeb({ ...source, paragraphs: ['Zero.', ...source.paragraphs] });
+  const changed = await library.importWeb({
+    ...source,
+    paragraphs: ['Zero.', ...source.paragraphs]
+  });
   assert.notEqual(changed.id, a.id);
   assert.equal((await new Library(root).get(a.id)).paragraphs?.[1], 'Two.');
   assert.equal((await library.list()).filter(doc => doc.kind === 'web').length, 2);
@@ -40,7 +47,9 @@ test('saved documents can be renamed and deleted with their cached translations 
   const library = new Library(root);
   const bytes = Buffer.from('%PDF-1.7\nmanageable document bytes');
   const imported = await library.importPdf('Draft.pdf', bytes);
-  await library.translate(imported.id, 1, [{ id: 'p1', text: 'Hello world.' }], async () => ({ p1: '你好世界。' }));
+  await library.translate(imported.id, 1, [{ id: 'p1', text: 'Hello world.' }], async () => ({
+    p1: '你好世界。'
+  }));
   assert.deepEqual(await library.translations(imported.id, 1), { p1: '你好世界。' });
 
   const renamed = await library.rename(imported.id, 'Final Paper.pdf');
@@ -63,11 +72,18 @@ test('importWeb sanitizes optional bibliographic metadata without altering conte
   const rootA = await mkdtemp(path.join(tmpdir(), 'reader-ts-meta-a-'));
   const rootB = await mkdtemp(path.join(tmpdir(), 'reader-ts-meta-b-'));
   t.after(() =>
-    Promise.all([rm(rootA, { recursive: true, force: true }), rm(rootB, { recursive: true, force: true })])
+    Promise.all([
+      rm(rootA, { recursive: true, force: true }),
+      rm(rootB, { recursive: true, force: true })
+    ])
   );
   const libA = new Library(rootA);
   const libB = new Library(rootB);
-  const base = { title: 'Sanitized Article', url: 'https://example.org/meta-test', paragraphs: ['Alpha.', 'Beta.'] };
+  const base = {
+    title: 'Sanitized Article',
+    url: 'https://example.org/meta-test',
+    paragraphs: ['Alpha.', 'Beta.']
+  };
 
   const plain = await libA.importWeb(base);
   const enriched = await libB.importWeb({
@@ -98,17 +114,27 @@ test('translate guards Object.prototype block IDs such as toString on cache look
   const doc = await library.importPdf('Proto.pdf', Buffer.from('%PDF-1.7\nprototype id test'));
 
   let calls = 0;
-  const first = await library.translate(doc.id, 1, [{ id: 'toString', text: 'Hello world.' }], async () => {
-    calls += 1;
-    return { toString: '你好世界。' };
-  });
+  const first = await library.translate(
+    doc.id,
+    1,
+    [{ id: 'toString', text: 'Hello world.' }],
+    async () => {
+      calls += 1;
+      return { toString: '你好世界。' };
+    }
+  );
   assert.equal(calls, 1);
   assert.equal(first.toString, '你好世界。');
 
-  const cached = await library.translate(doc.id, 1, [{ id: 'toString', text: 'Hello world.' }], async () => {
-    calls += 1;
-    return { toString: '不应重复调用。' };
-  });
+  const cached = await library.translate(
+    doc.id,
+    1,
+    [{ id: 'toString', text: 'Hello world.' }],
+    async () => {
+      calls += 1;
+      return { toString: '不应重复调用。' };
+    }
+  );
   assert.equal(calls, 1);
   assert.equal(cached.toString, '你好世界。');
 
@@ -172,14 +198,22 @@ test('importPdf enriches missing metadata on duplicate bytes and updateMeta vali
   t.after(() => rm(root, { recursive: true, force: true }));
   const library = new Library(root);
   const bytes = Buffer.from('%PDF-1.7\nmetadata enrichment and update test');
-  const first = await library.importPdf('Paper.pdf', bytes, undefined, { paperTitle: 'Initial Title', year: '2023' });
+  const first = await library.importPdf('Paper.pdf', bytes, undefined, {
+    paperTitle: 'Initial Title',
+    year: '2023'
+  });
   assert.equal(first.paperTitle, 'Initial Title');
   assert.equal(first.year, '2023');
-  const enriched = await library.importPdf('Paper2.pdf', bytes, 'https://arxiv.org/abs/2309.06180', {
-    paperTitle: 'Should Not Clobber',
-    authors: 'Alice Smith',
-    doi: '10.1145/123.456'
-  });
+  const enriched = await library.importPdf(
+    'Paper2.pdf',
+    bytes,
+    'https://arxiv.org/abs/2309.06180',
+    {
+      paperTitle: 'Should Not Clobber',
+      authors: 'Alice Smith',
+      doi: '10.1145/123.456'
+    }
+  );
   assert.equal(enriched.id, first.id);
   assert.equal(enriched.paperTitle, 'Initial Title');
   assert.equal(enriched.authors, 'Alice Smith');
@@ -200,12 +234,17 @@ test('importPdf enriches missing metadata on duplicate bytes and updateMeta vali
   assert.equal(cleared.venue, undefined);
   assert.equal(cleared.doi, undefined);
   assert.equal(cleared.paperTitle, 'Edited Paper');
-  await assert.rejects(library.updateMeta({ id: 'pagedattention', paperTitle: 'No' }), { status: 400 });
+  await assert.rejects(library.updateMeta({ id: 'pagedattention', paperTitle: 'No' }), {
+    status: 400
+  });
   await assert.rejects(library.updateMeta({ id: first.id, year: '99' }), { status: 400 });
   await assert.rejects(library.updateMeta({ id: first.id, doi: 'bad-doi' }), { status: 400 });
-  for (const badDoi of ['10.1145/foo/../bar', '10.1145/foo%2f..%2fbar', '10.1145/a\\b'])
+  for (const badDoi of ['10.1145/foo/../bar', '10.1145/foo%2f..%2fbar', '10.1145/a\\b']) {
     await assert.rejects(library.updateMeta({ id: first.id, doi: badDoi }), { status: 400 });
-  await assert.rejects(library.updateMeta({ id: 'pdf-' + '0'.repeat(64), paperTitle: 'Missing' }), { status: 404 });
+  }
+  await assert.rejects(library.updateMeta({ id: 'pdf-' + '0'.repeat(64), paperTitle: 'Missing' }), {
+    status: 404
+  });
   await Promise.all([
     library.rename(first.id, 'Concurrent.pdf'),
     library.updateMeta({ id: first.id, authors: 'Concurrent Author' }),

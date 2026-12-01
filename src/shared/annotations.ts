@@ -22,4 +22,6 @@ export interface PaperAnnotation extends SourceRecord {
 }
 
 /** A new or restored annotation uses its client-generated UUID. Edits send the revision being edited. */
-export type AnnotationSaveInput = Omit<PaperAnnotation, 'createdAt' | 'updatedAt'> & { expectedUpdatedAt?: string };
+export type AnnotationSaveInput = Omit<PaperAnnotation, 'createdAt' | 'updatedAt'> & {
+  expectedUpdatedAt?: string;
+};

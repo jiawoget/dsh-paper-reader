@@ -29,7 +29,12 @@ const onPath = (name: string) =>
 
 function launch(command: string, args: string[], errorMessage: string): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, { shell: false, detached: true, stdio: 'ignore', windowsHide: false });
+    const child = spawn(command, args, {
+      shell: false,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false
+    });
     child.once('error', () => reject(new ServiceError(503, errorMessage)));
     child.once('spawn', () => {
       child.unref();
@@ -48,13 +53,23 @@ export function installedObsidian(): ObsidianLauncher | undefined {
       .filter((dir): dir is string => Boolean(dir && path.isAbsolute(dir)))
       .map(dir => path.join(dir, 'Obsidian', 'Obsidian.exe'))
       .find(isFile);
-    if (!executable) return;
+    if (!executable) {
+      return;
+    }
     // Match the Windows Obsidian protocol registration: Obsidian.exe receives a single URI argument.
     return uri =>
-      launch(executable, [uri], 'Windows could not start Obsidian. Open the notebook link with the Obsidian app.');
+      launch(
+        executable,
+        [uri],
+        'Windows could not start Obsidian. Open the notebook link with the Obsidian app.'
+      );
   }
   if (process.platform === 'darwin') {
-    if (!['/Applications/Obsidian.app', path.join(homedir(), 'Applications/Obsidian.app')].some(isDir)) return;
+    if (
+      !['/Applications/Obsidian.app', path.join(homedir(), 'Applications/Obsidian.app')].some(isDir)
+    ) {
+      return;
+    }
     return uri =>
       launch(
         '/usr/bin/open',
@@ -72,9 +87,15 @@ export function installedObsidian(): ObsidianLauncher | undefined {
         path.join(homedir(), '.local/share/flatpak/exports/bin/md.obsidian.Obsidian')
       ].some(isFile)
     );
-    if (!opener || !present) return;
+    if (!opener || !present) {
+      return;
+    }
     return uri =>
-      launch(opener, [uri], 'Could not start Obsidian via xdg-open. Open the notebook link with the Obsidian app.');
+      launch(
+        opener,
+        [uri],
+        'Could not start Obsidian via xdg-open. Open the notebook link with the Obsidian app.'
+      );
   }
   return;
 }

@@ -1,52 +1,78 @@
 import { parse, parseFragment, type DefaultTreeAdapterTypes as Dom } from 'parse5';
 import { bookSlug, openStaxLocation, openStaxUrl } from '../shared/openstax.js';
 import type { BookInfo, BookSection } from '../shared/types.js';
-import { articleUrl, extractArticle, type ArticleSpan, type WebArticle } from '../shared/web-article.js';
+import {
+  articleUrl,
+  extractArticle,
+  type ArticleSpan,
+  type WebArticle
+} from '../shared/web-article.js';
 import { htmlTree } from './article-dom.js';
 import { fail, isRecord } from './library-base.js';
 import type { PublicResource } from './public-resource.js';
 
-export type ReadBookResource = (url: string, kind: 'document' | 'json') => Promise<Pick<PublicResource, 'bytes'>>;
+export type ReadBookResource = (
+  url: string,
+  kind: 'document' | 'json'
+) => Promise<Pick<PublicResource, 'bytes'>>;
 type BookCatalog = { book: BookInfo; title: string; authors?: string; defaultPage: number };
 
 export async function publishedEntry(book: string, read: ReadBookResource): Promise<string> {
-  const { bytes } = await read('https://openstax.org/apps/cms/api/books/' + encodeURIComponent(book) + '/', 'json');
+  const { bytes } = await read(
+    'https://openstax.org/apps/cms/api/books/' + encodeURIComponent(book) + '/',
+    'json'
+  );
   const data: unknown = JSON.parse(bytes.toString('utf8'));
   const target = isRecord(data) && openStaxLocation(data.webview_rex_link);
-  if (!target || target.book !== book || !target.section)
+  if (!target || target.book !== book || !target.section) {
     fail('OpenStax has no online reading entry for this book.', 502);
+  }
   return target.section;
 }
 
 function find(node: Dom.Node, test: (node: Dom.Node) => boolean): Dom.Node | undefined {
-  if (test(node)) return node;
+  if (test(node)) {
+    return node;
+  }
   for (const child of htmlTree.children(node)) {
     const found = find(child, test);
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
+  return undefined;
 }
 
 function titleText(value: unknown): string {
-  if (typeof value !== 'string') return '';
+  if (typeof value !== 'string') {
+    return '';
+  }
   return htmlTree.text(parseFragment(value)).replace(/\s+/g, ' ').trim();
 }
 
 function contentsOf(tree: unknown, book: string): BookSection[] {
-  if (!isRecord(tree) || !Array.isArray(tree.contents))
+  if (!isRecord(tree) || !Array.isArray(tree.contents)) {
     fail('OpenStax did not publish a table of contents for this book.', 502);
-  const sections: BookSection[] = [],
-    seen = new Set<string>();
+  }
+  const sections: BookSection[] = [];
+  const seen = new Set<string>();
   type Chapter = Pick<BookSection, 'chapterId' | 'chapterTitle'>;
   function visit(item: unknown, chapter?: Chapter): void {
-    if (!isRecord(item)) return;
-    const slug = item.slug,
-      title = titleText(item.title);
+    if (!isRecord(item)) {
+      return;
+    }
+    const slug = item.slug;
+    const title = titleText(item.title);
     if (Array.isArray(item.contents)) {
       if (title && (!chapter || item.toc_type === 'chapter')) {
         const id = bookSlug(slug) ? slug : typeof item.id === 'string' ? item.id.split('@')[0] : '';
-        if (id) chapter = { chapterId: id, chapterTitle: title };
+        if (id) {
+          chapter = { chapterId: id, chapterTitle: title };
+        }
       }
-      for (const child of item.contents) visit(child, chapter);
+      for (const child of item.contents) {
+        visit(child, chapter);
+      }
     } else if (bookSlug(slug) && title && !seen.has(slug)) {
       seen.add(slug);
       sections.push({
@@ -57,16 +83,31 @@ function contentsOf(tree: unknown, book: string): BookSection[] {
       });
     }
   }
-  for (const node of tree.contents) visit(node);
-  if (!sections.length) fail('The OpenStax table of contents is empty.', 502);
+  for (const node of tree.contents) {
+    visit(node);
+  }
+  if (!sections.length) {
+    fail('The OpenStax table of contents is empty.', 502);
+  }
   return sections;
 }
 
-function addAttribution(article: WebArticle, book: Record<string, unknown>, title: string, entry: string): void {
+function addAttribution(
+  article: WebArticle,
+  book: Record<string, unknown>,
+  title: string,
+  entry: string
+): void {
   let text = 'OpenStax · ' + title + '. Access for free at ';
-  const spans: ArticleSpan[] = [{ kind: 'link', start: text.length, end: text.length + entry.length, value: entry }];
+  const spans: ArticleSpan[] = [
+    { kind: 'link', start: text.length, end: text.length + entry.length, value: entry }
+  ];
   text += entry;
-  if (isRecord(book.license) && typeof book.license.url === 'string' && typeof book.license.name === 'string') {
+  if (
+    isRecord(book.license) &&
+    typeof book.license.url === 'string' &&
+    typeof book.license.name === 'string'
+  ) {
     const license = articleUrl(book.license.url);
     if (license) {
       text += ' · ';
@@ -94,9 +135,12 @@ export function parseOpenStaxPage(
   const dom = parse(html, { scriptingEnabled: false });
   const stateScript = find(
     dom,
-    node => node.nodeName === 'script' && /^\s*window\.__PRELOADED_STATE__\s*=/.test(htmlTree.text(node))
+    node =>
+      node.nodeName === 'script' && /^\s*window\.__PRELOADED_STATE__\s*=/.test(htmlTree.text(node))
   );
-  if (!stateScript) fail('This page did not contain the OpenStax reader data.', 502);
+  if (!stateScript) {
+    fail('This page did not contain the OpenStax reader data.', 502);
+  }
   const json = htmlTree
     .text(stateScript)
     .replace(/^\s*window\.__PRELOADED_STATE__\s*=\s*/, '')
@@ -112,12 +156,15 @@ export function parseOpenStaxPage(
     !isRecord(content.params.page) ||
     content.params.page.slug !== section ||
     !find(dom, node => htmlTree.attr(node, 'data-book-content') === 'true')
-  )
+  ) {
     fail('OpenStax did not return the requested book section.', 502);
-  const book = content.book,
-    url = openStaxUrl(slug, section),
-    title = titleText(book.title);
-  if (!title) fail('The OpenStax book title is missing.', 502);
+  }
+  const book = content.book;
+  const url = openStaxUrl(slug, section);
+  const title = titleText(book.title);
+  if (!title) {
+    fail('The OpenStax book title is missing.', 502);
+  }
   const { article } = extractArticle(dom, htmlTree, url, title);
   const attribution = find(
     dom,
@@ -131,9 +178,13 @@ export function parseOpenStaxPage(
       const target = node.nodeName === 'a' && openStaxLocation(htmlTree.attr(node, 'href'));
       return Boolean(target && target.book === slug && target.section);
     });
-  const entry = source ? htmlTree.attr(source, 'href')! : openStaxUrl(slug, defaultSection ?? section);
+  const entry = source
+    ? htmlTree.attr(source, 'href')!
+    : openStaxUrl(slug, defaultSection ?? section);
   addAttribution(article, book, title, entry);
-  if (!withCatalog) return { article };
+  if (!withCatalog) {
+    return { article };
+  }
   const sections = contentsOf(book.tree, slug);
   const firstSlug = defaultSection ?? openStaxLocation(entry)?.section;
   const first = sections.findIndex(item => item.slug === firstSlug);
@@ -150,6 +201,11 @@ export function parseOpenStaxPage(
     .join(', ');
   return {
     article,
-    catalog: { book: { slug, sections }, title, authors: authors || undefined, defaultPage: first < 0 ? 1 : first + 1 }
+    catalog: {
+      book: { slug, sections },
+      title,
+      authors: authors || undefined,
+      defaultPage: first < 0 ? 1 : first + 1
+    }
   };
 }

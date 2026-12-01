@@ -11,14 +11,22 @@ import {
 
 test('normalizeLibraryFilters validates enums and bounds text fields', () => {
   assert.deepEqual(
-    normalizeLibraryFilters({ query: 'attention', status: 'bogus', type: 'pdf', tag: '  systems  ', sortBy: 'nope' }),
+    normalizeLibraryFilters({
+      query: 'attention',
+      status: 'bogus',
+      type: 'pdf',
+      tag: '  systems  ',
+      sortBy: 'nope'
+    }),
     { query: 'attention', status: 'all', type: 'pdf', tag: 'systems', sortBy: 'recent' }
   );
   assert.equal(normalizeLibraryFilters({ query: 'x'.repeat(300) }).query.length, 256);
 });
 
 test('library filter URL params round-trip and preserve doc params and hash', () => {
-  const base = new URL('http://127.0.0.1:3080/api/paper-reader/app/index.html?doc=pagedattention&page=6#sec-2');
+  const base = new URL(
+    'http://127.0.0.1:3080/api/paper-reader/app/index.html?doc=pagedattention&page=6#sec-2'
+  );
   const applied = applyLibraryFilterParams(base, {
     query: 'KV cache',
     status: 'reading',
@@ -74,7 +82,10 @@ test('library filter URL params round-trip and preserve doc params and hash', ()
 
 test('docHref and formatReadingProgress handle native links and locale formatting', () => {
   assert.equal(docHref('pagedattention'), '?doc=pagedattention');
-  assert.equal(docHref('pdf-123', 4, 'p-2', 'memory'), '?doc=pdf-123&page=4&anchor=p-2&quote=memory');
+  assert.equal(
+    docHref('pdf-123', 4, 'p-2', 'memory'),
+    '?doc=pdf-123&page=4&anchor=p-2&quote=memory'
+  );
   assert.equal(docHref('pdf-123', 0), '?doc=pdf-123');
   for (const loc of ['en-US', 'fr-FR', 'zh-CN']) {
     assert.equal(
@@ -82,5 +93,8 @@ test('docHref and formatReadingProgress handle native links and locale formattin
       new Intl.NumberFormat(loc, { style: 'percent', maximumFractionDigits: 0 }).format(0.42)
     );
   }
-  assert.deepEqual([formatReadingProgress(1.5, 'en-US'), formatReadingProgress(Number.NaN, 'en-US')], ['100%', '0%']);
+  assert.deepEqual(
+    [formatReadingProgress(1.5, 'en-US'), formatReadingProgress(Number.NaN, 'en-US')],
+    ['100%', '0%']
+  );
 });

@@ -5,14 +5,22 @@ import { notifySkinSheetMounted } from '../skin/host.js';
 import type { SheetSnapshot } from '../skin/types.js';
 import { readerLabel as label } from '../ui.js';
 
-export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+export function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string
+): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   node.className = className;
   return node;
 }
 
 export function place(node: HTMLElement, r: Box): void {
-  Object.assign(node.style, { left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px' });
+  Object.assign(node.style, {
+    left: r.x + 'px',
+    top: r.y + 'px',
+    width: r.width + 'px',
+    height: r.height + 'px'
+  });
 }
 
 export interface Sheet {
@@ -53,7 +61,9 @@ export function makeSheet(
   let ratio = 1;
   const syncAspect = () => {
     stage.style.aspectRatio =
-      side === 'translation' && outer.dataset.focus === 'passage' ? 'auto' : window.width + ' / ' + window.height;
+      side === 'translation' && outer.dataset.focus === 'passage'
+        ? 'auto'
+        : window.width + ' / ' + window.height;
   };
   return {
     outer,
@@ -107,16 +117,27 @@ export function fitPageScale(
   win: Box,
   currentFactor: number
 ): number {
-  if (!paperScroll || currentFactor <= 0 || sheetOuter.dataset.focus === 'passage') return 1;
+  if (!paperScroll || currentFactor <= 0 || sheetOuter.dataset.focus === 'passage') {
+    return 1;
+  }
   const stage = sheetOuter.querySelector<HTMLElement>('.pdf-stage') ?? sheetOuter;
   const rect = stage.getBoundingClientRect();
-  if (!rect.width) return 1;
+  if (!rect.width) {
+    return 1;
+  }
   const cs = getComputedStyle(paperScroll);
-  const availH = paperScroll.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  if (availH <= 0) return 1;
+  const availH =
+    paperScroll.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (availH <= 0) {
+    return 1;
+  }
   const baseHeight =
-    rect.height > 0 ? rect.height / currentFactor : (rect.width / currentFactor) * (win.height / win.width);
-  if (baseHeight <= 0) return 1;
+    rect.height > 0
+      ? rect.height / currentFactor
+      : (rect.width / currentFactor) * (win.height / win.width);
+  if (baseHeight <= 0) {
+    return 1;
+  }
   return Math.max(0.35, Math.min(1, availH / baseHeight));
 }
 
@@ -133,14 +154,20 @@ export function newAnchor(passage: Passage, figure = false): HTMLElement {
   if (node instanceof HTMLButtonElement) {
     node.type = 'button';
     node.title = displayLabel;
-  } else node.setAttribute('aria-hidden', 'true');
-  if (area) place(node, area);
+  } else {
+    node.setAttribute('aria-hidden', 'true');
+  }
+  if (area) {
+    place(node, area);
+  }
   return node;
 }
 
 export function translatedText(passage: Passage, lang: string | null = 'zh-CN'): HTMLDivElement {
   const node = element('div', 'pdf-translated-text');
-  if (lang) node.lang = lang;
+  if (lang) {
+    node.lang = lang;
+  }
   node.dir = 'auto';
   node.dataset.blockId = passage.id;
   node.dataset.role = passage.role;
@@ -148,16 +175,27 @@ export function translatedText(passage: Passage, lang: string | null = 'zh-CN'):
   return node;
 }
 
-export function fitText(node: HTMLElement, passage: Passage, sheetScale = 1, minVisualPx = 0): void {
-  if (node.hidden || !node.isConnected || node.clientHeight === 0) return;
+export function fitText(
+  node: HTMLElement,
+  passage: Passage,
+  sheetScale = 1,
+  minVisualPx = 0
+): void {
+  if (node.hidden || !node.isConnected || node.clientHeight === 0) {
+    return;
+  }
   node.classList.remove('needs-scroll');
-  const baseMax = Math.max(6, Math.min(58, passage.fontSize * (passage.role === 'heading' ? 1.08 : 1)));
+  const baseMax = Math.max(
+    6,
+    Math.min(58, passage.fontSize * (passage.role === 'heading' ? 1.08 : 1))
+  );
   let floor = Math.min(baseMax, Math.max(5, baseMax * 0.65));
   let maximum = baseMax;
   // Keep translated prose readable at <=1440px (rail open or closed) and smoothly hand off to
   // native box-fit sizing before wide desktop sheets (scale >= 1.13) where zero-clipping applies.
   if (minVisualPx > 0 && sheetScale > 0 && sheetScale < 1.125) {
-    const isSmallNote = passage.role === 'caption' || passage.fontSize < 8.5 || passage.id.startsWith('ref-');
+    const isSmallNote =
+      passage.role === 'caption' || passage.fontSize < 8.5 || passage.id.startsWith('ref-');
     const targetVisualPx = isSmallNote ? Math.min(minVisualPx, 11.5) : minVisualPx;
     const scaledFloor = Math.min(24, targetVisualPx / sheetScale);
     const weight = sheetScale <= 1.11 ? 1 : (1.125 - sheetScale) / 0.015;
@@ -165,27 +203,41 @@ export function fitText(node: HTMLElement, passage: Passage, sheetScale = 1, min
     floor = Math.max(floor, base + (scaledFloor - base) * weight);
     maximum = Math.max(maximum, floor);
   }
-  let lower = floor,
-    upper = maximum;
+  let lower = floor;
+  let upper = maximum;
   node.style.fontSize = maximum + 'px';
   const fits = () => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth;
-  if (fits()) return;
+  if (fits()) {
+    return;
+  }
   for (let i = 0; i < 7; i++) {
     const middle = (lower + upper) / 2;
     node.style.fontSize = middle + 'px';
-    if (fits()) lower = middle;
-    else upper = middle;
+    if (fits()) {
+      lower = middle;
+    } else {
+      upper = middle;
+    }
   }
   node.style.fontSize = lower + 'px';
-  if (!fits()) node.classList.add('needs-scroll');
+  if (!fits()) {
+    node.classList.add('needs-scroll');
+  }
 }
 
-export function cropFigure(canvas: HTMLCanvasElement, rect: Box, pageWidth: number, pageHeight: number): string | null {
+export function cropFigure(
+  canvas: HTMLCanvasElement,
+  rect: Box,
+  pageWidth: number,
+  pageHeight: number
+): string | null {
   const target = document.createElement('canvas');
   target.width = Math.max(1, Math.min(800, Math.round((rect.width * canvas.width) / pageWidth)));
   target.height = Math.max(1, Math.round((target.width * rect.height) / rect.width));
   const ctx = target.getContext('2d');
-  if (!ctx) return null;
+  if (!ctx) {
+    return null;
+  }
   ctx.drawImage(
     canvas,
     (rect.x * canvas.width) / pageWidth,
@@ -209,15 +261,23 @@ export function paintArtwork(
   pageHeight: number
 ): void {
   const context = canvas.getContext('2d', { alpha: false });
-  if (!context)
-    throw new Error(label('The browser could not display the translated page.', '浏览器无法显示译文页面。'));
+  if (!context) {
+    throw new Error(
+      label('The browser could not display the translated page.', '浏览器无法显示译文页面。')
+    );
+  }
   context.drawImage(image, 0, 0);
-  const sx = canvas.width / pageWidth,
-    sy = canvas.height / pageHeight;
+  const sx = canvas.width / pageWidth;
+  const sy = canvas.height / pageHeight;
   context.fillStyle = '#fff';
   for (const r of areas) {
-    const x = Math.floor(r.x * sx),
-      y = Math.floor(r.y * sy);
-    context.fillRect(x, y, Math.ceil((r.x + r.width) * sx) - x, Math.ceil((r.y + r.height) * sy) - y);
+    const x = Math.floor(r.x * sx);
+    const y = Math.floor(r.y * sy);
+    context.fillRect(
+      x,
+      y,
+      Math.ceil((r.x + r.width) * sx) - x,
+      Math.ceil((r.y + r.height) * sy) - y
+    );
   }
 }

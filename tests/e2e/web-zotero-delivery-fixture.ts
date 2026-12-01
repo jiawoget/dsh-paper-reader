@@ -11,30 +11,32 @@ const fixtureArticle = {
 };
 
 export async function startLibraryFixture() {
-  const originalPdf = await readFile(new URL('../../public/assets/pagedattention.pdf', import.meta.url));
+  const originalPdf = await readFile(
+    new URL('../../public/assets/pagedattention.pdf', import.meta.url)
+  );
   // Keep the real PDF's page content but make the attachment distinguishable from the bundled sample.
   const pdf = Buffer.concat([originalPdf, Buffer.from('\n% Zotero delivery attachment fixture\n')]);
   const collections = [
     { key: 'SYSTEMS2', data: { name: 'Systems', parentCollection: false } },
     { key: fixtureCollection, data: { name: 'Papers', parentCollection: 'SYSTEMS2' } }
   ];
-  const key = 'DELPAPR2',
-    fileKey = 'DELFILE2',
-    item = {
+  const key = 'DELPAPR2';
+  const fileKey = 'DELFILE2';
+  const item = {
+    key,
+    version: 1,
+    library: { type: 'user', id: 0 },
+    links: { alternate: { href: 'https://www.zotero.org/users/0/items/' + key } },
+    data: {
       key,
-      version: 1,
-      library: { type: 'user', id: 0 },
-      links: { alternate: { href: 'https://www.zotero.org/users/0/items/' + key } },
-      data: {
-        key,
-        itemType: 'conferencePaper',
-        title: fixturePdfTitle,
-        date: '2023',
-        collections: [fixtureCollection],
-        creators: [{ creatorType: 'author', firstName: 'Woosuk', lastName: 'Kwon' }]
-      },
-      meta: { numChildren: 1 }
-    };
+      itemType: 'conferencePaper',
+      title: fixturePdfTitle,
+      date: '2023',
+      collections: [fixtureCollection],
+      creators: [{ creatorType: 'author', firstName: 'Woosuk', lastName: 'Kwon' }]
+    },
+    meta: { numChildren: 1 }
+  };
   const attachment = {
     key: fileKey,
     version: 1,
@@ -57,9 +59,9 @@ export async function startLibraryFixture() {
   </article></main><footer>Publisher footer</footer></html>`;
 
   const requests: { method: string; path: string }[] = [];
-  let populated = false,
-    closed = false,
-    offline = false;
+  let populated = false;
+  let closed = false;
+  let offline = false;
   const server = createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     if (url.pathname === '/systems' && req.method === 'GET') {
@@ -98,7 +100,11 @@ export async function startLibraryFixture() {
       json(collections);
       return;
     }
-    if ([prefix + '/items/top', prefix + '/collections/' + fixtureCollection + '/items/top'].includes(url.pathname)) {
+    if (
+      [prefix + '/items/top', prefix + '/collections/' + fixtureCollection + '/items/top'].includes(
+        url.pathname
+      )
+    ) {
       const query = (url.searchParams.get('q') || '').toLowerCase();
       json(populated && item.data.title.toLowerCase().includes(query) ? [item] : []);
       return;
@@ -117,7 +123,11 @@ export async function startLibraryFixture() {
     }
     if (url.pathname === prefix + '/items/' + fileKey + '/file') {
       res
-        .writeHead(200, { ...headers, 'Content-Type': 'application/pdf', 'Content-Length': String(pdf.length) })
+        .writeHead(200, {
+          ...headers,
+          'Content-Type': 'application/pdf',
+          'Content-Length': String(pdf.length)
+        })
         .end(pdf);
       return;
     }
@@ -147,7 +157,9 @@ export async function startLibraryFixture() {
         'Browsing and opening must use GET requests only'
       ),
     async close() {
-      if (closed) return;
+      if (closed) {
+        return;
+      }
       closed = true;
       await new Promise<void>(resolve => {
         server.close(() => resolve());

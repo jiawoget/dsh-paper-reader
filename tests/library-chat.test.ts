@@ -43,7 +43,9 @@ const makeLlmCtx = (
       }
     ],
     resolveModelInfo: async (_p: string, id: string) =>
-      id === 'reason-model' ? { reasoning: { efforts: [{ id: 'high', name: 'High' }] } } : undefined,
+      id === 'reason-model'
+        ? { reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
+        : undefined,
     stream: (req: {
       provider?: string;
       model?: string;
@@ -64,8 +66,8 @@ const makeLlmCtx = (
 test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on bad JSON, and cascades atomically on delete', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-paper-cards-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let llmCalls = 0,
-    returnBadJson = false;
+  let llmCalls = 0;
+  let returnBadJson = false;
   const ctx = makeLlmCtx(async function* (_sys, payload) {
     llmCalls++;
     yield {
@@ -82,24 +84,31 @@ test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on 
     };
     yield { type: 'finish', reason: { kind: 'stop' } };
   });
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const act = createServices({ root, ctx, library, store });
   const stub = await act('library.createAbstract', {
     title: 'Paywalled Semaglutide Trial',
     authors: 'Wilding et al.',
     year: '2021',
     doi: '10.1056/NEJMoa2032183',
-    abstract: 'Semaglutide reduced body weight by 14.9% in adults with obesity. Gastrointestinal events were transient.'
+    abstract:
+      'Semaglutide reduced body weight by 14.9% in adults with obesity. Gastrointestinal events were transient.'
   });
   const first = await act('library.cards', { docIds: ['pagedattention', stub.doc.id] });
   assert.equal(first.generatedCount, 2);
   assert.equal(llmCalls, 2);
   const stubCard = first.cards.find(c => c.docId === stub.doc.id)!;
   assert.equal(stubCard.sourceKind, 'abstract');
-  assert.equal(store.withDb(false, db => listPaperCards(db, [stub.doc.id])[0])?.sourceHash, stubCard.sourceHash);
+  assert.equal(
+    store.withDb(false, db => listPaperCards(db, [stub.doc.id])[0])?.sourceHash,
+    stubCard.sourceHash
+  );
   assert.equal(store.withDb(false, db => listPaperCards(db)).length, 2);
-  assert.equal((await act('library.cards', { docIds: ['pagedattention', stub.doc.id] })).generatedCount, 0);
+  assert.equal(
+    (await act('library.cards', { docIds: ['pagedattention', stub.doc.id] })).generatedCount,
+    0
+  );
   assert.equal(llmCalls, 2);
   const attached = await library.attachPdf(stub.doc.id, await readFile(samplePdfPath));
   store.withDb(true, db => replaceDocPages(db, attached.doc.id, attached.pages));
@@ -114,7 +123,13 @@ test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on 
   const db = new DatabaseSync(path.join(root, 'reader.sqlite'), { readOnly: true });
   t.after(() => db.close());
   assert.equal(
-    Number((db.prepare('SELECT COUNT(*) AS n FROM paper_cards WHERE doc_id=?').get(stub.doc.id) as { n: number }).n),
+    Number(
+      (
+        db.prepare('SELECT COUNT(*) AS n FROM paper_cards WHERE doc_id=?').get(stub.doc.id) as {
+          n: number;
+        }
+      ).n
+    ),
     0
   );
   assert.equal(store.withDb(false, d => listPaperCards(d)).length, 1);
@@ -123,14 +138,20 @@ test('paper_cards caches hits, invalidates on Attach PDF upgrade, falls back on 
 test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verified quotes, rejects fabricated pages, and validates inputs', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-library-chat-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let lastChatPayload: Record<string, unknown> | undefined,
-    lastReq: { provider?: string; model?: string; reasoningEffort?: string } | undefined;
+  let lastChatPayload: Record<string, unknown> | undefined;
+  let lastReq: { provider?: string; model?: string; reasoningEffort?: string } | undefined;
   const ctx = makeLlmCtx(async function* (sys, payload, _sig, req) {
     lastReq = req;
     if (sys.includes('structured research paper card')) {
       yield {
         type: 'text-delta',
-        text: JSON.stringify({ problem: 'P', method: 'M', findings: 'F', limitations: 'L', futureWork: 'FW' })
+        text: JSON.stringify({
+          problem: 'P',
+          method: 'M',
+          findings: 'F',
+          limitations: 'L',
+          futureWork: 'FW'
+        })
       };
       yield { type: 'finish', reason: { kind: 'stop' } };
       return;
@@ -142,8 +163,8 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
     };
     yield { type: 'finish', reason: { kind: 'stop' } };
   });
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const act = createServices({ root, ctx, library, store });
   await act('pages.index', { docId: 'pagedattention', force: true });
   const stub = await act('library.createAbstract', {
@@ -154,7 +175,7 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
     abstract: 'Once-weekly semaglutide reduced body weight by 14.9% in adults with obesity.'
   });
   const extraIds: string[] = [];
-  for (let i = 0; i < 33; i++)
+  for (let i = 0; i < 33; i++) {
     extraIds.push(
       (
         await act('library.createAbstract', {
@@ -166,6 +187,7 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
         })
       ).doc.id
     );
+  }
   const res = await act('library.chat', {
     docIds: ['pagedattention', stub.doc.id, ...extraIds],
     question: 'How does the block table work in KV cache management?',
@@ -190,8 +212,8 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
   assert.match(stubEntry.excerpts[0]?.locator ?? '', /Abstract only/);
   assert.equal((lastChatPayload?.history as unknown[]).length, 2);
   assert.equal(res.citations.length, 2);
-  const pdfCite = res.citations.find(c => c.docId === 'pagedattention')!,
-    absCite = res.citations.find(c => c.docId === stub.doc.id)!;
+  const pdfCite = res.citations.find(c => c.docId === 'pagedattention')!;
+  const absCite = res.citations.find(c => c.docId === stub.doc.id)!;
   const page6Text = store
     .withDb(false, db => getDocPages(db, 'pagedattention'))
     .find(p => p.page === 6)!
@@ -208,12 +230,20 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
     'limitations_open_problems',
     'cross_paper_disagreements'
   ] as LibraryChatPreset[]) {
-    assert.ok((await act('library.chat', { docIds: ['pagedattention'], preset })).answer.length > 0);
+    assert.ok(
+      (await act('library.chat', { docIds: ['pagedattention'], preset })).answer.length > 0
+    );
   }
   assert.deepEqual(
-    resolveLibraryCitations('(Kwon et al., 2023, p. 0; Kwon et al., 2023, p. 17; Kwon et al., 2023, p. 1)', [
-      { doc: await library.get('pagedattention'), pages: store.withDb(false, db => getDocPages(db, 'pagedattention')) }
-    ]).map(c => c.page),
+    resolveLibraryCitations(
+      '(Kwon et al., 2023, p. 0; Kwon et al., 2023, p. 17; Kwon et al., 2023, p. 1)',
+      [
+        {
+          doc: await library.get('pagedattention'),
+          pages: store.withDb(false, db => getDocPages(db, 'pagedattention'))
+        }
+      ]
+    ).map(c => c.page),
     [1]
   );
   const u1 = await act('library.createAbstract', {
@@ -250,7 +280,11 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
     ['(Jones et al., n.d.-a, Abstract)', '(Jones et al., n.d.-b, Abstract)']
   );
   assert.deepEqual(
-    { provider: lastReq?.provider, model: lastReq?.model, reasoningEffort: lastReq?.reasoningEffort },
+    {
+      provider: lastReq?.provider,
+      model: lastReq?.model,
+      reasoningEffort: lastReq?.reasoningEffort
+    },
     { provider: 'test-provider', model: 'reason-model', reasoningEffort: 'high' }
   );
   for (const bad of [
@@ -262,30 +296,44 @@ test('library.chat enforces 30-doc cap, tags Abstract only docs, resolves verifi
   ]) {
     await assert.rejects(act('library.chat', bad), hasStatus(400));
   }
-  await assert.rejects(act('library.cards', { docIds: ['pagedattention'], refresh: 'yes' }), hasStatus(400));
+  await assert.rejects(
+    act('library.cards', { docIds: ['pagedattention'], refresh: 'yes' }),
+    hasStatus(400)
+  );
 });
 
 test('HTTP NDJSON streaming delivers incremental deltas and AbortSignal preserves partial output mid-stream', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-stream-')),
-    prevHome = process.env.PAPER_READER_HOME;
+  const root = await mkdtemp(path.join(tmpdir(), 'reader-library-stream-'));
+  const prevHome = process.env.PAPER_READER_HOME;
   process.env.PAPER_READER_HOME = root;
   t.after(async () => {
-    if (prevHome === undefined) delete process.env.PAPER_READER_HOME;
-    else process.env.PAPER_READER_HOME = prevHome;
+    if (prevHome === undefined) {
+      delete process.env.PAPER_READER_HOME;
+    } else {
+      process.env.PAPER_READER_HOME = prevHome;
+    }
     await rm(root, { recursive: true, force: true });
   });
   const ctx = makeLlmCtx(async function* (sys, payload, signal) {
     if (sys.includes('structured research paper card')) {
       yield {
         type: 'text-delta',
-        text: JSON.stringify({ problem: 'P', method: 'M', findings: 'F', limitations: 'L', futureWork: 'FW' })
+        text: JSON.stringify({
+          problem: 'P',
+          method: 'M',
+          findings: 'F',
+          limitations: 'L',
+          futureWork: 'FW'
+        })
       };
       yield { type: 'finish', reason: { kind: 'stop' } };
       return;
     }
     yield { type: 'text-delta', text: 'First synthesis part ' };
     if (payload.question === 'abort-midstream') {
-      if (signal?.aborted) throw new Error('aborted');
+      if (signal?.aborted) {
+        throw new Error('aborted');
+      }
       await new Promise((_, reject) =>
         signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
       );
@@ -297,7 +345,9 @@ test('HTTP NDJSON streaming delivers incremental deltas and AbortSignal preserve
   apply({
     connection: { fetch: { register: r => routes.set(r.path, r.fetch) } },
     inject: (svcs, setup) => {
-      if (svcs[0] === 'llm') setup({ llm: ctx.llm } as never);
+      if (svcs[0] === 'llm') {
+        setup({ llm: ctx.llm } as never);
+      }
       return () => {};
     }
   });
@@ -316,7 +366,11 @@ test('HTTP NDJSON streaming delivers incremental deltas and AbortSignal preserve
     .trim()
     .split('\n')
     .map(l => JSON.parse(l) as Record<string, unknown>);
-  const final = frames.at(-1) as { answer: string; citations: Array<{ page?: number }>; usedDocIds: string[] };
+  const final = frames.at(-1) as {
+    answer: string;
+    citations: Array<{ page?: number }>;
+    usedDocIds: string[];
+  };
   assert.deepEqual(
     frames.filter(f => typeof f.delta === 'string').map(f => String(f.delta)),
     ['First synthesis part ', '(Kwon et al., 2023, p. 1).']
@@ -324,9 +378,9 @@ test('HTTP NDJSON streaming delivers incremental deltas and AbortSignal preserve
   assert.equal(final.answer, 'First synthesis part (Kwon et al., 2023, p. 1).');
   assert.equal(final.citations[0]?.page, 1);
   assert.deepEqual(final.usedDocIds, ['pagedattention']);
-  const ac = new AbortController(),
-    partial: string[] = [],
-    svc = createServices({ root, ctx });
+  const ac = new AbortController();
+  const partial: string[] = [];
+  const svc = createServices({ root, ctx });
   await assert.rejects(
     svc(
       'library.chat',
@@ -347,17 +401,19 @@ test('HTTP NDJSON streaming delivers incremental deltas and AbortSignal preserve
 test('library.cards stops sibling worker on error and skips concurrently deleted docs', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-library-race-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let failMode = true,
-    calls = 0,
-    siblingAborted = false,
-    delId = '';
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  let failMode = true;
+  let calls = 0;
+  let siblingAborted = false;
+  let delId = '';
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const ctx = makeLlmCtx(async function* (_s, _p, signal) {
     if (failMode) {
       const n = ++calls;
       await new Promise(r => setTimeout(r, n === 1 ? 10 : 35));
-      if (n === 1) throw new Error('boom');
+      if (n === 1) {
+        throw new Error('boom');
+      }
       siblingAborted = Boolean(signal?.aborted);
     } else if (delId) {
       await act('library.delete', { id: delId });
@@ -365,7 +421,13 @@ test('library.cards stops sibling worker on error and skips concurrently deleted
     }
     yield {
       type: 'text-delta',
-      text: JSON.stringify({ problem: 'P', method: 'M', findings: 'F', limitations: 'L', futureWork: 'FW' })
+      text: JSON.stringify({
+        problem: 'P',
+        method: 'M',
+        findings: 'F',
+        limitations: 'L',
+        futureWork: 'FW'
+      })
     };
     yield { type: 'finish', reason: { kind: 'stop' } };
   });
@@ -395,20 +457,28 @@ test('library.cards stops sibling worker on error and skips concurrently deleted
 test('library.chat isolates scope history on branches and server without leaking excluded docs or abstract pages', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-library-scope-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let lastSys = '',
-    lastPayload: Record<string, unknown> | undefined;
+  let lastSys = '';
+  let lastPayload: Record<string, unknown> | undefined;
   const ctx = makeLlmCtx(async function* (sys, payload) {
     if (sys.includes('structured research paper card')) {
       yield {
         type: 'text-delta',
-        text: JSON.stringify({ problem: 'P', method: 'M', findings: 'F', limitations: 'L', futureWork: 'FW' })
+        text: JSON.stringify({
+          problem: 'P',
+          method: 'M',
+          findings: 'F',
+          limitations: 'L',
+          futureWork: 'FW'
+        })
       };
       yield { type: 'finish', reason: { kind: 'stop' } };
       return;
     }
     lastSys = sys;
     lastPayload = payload;
-    const hasA = ((payload.papers ?? []) as Array<{ docId: string }>).some(p => p.docId === docA.id);
+    const hasA = ((payload.papers ?? []) as Array<{ docId: string }>).some(
+      p => p.docId === docA.id
+    );
     yield {
       type: 'text-delta',
       text: hasA
@@ -417,9 +487,9 @@ test('library.chat isolates scope history on branches and server without leaking
     };
     yield { type: 'finish', reason: { kind: 'stop' } };
   });
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id)),
-    act = createServices({ root, ctx, library, store });
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
+  const act = createServices({ root, ctx, library, store });
   const docA = (
     await act('web.import', {
       title: 'Alpha Fulltext Paper',
@@ -440,7 +510,10 @@ test('library.chat isolates scope history on branches and server without leaking
   await act('pages.index', { docId: 'pagedattention', force: true });
   const branches = new LibraryChatBranchStore();
   branches.setActiveScope([docA.id, docB.id]);
-  const resAB = await act('library.chat', { docIds: [docB.id, docA.id], question: 'Summarize A and B' });
+  const resAB = await act('library.chat', {
+    docIds: [docB.id, docA.id],
+    question: 'Summarize A and B'
+  });
   assert.match(lastSys, /Never fabricate or invent page numbers for Abstract only papers/i);
   assert.deepEqual(resAB.scopeDocIds, canonicalScopeDocIds([docA.id, docB.id]));
   assert.deepEqual(
@@ -517,11 +590,15 @@ test('library.chat isolates scope history on branches and server without leaking
 test('library chat save-note preserves multi-source provenance and honors user destination independent of citation order', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'reader-library-note-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id)),
-    act = createServices({ root, library, store });
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
+  const act = createServices({ root, library, store });
   const docA = (
-    await act('web.import', { title: 'Alpha Fulltext', url: 'https://example.org/a', paragraphs: ['Alpha body.'] })
+    await act('web.import', {
+      title: 'Alpha Fulltext',
+      url: 'https://example.org/a',
+      paragraphs: ['Alpha body.']
+    })
   ).doc;
   const docB = (
     await act('library.createAbstract', {

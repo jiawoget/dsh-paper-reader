@@ -24,20 +24,29 @@ const answers = new Map([
   [separateQuestion, separateAnswer]
 ]);
 const baseline = process.argv.includes('--baseline');
-const mode = process.argv.includes('--mobile') ? [true] : process.argv.includes('--desktop') ? [false] : [false, true];
+const mode = process.argv.includes('--mobile')
+  ? [true]
+  : process.argv.includes('--desktop')
+    ? [false]
+    : [false, true];
 
 type Point = { x: number; y: number };
 type Capture = { width: number; height: number; pixels: number[] };
 type ModelCall = { question: string; history?: unknown; images: string[] };
 
 const localModel = () =>
-  startChatModelFixture<ModelCall>('reading-two-figures', ({ model, userText, allImages }, record) => {
-    const input = JSON.parse(userText || '{}') as { question: string; history?: unknown };
-    const answer = answers.get(input.question);
-    if (model !== 'reading-two-figures' || !answer) return { status: 422 };
-    record({ ...input, images: allImages });
-    return { content: answer };
-  });
+  startChatModelFixture<ModelCall>(
+    'reading-two-figures',
+    ({ model, userText, allImages }, record) => {
+      const input = JSON.parse(userText || '{}') as { question: string; history?: unknown };
+      const answer = answers.get(input.question);
+      if (model !== 'reading-two-figures' || !answer) {
+        return { status: 422 };
+      }
+      record({ ...input, images: allImages });
+      return { content: answer };
+    }
+  );
 
 function options(mobile: boolean) {
   return {
@@ -50,8 +59,11 @@ function options(mobile: boolean) {
 }
 
 async function activate(control: Locator, mobile: boolean) {
-  if (mobile) await control.tap();
-  else await control.click();
+  if (mobile) {
+    await control.tap();
+  } else {
+    await control.click();
+  }
 }
 
 async function readerUrl(browser: Browser, host: HostFixture) {
@@ -106,10 +118,16 @@ async function drawFigure(page: Page, number: 6 | 7, mobile: boolean): Promise<C
   await region.scrollIntoViewIfNeeded();
   const rect = await region.boundingBox();
   assert.ok(rect, 'The visible Figure ' + number + ' should be available to capture.');
-  const start = { x: Math.round(rect.x + rect.width * 0.01), y: Math.round(rect.y + rect.height * 0.025) };
-  const end = { x: Math.round(rect.x + rect.width * 0.99), y: Math.round(rect.y + rect.height * 0.975) };
-  const width = end.x - start.x,
-    height = end.y - start.y;
+  const start = {
+    x: Math.round(rect.x + rect.width * 0.01),
+    y: Math.round(rect.y + rect.height * 0.025)
+  };
+  const end = {
+    x: Math.round(rect.x + rect.width * 0.99),
+    y: Math.round(rect.y + rect.height * 0.975)
+  };
+  const width = end.x - start.x;
+  const height = end.y - start.y;
   const pixels = await samplePdfCanvas(page, [start.x, start.y, width, height], 'rgba', [48, 32]);
   await gesture(page, start, end, mobile);
   return { width, height, pixels };
@@ -131,7 +149,9 @@ async function ask(page: Page, question: string, mobile: boolean) {
   const conversation = discussion(page);
   await conversation.getByRole('textbox').fill(question);
   await activate(conversation.getByRole('button', { name: '发送', exact: true }), mobile);
-  const reply = conversation.locator('.selection-answer').getByText(answers.get(question)!, { exact: true });
+  const reply = conversation
+    .locator('.selection-answer')
+    .getByText(answers.get(question)!, { exact: true });
   await reply.waitFor();
   return reply;
 }
@@ -142,16 +162,22 @@ async function textPoints(locator: Locator, phrase: string) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const nodes: Text[] = [];
     let node;
-    while ((node = walker.nextNode()) instanceof Text) nodes.push(node);
+    while ((node = walker.nextNode()) instanceof Text) {
+      nodes.push(node);
+    }
     const content = nodes.map(text => text.data).join('');
     const start = content.indexOf(value);
-    if (start < 0) throw Error('Cannot locate the printed text: ' + value);
+    if (start < 0) {
+      throw Error('Cannot locate the printed text: ' + value);
+    }
     const end = start + value.length;
     const range = document.createRange();
     let offset = 0;
     for (const text of nodes) {
       const last = offset + text.data.length;
-      if (start >= offset && start < last) range.setStart(text, start - offset);
+      if (start >= offset && start < last) {
+        range.setStart(text, start - offset);
+      }
       if (end > offset && end <= last) {
         range.setEnd(text, end - offset);
         break;
@@ -159,8 +185,8 @@ async function textPoints(locator: Locator, phrase: string) {
       offset = last;
     }
     const rects = [...range.getClientRects()].filter(rect => rect.width && rect.height);
-    const left = rects[0],
-      right = rects.at(-1)!;
+    const left = rects[0];
+    const right = rects.at(-1)!;
     return {
       start: { x: left.left + 0.2, y: left.top + left.height / 2 },
       end: { x: right.right - 0.2, y: right.top + right.height / 2 }
@@ -189,20 +215,27 @@ function summarize(call: ModelCall) {
 }
 
 async function checkPixels(url: string | undefined, expected: Capture) {
-  assert.ok(url?.startsWith('data:image/png;base64,'), 'The model must receive a real PNG attachment.');
+  assert.ok(
+    url?.startsWith('data:image/png;base64,'),
+    'The model must receive a real PNG attachment.'
+  );
   const png = Buffer.from(url!.replace(/^data:image\/png;base64,/, ''), 'base64');
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
-  const width = png.readUInt32BE(16),
-    height = png.readUInt32BE(20);
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
   assert.ok(Math.abs(width / height / (expected.width / expected.height) - 1) < 0.05);
   const values = await sharp(png).resize(48, 32, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
   const difference =
     values.reduce(
-      (total, value, index) => total + (index % 4 === 3 ? 0 : Math.abs(value - expected.pixels[index])),
+      (total, value, index) =>
+        total + (index % 4 === 3 ? 0 : Math.abs(value - expected.pixels[index])),
       0
     ) /
     (48 * 32 * 3);
-  assert.ok(difference < 21, 'The PNG should contain the drawn PDF region. Mean pixel error: ' + difference.toFixed(2));
+  assert.ok(
+    difference < 21,
+    'The PNG should contain the drawn PDF region. Mean pixel error: ' + difference.toFixed(2)
+  );
 }
 
 const originalSentence =
@@ -211,7 +244,10 @@ const originalSentence =
 async function readTranslation(page: Page, mobile: boolean) {
   if (mobile) {
     await activate(page.locator('#more'), mobile);
-    await activate(page.locator('#menu').getByRole('button', { name: '读正文', exact: true }), mobile);
+    await activate(
+      page.locator('#menu').getByRole('button', { name: '读正文', exact: true }),
+      mobile
+    );
     const paragraph = page
       .getByRole('region', { name: '本页正文' })
       .getByText(originalSentence, { exact: false })
@@ -219,8 +255,13 @@ async function readTranslation(page: Page, mobile: boolean) {
     await mouseSelect(page, paragraph, originalSentence);
   } else {
     const textLayer = page.locator('#original .pdf-native-text');
-    const left = textLayer.getByText('physical KV blocks of each request. Each block table entry', { exact: true });
-    const right = textLayer.getByText('and the number of filled positions. Separating logical and', { exact: true });
+    const left = textLayer.getByText('physical KV blocks of each request. Each block table entry', {
+      exact: true
+    });
+    const right = textLayer.getByText(
+      'and the number of filled positions. Separating logical and',
+      { exact: true }
+    );
     await left.scrollIntoViewIfNeeded();
     await right.scrollIntoViewIfNeeded();
     const from = await textPoints(left, 'Each block table entry');
@@ -229,13 +270,17 @@ async function readTranslation(page: Page, mobile: boolean) {
   }
   const selection = page.locator('#card');
   await selection.getByRole('heading', { name: '选段译文' }).waitFor();
-  await selection.getByText('每个表项记录该逻辑块对应的物理块，以及已填入多少个位置。', { exact: true }).waitFor();
+  await selection
+    .getByText('每个表项记录该逻辑块对应的物理块，以及已填入多少个位置。', { exact: true })
+    .waitFor();
   return selection;
 }
 
 async function saveReaderNote(page: Page, reply: Locator, mobile: boolean) {
   await mouseSelect(page, reply, excerpt);
-  const turn = reply.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," chat-turn ")][1]');
+  const turn = reply.locator(
+    'xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," chat-turn ")][1]'
+  );
   await activate(turn.getByRole('button', { name: '记下选句', exact: true }), mobile);
   await turn.getByText('已记入', { exact: true }).waitFor();
   const notebook = page.getByLabel('阅读笔记', { exact: true });
@@ -251,10 +296,12 @@ async function saveReaderNote(page: Page, reply: Locator, mobile: boolean) {
 async function readEarlierReply(page: Page, conversation: Locator, mobile: boolean) {
   const first = conversation.getByText(firstAnswer, { exact: true });
   const log = conversation.getByRole('log');
-  const area = await log.boundingBox(),
-    answer = await first.boundingBox();
+  const area = await log.boundingBox();
+  const answer = await first.boundingBox();
   assert.ok(area && answer);
-  if (answer.y >= area.y && answer.y + answer.height <= area.y + area.height) return;
+  if (answer.y >= area.y && answer.y + answer.height <= area.y + area.height) {
+    return;
+  }
   const center = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
   if (mobile) {
     const startsInLog = await log.evaluate(
@@ -269,13 +316,21 @@ async function readEarlierReply(page: Page, conversation: Locator, mobile: boole
       await gesture(
         page,
         center,
-        { x: center.x, y: Math.min(page.viewportSize()!.height - 15, center.y + area.height * 0.75) },
+        {
+          x: center.x,
+          y: Math.min(page.viewportSize()!.height - 15, center.y + area.height * 0.75)
+        },
         true,
         20
       );
       after = await offset();
       const box = await first.boundingBox();
-      if ((box && box.y >= area.y - 1 && box.y + box.height <= area.y + area.height + 1) || after === 0) break;
+      if (
+        (box && box.y >= area.y - 1 && box.y + box.height <= area.y + area.height + 1) ||
+        after === 0
+      ) {
+        break;
+      }
     }
     console.log('390 px discussion touch scroll: ' + before + ' → ' + after);
     assert.ok(after < before, 'Swiping from the discussion should move toward the earlier reply.');
@@ -288,22 +343,29 @@ async function readEarlierReply(page: Page, conversation: Locator, mobile: boole
     const answer = [...(log?.querySelectorAll('.selection-answer p') ?? [])].find(
       item => item.textContent?.trim() === expected
     );
-    if (!log || !answer) return false;
-    const viewport = log.getBoundingClientRect(),
-      reply = answer.getBoundingClientRect();
+    if (!log || !answer) {
+      return false;
+    }
+    const viewport = log.getBoundingClientRect();
+    const reply = answer.getBoundingClientRect();
     return reply.top >= viewport.top - 1 && reply.bottom <= viewport.bottom + 1;
   }, firstAnswer);
 }
 
-for (const mobile of mode)
+for (const mobile of mode) {
   await withHost(async host => {
     const model = await localModel();
     const browser = await chromium.launch({ executablePath: host.executable });
     const evidence =
-      process.env.PAPER_READER_QUESTION_ARTIFACTS ?? path.join(host.artifacts, 'reviews', 'reading-a-question');
+      process.env.PAPER_READER_QUESTION_ARTIFACTS ??
+      path.join(host.artifacts, 'reviews', 'reading-a-question');
     await mkdir(evidence, { recursive: true });
     const photo = (page: Page, name: string) =>
-      page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled', scale: 'css' });
+      page.screenshot({
+        path: path.join(evidence, name + '.png'),
+        animations: 'disabled',
+        scale: 'css'
+      });
     try {
       const url = await readerUrl(browser, host);
       const device = mobile ? 'phone' : 'desktop';
@@ -338,22 +400,34 @@ for (const mobile of mode)
       if (baseline) {
         const after = await crop(page, 7, mobile);
         second = after.capture;
-        console.log(device + ' Figure 7 options: ' + JSON.stringify(await after.choices.allTextContents()));
+        console.log(
+          device + ' Figure 7 options: ' + JSON.stringify(await after.choices.allTextContents())
+        );
         await photo(page, 'old-' + device + '-second-crop');
         await activate(after.choices.getByRole('button', { name: '提问', exact: true }), mobile);
         await discussion(page).getByRole('textbox').waitFor();
         assert.equal(await discussion(page).getByText(firstAnswer, { exact: true }).count(), 0);
         await photo(page, 'old-' + device + '-second-composer');
       } else {
-        const addScreenshot = discussion(page).getByRole('button', { name: '再截一张', exact: true });
+        const addScreenshot = discussion(page).getByRole('button', {
+          name: '再截一张',
+          exact: true
+        });
         const draft = discussion(page).getByRole('textbox');
         await draft.fill('对照相邻的图之后再问。');
         await activate(addScreenshot, mobile);
         await page.getByRole('button', { name: '取消截图', exact: true }).waitFor();
-        if (mobile) await page.getByRole('button', { name: '取消截图', exact: true }).tap();
-        else await page.keyboard.press('Escape');
+        if (mobile) {
+          await page.getByRole('button', { name: '取消截图', exact: true }).tap();
+        } else {
+          await page.keyboard.press('Escape');
+        }
         assert.equal(await draft.inputValue(), '对照相邻的图之后再问。');
-        assert.equal(model.calls.length, 1, 'Canceling the additional screenshot must not send another message.');
+        assert.equal(
+          model.calls.length,
+          1,
+          'Canceling the additional screenshot must not send another message.'
+        );
         await draft.fill(followupQuestion);
         await activate(addScreenshot, mobile);
         second = await drawFigure(page, 7, mobile);
@@ -361,7 +435,9 @@ for (const mobile of mode)
         assert.equal(await draft.inputValue(), followupQuestion);
         await discussion(page).getByRole('button', { name: '图 6', exact: true }).first().waitFor();
         await discussion(page).getByRole('button', { name: '图 7', exact: true }).first().waitFor();
-        if (mobile) await photo(page, device + '-added-figure');
+        if (mobile) {
+          await photo(page, device + '-added-figure');
+        }
       }
       const reply = await ask(page, followupQuestion, mobile).catch(async error => {
         await photo(page, device + '-send-failure');
@@ -380,7 +456,10 @@ for (const mobile of mode)
         await checkPixels(comparison.images[0], before.capture);
         await checkPixels(comparison.images[1], second);
         assert.notEqual(comparison.images[0], comparison.images[1]);
-        assert.ok(history.indexOf(firstQuestion) >= 0 && history.indexOf(firstAnswer) > history.indexOf(firstQuestion));
+        assert.ok(
+          history.indexOf(firstQuestion) >= 0 &&
+            history.indexOf(firstAnswer) > history.indexOf(firstQuestion)
+        );
         await photo(page, device + '-two-replies');
       }
       console.log(JSON.stringify({ calls: model.calls.map(summarize) }));
@@ -397,13 +476,19 @@ for (const mobile of mode)
         assert.equal(model.calls.length, 2);
 
         if (await page.getByRole('region', { name: '本页正文' }).isHidden()) {
-          if (mobile) await activate(page.locator('#more'), mobile);
+          if (mobile) {
+            await activate(page.locator('#more'), mobile);
+          }
           await activate(
-            page.locator(mobile ? '#menu' : '#pageFormat').getByRole('button', { name: '读正文', exact: true }),
+            page
+              .locator(mobile ? '#menu' : '#pageFormat')
+              .getByRole('button', { name: '读正文', exact: true }),
             mobile
           );
         }
-        const text = page.getByRole('region', { name: '本页正文' }).getByRole('button', { name: /选中此段.*并行采样/ });
+        const text = page
+          .getByRole('region', { name: '本页正文' })
+          .getByRole('button', { name: /选中此段.*并行采样/ });
         await activate(text, mobile);
         const card = page.locator('#card');
         await card.getByRole('button', { name: '接着问', exact: true }).waitFor();
@@ -428,11 +513,15 @@ for (const mobile of mode)
         'Only the selected sentence should be in the notebook.'
       );
       const links = freshNotebook.getByRole('link');
-      console.log(device + ' fresh notebook links ' + JSON.stringify(await links.allTextContents()));
+      console.log(
+        device + ' fresh notebook links ' + JSON.stringify(await links.allTextContents())
+      );
       await photo(nextPage, (baseline ? 'old-' : '') + device + '-notebook');
       const source = freshNotebook.getByRole('link', { name: baseline ? /截图选区/ : /图 7/ });
       await activate(source.last(), mobile);
-      await nextPage.waitForURL(address => /region-/.test(address.searchParams.get('anchor') ?? ''));
+      await nextPage.waitForURL(address =>
+        /region-/.test(address.searchParams.get('anchor') ?? '')
+      );
       const marker = nextPage.locator('#original .pdf-region-marker');
       await marker.waitFor();
       const markerBox = await marker.boundingBox();
@@ -450,10 +539,15 @@ for (const mobile of mode)
           () => {
             const scroll = document.querySelector('#paperScroll');
             const mark = document.querySelector('#original .pdf-region-marker');
-            if (!scroll || !mark) return false;
-            const viewport = scroll.getBoundingClientRect(),
-              region = mark.getBoundingClientRect();
-            const center = document.elementFromPoint(region.x + region.width / 2, region.y + region.height / 2);
+            if (!scroll || !mark) {
+              return false;
+            }
+            const viewport = scroll.getBoundingClientRect();
+            const region = mark.getBoundingClientRect();
+            const center = document.elementFromPoint(
+              region.x + region.width / 2,
+              region.y + region.height / 2
+            );
             return (
               region.top >= viewport.top - 1 &&
               region.bottom <= viewport.bottom + 1 &&
@@ -465,37 +559,61 @@ for (const mobile of mode)
         );
       }
       if (baseline) {
-        assert.equal(await freshNotebook.getByRole('link', { name: '查看讨论', exact: true }).count(), 0);
+        assert.equal(
+          await freshNotebook.getByRole('link', { name: '查看讨论', exact: true }).count(),
+          0
+        );
         await activate(marker, mobile);
         await discussion(nextPage).getByText(followupAnswer, { exact: true }).waitFor();
         assert.equal(await discussion(nextPage).getByText(firstAnswer, { exact: true }).count(), 0);
       } else {
-        await activate(nextPage.getByRole('button', { name: '继续问这张截图', exact: true }), mobile);
+        await activate(
+          nextPage.getByRole('button', { name: '继续问这张截图', exact: true }),
+          mobile
+        );
         const fromFigure = discussion(nextPage);
         await fromFigure.getByRole('textbox').waitFor();
-        for (const line of [firstQuestion, firstAnswer, followupQuestion, followupAnswer])
+        for (const line of [firstQuestion, firstAnswer, followupQuestion, followupAnswer]) {
           await fromFigure.getByText(line, { exact: true }).waitFor();
-        assert.equal(model.calls.length, 3, 'Opening the discussion from its figure must not re-ask the model.');
+        }
+        assert.equal(
+          model.calls.length,
+          3,
+          'Opening the discussion from its figure must not re-ask the model.'
+        );
         await activate(fromFigure.getByRole('button', { name: '收起讨论', exact: true }), mobile);
 
         const close = freshNotebook.getByRole('button', { name: '关闭笔记' });
-        if (!(await freshNotebook.isVisible()))
+        if (!(await freshNotebook.isVisible())) {
           await activate(nextPage.getByRole('button', { name: '打开笔记', exact: true }), mobile);
+        }
         await activate(freshNotebook.getByRole('link', { name: '查看讨论', exact: true }), mobile);
         const conversation = discussion(nextPage);
-        for (const line of [firstQuestion, firstAnswer, followupQuestion, followupAnswer])
+        for (const line of [firstQuestion, firstAnswer, followupQuestion, followupAnswer]) {
           await conversation.getByText(line, { exact: true }).waitFor();
+        }
         await conversation.getByRole('button', { name: '图 7', exact: true }).first().waitFor();
         assert.equal(await conversation.getByText(separateAnswer, { exact: true }).count(), 0);
-        assert.equal(model.calls.length, 3, 'Opening a saved discussion must not re-ask the model.');
-        if (await close.isVisible()) await activate(close, mobile);
+        assert.equal(
+          model.calls.length,
+          3,
+          'Opening a saved discussion must not re-ask the model.'
+        );
+        if (await close.isVisible()) {
+          await activate(close, mobile);
+        }
         await photo(nextPage, device + '-reopened-discussion');
         await readEarlierReply(nextPage, conversation, mobile);
-        if (mobile) await photo(nextPage, device + '-earlier-reply');
+        if (mobile) {
+          await photo(nextPage, device + '-earlier-reply');
+        }
         await activate(conversation.getByRole('button', { name: '收起讨论', exact: true }), mobile);
         await activate(nextPage.getByRole('button', { name: '下一页' }), mobile);
         await nextPage.waitForURL(address => address.searchParams.get('page') === '7');
-        assert.match(await nextPage.getByRole('button', { name: /跳转到页码/ }).innerText(), /7 \/ 16/);
+        assert.match(
+          await nextPage.getByRole('button', { name: /跳转到页码/ }).innerText(),
+          /7 \/ 16/
+        );
       }
       await reopened.context.close();
       console.log('PASS ' + device + ' ' + (baseline ? 'baseline' : 'reader journey'));
@@ -504,3 +622,4 @@ for (const mobile of mode)
       await model.close();
     }
   });
+}

@@ -4,7 +4,16 @@ import { abstractOnlyLabel } from './abstract-view.js';
 import { showSectionControls } from './book-navigation.js';
 import { initSkipLink, isTouchOrNarrowViewport } from './shell-a11y.js';
 import { notifySkinPage } from './skin/host.js';
-import { byId, el, icon, message, readerLabel as label, syncTheme, toast, type Glyph } from './ui.js';
+import {
+  byId,
+  el,
+  icon,
+  message,
+  readerLabel as label,
+  syncTheme,
+  toast,
+  type Glyph
+} from './ui.js';
 
 interface ReaderChromeHooks {
   getPage: () => number;
@@ -17,7 +26,9 @@ interface ReaderChromeHooks {
 }
 export const openLibraryLabel = () => label('Open library', '打开资料库');
 
-export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () => unknown) => void {
+export function initReaderChrome(
+  hooks: ReaderChromeHooks
+): (id: string, fn: () => unknown) => void {
   document.documentElement.lang = /^zh(?:-|$)/i.test(navigator.language) ? 'zh-CN' : 'en';
   syncTheme();
   initSkipLink(label('Skip to content', '跳到正文'));
@@ -37,13 +48,16 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
     closeDialog: 'close',
     closeShortcuts: 'close'
   };
-  for (const [id, name] of Object.entries(glyphs)) byId(id).append(icon(name));
+  for (const [id, name] of Object.entries(glyphs)) {
+    byId(id).append(icon(name));
+  }
   for (const [sel, en, zh] of [
     ['.workspace', 'Reading area', '阅读区'],
     ['.toolbar', 'Reading tools', '阅读工具'],
     ['.reader-mode-switch', 'Reading mode', '阅读模式']
-  ] as const)
+  ] as const) {
     document.querySelector<HTMLElement>(sel)!.ariaLabel = label(en, zh);
+  }
   for (const [id, en, zh, withTitle] of [
     ['menu', 'Reader actions', '更多菜单'],
     ['pageJump', 'Go to page', '跳转到页码'],
@@ -64,7 +78,9 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
   ] as const) {
     const node = byId(id);
     node.ariaLabel = label(en, zh);
-    if (withTitle) node.title = node.ariaLabel;
+    if (withTitle) {
+      node.title = node.ariaLabel;
+    }
   }
   for (const [id, en, zh] of [
     ['loading', 'Opening document…', '正在打开文档…'],
@@ -74,8 +90,9 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
     ['annotationsTab', 'Marks', '标记'],
     ['notesTab', 'Notes', '笔记'],
     ['refsTab', 'Reference', '文献']
-  ] as const)
+  ] as const) {
     byId(id).textContent = label(en, zh);
+  }
   byId('pageJump').querySelector('label')!.textContent = label('Page number', '页码');
   byId('pageJump').querySelector('button[type="submit"]')!.textContent = label('Go', '跳转');
   byId('library').append(el('span', '', label('Library', '资料库')));
@@ -110,24 +127,35 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
   display.options[1].text = label('In Marks only', '仅在标记中显示');
   byId('parallel').prepend(icon('columns', 14));
   const [sourceHead, targetHead] = document.querySelectorAll<HTMLElement>('.headings b');
-  if (sourceHead) sourceHead.textContent = label('Original', '原文');
-  if (targetHead) targetHead.textContent = label('Translation', '译文');
+  if (sourceHead) {
+    sourceHead.textContent = label('Original', '原文');
+  }
+  if (targetHead) {
+    targetHead.textContent = label('Translation', '译文');
+  }
   click('library', () => hooks.onOpenLibrary());
   click('prev', () => hooks.onStepPage(-1));
   click('next', () => hooks.onStepPage(1));
-  const jump = byId<HTMLFormElement>('pageJump'),
-    input = byId<HTMLInputElement>('pageNumber');
+  const jump = byId<HTMLFormElement>('pageJump');
+  const input = byId<HTMLInputElement>('pageNumber');
   jump.addEventListener('beforetoggle', event => {
-    if (event.newState === 'open') input.value = String(hooks.getPage());
+    if (event.newState === 'open') {
+      input.value = String(hooks.getPage());
+    }
   });
   jump.addEventListener('toggle', () => {
-    if (!jump.matches(':popover-open')) return;
-    const anchor = byId('pageCount').getBoundingClientRect(),
-      below = anchor.bottom + 6 + jump.offsetHeight <= innerHeight - 8;
+    if (!jump.matches(':popover-open')) {
+      return;
+    }
+    const anchor = byId('pageCount').getBoundingClientRect();
+    const below = anchor.bottom + 6 + jump.offsetHeight <= innerHeight - 8;
     jump.style.top =
       Math.max(
         8,
-        Math.min(innerHeight - jump.offsetHeight - 8, below ? anchor.bottom + 6 : anchor.top - jump.offsetHeight - 6)
+        Math.min(
+          innerHeight - jump.offsetHeight - 8,
+          below ? anchor.bottom + 6 : anchor.top - jump.offsetHeight - 6
+        )
       ) + 'px';
     jump.style.left = Math.max(8, Math.min(anchor.left, innerWidth - jump.offsetWidth - 8)) + 'px';
     if (!isTouchOrNarrowViewport()) {
@@ -136,7 +164,9 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
     }
   });
   jump.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !jump.matches(':popover-open')) return;
+    if (event.key !== 'Escape' || !jump.matches(':popover-open')) {
+      return;
+    }
     event.preventDefault();
     jump.hidePopover();
     byId('pageCount').focus({ preventScroll: true });
@@ -147,8 +177,12 @@ export function initReaderChrome(hooks: ReaderChromeHooks): (id: string, fn: () 
     void hooks.onJumpPage(input.valueAsNumber).catch(error => toast(message(error)));
   });
   window.addEventListener('resize', () => {
-    if (jump.matches(':popover-open')) jump.hidePopover();
-    if (!byId('menu').hidden) hooks.onCloseMenu();
+    if (jump.matches(':popover-open')) {
+      jump.hidePopover();
+    }
+    if (!byId('menu').hidden) {
+      hooks.onCloseMenu();
+    }
   });
   return click;
 }
@@ -169,7 +203,9 @@ export function bindSidebarTabs(
   for (const [index, id] of tabs.entries()) {
     click(id, () => onSelect(SIDEBAR_TABS[id]));
     byId(id).addEventListener('keydown', event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        return;
+      }
       event.preventDefault();
       const next =
         event.key === 'Home'
@@ -188,9 +224,12 @@ export function syncSidebarChrome(tab: SidebarTab, body: HTMLElement): boolean {
   const contents = tab === 'contents';
   byId('contentsPanel').hidden = !contents;
   body.hidden = contents;
-  const activeTabId = Object.entries(SIDEBAR_TABS).find(([, entry]) => entry === tab)?.[0] ?? 'notesTab';
+  const activeTabId =
+    Object.entries(SIDEBAR_TABS).find(([, entry]) => entry === tab)?.[0] ?? 'notesTab';
   byId('notebookHandle').textContent = byId(activeTabId).textContent;
-  byId('rail').ariaLabel = contents ? label('Contents', '目录') : label('Reading notes', '阅读笔记');
+  byId('rail').ariaLabel = contents
+    ? label('Contents', '目录')
+    : label('Reading notes', '阅读笔记');
   byId('closeRail').ariaLabel = byId('closeRail').title = contents
     ? label('Close contents', '关闭目录')
     : label('Close notes', '关闭笔记');
@@ -198,11 +237,13 @@ export function syncSidebarChrome(tab: SidebarTab, body: HTMLElement): boolean {
     ? label('Sidebar position', '侧边栏位置')
     : label('Notes position', '笔记位置');
   for (const [id, entry] of Object.entries(SIDEBAR_TABS)) {
-    const buttonEl = byId(id),
-      selected = tab === entry;
+    const buttonEl = byId(id);
+    const selected = tab === entry;
     buttonEl.setAttribute('aria-selected', String(selected));
     buttonEl.tabIndex = selected ? 0 : -1;
-    if (selected && !contents) body.setAttribute('aria-labelledby', id);
+    if (selected && !contents) {
+      body.setAttribute('aria-labelledby', id);
+    }
   }
   return contents;
 }
@@ -211,8 +252,8 @@ export function syncDocumentHeader(doc: DocumentInfo, page: number, pdfPages?: n
   document.title = doc.title + ' · Paper Reader';
   byId('docTitle').textContent = doc.title;
   const section = doc.book?.sections[page - 1];
-  const compactAuthors = formatCompactAuthors(doc.authors, doc.authorList),
-    fullAuthors = formatFullAuthors(doc.authors, doc.authorList);
+  const compactAuthors = formatCompactAuthors(doc.authors, doc.authorList);
+  const fullAuthors = formatFullAuthors(doc.authors, doc.authorList);
   byId('docMeta').textContent = section
     ? section.title
     : compactAuthors
@@ -235,8 +276,8 @@ export function syncDocumentHeader(doc: DocumentInfo, page: number, pdfPages?: n
             : 'PDF';
   byId('pageCount').closest<HTMLElement>('.page-navigation')!.hidden = !pdfPages;
   showSectionControls(doc, page);
-  const pages = pdfPages || 1,
-    count = byId<HTMLButtonElement>('pageCount');
+  const pages = pdfPages || 1;
+  const count = byId<HTMLButtonElement>('pageCount');
   count.textContent = page + ' / ' + pages;
   count.ariaLabel = label(
     'Go to page, current page ' + page + ' of ' + pages,

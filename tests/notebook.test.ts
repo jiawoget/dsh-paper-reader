@@ -36,8 +36,14 @@ test('the notebook preserves old reader notes and inline insertion order across 
   assert.equal(local.uri, null);
   assert.equal(local.notes[0]?.id, first.id);
   const last = (await act('note.save', { ...passage, text: 'Last' })).note;
-  const middle = (await act('note.save', { ...passage, text: '- One\n  - Two\n', beforeId: last.id })).note;
-  await act('note.save', { id: first.id, text: 'Edited first', expectedUpdatedAt: first.updatedAt });
+  const middle = (
+    await act('note.save', { ...passage, text: '- One\n  - Two\n', beforeId: last.id })
+  ).note;
+  await act('note.save', {
+    id: first.id,
+    text: 'Edited first',
+    expectedUpdatedAt: first.updatedAt
+  });
   const reopened = await createServices({ root })('notebook.get', paper);
   assert.deepEqual(
     reopened.notes.map(n => n.text),
@@ -70,12 +76,18 @@ test('two editors share one vault Markdown file, free text, source links and not
     quote: 'cache & blocks'
   });
   const external =
-    markdown.replace('Draft from reader', 'Edited in Obsidian') + '\n## Comparisons\n\n- An external thought\n';
+    markdown.replace('Draft from reader', 'Edited in Obsidian') +
+    '\n## Comparisons\n\n- An external thought\n';
   await writeFile(initial.path, external);
-  await assert.rejects(act('note.save', { id: note.id, expectedUpdatedAt: note.updatedAt, text: 'Stale overwrite' }), {
+  await assert.rejects(
+    act('note.save', { id: note.id, expectedUpdatedAt: note.updatedAt, text: 'Stale overwrite' }),
+    {
+      status: 409
+    }
+  );
+  await assert.rejects(act('note.save', { id: note.id, text: 'Older client draft' }), {
     status: 409
   });
-  await assert.rejects(act('note.save', { id: note.id, text: 'Older client draft' }), { status: 409 });
   await assert.rejects(act('note.delete', { id: note.id }), { status: 409 });
   await assert.rejects(
     act('notebook.write', { ...paper, markdown: 'Stale file', expectedRevision: initial.revision }),
@@ -84,7 +96,9 @@ test('two editors share one vault Markdown file, free text, source links and not
   assert.equal(await readFile(initial.path, 'utf8'), external);
   const refreshed = await act('notebook.get', paper);
   assert.equal(refreshed.notes[0]?.text, 'Edited in Obsidian');
-  assert.ok(refreshed.markdown.includes('An external thought') && refreshed.markdown.includes(href));
+  assert.ok(
+    refreshed.markdown.includes('An external thought') && refreshed.markdown.includes(href)
+  );
   const edited = await act('note.save', {
     id: note.id,
     text: 'A merged observation',
@@ -117,8 +131,8 @@ test('an incomplete native edit can be recovered in the reader without replacing
   assert.ok(book.path);
   const edit = (text: string) =>
     text.replace('Original research note', 'Revised in the native editor') + '\nOther writing.\n';
-  const repaired = edit(book.markdown),
-    onDisk = edit(await readFile(book.path, 'utf8'));
+  const repaired = edit(book.markdown);
+  const onDisk = edit(await readFile(book.path, 'utf8'));
   const broken = onDisk.replace(/^<!-- paper-reader:end [^\n]+$/m, '');
   await writeFile(book.path, broken);
   const recovery = await act('notebook.get', paper);
@@ -130,9 +144,15 @@ test('an incomplete native edit can be recovered in the reader without replacing
     recovery.notes.map(n => n.id),
     [note.id]
   );
-  await assert.rejects(act('note.save', { id: note.id, text: 'Unrelated overwrite' }), { status: 409 });
+  await assert.rejects(act('note.save', { id: note.id, text: 'Unrelated overwrite' }), {
+    status: 409
+  });
   assert.equal(await readFile(book.path, 'utf8'), broken);
-  const resolved = await act('notebook.write', { ...paper, expectedRevision: recovery.revision, markdown: repaired });
+  const resolved = await act('notebook.write', {
+    ...paper,
+    expectedRevision: recovery.revision,
+    markdown: repaired
+  });
   assert.equal(resolved.warning, undefined);
   assert.equal(resolved.notes[0]?.text, 'Revised in the native editor');
   assert.equal(await readFile(book.path, 'utf8'), onDisk);
@@ -175,9 +195,14 @@ test('a second selection editor cannot silently replace or duplicate a saved ann
   const { act } = await setup(t);
   await act('notebook.get', paper);
   const { note } = await act('note.save', { ...passage, selectionNote: true, text: 'First draft' });
-  await assert.rejects(act('note.save', { ...passage, selectionNote: true, text: 'Second draft' }), { status: 409 });
+  await assert.rejects(
+    act('note.save', { ...passage, selectionNote: true, text: 'Second draft' }),
+    { status: 409 }
+  );
   await act('note.save', { id: note.id, expectedUpdatedAt: note.updatedAt, text: 'Edited draft' });
-  await assert.rejects(act('note.delete', { id: note.id, expectedUpdatedAt: note.updatedAt }), { status: 409 });
+  await assert.rejects(act('note.delete', { id: note.id, expectedUpdatedAt: note.updatedAt }), {
+    status: 409
+  });
   await act('note.save', {
     ...passage,
     selectionNote: true,
@@ -197,7 +222,11 @@ test('retrying a new answer note keeps its ID, subsequent edits, and independent
     createId: 'd71327f0-8bd2-4213-860c-af4d999a157a'
   };
   const first = (await act('note.save', create)).note;
-  await act('note.save', { id: first.id, text: 'Reviewed shortcut explanation.', expectedUpdatedAt: first.updatedAt });
+  await act('note.save', {
+    id: first.id,
+    text: 'Reviewed shortcut explanation.',
+    expectedUpdatedAt: first.updatedAt
+  });
   const retry = (await act('note.save', create)).note;
   assert.equal(retry.id, first.id);
   assert.equal(retry.text, 'Reviewed shortcut explanation.');
@@ -295,27 +324,42 @@ test('the explicit desktop action launches only the bound notebook URI and never
   assert.ok(book.uri && book.desktopOpenAvailable);
   await act('note.save', { ...passage, text: 'Local annotation' });
   assert.deepEqual(launches, []);
-  await assert.rejects(act('notebook.open', { docId: paper.docId, expectedUri: 'obsidian://open?path=other' }), {
-    status: 409
+  await assert.rejects(
+    act('notebook.open', { docId: paper.docId, expectedUri: 'obsidian://open?path=other' }),
+    {
+      status: 409
+    }
+  );
+  await act('notebook.open', {
+    docId: paper.docId,
+    expectedUri: book.uri,
+    path: 'unrelated-file.md'
   });
-  await act('notebook.open', { docId: paper.docId, expectedUri: book.uri, path: 'unrelated-file.md' });
   assert.deepEqual(launches, [book.uri]);
   await act('settings.save', { vaultPath: '' });
-  await assert.rejects(act('notebook.open', { docId: paper.docId, expectedUri: book.uri }), { status: 409 });
+  await assert.rejects(act('notebook.open', { docId: paper.docId, expectedUri: book.uri }), {
+    status: 409
+  });
   assert.deepEqual(launches, [book.uri]);
 });
 
 async function textbook(t: TestContext) {
   const { root, vaultPath } = await setup(t);
-  const slug = 'principles-finance',
-    url = 'https://openstax.org/books/' + slug + '/pages/';
+  const slug = 'principles-finance';
+  const url = 'https://openstax.org/books/' + slug + '/pages/';
   const docId = 'book-' + createHash('sha256').update(url).digest('hex');
   const sections = [
     ['preface', 'Preface', 'preface', 'Preface'],
     ['1-1-finance', '1.1 Finance', 'ch-1', '1 Introduction to Finance'],
     ['1-2-markets', '1.2 Markets', 'ch-1', '1 Introduction to Finance'],
     ['2-1-planning', '2.1 Planning', 'ch-2', '2 Financial Planning']
-  ].map(([slug, title, chapterId, chapterTitle]) => ({ slug, title, chapterId, chapterTitle, url: url + slug }));
+  ].map(([slug, title, chapterId, chapterTitle]) => ({
+    slug,
+    title,
+    chapterId,
+    chapterTitle,
+    url: url + slug
+  }));
   const title = 'Principles of Finance';
   await mkdir(path.join(root, 'documents'));
   await writeFile(
@@ -334,7 +378,8 @@ async function textbook(t: TestContext) {
     docId,
     page,
     title,
-    sourceUrl: 'http://localhost:29812/api/paper-reader/app/index.html?doc=' + docId + '&page=' + page
+    sourceUrl:
+      'http://localhost:29812/api/paper-reader/app/index.html?doc=' + docId + '&page=' + page
   });
   const entry = (page: number, text: string) => ({
     ...at(page),
@@ -373,7 +418,11 @@ test('sections share one lazy vault notebook per publisher chapter with exact pa
   assert.deepEqual(
     urls
       .filter(u => u.searchParams.has('anchor'))
-      .map(u => [u.searchParams.get('doc'), u.searchParams.get('page'), u.searchParams.get('anchor')]),
+      .map(u => [
+        u.searchParams.get('doc'),
+        u.searchParams.get('page'),
+        u.searchParams.get('anchor')
+      ]),
     [
       [at(2).docId, '2', 'p-3'],
       [at(2).docId, '3', 'p-3']
@@ -412,15 +461,25 @@ test('chapter exports keep user Markdown, scoped vocabulary, and native conflict
     (await readFile(a.path, 'utf8')).replace(note.text, 'Edited in Obsidian') +
     '\n## 私人想法\n\nKeep this text exactly.\n';
   await writeFile(a.path, handwritten);
-  await assert.rejects(act('notebook.write', { ...at(3), markdown: a.markdown, expectedRevision: a.revision }), {
-    status: 409
-  });
-  await assert.rejects(act('note.save', { id: note.id, text: 'Old record', expectedUpdatedAt: note.updatedAt }), {
-    status: 409
-  });
+  await assert.rejects(
+    act('notebook.write', { ...at(3), markdown: a.markdown, expectedRevision: a.revision }),
+    {
+      status: 409
+    }
+  );
+  await assert.rejects(
+    act('note.save', { id: note.id, text: 'Old record', expectedUpdatedAt: note.updatedAt }),
+    {
+      status: 409
+    }
+  );
   await act('vocab.save', { ...entry(3, 'Equity'), meaning: 'Owner capital', context: '' });
   await act('vocab.save', { ...entry(4, 'Liquidity'), meaning: 'Ready cash', context: '' });
-  const exported = await act('obsidian.export', { ...at(3), title: '../../fake path', chapterId: '../bogus' });
+  const exported = await act('obsidian.export', {
+    ...at(3),
+    title: '../../fake path',
+    chapterId: '../bogus'
+  });
   assert.equal(exported.path, a.path);
   assert.equal(exported.words, 1);
   assert.equal(exported.notes, 1);
@@ -436,7 +495,11 @@ test('chapter exports keep user Markdown, scoped vocabulary, and native conflict
   assert.equal(latest.notes[0].text, 'Edited in Obsidian');
   const chapterTwo = await restarted('notebook.get', at(4));
   await assert.rejects(
-    restarted('notebook.write', { ...at(4), expectedRevision: chapterTwo.revision, markdown: latest.markdown }),
+    restarted('notebook.write', {
+      ...at(4),
+      expectedRevision: chapterTwo.revision,
+      markdown: latest.markdown
+    }),
     { status: 409 }
   );
   const escaped = latest.markdown.replace('&page=3&anchor=', '&page=4&anchor=');
@@ -456,11 +519,17 @@ test('chapter backlinks edited in Obsidian accept subsection titles and legacy p
   const a = await act('notebook.get', at(2));
   assert.ok(a.path);
   assert.match(a.markdown, /\[1\.2 Markets · Paragraph 3\]/);
-  const legacy = a.markdown.replace('[1.2 Markets · Paragraph 3]', '[Page 3 · An old section label]');
+  const legacy = a.markdown.replace(
+    '[1.2 Markets · Paragraph 3]',
+    '[Page 3 · An old section label]'
+  );
   await writeFile(a.path, legacy);
   const imported = await act('notebook.get', at(3));
   assert.equal(imported.notes[0].label, 'An old section label');
-  const named = legacy.replace('[Page 3 · An old section label]', '[1.2 Markets · New subsection heading]');
+  const named = legacy.replace(
+    '[Page 3 · An old section label]',
+    '[1.2 Markets · New subsection heading]'
+  );
   await writeFile(a.path, named);
   const latest = await act('notebook.get', at(2));
   assert.equal(latest.notes[0].page, 3);
@@ -505,13 +574,18 @@ test('a vault copy resolves an old inline book citation to the publisher and the
     })
   );
   const book = await act('notebook.get', at(3));
-  const exact = sourceUrl + '&anchor=p-2&quote=Capital&rangeStart=0&endAnchor=p-2&rangeEnd=7&rangeTail=Capital';
+  const exact =
+    sourceUrl + '&anchor=p-2&quote=Capital&rangeStart=0&endAnchor=p-2&rangeEnd=7&rangeTail=Capital';
   const old =
     book.markdown +
     '\nHere is [my quotation][p3-dc7fc55d].\n\n[p3-dc7fc55d]: <' +
     exact +
     '>\n\nKeep this paragraph.\n';
-  const saved = await act('notebook.write', { ...at(3), markdown: old, expectedRevision: book.revision });
+  const saved = await act('notebook.write', {
+    ...at(3),
+    markdown: old,
+    expectedRevision: book.revision
+  });
   const disk = await readFile(saved.path!, 'utf8');
   assert.doesNotMatch(disk, /127\.0\.0\.1|localhost|Open in Paper Reader|p3-dc7fc55d|rangeStart/);
   assert.ok(disk.includes('[my quotation](<' + sections[2].url + '#market-capital>)'));
@@ -524,14 +598,21 @@ test('a vault copy resolves an old inline book citation to the publisher and the
   await writeFile(saved.path!, disk.replace('Keep this paragraph.', 'My native edit.'));
   const reopened = await createServices({ root })('notebook.get', at(3));
   assert.ok(reopened.markdown.includes(exact) && reopened.markdown.includes('My native edit.'));
-  assert.equal(await readFile(saved.path!, 'utf8'), disk.replace('Keep this paragraph.', 'My native edit.'));
+  assert.equal(
+    await readFile(saved.path!, 'utf8'),
+    disk.replace('Keep this paragraph.', 'My native edit.')
+  );
 });
 
 test('PDF exports include free writing and an independently openable vault PDF at the cited page', async t => {
   const { root, act, vaultPath } = await setup(t);
   const bytes = Buffer.from('%PDF-1.7 test paper');
   const doc = await new Library(root).importPdf('Collected papers.pdf', bytes);
-  const request = { docId: doc.id, title: doc.title, sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id) };
+  const request = {
+    docId: doc.id,
+    title: doc.title,
+    sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id)
+  };
   await act('settings.save', { vaultPath });
   const book = await act('notebook.get', request);
   const exact = request.sourceUrl + '&anchor=p6-b1&quote=proof';
@@ -546,7 +627,10 @@ test('PDF exports include free writing and an independently openable vault PDF a
   assert.doesNotMatch(disk, /localhost|Open in Paper Reader/);
   const relative = disk.match(/\[p\. 6 · proof\]\(<([^>]+\.pdf)#page=6>\)/)?.[1];
   assert.ok(relative);
-  assert.deepEqual(await readFile(path.resolve(path.dirname(exported.path), decodeURIComponent(relative))), bytes);
+  assert.deepEqual(
+    await readFile(path.resolve(path.dirname(exported.path), decodeURIComponent(relative))),
+    bytes
+  );
 });
 
 test('a standalone legacy reference amid free writing retains a usable citation even after its inline label was deleted', async t => {
@@ -556,12 +640,20 @@ test('a standalone legacy reference amid free writing retains a usable citation 
     title: 'An article',
     paragraphs: ['Read this.']
   });
-  const request = { docId: doc.id, title: doc.title, sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id) };
+  const request = {
+    docId: doc.id,
+    title: doc.title,
+    sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id)
+  };
   await act('settings.save', { vaultPath });
   const book = await act('notebook.get', request);
   const definition = '[p1-0123abcd]: <' + request.sourceUrl + '&anchor=p-1&quote=Read+this.>';
   const markdown = 'A thought\n' + definition + '\nAnother thought.\n';
-  const saved = await act('notebook.write', { ...request, expectedRevision: book.revision, markdown });
+  const saved = await act('notebook.write', {
+    ...request,
+    expectedRevision: book.revision,
+    markdown
+  });
   const disk = await readFile(saved.path!, 'utf8');
   assert.match(disk, /https:\/\/example\.org\/read#:~:text=Read%20this\./);
   assert.match(disk, /\.md#\^p-1/);
@@ -574,7 +666,10 @@ test('edits to a publisher URL in the vault retain the author’s link and note 
   const { note } = await act('note.save', entry(3, 'My observation'));
   const book = await act('notebook.get', at(3));
   const disk = await readFile(book.path!, 'utf8');
-  const edited = disk.replace(sections[2].url + '#:~:text=A%20quoted%20phrase', 'https://example.org/updated');
+  const edited = disk.replace(
+    sections[2].url + '#:~:text=A%20quoted%20phrase',
+    'https://example.org/updated'
+  );
   assert.notEqual(edited, disk);
   await writeFile(book.path!, edited);
   const latest = await act('notebook.get', at(3));
@@ -586,13 +681,22 @@ test('edits to a publisher URL in the vault retain the author’s link and note 
 test('non-book obsidian.export writes YAML frontmatter and marks non-destructively while excluding tombstones', async t => {
   const { root, act, vaultPath } = await setup(t);
   const bytes = Buffer.from('%PDF-1.7 marks export');
-  const doc = await new Library(root).importPdf('PagedAttention.pdf', bytes, 'https://arxiv.org/pdf/2309.06180.pdf', {
-    paperTitle: 'Efficient Memory Management',
-    authors: 'Kwon, Woosuk',
-    year: '2023',
-    venue: 'SOSP'
-  });
-  const request = { docId: doc.id, title: doc.title, sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id) };
+  const doc = await new Library(root).importPdf(
+    'PagedAttention.pdf',
+    bytes,
+    'https://arxiv.org/pdf/2309.06180.pdf',
+    {
+      paperTitle: 'Efficient Memory Management',
+      authors: 'Kwon, Woosuk',
+      year: '2023',
+      venue: 'SOSP'
+    }
+  );
+  const request = {
+    docId: doc.id,
+    title: doc.title,
+    sourceUrl: paper.sourceUrl.replace('doc=paper', 'doc=' + doc.id)
+  };
   await act('settings.save', { vaultPath });
   const live = (
     await act('annotation.save', {
@@ -655,16 +759,28 @@ test('non-book obsidian.export writes YAML frontmatter and marks non-destructive
       first.includes('Logical KV blocks') &&
       first.includes('Verify sharing')
   );
-  assert.doesNotMatch(first, /Page 7 · Page note|Should vanish|localhost|127\.0\.0\.1|\/api\/paper-reader\/app\//);
+  assert.doesNotMatch(
+    first,
+    /Page 7 · Page note|Should vanish|localhost|127\.0\.0\.1|\/api\/paper-reader\/app\//
+  );
   const customized =
-    first.replace('venue: "SOSP"', 'venue: "SOSP"\ntags:\n  - custom') + '\n## Personal reflections\nKeep untouched.\n';
+    first.replace('venue: "SOSP"', 'venue: "SOSP"\ntags:\n  - custom') +
+    '\n## Personal reflections\nKeep untouched.\n';
   await writeFile(exported.path, customized);
   await act('obsidian.export', request);
   const second = await readFile(exported.path, 'utf8');
-  assert.ok(second.includes('  - custom') && second.includes('Keep untouched.') && second.includes(live.quote));
+  assert.ok(
+    second.includes('  - custom') &&
+      second.includes('Keep untouched.') &&
+      second.includes(live.quote)
+  );
   await act('obsidian.export', request);
   assert.equal(await readFile(exported.path, 'utf8'), second);
-  const localDoc = await new Library(root).importPdf('Local.pdf', bytes, 'http://127.0.0.1:29822/secret-local.pdf');
+  const localDoc = await new Library(root).importPdf(
+    'Local.pdf',
+    bytes,
+    'http://127.0.0.1:29822/secret-local.pdf'
+  );
   const localReq = {
     docId: localDoc.id,
     title: localDoc.title,
@@ -672,7 +788,9 @@ test('non-book obsidian.export writes YAML frontmatter and marks non-destructive
   };
   const localBook = await act('notebook.get', localReq);
   const fakeEnd =
-    '<!-- Paper Reader ' + createHash('sha256').update(localDoc.id).digest('hex').slice(0, 20) + ' end -->';
+    '<!-- Paper Reader ' +
+    createHash('sha256').update(localDoc.id).digest('hex').slice(0, 20) +
+    ' end -->';
   await act('notebook.write', {
     ...localReq,
     expectedRevision: localBook.revision,
@@ -714,7 +832,9 @@ test('book chapter obsidian.export syncs chapter-scoped marks without polluting 
   assert.equal(exported.annotations, 1);
   const disk = await readFile(a.path!, 'utf8');
   assert.ok(
-    disk.includes('## Highlights & Page Notes') && disk.includes('### 1.2 Markets') && disk.includes('Capital markets')
+    disk.includes('## Highlights & Page Notes') &&
+      disk.includes('### 1.2 Markets') &&
+      disk.includes('Capital markets')
   );
   assert.doesNotMatch(disk, /Other chapter quote|### Page \d|\[Page \d/);
   await act('obsidian.export', at(2));
@@ -724,7 +844,10 @@ test('book chapter obsidian.export syncs chapter-scoped marks without polluting 
     reopened.notes.map(n => n.id),
     [note.id]
   );
-  await createServices({ root })('note.delete', { id: note.id, expectedUpdatedAt: reopened.notes[0].updatedAt });
+  await createServices({ root })('note.delete', {
+    id: note.id,
+    expectedUpdatedAt: reopened.notes[0].updatedAt
+  });
   const afterDelete = await readFile(a.path!, 'utf8');
   assert.ok(afterDelete.includes('Capital markets') && !afterDelete.includes('Chapter one note'));
 });

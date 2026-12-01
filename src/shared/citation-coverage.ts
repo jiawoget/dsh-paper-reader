@@ -41,10 +41,10 @@ const normTitleKey = (s?: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 const paperKeyOf = (s: CitationStatement): string => {
-  const doi = s.citingDoi?.trim(),
-    arxiv = s.citingArxiv?.trim(),
-    docId = s.citingDocId?.trim(),
-    nt = normTitleKey(s.citingTitle);
+  const doi = s.citingDoi?.trim();
+  const arxiv = s.citingArxiv?.trim();
+  const docId = s.citingDocId?.trim();
+  const nt = normTitleKey(s.citingTitle);
   return doi
     ? 'doi:' + doi.toLowerCase()
     : arxiv
@@ -56,15 +56,33 @@ const paperKeyOf = (s: CitationStatement): string => {
           : s.citingKey.replace(/#\d+$/, '');
 };
 
-const resolveCoverageState = (total: number, classified: number): CitationCoverage['coverageState'] =>
-  total === 0 ? 'none' : classified === 0 ? 'unclassified' : classified < total ? 'partial' : 'complete';
+const resolveCoverageState = (
+  total: number,
+  classified: number
+): CitationCoverage['coverageState'] =>
+  total === 0
+    ? 'none'
+    : classified === 0
+      ? 'unclassified'
+      : classified < total
+        ? 'partial'
+        : 'complete';
 
 export function computeCitationTallies(statements: readonly CitationStatement[]): CitationTallies {
-  const papers = new Set<string>(),
-    c = { supporting: 0, extending: 0, contrasting: 0, mentioning: 0, unclassified: 0, localBackCitations: 0 };
+  const papers = new Set<string>();
+  const c = {
+    supporting: 0,
+    extending: 0,
+    contrasting: 0,
+    mentioning: 0,
+    unclassified: 0,
+    localBackCitations: 0
+  };
   for (const s of statements) {
     papers.add(paperKeyOf(s));
-    if (s.source === 'local') c.localBackCitations++;
+    if (s.source === 'local') {
+      c.localBackCitations++;
+    }
     c[s.stance]++;
   }
   return { citingPapers: papers.size, citationStatements: statements.length, ...c };
@@ -75,16 +93,20 @@ export function computeCitationCoverage(
   opts?: CitationCoverageOptions
 ): CitationCoverage {
   const papers = new Set<string>();
-  let readableContexts = 0,
-    classifiedCount = 0;
+  let readableContexts = 0;
+  let classifiedCount = 0;
   for (const s of items) {
     papers.add(paperKeyOf(s));
-    if (s.context.trim().length > 0) readableContexts++;
-    if (s.stance !== 'unclassified') classifiedCount++;
+    if (s.context.trim().length > 0) {
+      readableContexts++;
+    }
+    if (s.stance !== 'unclassified') {
+      classifiedCount++;
+    }
   }
-  const totalStatements = items.length,
-    missingContexts = totalStatements - readableContexts,
-    unclassifiedCount = totalStatements - classifiedCount;
+  const totalStatements = items.length;
+  const missingContexts = totalStatements - readableContexts;
+  const unclassifiedCount = totalStatements - classifiedCount;
   const scope: CitationCoverage['scope'] =
     opts?.scope ??
     (opts?.offline
@@ -112,10 +134,13 @@ export function computeCitationCoverage(
   };
 }
 
-export function coverageFromTallies(tallies: CitationTallies, hasCachedExternal: boolean): CitationCoverage {
-  const totalStatements = tallies.citationStatements,
-    unclassifiedCount = Math.min(totalStatements, tallies.unclassified),
-    classifiedCount = Math.max(0, totalStatements - unclassifiedCount);
+export function coverageFromTallies(
+  tallies: CitationTallies,
+  hasCachedExternal: boolean
+): CitationCoverage {
+  const totalStatements = tallies.citationStatements;
+  const unclassifiedCount = Math.min(totalStatements, tallies.unclassified);
+  const classifiedCount = Math.max(0, totalStatements - unclassifiedCount);
   return {
     citingPapers: tallies.citingPapers,
     totalStatements,
@@ -133,12 +158,14 @@ export function formatCitationCoverageSummary(
   zh: boolean,
   direction: CitationDirection = 'cited_by'
 ): string {
-  const p = coverage.citingPapers,
-    n = coverage.totalStatements,
-    c = coverage.classifiedCount;
+  const p = coverage.citingPapers;
+  const n = coverage.totalStatements;
+  const c = coverage.classifiedCount;
   if (zh) {
     const pLabel = direction === 'references' ? '篇参考文献' : '篇施引论文';
-    return n === 0 ? `${p} ${pLabel} · 0 条记录` : `${p} ${pLabel} · ${n} 条记录 · 已分类 ${c}/${n}`;
+    return n === 0
+      ? `${p} ${pLabel} · 0 条记录`
+      : `${p} ${pLabel} · ${n} 条记录 · 已分类 ${c}/${n}`;
   }
   const pWord =
     direction === 'references'
@@ -158,14 +185,17 @@ export function formatCitationCoverageNote(
   degraded: readonly string[],
   zh: boolean
 ): string {
-  const parts: string[] = [],
-    llmDown = degraded.includes('llm'),
-    pendingWithCtx = Math.max(0, coverage.unclassifiedCount - coverage.missingContexts);
-  if (coverage.missingContexts > 0)
+  const parts: string[] = [];
+  const llmDown = degraded.includes('llm');
+  const pendingWithCtx = Math.max(0, coverage.unclassifiedCount - coverage.missingContexts);
+  if (coverage.missingContexts > 0) {
     parts.push(
-      zh ? `${coverage.missingContexts} 条缺少上游语境` : `${coverage.missingContexts} missing upstream context`
+      zh
+        ? `${coverage.missingContexts} 条缺少上游语境`
+        : `${coverage.missingContexts} missing upstream context`
     );
-  if (llmDown)
+  }
+  if (llmDown) {
     parts.push(
       pendingWithCtx > 0
         ? zh
@@ -175,9 +205,12 @@ export function formatCitationCoverageNote(
           ? '分类模型暂不可用'
           : 'AI classifier unavailable'
     );
-  else if (pendingWithCtx > 0)
+  } else if (pendingWithCtx > 0) {
     parts.push(zh ? `${pendingWithCtx} 条待判断` : `${pendingWithCtx} pending classification`);
-  if (coverage.scope === 'local_only') parts.push(zh ? '仅本地文献库范围' : 'Local library only');
+  }
+  if (coverage.scope === 'local_only') {
+    parts.push(zh ? '仅本地文献库范围' : 'Local library only');
+  }
   return parts.join(' · ');
 }
 
@@ -234,5 +267,9 @@ export function formatStanceCount(
       pending: false
     };
   }
-  return { text: '0', detail: zh ? `${STANCE_ZH[stance]} 0 条` : `${STANCE_EN[stance]}: 0`, pending: false };
+  return {
+    text: '0',
+    detail: zh ? `${STANCE_ZH[stance]} 0 条` : `${STANCE_EN[stance]}: 0`,
+    pending: false
+  };
 }

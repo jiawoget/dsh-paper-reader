@@ -127,12 +127,24 @@ test('exportBulkRefs round-trips BibTeX/RIS/CSV and neutralizes CSV formula inje
   assert.equal(csvRt[1].title, "'=CMD() Injection");
   const wsCsv = exportBulkRefs(
     [
-      { id: 'abs-3', kind: 'abstract', title: 'Normal', meta: { status: 'unread', starred: false, tags: [' =CMD()'] } },
-      { id: 'abs-4', kind: 'abstract', title: 'Newline', meta: { status: 'unread', starred: false, tags: ['\n+1'] } }
+      {
+        id: 'abs-3',
+        kind: 'abstract',
+        title: 'Normal',
+        meta: { status: 'unread', starred: false, tags: [' =CMD()'] }
+      },
+      {
+        id: 'abs-4',
+        kind: 'abstract',
+        title: 'Newline',
+        meta: { status: 'unread', starred: false, tags: ['\n+1'] }
+      }
     ],
     'csv'
   );
-  assert.ok(wsCsv.includes("Normal,,,,,,,' =CMD()\n") && wsCsv.includes('Newline,,,,,,,"\'\n+1"\n'));
+  assert.ok(
+    wsCsv.includes("Normal,,,,,,,' =CMD()\n") && wsCsv.includes('Newline,,,,,,,"\'\n+1"\n')
+  );
 });
 
 test('library.importRefs and library.exportRefs deduplicate, tag, index FTS5, and export', async t => {
@@ -174,9 +186,16 @@ test('library.importRefs and library.exportRefs deduplicate, tag, index FTS5, an
   assert.match(expBib.content, /10\.1056\/test1/);
 
   const legacy = (
-    await act('library.createAbstract', { title: 'Legacy Shorthand Paper', authors: 'Smith et al.', year: '2020' })
+    await act('library.createAbstract', {
+      title: 'Legacy Shorthand Paper',
+      authors: 'Smith et al.',
+      year: '2020'
+    })
   ).doc;
-  const withLegacy = await act('library.exportRefs', { docIds: ['pagedattention', legacy.id], format: 'ris' });
+  const withLegacy = await act('library.exportRefs', {
+    docIds: ['pagedattention', legacy.id],
+    format: 'ris'
+  });
   assert.deepEqual(withLegacy.incompleteAuthorIds, [legacy.id]);
 });
 
@@ -185,7 +204,9 @@ test('bundled pagedattention preserves all 9 ordered authors across BibTeX, RIS,
   assert.equal(expected.length, 9);
   for (const format of ['bibtex', 'ris', 'csv'] as const) {
     const exported = exportBulkRefs([sample], format);
-    if (format === 'bibtex') assert.equal(exported.includes('and others'), false);
+    if (format === 'bibtex') {
+      assert.equal(exported.includes('and others'), false);
+    }
     const reimported = parseBulkRefs(exported, format);
     assert.equal(reimported.length, 1);
     assert.deepEqual(parseAuthors(reimported[0].authors), expected);
@@ -226,7 +247,10 @@ test('library.exportRefs filters strictly by docIds across BibTeX, RIS, CSV and 
     const subset = await act('library.exportRefs', { format, docIds: [a.id, b.id] });
     assert.equal(subset.count, 2);
     assert.equal(parseBulkRefs(subset.content, format).length, 2);
-    assert.ok(subset.content.includes('Selected Alpha Study') && subset.content.includes('Selected Beta Study'));
+    assert.ok(
+      subset.content.includes('Selected Alpha Study') &&
+        subset.content.includes('Selected Beta Study')
+    );
     assert.equal(subset.content.includes('Unselected Gamma Study'), false);
     assert.equal(subset.content.includes(c.doi!), false);
     const full = await act('library.exportRefs', { format });
@@ -241,8 +265,8 @@ test('library.exportRefs filters strictly by docIds across BibTeX, RIS, CSV and 
 });
 
 test('bulk import receipt summarizes outcomes and retries a single failed item without touching siblings', async () => {
-  let attempts = 0,
-    updates = 0;
+  let attempts = 0;
+  let updates = 0;
   const items: BulkImportReceiptItem[] = [
     { id: '0', label: 'ok.pdf', status: 'imported' },
     { id: '1', label: 'dup.pdf', status: 'duplicate' },
@@ -253,12 +277,19 @@ test('bulk import receipt summarizes outcomes and retries a single failed item w
       reason: 'Temporary error',
       retry: async () => {
         attempts++;
-        if (attempts === 1) throw new Error('Still unavailable');
+        if (attempts === 1) {
+          throw new Error('Still unavailable');
+        }
         return { status: 'imported' };
       }
     }
   ];
-  assert.deepEqual(summarizeImportReceipt(items), { imported: 1, duplicate: 1, failed: 1, total: 3 });
+  assert.deepEqual(summarizeImportReceipt(items), {
+    imported: 1,
+    duplicate: 1,
+    failed: 1,
+    total: 3
+  });
   assert.equal((await retryImportItem(items, '0')).ok, false);
   assert.equal(
     (
@@ -268,7 +299,10 @@ test('bulk import receipt summarizes outcomes and retries a single failed item w
     ).ok,
     false
   );
-  assert.deepEqual([items[2].status, items[2].reason, items[2].retrying], ['failed', 'Still unavailable', false]);
+  assert.deepEqual(
+    [items[2].status, items[2].reason, items[2].retrying],
+    ['failed', 'Still unavailable', false]
+  );
   assert.equal(
     (
       await retryImportItem(items, '2', () => {
@@ -278,10 +312,15 @@ test('bulk import receipt summarizes outcomes and retries a single failed item w
     true
   );
   assert.deepEqual([items[2].status, items[2].retry], ['imported', undefined]);
-  assert.deepEqual(summarizeImportReceipt(items), { imported: 2, duplicate: 1, failed: 0, total: 3 });
+  assert.deepEqual(summarizeImportReceipt(items), {
+    imported: 2,
+    duplicate: 1,
+    failed: 0,
+    total: 3
+  });
   assert.deepEqual([updates, items[0].status, items[1].status], [4, 'imported', 'duplicate']);
-  let slowCalls = 0,
-    release!: () => void;
+  let slowCalls = 0;
+  let release!: () => void;
   const pending: BulkImportReceiptItem[] = [
     {
       id: 's',
@@ -296,5 +335,8 @@ test('bulk import receipt summarizes outcomes and retries a single failed item w
   ];
   const [p1, p2] = [retryImportItem(pending, 's'), retryImportItem(pending, 's')];
   release();
-  assert.deepEqual([slowCalls, (await p2).ok, (await p1).handled, pending[0].retrying], [1, false, true, false]);
+  assert.deepEqual(
+    [slowCalls, (await p2).ok, (await p1).handled, pending[0].retrying],
+    [1, false, true, false]
+  );
 });

@@ -14,7 +14,9 @@ export async function startJsonFixture(handle: Handler) {
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
       const input: Buffer[] = [];
-      for await (const chunk of req) input.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      for await (const chunk of req) {
+        input.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      }
       const raw = Buffer.concat(input).toString('utf8');
       const body: unknown = raw ? JSON.parse(raw) : undefined;
       const reply = handle(req, new URL(req.url ?? '/', 'http://localhost'), body);
@@ -26,10 +28,15 @@ export async function startJsonFixture(handle: Handler) {
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Test fixture did not bind a loopback port.');
+  if (!address || typeof address === 'string') {
+    throw new Error('Test fixture did not bind a loopback port.');
+  }
   return {
     origin: 'http://127.0.0.1:' + address.port,
-    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close(error => (error ? reject(error) : resolve()))
+      )
   };
 }
 export async function modelFixture(
@@ -40,19 +47,26 @@ export async function modelFixture(
   const model = 'local-reading-fixture';
   let completed = 0;
   const server = await startJsonFixture((req, url, body) => {
-    if (url.pathname !== '/v1/chat/completions' || req.method !== 'POST') return { status: 404 };
-    if (req.headers.authorization !== 'Bearer ' + key) return { status: 403 };
+    if (url.pathname !== '/v1/chat/completions' || req.method !== 'POST') {
+      return { status: 404 };
+    }
+    if (req.headers.authorization !== 'Bearer ' + key) {
+      return { status: 403 };
+    }
     if (
       !record(body) ||
       body.model !== model ||
       !Array.isArray(body.messages) ||
       !JSON.stringify(body.messages).includes(expectedContext)
-    )
+    ) {
       return { status: 400 };
+    }
     completed++;
     return {
       status: 200,
-      value: { choices: [{ message: { role: 'assistant', content: answer }, finish_reason: 'stop' }] }
+      value: {
+        choices: [{ message: { role: 'assistant', content: answer }, finish_reason: 'stop' }]
+      }
     };
   });
   return { ...server, key, model, answer, completed: () => completed };
@@ -72,8 +86,9 @@ export async function zoteroFixture() {
   let searches = 0;
   let creates = 0;
   const server = await startJsonFixture((req, url, body) => {
-    if (req.headers['zotero-api-key'] !== credential || req.headers['zotero-api-version'] !== '3')
+    if (req.headers['zotero-api-key'] !== credential || req.headers['zotero-api-version'] !== '3') {
       return { status: 403 };
+    }
     const path = '/groups/' + libraryId;
     const item = () => ({
       key: itemKey,
@@ -87,7 +102,7 @@ export async function zoteroFixture() {
         collections: [...memberships]
       }
     });
-    if (url.pathname === path + '/collections')
+    if (url.pathname === path + '/collections') {
       return {
         status: 200,
         headers: { 'Total-Results': '3' },
@@ -97,6 +112,7 @@ export async function zoteroFixture() {
           { key: 'DISTRIB2', data: { name: 'Distributed inference', parentCollection: false } }
         ]
       };
+    }
     if (url.pathname === path + '/items/top') {
       searches++;
       return { status: 200, value: [item(), ...newItems.values()] };
@@ -111,23 +127,37 @@ export async function zoteroFixture() {
         proposed.itemType !== 'webpage' ||
         !Array.isArray(proposed.collections) ||
         !proposed.collections.includes(extra)
-      )
+      ) {
         return { status: 400 };
-      if (newItems.has(proposed.key)) return { status: 412 };
+      }
+      if (newItems.has(proposed.key)) {
+        return { status: 412 };
+      }
       const remote = { key: proposed.key, version: 6, data: proposed };
       newItems.set(proposed.key, remote);
       creates++;
       return { status: 200, value: { successful: { '0': remote }, unchanged: {}, failed: {} } };
     }
     const newlyCreated = newItems.get(url.pathname.split('/').at(-1) ?? '');
-    if (newlyCreated && req.method === 'GET') return { status: 200, value: newlyCreated };
-    if (url.pathname !== path + '/items/' + itemKey) return { status: 404 };
-    if (req.method !== 'PATCH') return { status: 200, value: item() };
-    if (req.headers['if-unmodified-since-version'] !== String(version)) return { status: 412 };
-    if (!record(body) || !Array.isArray(body.collections) || !body.collections.includes(existing))
+    if (newlyCreated && req.method === 'GET') {
+      return { status: 200, value: newlyCreated };
+    }
+    if (url.pathname !== path + '/items/' + itemKey) {
+      return { status: 404 };
+    }
+    if (req.method !== 'PATCH') {
+      return { status: 200, value: item() };
+    }
+    if (req.headers['if-unmodified-since-version'] !== String(version)) {
+      return { status: 412 };
+    }
+    if (!record(body) || !Array.isArray(body.collections) || !body.collections.includes(existing)) {
       return { status: 400 };
+    }
     for (const key of body.collections) {
-      if (key !== existing && key !== extra && key !== 'DISTRIB2') return { status: 400 };
+      if (key !== existing && key !== extra && key !== 'DISTRIB2') {
+        return { status: 400 };
+      }
       memberships.add(key);
     }
     updates++;

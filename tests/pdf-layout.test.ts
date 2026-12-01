@@ -27,8 +27,14 @@ test('saved coordinates identify the chosen occurrence and reject a changed quot
     ]
   );
   assert.equal(restoreSelection(blocks, 'p-1', 'different', undefined, range), undefined);
-  assert.equal(restoreSelection(blocks, 'p-1', 'net gains.', undefined, { ...range, tail: 'new' }), undefined);
-  assert.equal(restoreSelection(blocks, 'p-1', 'net gains.', undefined, { ...range, endAnchor: 'missing' }), undefined);
+  assert.equal(
+    restoreSelection(blocks, 'p-1', 'net gains.', undefined, { ...range, tail: 'new' }),
+    undefined
+  );
+  assert.equal(
+    restoreSelection(blocks, 'p-1', 'net gains.', undefined, { ...range, endAnchor: 'missing' }),
+    undefined
+  );
   link.searchParams.set('rangeStart', '-1');
   assert.equal(readSelectionRange(link), undefined);
 });
@@ -64,8 +70,14 @@ test('matching scientific landmarks recover exact sentence spans from saved para
     correspondingText({ text, translation }, '\u7ed9\u51fa\u6b8b\u5dee', 'translated'),
     'F(x) gives the residual.'
   );
-  const reversed = translation.replace('H(x)', 'TEMP').replace('F(x)', 'H(x)').replace('TEMP', 'F(x)');
-  assert.equal(correspondingText({ text, translation: reversed }, 'introduces', 'original'), undefined);
+  const reversed = translation
+    .replace('H(x)', 'TEMP')
+    .replace('F(x)', 'H(x)')
+    .replace('TEMP', 'F(x)');
+  assert.equal(
+    correspondingText({ text, translation: reversed }, 'introduces', 'original'),
+    undefined
+  );
   assert.equal(
     correspondingText(
       { text, translation: translation.replace('\u6620\u5c04\u3002', '\u6620\u5c04\uff0c') },
@@ -92,15 +104,21 @@ test('a selected block-table definition and its Chinese passage point into the r
     const book = await task.promise;
     assert.equal(book.numPages, 16);
     const page = await book.getPage(6);
-    const content = await page.getTextContent(),
-      viewport = page.getViewport({ scale: 1 });
+    const content = await page.getTextContent();
+    const viewport = page.getViewport({ scale: 1 });
     const translations: Record<string, string> = JSON.parse(
-      await readFile(new URL('../public/assets/pagedattention-page-6.zh-CN.json', import.meta.url), 'utf8')
+      await readFile(
+        new URL('../public/assets/pagedattention-page-6.zh-CN.json', import.meta.url),
+        'utf8'
+      )
     );
     const layout = extractLayout(content, viewport, 6, hash, translations);
     const definition = layout.passages.find(p => p.id === 'block-tables');
     assert.ok(definition);
-    assert.match(definition.text, /block tables—the mapping between logical and physical KV blocks of each request/);
+    assert.match(
+      definition.text,
+      /block tables—the mapping between logical and physical KV blocks of each request/
+    );
     assert.equal(definition.translation, translations['block-tables']);
     assert.match(definition.translation ?? '', /\p{Script=Han}/u);
     const lastOccurrence = definition.translation!.lastIndexOf('KV');
@@ -114,12 +132,17 @@ test('a selected block-table definition and its Chinese passage point into the r
         return run && 'str' in run && run.str === 'block tables';
       })
     );
-    const [left, right] = ['figure-6', 'figure-7'].map(id => layout.passages.find(p => p.id === id));
+    const [left, right] = ['figure-6', 'figure-7'].map(id =>
+      layout.passages.find(p => p.id === id)
+    );
     assert.ok(left?.illustration && right?.illustration);
     assert.ok(left.illustration.x + left.illustration.width < right.illustration.x);
     assert.ok(left.illustration.y + left.illustration.height < definition.box.y);
     assert.match(right.text, /two requests at the same time/);
-    assert.match(layout.passages.find(p => p.id === 'decoding-steps')?.text ?? '', /to demonstrate/);
+    assert.match(
+      layout.passages.find(p => p.id === 'decoding-steps')?.text ?? '',
+      /to demonstrate/
+    );
     assert.ok(layout.window.x > 20 && layout.window.x < 54);
     assert.ok(layout.window.y > 25 && layout.window.y < 72);
 
@@ -128,7 +151,12 @@ test('a selected block-table definition and its Chinese passage point into the r
     assert.ok(unrecognized.passages.every(p => !p.translation));
     assert.deepEqual(unrecognized.window, { x: 0, y: 0, width: 612, height: 792 });
     const otherPage = await book.getPage(5);
-    const other = extractLayout(await otherPage.getTextContent(), otherPage.getViewport({ scale: 1 }), 5, hash);
+    const other = extractLayout(
+      await otherPage.getTextContent(),
+      otherPage.getViewport({ scale: 1 }),
+      5,
+      hash
+    );
     assert.ok(other.passages.every(p => !p.translation));
     assert.ok(other.passages.some(p => p.text.includes('virtual memory')));
   } finally {

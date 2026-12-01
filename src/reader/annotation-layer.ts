@@ -1,5 +1,9 @@
 import type { PaperAnnotation } from '../shared/annotations.js';
-import { readSelectionRange, readTranslatedLocator, type SavedSelectionRange } from '../shared/source-link.js';
+import {
+  readSelectionRange,
+  readTranslatedLocator,
+  type SavedSelectionRange
+} from '../shared/source-link.js';
 import type { PageView, ReaderBlock, ReadingSide } from '../shared/types.js';
 import { pairSelection } from './pdf/alignment.js';
 import { restoreSelection } from './saved-selection.js';
@@ -39,14 +43,21 @@ function passages(mark: PaperAnnotation, surface: AnnotationSurface) {
   const side = target ? 'translation' : 'source';
   const blocks = surface.blocks(range, side);
   const quote = url?.searchParams.get('quote') || mark.quote;
-  const restored = range && restoreSelection(blocks, mark.anchor, quote, target || undefined, range);
-  if (restored) return { parts: restored, side };
+  const restored =
+    range && restoreSelection(blocks, mark.anchor, quote, target || undefined, range);
+  if (restored) {
+    return { parts: restored, side };
+  }
   const block = blocks.find(entry => entry.id === mark.anchor);
-  if (!block) return { parts: [], side };
+  if (!block) {
+    return { parts: [], side };
+  }
   // The saved original also survives a delayed or replaced translation.
   const text = target?.text || mark.quote;
   const paired = pairSelection(block, text, target ? 'translated' : 'original', target?.offset);
-  if (target) paired.original = mark.quote;
+  if (target) {
+    paired.original = mark.quote;
+  }
   return { parts: [{ id: block.id, ...paired, offset: target?.offset }], side };
 }
 
@@ -62,7 +73,8 @@ interface MarkTarget {
 }
 const visible = (node: HTMLElement) => node.isConnected && node.getBoundingClientRect().width > 0;
 const fraction = (value: number) => Math.max(0, Math.min(1, value));
-const label = (a: PaperAnnotation) => (a.text.trim() || a.quote || a.label).replace(/\s+/gu, ' ').slice(0, 100);
+const label = (a: PaperAnnotation) =>
+  (a.text.trim() || a.quote || a.label).replace(/\s+/gu, ' ').slice(0, 100);
 
 function placeAt(node: HTMLElement, point: Point): void {
   node.style.left = fraction(point.x) * 100 + '%';
@@ -71,15 +83,21 @@ function placeAt(node: HTMLElement, point: Point): void {
 
 function firstVisibleLine(ranges: Range[], pane: DOMRect): DOMRect | undefined {
   for (const range of ranges) {
-    const clip = range.startContainer.parentElement?.closest('.pdf-translated-text')?.getBoundingClientRect() ?? pane;
+    const clip =
+      range.startContainer.parentElement
+        ?.closest('.pdf-translated-text')
+        ?.getBoundingClientRect() ?? pane;
     for (const rect of range.getClientRects()) {
-      const x = Math.max(rect.left, clip.left, pane.left),
-        y = Math.max(rect.top, clip.top, pane.top);
-      const width = Math.min(rect.right, clip.right, pane.right) - x,
-        height = Math.min(rect.bottom, clip.bottom, pane.bottom) - y;
-      if (width > 0.4 && height > 0.4) return new DOMRect(x, y, width, height);
+      const x = Math.max(rect.left, clip.left, pane.left);
+      const y = Math.max(rect.top, clip.top, pane.top);
+      const width = Math.min(rect.right, clip.right, pane.right) - x;
+      const height = Math.min(rect.bottom, clip.bottom, pane.bottom) - y;
+      if (width > 0.4 && height > 0.4) {
+        return new DOMRect(x, y, width, height);
+      }
     }
   }
+  return undefined;
 }
 
 export class AnnotationLayer {
@@ -103,7 +121,9 @@ export class AnnotationLayer {
     const next = view && surfaces.get(view);
     if (next !== this.surface) {
       this.destroy();
-      if (next && !next.signal.aborted) this.bind(next);
+      if (next && !next.signal.aborted) {
+        this.bind(next);
+      }
     }
     this.records = annotations;
     this.paint();
@@ -120,7 +140,10 @@ export class AnnotationLayer {
       this.panes.push({ pane, overlay, buttons: new Map() });
       resize.observe(pane.host);
       // Keep glyphs selectable and allow citation hover on the original PDF.js text nodes.
-      pane.host.addEventListener('click', event => this.hitTest(event, pane.host), { capture: true, signal });
+      pane.host.addEventListener('click', event => this.hitTest(event, pane.host), {
+        capture: true,
+        signal
+      });
       pane.host.addEventListener('scroll', this.schedule, { capture: true, signal });
     }
     surface.original.addEventListener('annotation-layout', this.schedule, { signal });
@@ -131,20 +154,25 @@ export class AnnotationLayer {
   }
 
   private schedule = (): void => {
-    if (!this.frame)
+    if (!this.frame) {
       this.frame = requestAnimationFrame(() => {
         this.frame = 0;
         this.paint();
       });
+    }
   };
 
   private paint(): void {
     const surface = this.surface;
-    if (!surface) return;
+    if (!surface) {
+      return;
+    }
     this.targets = [];
     const live = new Set<HTMLButtonElement>();
     const ink = new Map(ANNOTATION_COLORS.map(color => [color, new Highlight()]));
-    const marks = this.records.filter(a => a.kind === 'highlight').map(mark => ({ mark, ...passages(mark, surface) }));
+    const marks = this.records
+      .filter(a => a.kind === 'highlight')
+      .map(mark => ({ mark, ...passages(mark, surface) }));
     for (const mounted of this.panes) {
       const { pane, overlay, buttons } = mounted;
       const box = overlay.getBoundingClientRect();
@@ -157,11 +185,23 @@ export class AnnotationLayer {
               side === pane.side ? part.offset : undefined
             )
           );
-          if (!ranges.length) continue;
-          for (const range of ranges) ink.get(mark.color)?.add(range);
+          if (!ranges.length) {
+            continue;
+          }
+          for (const range of ranges) {
+            ink.get(mark.color)?.add(range);
+          }
           const line = firstVisibleLine(ranges, box);
-          if (!line) continue;
-          const button = this.control(mounted, 'highlight:' + mark.id, 'annotation-highlight', [mark], ranges);
+          if (!line) {
+            continue;
+          }
+          const button = this.control(
+            mounted,
+            'highlight:' + mark.id,
+            'annotation-highlight',
+            [mark],
+            ranges
+          );
           button.ariaLabel = highlightName(mark.color) + ' · ' + label(mark);
           Object.assign(button.style, {
             left: line.left - box.left + 'px',
@@ -174,15 +214,20 @@ export class AnnotationLayer {
         if (pane.host === surface.original) {
           const groups: PaperAnnotation[][] = [];
           for (const note of this.records) {
-            if (note.kind !== 'pin' || !note.point) continue;
+            if (note.kind !== 'pin' || !note.point) {
+              continue;
+            }
             const point = note.point;
             const group = groups.find(
               ([first]) =>
                 Math.abs(point.x - first.point!.x) * box.width < 33 &&
                 Math.abs(point.y - first.point!.y) * box.height < 29
             );
-            if (group) group.push(note);
-            else groups.push([note]);
+            if (group) {
+              group.push(note);
+            } else {
+              groups.push([note]);
+            }
           }
           for (const group of groups) {
             const first = group[0];
@@ -190,21 +235,34 @@ export class AnnotationLayer {
             placeAt(button, first.point!);
             if (button.dataset.count !== String(group.length)) {
               button.dataset.count = String(group.length);
-              button.replaceChildren(icon('note', 14), ...(group.length > 1 ? [String(group.length)] : []));
+              button.replaceChildren(
+                icon('note', 14),
+                ...(group.length > 1 ? [String(group.length)] : [])
+              );
             }
             button.title = button.ariaLabel =
               group.length > 1
-                ? t('Choose from ' + group.length + ' page notes', '选择此处 ' + group.length + ' 条页边笔记之一')
+                ? t(
+                    'Choose from ' + group.length + ' page notes',
+                    '选择此处 ' + group.length + ' 条页边笔记之一'
+                  )
                 : t('Open page note', '打开页边笔记') + ' · ' + label(first);
-            if (group.length > 1) button.setAttribute('aria-haspopup', 'dialog');
-            else button.removeAttribute('aria-haspopup');
+            if (group.length > 1) {
+              button.setAttribute('aria-haspopup', 'dialog');
+            } else {
+              button.removeAttribute('aria-haspopup');
+            }
             live.add(button);
           }
         }
       }
       for (const [key, button] of buttons) {
-        if (live.has(button)) continue;
-        if (button === this.chooser?.trigger) this.closeChooser();
+        if (live.has(button)) {
+          continue;
+        }
+        if (button === this.chooser?.trigger) {
+          this.closeChooser();
+        }
         button.remove();
         buttons.delete(key);
       }
@@ -214,7 +272,9 @@ export class AnnotationLayer {
       if (highlight.size) {
         highlight.priority = -1;
         CSS.highlights.set(name, highlight);
-      } else CSS.highlights.delete(name);
+      } else {
+        CSS.highlights.delete(name);
+      }
     }
     this.positionChooser();
   }
@@ -233,7 +293,9 @@ export class AnnotationLayer {
       button.addEventListener('click', event => {
         event.stopPropagation();
         const target = this.targets.find(item => item.button === button);
-        if (target) this.activate(target);
+        if (target) {
+          this.activate(target);
+        }
       });
       mounted.overlay.append(button);
       mounted.buttons.set(key, button);
@@ -253,19 +315,27 @@ export class AnnotationLayer {
       !document.getSelection()?.isCollapsed ||
       !(glyph instanceof Element) ||
       glyph.closest('button, a, .annotation-layer')
-    )
+    ) {
       return;
+    }
     for (const target of this.targets) {
-      if (!host.contains(target.button)) continue;
+      if (!host.contains(target.button)) {
+        continue;
+      }
       const hit = target.ranges.some(
         range =>
           glyph.contains(range.startContainer) &&
           Array.from(range.getClientRects()).some(
             r =>
-              event.clientX >= r.left && event.clientX < r.right && event.clientY >= r.top && event.clientY < r.bottom
+              event.clientX >= r.left &&
+              event.clientX < r.right &&
+              event.clientY >= r.top &&
+              event.clientY < r.bottom
           )
       );
-      if (!hit) continue;
+      if (!hit) {
+        continue;
+      }
       event.stopImmediatePropagation();
       this.activate(target);
       return;
@@ -273,7 +343,9 @@ export class AnnotationLayer {
   }
 
   private activate(target: MarkTarget): void {
-    if (this.placement) return;
+    if (this.placement) {
+      return;
+    }
     this.closeChooser();
     const { records, button } = target;
     if (records.length === 1) {
@@ -295,10 +367,14 @@ export class AnnotationLayer {
       box.append(choice);
     });
     box.addEventListener('toggle', () => {
-      if (!box.matches(':popover-open') && this.chooser?.box === box) this.closeChooser();
+      if (!box.matches(':popover-open') && this.chooser?.box === box) {
+        this.closeChooser();
+      }
     });
     box.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape') {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       this.closeChooser();
@@ -313,7 +389,9 @@ export class AnnotationLayer {
   }
 
   private positionChooser(): void {
-    if (!this.chooser) return;
+    if (!this.chooser) {
+      return;
+    }
     const { box, trigger, records } = this.chooser;
     const current = this.targets.find(target => target.button === trigger)?.records;
     if (
@@ -322,17 +400,24 @@ export class AnnotationLayer {
     ) {
       const restoreFocus = box.contains(document.activeElement);
       this.closeChooser();
-      if (restoreFocus && visible(trigger)) trigger.focus({ preventScroll: true });
+      if (restoreFocus && visible(trigger)) {
+        trigger.focus({ preventScroll: true });
+      }
       return;
     }
     const rect = trigger.getBoundingClientRect();
     box.style.left = Math.max(6, Math.min(rect.left, innerWidth - box.offsetWidth - 6)) + 'px';
-    const top = rect.bottom + box.offsetHeight + 6 < innerHeight ? rect.bottom + 4 : rect.top - box.offsetHeight - 4;
+    const top =
+      rect.bottom + box.offsetHeight + 6 < innerHeight
+        ? rect.bottom + 4
+        : rect.top - box.offsetHeight - 4;
     box.style.top = Math.max(6, top) + 'px';
   }
 
   private closeChooser(): void {
-    if (!this.chooser) return;
+    if (!this.chooser) {
+      return;
+    }
     this.chooser.trigger.ariaExpanded = 'false';
     this.chooser.box.remove();
     this.chooser = undefined;
@@ -345,7 +430,9 @@ export class AnnotationLayer {
       const peer = matches.find(t =>
         this.panes.some(p => p.pane.side === 'translation' && p.overlay.contains(t.button))
       );
-      if (peer) return peer.button;
+      if (peer) {
+        return peer.button;
+      }
     }
     return matches[0]?.button;
   }
@@ -354,19 +441,28 @@ export class AnnotationLayer {
     if (annotation.kind === 'highlight' && this.surface?.revealPassage) {
       const { parts, side } = passages(annotation, this.surface);
       const first = parts[0];
-      if (first)
-        this.surface.revealPassage(first.id, first.translated, side === 'translation' ? first.offset : undefined);
+      if (first) {
+        this.surface.revealPassage(
+          first.id,
+          first.translated,
+          side === 'translation' ? first.offset : undefined
+        );
+      }
     }
     this.paint();
     const button = this.trigger(annotation.id);
-    if (!button) return false;
+    if (!button) {
+      return false;
+    }
     this.reveal(button);
     return true;
   }
 
   locatePoint(point: Point): boolean {
     const page = this.surface?.original;
-    if (!page || !visible(page)) return false;
+    if (!page || !visible(page)) {
+      return false;
+    }
     this.locator?.remove();
     const marker = el('button', 'annotation-location');
     marker.type = 'button';
@@ -378,7 +474,9 @@ export class AnnotationLayer {
     this.locator = marker;
     marker.onblur = () => {
       marker.remove();
-      if (this.locator === marker) this.locator = undefined;
+      if (this.locator === marker) {
+        this.locator = undefined;
+      }
     };
     this.reveal(marker);
     return true;
@@ -393,7 +491,9 @@ export class AnnotationLayer {
     this.placement?.remove();
     this.placement = undefined;
     const page = this.surface?.original;
-    if (!enable || !page || !visible(page)) return;
+    if (!enable || !page || !visible(page)) {
+      return;
+    }
     this.closeChooser();
     const tool = el('button', 'annotation-placement');
     const cross = el('span', 'annotation-crosshair');
@@ -412,7 +512,10 @@ export class AnnotationLayer {
     };
     const track = (event: MouseEvent) => {
       const r = tool.getBoundingClientRect();
-      point = { x: fraction((event.clientX - r.left) / r.width), y: fraction((event.clientY - r.top) / r.height) };
+      point = {
+        x: fraction((event.clientX - r.left) / r.width),
+        y: fraction((event.clientY - r.top) / r.height)
+      };
       placeAt(cross, point);
     };
     const finish = () => {
@@ -422,20 +525,29 @@ export class AnnotationLayer {
     tool.onpointermove = track;
     tool.onclick = event => {
       event.stopPropagation();
-      if (event.detail) track(event);
+      if (event.detail) {
+        track(event);
+      }
       finish();
     };
     tool.onkeydown = event => {
       const step = event.shiftKey ? 0.05 : 0.01;
-      if (event.key === 'ArrowRight') point.x = fraction(point.x + step);
-      else if (event.key === 'ArrowLeft') point.x = fraction(point.x - step);
-      else if (event.key === 'ArrowDown') point.y = fraction(point.y + step);
-      else if (event.key === 'ArrowUp') point.y = fraction(point.y - step);
-      else if (event.key === 'Escape') {
+      if (event.key === 'ArrowRight') {
+        point.x = fraction(point.x + step);
+      } else if (event.key === 'ArrowLeft') {
+        point.x = fraction(point.x - step);
+      } else if (event.key === 'ArrowDown') {
+        point.y = fraction(point.y + step);
+      } else if (event.key === 'ArrowUp') {
+        point.y = fraction(point.y - step);
+      } else if (event.key === 'Escape') {
         this.place(false);
         this.onCancel?.();
-      } else if (event.key === 'Enter' || event.key === ' ') finish();
-      else return;
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        finish();
+      } else {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (tool.isConnected) {
@@ -459,8 +571,12 @@ export class AnnotationLayer {
     this.place(false);
     this.locator?.remove();
     this.locator = undefined;
-    for (const { overlay } of this.panes) overlay.remove();
-    for (const color of ANNOTATION_COLORS) CSS.highlights.delete('paper-annotation-' + color);
+    for (const { overlay } of this.panes) {
+      overlay.remove();
+    }
+    for (const color of ANNOTATION_COLORS) {
+      CSS.highlights.delete('paper-annotation-' + color);
+    }
     this.panes = [];
     this.targets = [];
     this.records = [];

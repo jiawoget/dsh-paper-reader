@@ -9,10 +9,9 @@ import type { PaperAnnotation } from '../src/shared/annotations.js';
 
 test('a numbered group keeps its printed order while expanding ranges and deduplicating entries', () => {
   assert.deepEqual(
-    citationGroups('A [34, 49] and ［7–9，7；12］. Broken [4–1], [0], [v2] and [1–99999].').map(({ text, numbers }) => [
-      text,
-      numbers
-    ]),
+    citationGroups('A [34, 49] and ［7–9，7；12］. Broken [4–1], [0], [v2] and [1–99999].').map(
+      ({ text, numbers }) => [text, numbers]
+    ),
     [
       ['[34, 49]', [34, 49]],
       ['［7–9，7；12］', [7, 8, 9, 12]]
@@ -50,8 +49,8 @@ test('the bundled PDF resolves real reference titles once per open document', as
   const bytes = await readFile(new URL('../public/assets/pagedattention.pdf', import.meta.url));
   const task = getDocument({ data: Uint8Array.from(bytes) });
   try {
-    const pdf = await task.promise,
-      pagesRead: number[] = [];
+    const pdf = await task.promise;
+    const pagesRead: number[] = [];
     const paper = {
       pages: pdf.numPages,
       async textContent(number: number) {
@@ -74,11 +73,15 @@ test('the bundled PDF resolves real reference titles once per open document', as
 });
 
 test('portable Markdown cell links resolve independently to their exact paper locations', () => {
-  const paper = 'http://localhost:29812/api/paper-reader/app/index.html?doc=my-paper&page=4&anchor=p4-b1&quote=loss';
+  const paper =
+    'http://localhost:29812/api/paper-reader/app/index.html?doc=my-paper&page=4&anchor=p4-b1&quote=loss';
   const text =
     '| Measure | [p. 4 · loss][p4-1234abcd] and [p. 2 · input][p2-9876fedc] |\n\n' +
     '[p2-9876fedc]: <' +
-    paper.replace('page=4', 'page=2').replace('p4-b1', 'p2-b3').replace('quote=loss', 'quote=input') +
+    paper
+      .replace('page=4', 'page=2')
+      .replace('p4-b1', 'p2-b3')
+      .replace('quote=loss', 'quote=input') +
     '>\n' +
     '[p4-1234abcd]: <' +
     paper +
@@ -96,7 +99,10 @@ test('portable Markdown cell links resolve independently to their exact paper lo
     ]
   );
   assert.equal(passageDefinitions(text).length, 2);
-  const label = passageLabel(2, 'Dark [cells] | and observations across multiple surprising experimental conditions.');
+  const label = passageLabel(
+    2,
+    'Dark [cells] | and observations across multiple surprising experimental conditions.'
+  );
   assert.ok(label.startsWith('p. 2 · Dark [cells] |') && label.length < 48);
   const punctuated = '[Dark \\[cells\\] \\| light][p4-1234abcd]';
   assert.equal(passageLinks(punctuated, passageDefinitions(text))[0].label, 'Dark [cells] | light');
@@ -104,7 +110,9 @@ test('portable Markdown cell links resolve independently to their exact paper lo
 
 test('inline highlights follow the cited occurrence in older notebooks and leave uncited marks at the end', () => {
   const path = '/api/paper-reader/app/index.html?doc=paper&page=6&anchor=results';
-  const url = new URL('http://localhost:29812' + path + '&targetQuote=块表&targetOffset=12&quote=table');
+  const url = new URL(
+    'http://localhost:29812' + path + '&targetQuote=块表&targetOffset=12&quote=table'
+  );
   const mark: PaperAnnotation = {
     id: 'one',
     docId: 'paper',
@@ -120,7 +128,9 @@ test('inline highlights follow the cited occurrence in older notebooks and leave
     createdAt: '',
     updatedAt: ''
   };
-  const first = new URL('http://localhost:29813' + path + '&quote=table&targetOffset=2&targetQuote=块表');
+  const first = new URL(
+    'http://localhost:29813' + path + '&quote=table&targetOffset=2&targetQuote=块表'
+  );
   const second = new URL(first);
   second.searchParams.set('targetOffset', '12');
   const other = new URL(url);
@@ -145,7 +155,8 @@ test('inline highlights follow the cited occurrence in older notebooks and leave
 });
 test('a whole-paper answer links back to its own exchange without inventing a source page', () => {
   const id = '20104327-550f-4107-ab0a-c1365a621a09';
-  const base = 'http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=pagedattention&discussion=';
+  const base =
+    'http://127.0.0.1:29812/api/paper-reader/app/index.html?doc=pagedattention&discussion=';
   const markdown = '[全文问答](<' + base + id + '>) [坏链接](<' + base + 'oops>)';
   const links = passageLinks(markdown, []);
   assert.deepEqual(
@@ -157,7 +168,8 @@ test('a whole-paper answer links back to its own exchange without inventing a so
 test('saved answer citations retain their evidence and identify the discussion for that reply', () => {
   const id = '20104327-550f-4107-ab0a-c1365a621a09';
   const reader = 'http://localhost:29812/api/paper-reader/app/index.html?doc=paper';
-  const source = reader + '&page=3&anchor=results&quote=table&rangeStart=17&rangeEnd=22&endAnchor=results';
+  const source =
+    reader + '&page=3&anchor=results&quote=table&rangeStart=17&rangeEnd=22&endAnchor=results';
   const saved = source + '&reply=' + id + '&noteBreaks=22';
   const markdown =
     '> A saved answer.\n\n[p. 3 · table](<' +

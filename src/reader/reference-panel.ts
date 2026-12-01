@@ -1,6 +1,11 @@
 import type { DocumentInfo, ZoteroItem } from '../shared/types.js';
 import { formatCompactAuthors, formatFullAuthors } from '../shared/citation-authors.js';
-import { buildCitationMetadata, buildCiteKey, formatBibTeX, formatRIS } from '../shared/citation-export.js';
+import {
+  buildCitationMetadata,
+  buildCiteKey,
+  formatBibTeX,
+  formatRIS
+} from '../shared/citation-export.js';
 import { mountDocResourcesPanel } from './doc-resources-panel.js';
 import { researchText, researchViewName } from './research/labels.js';
 import { mountReferenceCitations } from './research/reference-citations.js';
@@ -26,27 +31,33 @@ import {
 
 export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   const doc = app.doc;
-  type MetaDraft = Partial<Pick<DocumentInfo, 'paperTitle' | 'authors' | 'authorList' | 'venue' | 'year' | 'doi'>>;
+  type MetaDraft = Partial<
+    Pick<DocumentInfo, 'paperTitle' | 'authors' | 'authorList' | 'venue' | 'year' | 'doi'>
+  >;
   let draft: MetaDraft | null = null;
   const currentTitle = () => doc.paperTitle || doc.title;
   const effectiveDoc = (): DocumentInfo => (draft ? { ...doc, ...draft } : doc);
   const trail = el('div', 'trail');
   trail.append(icon('folder', 13), label('Library / Reference', '资料库 / 文献'));
-  const head = el('div', 'ref-meta-head'),
-    heading = el('h1', '', currentTitle()),
-    bylineEl = el('p', 'ref-byline');
+  const head = el('div', 'ref-meta-head');
+  const heading = el('h1', '', currentTitle());
+  const bylineEl = el('p', 'ref-byline');
   head.append(heading);
   const syncHeader = () => {
     heading.textContent = currentTitle();
     const fullAuthors = formatFullAuthors(doc.authors, doc.authorList);
-    const text = [fullAuthors, doc.venue, doc.year && !doc.venue?.includes(doc.year) ? doc.year : undefined]
+    const text = [
+      fullAuthors,
+      doc.venue,
+      doc.year && !doc.venue?.includes(doc.year) ? doc.year : undefined
+    ]
       .filter(Boolean)
       .join(' · ');
     bylineEl.textContent = text;
     bylineEl.hidden = !text;
     if (!doc.book && app.doc.id === doc.id) {
-      const compact = formatCompactAuthors(doc.authors, doc.authorList),
-        metaEl = byId('docMeta');
+      const compact = formatCompactAuthors(doc.authors, doc.authorList);
+      const metaEl = byId('docMeta');
       metaEl.textContent = compact
         ? [compact, doc.venue].filter(Boolean).join(' · ')
         : doc.kind === 'web' && doc.url
@@ -55,7 +66,8 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       metaEl.title = [fullAuthors, doc.venue].filter(Boolean).join(' · ');
     }
   };
-  let editBtn: HTMLButtonElement | undefined, metaForm: HTMLFormElement | undefined;
+  let editBtn: HTMLButtonElement | undefined;
+  let metaForm: HTMLFormElement | undefined;
   let syncPreview = () => {};
   if (doc.id !== 'pagedattention') {
     const fTitle = inputField(label('Paper title', '论文标题'), doc.paperTitle ?? '');
@@ -66,8 +78,8 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       label('Semicolon-separated', '多位作者用分号分隔')
     );
     const fVenue = inputField(label('Venue / Journal', '期刊 / 会议'), doc.venue ?? '');
-    const fYear = inputField(label('Year', '年份'), doc.year ?? '', 'text', '2024'),
-      fDoi = inputField('DOI', doc.doi ?? '', 'text', '10.1145/…');
+    const fYear = inputField(label('Year', '年份'), doc.year ?? '', 'text', '2024');
+    const fDoi = inputField('DOI', doc.doi ?? '', 'text', '10.1145/…');
     const grid = el('div', 'ref-meta-grid');
     grid.append(fYear.row, fDoi.row);
     const errEl = el('p', 'ref-meta-error');
@@ -77,14 +89,18 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     saveBtn.type = 'submit';
     let initialAuthors = '';
     const closeEdit = (restoreFocus = false) => {
-      if (!metaForm || metaForm.hidden) return;
+      if (!metaForm || metaForm.hidden) {
+        return;
+      }
       metaForm.hidden = true;
       draft = null;
       errEl.hidden = true;
       errEl.textContent = '';
       editBtn?.setAttribute('aria-expanded', 'false');
       syncPreview();
-      if (restoreFocus) editBtn?.focus({ preventScroll: true });
+      if (restoreFocus) {
+        editBtn?.focus({ preventScroll: true });
+      }
     };
     const actions = el('div', 'ref-meta-actions');
     actions.append(
@@ -97,7 +113,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     editBtn = button(
       label('Edit metadata', '编辑元数据'),
       () => {
-        if (!metaForm) return;
+        if (!metaForm) {
+          return;
+        }
         if (!metaForm.hidden) {
           closeEdit();
           return;
@@ -123,7 +141,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       const authorsChanged = fAuthors.input.value !== initialAuthors;
       draft = {
         paperTitle: fTitle.input.value.trim() || undefined,
-        ...(authorsChanged ? { authors: fAuthors.input.value.trim() || undefined, authorList: undefined } : {}),
+        ...(authorsChanged
+          ? { authors: fAuthors.input.value.trim() || undefined, authorList: undefined }
+          : {}),
         venue: fVenue.input.value.trim() || undefined,
         year: fYear.input.value.trim() || undefined,
         doi: fDoi.input.value.trim() || undefined
@@ -230,16 +250,21 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   }
   const desktop = app.state.settings.zoteroMode === 'desktop';
   const legacyKey =
-    'reader.zotero.' + app.state.settings.zoteroLibraryType + ':' + app.state.settings.zoteroLibraryId + ':' + doc.id;
+    'reader.zotero.' +
+    app.state.settings.zoteroLibraryType +
+    ':' +
+    app.state.settings.zoteroLibraryId +
+    ':' +
+    doc.id;
   const configured = desktop || Boolean(app.state.settings.zoteroLibraryId);
-  let linkedZotero: ZoteroItem | null = null,
-    zoteroSettled = !configured,
-    zoteroPending: Promise<void> | undefined;
+  let linkedZotero: ZoteroItem | null = null;
+  let zoteroSettled = !configured;
+  let zoteroPending: Promise<void> | undefined;
 
   const exportSection = el('section', 'citation-export');
   exportSection.setAttribute('aria-label', label('Export citation', '导出引文'));
-  const exportActions = el('div', 'citation-export-actions'),
-    exportStatus = el('p', 'citation-export-status');
+  const exportActions = el('div', 'citation-export-actions');
+  const exportStatus = el('p', 'citation-export-status');
   const exportWarning = el(
     'p',
     'citation-export-warning',
@@ -265,13 +290,13 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       incompleteAuthors: Boolean(meta.incompleteAuthors)
     };
   };
-  const previewDetails = el('details', 'citation-preview-box'),
-    previewBody = el('div', 'citation-preview-body'),
-    previewTabs = el('div', 'citation-preview-tabs');
-  const bibTab = el('button', 'citation-preview-tab', 'BibTeX'),
-    risTab = el('button', 'citation-preview-tab', 'RIS');
-  const previewPre = el('pre', 'citation-preview-code'),
-    previewCode = el('code');
+  const previewDetails = el('details', 'citation-preview-box');
+  const previewBody = el('div', 'citation-preview-body');
+  const previewTabs = el('div', 'citation-preview-tabs');
+  const bibTab = el('button', 'citation-preview-tab', 'BibTeX');
+  const risTab = el('button', 'citation-preview-tab', 'RIS');
+  const previewPre = el('pre', 'citation-preview-code');
+  const previewCode = el('code');
   previewBody.hidden = true;
   previewTabs.append(bibTab, risTab);
   previewPre.append(previewCode);
@@ -284,7 +309,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   syncPreview = () => {
     const payload = buildCitationPayload(previewFormat);
     exportWarning.hidden = !payload.incompleteAuthors;
-    if (previewDetails.open) previewCode.textContent = payload.content;
+    if (previewDetails.open) {
+      previewCode.textContent = payload.content;
+    }
   };
   syncPreview();
   bindTablist(
@@ -301,36 +328,54 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   );
   previewDetails.addEventListener('toggle', () => {
     previewBody.hidden = !previewDetails.open;
-    if (previewDetails.open) syncPreview();
+    if (previewDetails.open) {
+      syncPreview();
+    }
   });
   const waitForZotero = async () => {
-    if (!zoteroSettled && zoteroPending)
+    if (!zoteroSettled && zoteroPending) {
       await Promise.race([
         zoteroPending.catch(() => undefined),
         new Promise<void>(resolve => window.setTimeout(resolve, 1500))
       ]);
+    }
   };
   const copyCitation = async (format: 'bibtex' | 'ris') => {
-    if (!zoteroSettled) await waitForZotero();
-    if (!exportSection.isConnected || app.doc.id !== doc.id) return;
+    if (!zoteroSettled) {
+      await waitForZotero();
+    }
+    if (!exportSection.isConnected || app.doc.id !== doc.id) {
+      return;
+    }
     const copied = await copyText(buildCitationPayload(format).content);
-    if (!exportSection.isConnected || app.doc.id !== doc.id) return;
+    if (!exportSection.isConnected || app.doc.id !== doc.id) {
+      return;
+    }
     const feedback = copied
       ? format === 'bibtex'
         ? label('BibTeX copied to clipboard.', 'BibTeX 已复制到剪贴板。')
         : label('RIS copied to clipboard.', 'RIS 已复制到剪贴板。')
-      : label('Clipboard access was blocked. Use Download instead.', '剪贴板权限受限，请改用下载按钮。');
+      : label(
+          'Clipboard access was blocked. Use Download instead.',
+          '剪贴板权限受限，请改用下载按钮。'
+        );
     exportStatus.textContent = feedback;
     toast(feedback);
   };
   const downloadCitation = async (format: 'bibtex' | 'ris') => {
-    if (!zoteroSettled) await waitForZotero();
-    if (!exportSection.isConnected || app.doc.id !== doc.id) return;
+    if (!zoteroSettled) {
+      await waitForZotero();
+    }
+    if (!exportSection.isConnected || app.doc.id !== doc.id) {
+      return;
+    }
     const { content, filename } = buildCitationPayload(format);
     downloadFile(
       filename,
       content,
-      format === 'bibtex' ? 'application/x-bibtex;charset=utf-8' : 'application/x-research-info-systems;charset=utf-8'
+      format === 'bibtex'
+        ? 'application/x-bibtex;charset=utf-8'
+        : 'application/x-research-info-systems;charset=utf-8'
     );
     const feedback = label(`Downloaded ${filename}.`, `已下载 ${filename}。`);
     exportStatus.textContent = feedback;
@@ -351,9 +396,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   );
   parent.append(exportSection, el('hr', 'rule'), el('h3', '', 'Zotero'));
 
-  const connection = el('section', 'zotero-connection'),
-    status = el('p'),
-    connectionActions = el('div', 'row');
+  const connection = el('section', 'zotero-connection');
+  const status = el('p');
+  const connectionActions = el('div', 'row');
   connection.ariaLabel = label('Zotero connection', 'Zotero 连接');
   status.setAttribute('role', 'status');
   connection.append(status, connectionActions);
@@ -370,18 +415,30 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     linkedZotero = null;
     zoteroSettled = true;
     const detail = zoteroStatusText(message(error));
-    if (summary.isConnected && detail !== status.textContent) summary.replaceChildren(el('p', 'hint', detail));
+    if (summary.isConnected && detail !== status.textContent) {
+      summary.replaceChildren(el('p', 'hint', detail));
+    }
   };
   const test = async (autoRestore = false): Promise<boolean> => {
     status.textContent = label('Checking library access…', '正在检查资料库连接…');
     try {
       const result = await api('zotero.status', {});
-      if (!connection.isConnected) return false;
+      if (!connection.isConnected) {
+        return false;
+      }
       connection.dataset.connected = String(result.connected);
       status.textContent = zoteroStatusText(result.detail);
       readOnly = result.access === 'read';
-      if (configured) addItem.disabled = readOnly || !result.connected;
-      if (autoRestore && result.connected && configured && !linkedZotero && !summary.hasChildNodes()) {
+      if (configured) {
+        addItem.disabled = readOnly || !result.connected;
+      }
+      if (
+        autoRestore &&
+        result.connected &&
+        configured &&
+        !linkedZotero &&
+        !summary.hasChildNodes()
+      ) {
         zoteroSettled = false;
         zoteroPending = restore().catch(showRestoreError);
       }
@@ -390,7 +447,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       if (connection.isConnected) {
         connection.dataset.connected = 'false';
         status.textContent = zoteroStatusText(message(error));
-        if (configured) addItem.disabled = true;
+        if (configured) {
+          addItem.disabled = true;
+        }
       }
       return false;
     }
@@ -425,16 +484,18 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   query.type = 'search';
   query.value = doc.title.replace(/\.pdf$/i, '');
   query.setAttribute('aria-label', label('Search Zotero', '搜索 Zotero'));
-  const found = el('div'),
-    editor = el('div');
+  const found = el('div');
+  const editor = el('div');
   const hint = (en: string, zh: string) => el('p', 'hint', label(en, zh));
-  let editorSeq = 0,
-    savePending: Promise<void> | undefined;
+  let editorSeq = 0;
+  let savePending: Promise<void> | undefined;
 
   async function restore(): Promise<void> {
     const oldKey = desktop ? null : localStorage.getItem(legacyKey);
     const result = await api('zotero.get', { docId: doc.id, key: oldKey || undefined });
-    if (!summary.isConnected || app.doc.id !== doc.id) return;
+    if (!summary.isConnected || app.doc.id !== doc.id) {
+      return;
+    }
     const item = result.item;
     linkedZotero = item;
     zoteroSettled = true;
@@ -453,26 +514,44 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
     const titleLine = el('p');
     titleLine.append(el('strong', '', item.title));
     const actions = el('div', 'row');
-    summary.append(el('div', 'section-title', label('Linked reference', '已关联文献')), titleLine, actions);
-    actions.append(button(label('Manage collections', '管理分类'), () => choose(item), 'text-btn', 'folder'));
+    summary.append(
+      el('div', 'section-title', label('Linked reference', '已关联文献')),
+      titleLine,
+      actions
+    );
+    actions.append(
+      button(label('Manage collections', '管理分类'), () => choose(item), 'text-btn', 'folder')
+    );
     if (desktop || item.webUrl) {
       const link = el('a', 'external', label('Open in Zotero ↗', '在 Zotero 中打开 ↗'));
-      link.href = desktop ? 'zotero://select/library/items/' + encodeURIComponent(item.key) : item.webUrl!;
+      link.href = desktop
+        ? 'zotero://select/library/items/' + encodeURIComponent(item.key)
+        : item.webUrl!;
       link.target = '_blank';
       link.rel = 'noopener';
       actions.append(link);
     }
-    if (oldKey) localStorage.removeItem(legacyKey);
+    if (oldKey) {
+      localStorage.removeItem(legacyKey);
+    }
   }
 
   async function choose(item?: ZoteroItem): Promise<void> {
     const seq = ++editorSeq;
     // INVARIANT: Wait for any in-flight Zotero save so its editor cleanup cannot wipe a newly opened collection picker.
-    if (savePending) await savePending;
-    if (seq !== editorSeq || !editor.isConnected || app.doc.id !== doc.id) return;
-    if ((!item && linkedZotero) || (item && linkedZotero?.key === item.key)) item = linkedZotero;
+    if (savePending) {
+      await savePending;
+    }
+    if (seq !== editorSeq || !editor.isConnected || app.doc.id !== doc.id) {
+      return;
+    }
+    if ((!item && linkedZotero) || (item && linkedZotero?.key === item.key)) {
+      item = linkedZotero;
+    }
     const { collections } = await api('zotero.collections', {});
-    if (seq !== editorSeq || !editor.isConnected || app.doc.id !== doc.id) return;
+    if (seq !== editorSeq || !editor.isConnected || app.doc.id !== doc.id) {
+      return;
+    }
     const checked = new Set(item?.collections || []);
     editor.replaceChildren(
       el(
@@ -502,14 +581,17 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       );
     }
     for (const c of collections) {
-      const l = el('label', 'check-row'),
-        box = el('input');
+      const l = el('label', 'check-row');
+      const box = el('input');
       box.type = 'checkbox';
       box.checked = checked.has(c.key);
       box.disabled = box.checked || readOnly;
       box.onchange = () => {
-        if (box.checked) checked.add(c.key);
-        else checked.delete(c.key);
+        if (box.checked) {
+          checked.add(c.key);
+        } else {
+          checked.delete(c.key);
+        }
       };
       l.append(box, c.name);
       editor.append(l);
@@ -523,22 +605,30 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       );
       return;
     }
-    if (!collections.length)
+    if (!collections.length) {
       editor.append(
         hint(
           'Saving without a collection adds the item to your library.',
           '不选择分类时，条目会直接保存到资料库根目录。'
         )
       );
+    }
     const progress = el('p', 'hint');
     progress.setAttribute('role', 'status');
     editor.append(
       button(
-        item ? label('Update Zotero item', '更新 Zotero 条目') : label('Save to Zotero', '保存到 Zotero'),
+        item
+          ? label('Update Zotero item', '更新 Zotero 条目')
+          : label('Save to Zotero', '保存到 Zotero'),
         async () => {
-          if (savePending) return;
+          if (savePending) {
+            return;
+          }
           progress.textContent = desktop
-            ? label('Saving… Check Zotero for an approval dialog.', '正在保存…请在 Zotero 中确认授权弹窗。')
+            ? label(
+                'Saving… Check Zotero for an approval dialog.',
+                '正在保存…请在 Zotero 中确认授权弹窗。'
+              )
             : label('Saving…', '正在保存…');
           const task = (async () => {
             try {
@@ -563,7 +653,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
           try {
             await task;
           } finally {
-            if (savePending === task) savePending = undefined;
+            if (savePending === task) {
+              savePending = undefined;
+            }
           }
         },
         'btn primary',
@@ -582,8 +674,12 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
       async () => {
         const { items } = await api('zotero.search', { query: query.value });
         found.replaceChildren();
-        if (!items.length) found.append(hint('No matching items.', '没有找到匹配的条目。'));
-        for (const item of items) found.append(button(item.title, () => choose(item), 'doc-row', 'note'));
+        if (!items.length) {
+          found.append(hint('No matching items.', '没有找到匹配的条目。'));
+        }
+        for (const item of items) {
+          found.append(button(item.title, () => choose(item), 'doc-row', 'note'));
+        }
       },
       'btn',
       'book'
@@ -594,7 +690,9 @@ export function referencePanel(app: ReaderPort, parent: HTMLElement): void {
   );
 
   zoteroPending = test(false).then(connected => {
-    if (!connection.isConnected) return;
+    if (!connection.isConnected) {
+      return;
+    }
     if (!connected) {
       linkedZotero = null;
       zoteroSettled = true;

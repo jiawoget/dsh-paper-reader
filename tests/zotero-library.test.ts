@@ -8,16 +8,19 @@ import { createServices } from '../src/server/services.js';
 import { Library } from '../src/server/library.js';
 
 const desktop = 'http://127.0.0.1:23119';
-const parent = 'PAPER222',
-  child = 'PDF22222',
-  folder = 'FLDR2222';
+const parent = 'PAPER222';
+const child = 'PDF22222';
+const folder = 'FLDR2222';
 function item(key: string, itemType: string, data: Record<string, unknown> = {}) {
   return { key, version: 2, data: { key, itemType, title: 'The paper', collections: [], ...data } };
 }
 function instance(id: string) {
   return new Response('{}', { headers: { 'Zotero-API-Version': '3', 'Zotero-Server-ID': id } });
 }
-async function setup(t: TestContext, handler: (url: URL, options: RequestInit) => Response | Promise<Response>) {
+async function setup(
+  t: TestContext,
+  handler: (url: URL, options: RequestInit) => Response | Promise<Response>
+) {
   const root = await mkdtemp(path.join(tmpdir(), 'zotero-reader-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const act = createServices({
@@ -30,9 +33,11 @@ async function setup(t: TestContext, handler: (url: URL, options: RequestInit) =
 test('the default library reads real item metadata and scoped collection pages with raw offsets', async t => {
   const { act } = await setup(t, (url, options) => {
     assert.equal(url.origin, desktop);
-    if (url.pathname === '/api/') return instance('desktopA');
+    if (url.pathname === '/api/') {
+      return instance('desktopA');
+    }
     assert.equal(new Headers(options.headers).get('Zotero-Server-ID'), 'desktopA');
-    if (url.pathname.endsWith('/collections'))
+    if (url.pathname.endsWith('/collections')) {
       return Response.json([
         { key: 'PARENT22', data: { name: 'Reading', parentCollection: false } },
         {
@@ -41,6 +46,7 @@ test('the default library reads real item metadata and scoped collection pages w
           data: { name: 'Papers', parentCollection: 'PARENT22' }
         }
       ]);
+    }
     assert.equal(url.pathname, '/api/users/0/collections/' + folder + '/items/top');
     assert.equal(url.searchParams.get('q'), 'The');
     const records =
@@ -56,8 +62,15 @@ test('the default library reads real item metadata and scoped collection pages w
   assert.equal((await act('state')).settings.zoteroMode, 'desktop');
   const collections = await act('zotero.collections');
   assert.equal(collections.collections[1]?.parentCollection, 'PARENT22');
-  assert.equal(collections.collections[1]?.webUrl, 'https://www.zotero.org/users/88/collections/' + folder);
-  const first = await act('zotero.browse', { query: 'The', collection: folder, library: collections.library });
+  assert.equal(
+    collections.collections[1]?.webUrl,
+    'https://www.zotero.org/users/88/collections/' + folder
+  );
+  const first = await act('zotero.browse', {
+    query: 'The',
+    collection: folder,
+    library: collections.library
+  });
   assert.deepEqual(
     first.items.map(it => it.key),
     [parent]
@@ -79,23 +92,34 @@ test('open uses the PDF Zotero actually attached and restores a previous reading
   let instanceId = 'desktopA';
   const { root, act } = await setup(t, (url, options) => {
     assert.equal(options.method ?? 'GET', 'GET');
-    if (url.pathname === '/api/') return instance(instanceId);
-    if (url.pathname.endsWith('/' + parent + '/children'))
+    if (url.pathname === '/api/') {
+      return instance(instanceId);
+    }
+    if (url.pathname.endsWith('/' + parent + '/children')) {
       return Response.json([
         {
           key: child,
           version: 3,
-          data: { itemType: 'attachment', parentItem: parent, filename: 'Paper.pdf', contentType: 'application/pdf' }
+          data: {
+            itemType: 'attachment',
+            parentItem: parent,
+            filename: 'Paper.pdf',
+            contentType: 'application/pdf'
+          }
         }
       ]);
+    }
     if (url.pathname.endsWith('/' + child + '/file')) {
       fileReads++;
       assert.equal(options.redirect, 'manual');
       return new Response(null, { status: 302, headers: { Location: pdf.href } });
     }
-    if (url.pathname.endsWith('/' + parent))
+    if (url.pathname.endsWith('/' + parent)) {
       return Response.json(item(parent, 'journalArticle', { url: 'https://example.org/article' }));
-    if (url.pathname.endsWith('/top')) return Response.json([item(parent, 'journalArticle')]);
+    }
+    if (url.pathname.endsWith('/top')) {
+      return Response.json([item(parent, 'journalArticle')]);
+    }
     throw Error('Unexpected request ' + url.pathname);
   });
   pdf = pathToFileURL(path.join(root, 'paper.pdf'));
@@ -117,7 +141,10 @@ test('open uses the PDF Zotero actually attached and restores a previous reading
   assert.ok(reopened.kind === 'document');
   assert.equal(reopened.doc.id, opened.doc.id);
   assert.equal(fileReads, 1);
-  assert.equal((await act('state')).notes.find(note => note.docId === reopened.doc.id)?.text, 'Read this again.');
+  assert.equal(
+    (await act('state')).notes.find(note => note.docId === reopened.doc.id)?.text,
+    'Read this again.'
+  );
   const vaultPath = path.join(root, 'Vault');
   await mkdir(vaultPath);
   await act('settings.save', { vaultPath });
@@ -129,7 +156,9 @@ test('open uses the PDF Zotero actually attached and restores a previous reading
   instanceId = 'desktopB';
   await assert.rejects(act('zotero.open', { key: parent, library }), { status: 409 });
   await assert.rejects(act('zotero.collections', { library }), { status: 409 });
-  await assert.rejects(act('zotero.link', { docId: opened.doc.id, key: parent, library }), { status: 409 });
+  await assert.rejects(act('zotero.link', { docId: opened.doc.id, key: parent, library }), {
+    status: 409
+  });
 });
 
 test('a configured Web library can read a standalone PDF without forwarding its key to file storage', async t => {
@@ -142,8 +171,13 @@ test('a configured Web library can read a standalone PDF without forwarding its 
     }
     assert.equal(url.origin, 'https://api.zotero.org');
     assert.equal(headers.get('Zotero-API-Key'), 'private-example');
-    if (url.pathname.endsWith('/file')) return new Response(null, { status: 302, headers: { location: storage } });
-    const record = item(child, 'attachment', { filename: 'attachment.pdf', contentType: 'application/pdf' });
+    if (url.pathname.endsWith('/file')) {
+      return new Response(null, { status: 302, headers: { location: storage } });
+    }
+    const record = item(child, 'attachment', {
+      filename: 'attachment.pdf',
+      contentType: 'application/pdf'
+    });
     return Response.json(url.pathname.endsWith('/top') ? [record] : record);
   });
   await act('settings.save', { zoteroLibraryId: '9876', zoteroApiKey: 'private-example' });
@@ -159,13 +193,20 @@ test('source-only items open their article; a linked item reuses the same reader
   let data: Record<string, unknown> = { url: article };
   const { act, root } = await setup(t, (url, options) => {
     assert.equal(options.method ?? 'GET', 'GET');
-    if (url.pathname === '/api/') return instance('desktopA');
-    if (url.pathname.endsWith('/children')) return Response.json([]);
+    if (url.pathname === '/api/') {
+      return instance('desktopA');
+    }
+    if (url.pathname.endsWith('/children')) {
+      return Response.json([]);
+    }
     const record = item(parent, 'journalArticle', data);
     return Response.json(url.pathname.endsWith('/top') ? [record] : record);
   });
   const { library } = await act('zotero.browse');
-  assert.deepEqual(await act('zotero.open', { library, key: parent }), { kind: 'article', url: article });
+  assert.deepEqual(await act('zotero.open', { library, key: parent }), {
+    kind: 'article',
+    url: article
+  });
   data = { url: 'https://arxiv.org/abs/2309.06180v1' };
   assert.equal(
     ((await act('zotero.open', { library, key: parent })) as { url: string }).url,
@@ -176,7 +217,11 @@ test('source-only items open their article; a linked item reuses the same reader
     kind: 'unavailable',
     zoteroUrl: 'zotero://select/library/items/' + parent
   });
-  const doc = await new Library(root).importWeb({ url: article, title: 'Article', paragraphs: ['The text.'] });
+  const doc = await new Library(root).importWeb({
+    url: article,
+    title: 'Article',
+    paragraphs: ['The text.']
+  });
   await act('zotero.link', { library, key: parent, docId: doc.id });
   const opened = await act('zotero.open', { library, key: parent });
   assert.ok(opened.kind === 'document');
@@ -187,9 +232,14 @@ test('a public library with restricted or oversized attachments still opens the 
   const url = 'https://example.org/full-text';
   let file = () => new Response(null, { status: 403 });
   const { act } = await setup(t, endpoint => {
-    if (endpoint.pathname.endsWith('/file')) return file();
-    if (endpoint.pathname.endsWith('/children'))
-      return Response.json([item(child, 'attachment', { parentItem: parent, contentType: 'application/pdf' })]);
+    if (endpoint.pathname.endsWith('/file')) {
+      return file();
+    }
+    if (endpoint.pathname.endsWith('/children')) {
+      return Response.json([
+        item(child, 'attachment', { parentItem: parent, contentType: 'application/pdf' })
+      ]);
+    }
     const citation = item(parent, 'journalArticle', { url });
     return Response.json(endpoint.pathname.endsWith('/top') ? [citation] : citation);
   });
@@ -203,17 +253,35 @@ test('a public library with restricted or oversized attachments still opens the 
 test('status reports disconnected desktop gracefully with linked local copies and recovers when online', async t => {
   let online = true;
   const { root, act } = await setup(t, url => {
-    if (!online) return Promise.reject(new TypeError('fetch failed'));
+    if (!online) {
+      return Promise.reject(new TypeError('fetch failed'));
+    }
     assert.equal(url.origin, desktop);
-    if (url.pathname === '/api/') return instance('desktopA');
-    if (url.pathname.endsWith('/top')) return Response.json([item(parent, 'journalArticle')]);
-    if (url.pathname.endsWith('/' + parent)) return Response.json(item(parent, 'journalArticle'));
-    if (url.pathname.endsWith('/' + child)) return Response.json(item(child, 'journalArticle'));
+    if (url.pathname === '/api/') {
+      return instance('desktopA');
+    }
+    if (url.pathname.endsWith('/top')) {
+      return Response.json([item(parent, 'journalArticle')]);
+    }
+    if (url.pathname.endsWith('/' + parent)) {
+      return Response.json(item(parent, 'journalArticle'));
+    }
+    if (url.pathname.endsWith('/' + child)) {
+      return Response.json(item(child, 'journalArticle'));
+    }
     throw Error('Unexpected request ' + url.pathname);
   });
   const lib = new Library(root);
-  const first = await lib.importWeb({ url: 'https://example.org/a', title: 'First paper', paragraphs: ['Text A.'] });
-  const second = await lib.importWeb({ url: 'https://example.org/b', title: 'Second paper', paragraphs: ['Text B.'] });
+  const first = await lib.importWeb({
+    url: 'https://example.org/a',
+    title: 'First paper',
+    paragraphs: ['Text A.']
+  });
+  const second = await lib.importWeb({
+    url: 'https://example.org/b',
+    title: 'Second paper',
+    paragraphs: ['Text B.']
+  });
   await act('zotero.link', { docId: first.id, key: parent });
   await act('zotero.link', { docId: second.id, key: child });
   online = false;

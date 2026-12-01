@@ -1,5 +1,12 @@
 import { syncThemeColorMeta } from '../shell-a11y.js';
-import type { GlideTrack, SheetSnapshot, SkinDefinition, SkinHooks, SkinPageState, SkinRuntime } from './types.js';
+import type {
+  GlideTrack,
+  SheetSnapshot,
+  SkinDefinition,
+  SkinHooks,
+  SkinPageState,
+  SkinRuntime
+} from './types.js';
 
 export const DEFAULT_SKIN_ID = 'ink';
 const STORE_KEY = 'reader.skin';
@@ -33,14 +40,20 @@ const runtime: SkinRuntime = {
 function readStoredSkinId(): string | undefined {
   try {
     const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(STORE_KEY) : null;
-    if (stored) return stored;
+    if (stored) {
+      return stored;
+    }
   } catch {}
-  if (typeof document !== 'undefined') return document.documentElement.dataset.skin || undefined;
+  if (typeof document !== 'undefined') {
+    return document.documentElement.dataset.skin || undefined;
+  }
   return undefined;
 }
 
 function resolveSkin(id?: string | null): SkinDefinition | undefined {
-  if (id && registry.has(id)) return registry.get(id);
+  if (id && registry.has(id)) {
+    return registry.get(id);
+  }
   return registry.get(DEFAULT_SKIN_ID) ?? registry.values().next().value;
 }
 
@@ -55,15 +68,21 @@ function applySkin(next: SkinDefinition, persist: boolean): void {
   }
   if (persist) {
     try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(STORE_KEY, next.id);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORE_KEY, next.id);
+      }
     } catch {}
   }
   if (mounted) {
     activeHooks = next.hooks?.();
     activeHooks?.mount?.(runtime);
-    if (lastPage) activeHooks?.onPageChange?.(lastPage);
+    if (lastPage) {
+      activeHooks?.onPageChange?.(lastPage);
+    }
   }
-  for (const listener of listeners) listener(next);
+  for (const listener of listeners) {
+    listener(next);
+  }
 }
 
 export function registerSkin(def: SkinDefinition): void {
@@ -85,19 +104,29 @@ function cancelPendingTransition(): void {
 
 export function selectSkin(id: string): boolean {
   const next = registry.get(id);
-  if (!next) return false;
+  if (!next) {
+    return false;
+  }
   cancelPendingTransition();
-  if (active?.id === next.id && mounted) return true;
+  if (active?.id === next.id && mounted) {
+    return true;
+  }
   const controller = new AbortController();
   pendingTransition = controller;
   let applied = false;
   const apply = () => {
-    if (applied || controller.signal.aborted) return;
+    if (applied || controller.signal.aborted) {
+      return;
+    }
     applied = true;
-    if (pendingTransition === controller) pendingTransition = undefined;
+    if (pendingTransition === controller) {
+      pendingTransition = undefined;
+    }
     applySkin(next, true);
   };
-  if (activeHooks?.onTransitionTo?.(next, apply, controller.signal) === true) return true;
+  if (activeHooks?.onTransitionTo?.(next, apply, controller.signal) === true) {
+    return true;
+  }
   apply();
   return true;
 }
@@ -106,7 +135,9 @@ export function mountSkinHost(): void {
   cancelPendingTransition();
   mounted = true;
   const resolved = resolveSkin(readStoredSkinId());
-  if (resolved) applySkin(resolved, false);
+  if (resolved) {
+    applySkin(resolved, false);
+  }
 }
 
 export function onSkinChange(listener: (skin: SkinDefinition) => void): () => void {
@@ -118,11 +149,18 @@ export function registerSheetSnapshot(sheet: HTMLElement, snapshot: SheetSnapsho
   snapshots.set(sheet, snapshot);
 }
 
-export function registerSkinGlideTrack(element: HTMLElement, currentSelector: string, separateMark?: boolean): void {
+export function registerSkinGlideTrack(
+  element: HTMLElement,
+  currentSelector: string,
+  separateMark?: boolean
+): void {
   const track: GlideTrack = { element, currentSelector, separateMark };
   const idx = tracks.findIndex(item => item.element === element);
-  if (idx >= 0) tracks[idx] = track;
-  else tracks.push(track);
+  if (idx >= 0) {
+    tracks[idx] = track;
+  } else {
+    tracks.push(track);
+  }
   activeHooks?.onGlideTrackRegistered?.(track);
 }
 
@@ -131,12 +169,21 @@ export function notifySkinPage(state: SkinPageState): void {
   activeHooks?.onPageChange?.(state);
 }
 
-export function notifySkinSheetMounted(host: HTMLElement, prev: HTMLElement | undefined, next: HTMLElement): void {
+export function notifySkinSheetMounted(
+  host: HTMLElement,
+  prev: HTMLElement | undefined,
+  next: HTMLElement
+): void {
   activeHooks?.onSheetMounted?.(host, prev, next);
 }
 
-export function runSkinLayoutTransition(update: () => void, hosts: () => (HTMLElement | null)[]): void {
-  if (activeHooks?.onLayoutTransition?.(update, hosts) !== true) update();
+export function runSkinLayoutTransition(
+  update: () => void,
+  hosts: () => (HTMLElement | null)[]
+): void {
+  if (activeHooks?.onLayoutTransition?.(update, hosts) !== true) {
+    update();
+  }
 }
 
 export function notifySkinHighlight(range: Range, color: string): void {

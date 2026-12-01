@@ -13,8 +13,10 @@ export const notebookDraftKey = (id: string): string => 'reader.markdown-draft.'
 export const notebookChapter = (app: Pick<ReaderPort, 'doc' | 'page'>): string | undefined =>
   app.doc.book?.sections[app.page - 1]?.chapterId;
 
-export const notebookDraftId = (app: Pick<ReaderPort, 'doc' | 'page'>, chapterId = notebookChapter(app)): string =>
-  chapterId ? app.doc.id + '/' + encodeURIComponent(chapterId) : app.doc.id;
+export const notebookDraftId = (
+  app: Pick<ReaderPort, 'doc' | 'page'>,
+  chapterId = notebookChapter(app)
+): string => (chapterId ? app.doc.id + '/' + encodeURIComponent(chapterId) : app.doc.id);
 
 export function readStoredNotebookDraft(id: string): StoredNotebookDraft | undefined {
   try {
@@ -32,6 +34,7 @@ export function readStoredNotebookDraft(id: string): StoredNotebookDraft | undef
       return { text: value.text, revision: value.revision, original: value.original };
     }
   } catch {}
+  return undefined;
 }
 
 export function clearStoredNotebookDrafts(docId: string): void {
@@ -41,8 +44,12 @@ export function clearStoredNotebookDrafts(docId: string): void {
     const keys: string[] = [];
     for (let i = 0; i < sessionStorage.length; i++) {
       const key = sessionStorage.key(i);
-      if (key && (key === exact || key.startsWith(keyPrefix))) keys.push(key);
+      if (key && (key === exact || key.startsWith(keyPrefix))) {
+        keys.push(key);
+      }
     }
-    for (const key of keys) sessionStorage.removeItem(key);
+    for (const key of keys) {
+      sessionStorage.removeItem(key);
+    }
   } catch {}
 }

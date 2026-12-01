@@ -13,7 +13,9 @@ const executablePath = findBrowserExecutable();
 test(
   'article screenshots keep the selected figure pixels and text at their live browser coordinates',
   {
-    skip: executablePath ? false : 'Set PAPER_READER_TEST_BROWSER to run the Chromium integration tests.'
+    skip: executablePath
+      ? false
+      : 'Set PAPER_READER_TEST_BROWSER to run the Chromium integration tests.'
   },
   async t => {
     const bundle = await build({
@@ -29,7 +31,10 @@ test(
     const browser = await chromium.launch({ executablePath, headless: true });
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 470, height: 300 } });
-    const sheet = (side: string, caption: string) => `<article class="web-reading-sheet" data-side="${side}">
+    const sheet = (
+      side: string,
+      caption: string
+    ) => `<article class="web-reading-sheet" data-side="${side}">
     <div class="web-reading-row" data-anchor="p-1"><figure><img src="/image" alt="Two halves"></figure></div>
     <div class="web-reading-row" data-anchor="p-2"><figcaption>${caption}</figcaption></div>
     <div class="web-reading-row" data-anchor="p-3"><p>Below the crop</p></div></article>`;
@@ -41,7 +46,9 @@ test(
     figcaption{font:18px/30px Georgia,serif;white-space:nowrap}
     </style><main class="pages">${sheet('source', '<span style="display:inline-block;width:100px">Private</span><em>Source</em>')}
     ${sheet('translation', '<strong>译文</strong><span style="margin-left:100px">Hidden</span>')}</main>`;
-    await page.route('http://reader.test/', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.route('http://reader.test/', route =>
+      route.fulfill({ contentType: 'text/html', body: html })
+    );
     await page.route('http://reader.test/raster.js', route =>
       route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
     );
@@ -51,17 +58,21 @@ test(
       return route.fulfill({
         contentType: 'image/svg+xml',
         body: illustration,
-        headers: { 'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'" }
+        headers: {
+          'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+        }
       });
     });
     await page.goto('http://reader.test/');
     await page.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
-    const before = requests,
-      clip = { x: 98, y: 20, width: 172, height: 67 };
+    const before = requests;
+    const clip = { x: 98, y: 20, width: 172, height: 67 };
     const original = await page.screenshot({ clip });
     const captured = await page.evaluate(async rect => {
       const moduleUrl = '/raster.js';
-      const { captureArticleArea } = (await import(moduleUrl)) as typeof import('../src/reader/article-raster.js');
+      const { captureArticleArea } = (await import(
+        moduleUrl
+      )) as typeof import('../src/reader/article-raster.js');
       const root = document.querySelector<HTMLElement>('.pages')!;
       const overlay = document.createElement('div');
       overlay.className = 'annotation-layer';
@@ -75,10 +86,18 @@ test(
       );
     }, clip);
     assert.deepEqual(captured.regionText.split(/\s+/u), ['Source', '译文']);
-    assert.equal(requests, before, 'A crop should reuse the image that the article already displays.');
+    assert.equal(
+      requests,
+      before,
+      'A crop should reuse the image that the article already displays.'
+    );
     const { bytes } = await readRegionImage(captured.image);
     const expected = await sharp(original).removeAlpha().raw().toBuffer();
-    const pixels = await sharp(bytes).resize(clip.width, clip.height).removeAlpha().raw().toBuffer();
+    const pixels = await sharp(bytes)
+      .resize(clip.width, clip.height)
+      .removeAlpha()
+      .raw()
+      .toBuffer();
     for (const [x, expectedColor] of [
       [8, [32, 151, 66]],
       [130, [40, 80, 212]]
@@ -87,11 +106,13 @@ test(
       assert.deepEqual(Array.from(pixels.subarray(start, start + 3)), [...expectedColor]);
     }
     const captionStart = 40 * clip.width * 3;
-    let difference = 0,
-      ink = 0;
+    let difference = 0;
+    let ink = 0;
     for (let i = captionStart; i < expected.length; i++) {
       difference += Math.abs(expected[i] - pixels[i]);
-      if (pixels[i] < 120) ink++;
+      if (pixels[i] < 120) {
+        ink++;
+      }
     }
     assert.ok(ink > 180, 'Both text captions should be painted below the figures.');
     assert.ok(
@@ -99,49 +120,59 @@ test(
       'The caption pixels should match the clean article at the selected coordinates.'
     );
 
-    await t.test('horizontally scrolled tables and native MathML retain their visible content', async () => {
-      const bounds = await page.evaluate(() => {
-        const root = document.querySelector<HTMLElement>('.pages')!;
-        root.style.cssText = 'display:block;width:180px';
-        root.innerHTML = `<article class="web-reading-sheet">
+    await t.test(
+      'horizontally scrolled tables and native MathML retain their visible content',
+      async () => {
+        const bounds = await page.evaluate(() => {
+          const root = document.querySelector<HTMLElement>('.pages')!;
+          root.style.cssText = 'display:block;width:180px';
+          root.innerHTML = `<article class="web-reading-sheet">
         <div class="web-reading-row" data-kind="table"><div data-kind="table" style="width:180px;scrollbar-width:none">
         <table style="width:540px;table-layout:fixed;border-collapse:separate;border-spacing:0"><tbody><tr>
         <td>Concealed one</td><td style="border-bottom:4px solid #e85c12">Visible cell</td><td>Concealed three</td>
         </tr></tbody></table></div></div><div class="web-reading-row"><p>Ratio <span data-article-text="p/q"><math>
         <semantics><mfrac><mi>p</mi><mi>q</mi></mfrac><annotation encoding="application/x-tex">hidden TeX</annotation></semantics>
         </math></span></p></div></article>`;
-        root.querySelector('div[data-kind=table] > div')!.scrollLeft = 180;
-        const box = root.getBoundingClientRect();
-        return { x: 0, y: 0, width: 180, height: Math.ceil(box.height) };
-      });
-      const actual = await page.screenshot({ clip: bounds });
-      const crop = await page.evaluate(async bounds => {
-        const url = '/raster.js';
-        const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
-        return api.captureArticleArea(
-          document.querySelector('.pages')!,
-          new DOMRect(bounds.x, bounds.y, bounds.width, bounds.height),
-          new AbortController().signal
+          root.querySelector('div[data-kind=table] > div')!.scrollLeft = 180;
+          const box = root.getBoundingClientRect();
+          return { x: 0, y: 0, width: 180, height: Math.ceil(box.height) };
+        });
+        const actual = await page.screenshot({ clip: bounds });
+        const crop = await page.evaluate(async bounds => {
+          const url = '/raster.js';
+          const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
+          return api.captureArticleArea(
+            document.querySelector('.pages')!,
+            new DOMRect(bounds.x, bounds.y, bounds.width, bounds.height),
+            new AbortController().signal
+          );
+        }, bounds);
+        assert.equal(crop.regionText, 'Visible cell\n\nRatio p/q');
+        const captured = await sharp((await readRegionImage(crop.image)).bytes)
+          .resize(bounds.width, bounds.height)
+          .removeAlpha()
+          .raw()
+          .toBuffer();
+        const native = await sharp(actual).removeAlpha().raw().toBuffer();
+        const line = native.findIndex(
+          (value, i) => i % 3 === 0 && value === 232 && native[i + 1] === 92 && native[i + 2] === 18
         );
-      }, bounds);
-      assert.equal(crop.regionText, 'Visible cell\n\nRatio p/q');
-      const captured = await sharp((await readRegionImage(crop.image)).bytes)
-        .resize(bounds.width, bounds.height)
-        .removeAlpha()
-        .raw()
-        .toBuffer();
-      const native = await sharp(actual).removeAlpha().raw().toBuffer();
-      const line = native.findIndex(
-        (value, i) => i % 3 === 0 && value === 232 && native[i + 1] === 92 && native[i + 2] === 18
-      );
-      assert.ok(
-        line >= 0 && Math.abs(captured[line] - 232) < 20 && Math.abs(captured[line + 2] - 18) < 35,
-        'The selected cell should retain its bottom rule.'
-      );
-      let difference = 0;
-      for (let i = 0; i < captured.length; i++) difference += Math.abs(captured[i] - native[i]);
-      assert.ok(difference / captured.length < 8, 'The scrolled table and fraction should match their native layout.');
-    });
+        assert.ok(
+          line >= 0 &&
+            Math.abs(captured[line] - 232) < 20 &&
+            Math.abs(captured[line + 2] - 18) < 35,
+          'The selected cell should retain its bottom rule.'
+        );
+        let difference = 0;
+        for (let i = 0; i < captured.length; i++) {
+          difference += Math.abs(captured[i] - native[i]);
+        }
+        assert.ok(
+          difference / captured.length < 8,
+          'The scrolled table and fraction should match their native layout.'
+        );
+      }
+    );
 
     await t.test('a canceled reader discards its pending capture', async () => {
       assert.equal(
@@ -160,37 +191,41 @@ test(
           } catch (error) {
             return (error as DOMException).name;
           }
+          return undefined;
         }),
         'AbortError'
       );
     });
 
-    await t.test('a crop across part of each text line includes only the words under the rectangle', async () => {
-      const text = await page.evaluate(async () => {
-        const url = '/raster.js';
-        const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
-        const root = document.querySelector<HTMLElement>('.pages')!;
-        root.style.width = '450px';
-        root.innerHTML =
-          '<article class="web-reading-sheet"><div class="web-reading-row"><pre style="margin:0;padding:0;font:18px/25px monospace">outside INCLUDED hidden\noutside REPEATED hidden\noutside below</pre></div></article>';
-        const run = root.querySelector('pre')!.firstChild!,
-          range = document.createRange();
-        range.setStart(run, 8);
-        range.setEnd(run, 16);
-        const first = range.getBoundingClientRect();
-        range.setStart(run, 32);
-        range.setEnd(run, 40);
-        const second = range.getBoundingClientRect();
-        return (
-          await api.captureArticleArea(
-            root,
-            new DOMRect(first.left, first.top, first.width, second.bottom - first.top),
-            new AbortController().signal
-          )
-        ).regionText;
-      });
-      assert.equal(text, 'INCLUDED REPEATED');
-    });
+    await t.test(
+      'a crop across part of each text line includes only the words under the rectangle',
+      async () => {
+        const text = await page.evaluate(async () => {
+          const url = '/raster.js';
+          const api = (await import(url)) as typeof import('../src/reader/article-raster.js');
+          const root = document.querySelector<HTMLElement>('.pages')!;
+          root.style.width = '450px';
+          root.innerHTML =
+            '<article class="web-reading-sheet"><div class="web-reading-row"><pre style="margin:0;padding:0;font:18px/25px monospace">outside INCLUDED hidden\noutside REPEATED hidden\noutside below</pre></div></article>';
+          const run = root.querySelector('pre')!.firstChild!;
+          const range = document.createRange();
+          range.setStart(run, 8);
+          range.setEnd(run, 16);
+          const first = range.getBoundingClientRect();
+          range.setStart(run, 32);
+          range.setEnd(run, 40);
+          const second = range.getBoundingClientRect();
+          return (
+            await api.captureArticleArea(
+              root,
+              new DOMRect(first.left, first.top, first.width, second.bottom - first.top),
+              new AbortController().signal
+            )
+          ).regionText;
+        });
+        assert.equal(text, 'INCLUDED REPEATED');
+      }
+    );
 
     await t.test('detailed photo crops stay within the model validation limits', async () => {
       await page.setViewportSize({ width: 1400, height: 820 });
@@ -204,8 +239,8 @@ test(
         const photo = document.createElement('canvas');
         photo.width = 1200;
         photo.height = 700;
-        const ctx = photo.getContext('2d')!,
-          pixels = ctx.createImageData(photo.width, photo.height);
+        const ctx = photo.getContext('2d')!;
+        const pixels = ctx.createImageData(photo.width, photo.height);
         let random = 107;
         for (let i = 0; i < pixels.data.length; i += 4) {
           random = (Math.imul(1664525, random) + 1013904223) >>> 0;
@@ -220,7 +255,11 @@ test(
           'width:1200px;height:700px;max-width:none;max-height:none;max-block-size:none;max-inline-size:none';
         image.src = photo.toDataURL();
         await image.decode();
-        return api.captureArticleArea(root, image.getBoundingClientRect(), new AbortController().signal);
+        return api.captureArticleArea(
+          root,
+          image.getBoundingClientRect(),
+          new AbortController().signal
+        );
       });
       assert.equal(crop.regionText, '');
       const { bytes } = await readRegionImage(crop.image);

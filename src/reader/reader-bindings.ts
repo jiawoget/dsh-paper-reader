@@ -21,8 +21,22 @@ import type { ResearchWorkspace } from './research/workspace-shell.js';
 import type { SelectionCard } from './selection-card.js';
 import { settingsDialog } from './settings-dialog.js';
 import { installShortcuts } from './shortcuts.js';
-import { createSkinMenuGroup, mountSkinHost, registerSkinGlideTrack, runSkinLayoutTransition } from './skin/index.js';
-import { button, byId, message, readerLabel as label, sourceUrl, toast, type Glyph, type ReaderPort } from './ui.js';
+import {
+  createSkinMenuGroup,
+  mountSkinHost,
+  registerSkinGlideTrack,
+  runSkinLayoutTransition
+} from './skin/index.js';
+import {
+  button,
+  byId,
+  message,
+  readerLabel as label,
+  sourceUrl,
+  toast,
+  type Glyph,
+  type ReaderPort
+} from './ui.js';
 
 interface ReaderBindingHost {
   readonly port: ReaderPort;
@@ -66,10 +80,14 @@ export interface ReaderBindingsHandle {
 export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandle {
   const { port, desk, jumpHistory, search, card, capture, research } = host;
   const closeMenu = (restoreFocus = false): void => {
-    if (byId('menu').hidden) return;
+    if (byId('menu').hidden) {
+      return;
+    }
     byId('menu').hidden = true;
     byId('more').setAttribute('aria-expanded', 'false');
-    if (restoreFocus) byId('more').focus({ preventScroll: true });
+    if (restoreFocus) {
+      byId('more').focus({ preventScroll: true });
+    }
   };
   const click = initReaderChrome({
     getPage: () => port.page,
@@ -86,18 +104,22 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
   click('readText', () => capture.toggleReadText());
   click('placePin', () => capture.togglePlacePin());
   window.addEventListener('paper-reader:reextract-matrix', event =>
-    research.open('review-table', { docId: (event as CustomEvent<{ docId?: string }>).detail?.docId })
+    research.open('review-table', {
+      docId: (event as CustomEvent<{ docId?: string }>).detail?.docId
+    })
   );
   const resizePages = (value: ZoomSetting) => {
     host.setZoom(value);
     desk.setZoom(value);
     const view = host.pdfView();
-    if (view) view.setZoom(value);
-    else if (!host.isPdf()) {
+    if (view) {
+      view.setZoom(value);
+    } else if (!host.isPdf()) {
       const n = value === 'fit-page' ? 1 : value;
       document.querySelector<HTMLElement>('.pages')!.style.width = n * 100 + '%';
-      for (const sheet of document.querySelectorAll<HTMLElement>('.web-reading-sheet'))
+      for (const sheet of document.querySelectorAll<HTMLElement>('.web-reading-sheet')) {
         sheet.style.setProperty('--article-zoom', String(n));
+      }
     }
     search.paintPage();
   };
@@ -128,7 +150,10 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     document.querySelector<HTMLElement>('.rail-head [role="tablist"]')!,
     '[role="tab"][aria-selected="true"]'
   );
-  registerSkinGlideTrack(document.querySelector<HTMLElement>('.reader-mode-switch')!, 'button[aria-pressed="true"]');
+  registerSkinGlideTrack(
+    document.querySelector<HTMLElement>('.reader-mode-switch')!,
+    'button[aria-pressed="true"]'
+  );
   registerSkinGlideTrack(byId('contentsPanel'), '.toc-entry[aria-current="location"]', true);
   mountSkinHost();
   bindSidebarTabs(click, tab => host.selectTab(tab));
@@ -160,8 +185,11 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     stepZoom: delta => pdfControls.stepZoom(delta),
     isResearchWorkspaceOpen: () => research.isOpen(),
     toggleResearchWorkspace: () => {
-      if (research.isOpen()) void research.collapse();
-      else research.open();
+      if (research.isOpen()) {
+        void research.collapse();
+      } else {
+        research.open();
+      }
     },
     handleWorkspaceEscape: () => research.handleEscape()
   });
@@ -189,9 +217,9 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
   });
   const skinMenu = createSkinMenuGroup(() => closeMenu(true));
   const syncMenuActions = (): void => {
-    const narrow = desk.isMobileBar,
-      pin = byId('placePin'),
-      read = byId('readText');
+    const narrow = desk.isMobileBar;
+    const pin = byId('placePin');
+    const read = byId('readText');
     menuPin.hidden = !narrow || pin.hidden;
     menuPin.lastChild!.textContent = pin.textContent;
     menuRead.hidden = !narrow || read.hidden;
@@ -244,7 +272,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     ]
   ];
   byId('menu').append(...jumpControls.menuButtons, menuPin, menuRead);
-  for (const [title, glyph, action] of items)
+  for (const [title, glyph, action] of items) {
     byId('menu').append(
       button(
         title,
@@ -256,6 +284,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
         glyph
       )
     );
+  }
   byId('menu').append(skinMenu.element);
   desk.connect(
     mode => host.pdfView()?.setFocusMode(mode),
@@ -273,30 +302,43 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
     { isBlocked: () => research.isOpen() || Boolean(document.querySelector('dialog[open]')) }
   );
   byId('menu').addEventListener('focusout', event => {
-    if (event.relatedTarget instanceof HTMLElement && !event.relatedTarget.closest('#menu,#more,#pdfThemeMenu'))
+    if (
+      event.relatedTarget instanceof HTMLElement &&
+      !event.relatedTarget.closest('#menu,#more,#pdfThemeMenu')
+    ) {
       closeMenu();
+    }
   });
   document.addEventListener('pointerdown', e => {
-    if (!(e.target instanceof Element)) return;
-    if (!e.target.closest('#menu,#more,#pdfThemeMenu')) closeMenu();
+    if (!(e.target instanceof Element)) {
+      return;
+    }
+    if (!e.target.closest('#menu,#more,#pdfThemeMenu')) {
+      closeMenu();
+    }
     if (
       !card.hasOpenTool &&
       !e.target.closest(
         '#card,#selectionDock,#docSearch,#rail,#paperScroll,#pageFormat,#returnDiscussion,.headings,.paper-chat,.desk-split,.topbar,#mobileBar,#pdfThemeMenu,.citation-preview,.figure-pin-card,dialog'
       )
-    )
+    ) {
       card.dismiss();
+    }
   });
   const bindWindowEvents = () => {
     const checkNotebook = () => {
-      if (!document.hidden) void port.refresh().catch(error => toast(message(error)));
+      if (!document.hidden) {
+        void port.refresh().catch(error => toast(message(error)));
+      }
     };
     window.addEventListener('focus', checkNotebook);
     document.addEventListener('visibilitychange', checkNotebook);
     window.addEventListener('popstate', () => {
-      const current = new URL(location.href),
-        query = current.searchParams;
-      if (research.syncFromHash(current.hash)) return;
+      const current = new URL(location.href);
+      const query = current.searchParams;
+      if (research.syncFromHash(current.hash)) {
+        return;
+      }
       if (discussionId(current)) {
         void port.openNotebookSource(current).catch(error => toast(message(error)));
         return;

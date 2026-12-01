@@ -1,6 +1,7 @@
 import type { QuestionModel } from './core-types.js';
 
-export type CitationStance = 'supporting' | 'extending' | 'contrasting' | 'mentioning' | 'unclassified';
+export type CitationStance =
+  'supporting' | 'extending' | 'contrasting' | 'mentioning' | 'unclassified';
 export type CitationSection = 'Introduction' | 'Methods' | 'Results' | 'Discussion' | 'Unknown';
 export type CitationDirection = 'cited_by' | 'references';
 export type CitationSource = 'local' | 's2' | 'europepmc' | 'openalex';

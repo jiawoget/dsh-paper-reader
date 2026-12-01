@@ -14,7 +14,11 @@ async function checkSkinTheme(
   skin: 'ink' | 'classic',
   colorScheme: 'light' | 'dark'
 ): Promise<void> {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme, locale: 'en-US' });
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    colorScheme,
+    locale: 'en-US'
+  });
   await ctx.addInitScript(id => localStorage.setItem('reader.skin', id), skin);
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
@@ -27,8 +31,11 @@ async function checkSkinTheme(
     });
     assert.equal(await page.evaluate(() => document.documentElement.dataset.skin), skin);
     const inkDomCount = await page.locator('.ink-folio, .ink-thread, .ink-place').count();
-    if (skin === 'classic') assert.equal(inkDomCount, 0, `Classic skin (${colorScheme}) leaked ink DOM nodes`);
-    else assert.ok(inkDomCount > 0, `Blue Ink skin (${colorScheme}) did not mount folio/thread`);
+    if (skin === 'classic') {
+      assert.equal(inkDomCount, 0, `Classic skin (${colorScheme}) leaked ink DOM nodes`);
+    } else {
+      assert.ok(inkDomCount > 0, `Blue Ink skin (${colorScheme}) did not mount folio/thread`);
+    }
     await assertDesktopChromeCraft(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(120);
@@ -42,14 +49,24 @@ async function checkSkinTheme(
     await page.locator('#menu').waitFor({ state: 'visible' });
     await assertMobilePanelTargets(page, '#menu');
     assert.equal(
-      await page.locator(`#menu .menu-skin-option[data-skin-id="${skin}"]`).getAttribute('aria-checked'),
+      await page
+        .locator(`#menu .menu-skin-option[data-skin-id="${skin}"]`)
+        .getAttribute('aria-checked'),
       'true'
     );
     await page.locator('#menu').getByRole('button', { name: 'Connections', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'visible' });
     await assertMobilePanelTargets(page, '#dialog');
-    assert.deepEqual(pageErrors, [], `Page errors (${skin}/${colorScheme}): ${pageErrors.join('; ')}`);
-    assert.deepEqual(consoleErrors, [], `Console errors (${skin}/${colorScheme}): ${consoleErrors.join('; ')}`);
+    assert.deepEqual(
+      pageErrors,
+      [],
+      `Page errors (${skin}/${colorScheme}): ${pageErrors.join('; ')}`
+    );
+    assert.deepEqual(
+      consoleErrors,
+      [],
+      `Console errors (${skin}/${colorScheme}): ${consoleErrors.join('; ')}`
+    );
   } finally {
     await ctx.close();
   }
@@ -62,7 +79,9 @@ async function run(): Promise<void> {
     try {
       for (const skin of ['ink', 'classic'] as const) {
         await Promise.all(
-          ['light', 'dark'].map(scheme => checkSkinTheme(browser, host, skin, scheme as 'light' | 'dark'))
+          ['light', 'dark'].map(scheme =>
+            checkSkinTheme(browser, host, skin, scheme as 'light' | 'dark')
+          )
         );
       }
     } finally {

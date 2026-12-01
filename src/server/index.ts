@@ -28,16 +28,30 @@ interface WebListener {
 interface ReaderHost {
   connection: { fetch: { register(route: HostRoute): unknown } };
   inject(services: ['llm'], setup: (child: { llm: unknown }) => () => void): unknown;
-  inject(services: ['sessionController'], setup: (child: { sessionController: unknown }) => () => void): unknown;
-  inject(services: ['agentDefaultModel'], setup: (child: { agentDefaultModel: unknown }) => () => void): unknown;
-  inject(services: ['attachments'], setup: (child: { attachments: unknown }) => () => void): unknown;
+  inject(
+    services: ['sessionController'],
+    setup: (child: { sessionController: unknown }) => () => void
+  ): unknown;
+  inject(
+    services: ['agentDefaultModel'],
+    setup: (child: { agentDefaultModel: unknown }) => () => void
+  ): unknown;
+  inject(
+    services: ['attachments'],
+    setup: (child: { attachments: unknown }) => () => void
+  ): unknown;
   inject(services: ['tools'], setup: (child: { tools?: HostToolsRegistry }) => () => void): unknown;
-  inject(services: ['webServer'], setup: (child: { webServer: WebListener }) => () => void): unknown;
+  inject(
+    services: ['webServer'],
+    setup: (child: { webServer: WebListener }) => () => void
+  ): unknown;
 }
 export const name = 'paper-reader';
 export const inject = ['connection'];
 const builtWeb = fileURLToPath(new URL('../web/', import.meta.url));
-const publicDir = existsSync(builtWeb) ? builtWeb : fileURLToPath(new URL('../../public/', import.meta.url));
+const publicDir = existsSync(builtWeb)
+  ? builtWeb
+  : fileURLToPath(new URL('../../public/', import.meta.url));
 const pdfDir = path.dirname(fileURLToPath(import.meta.resolve('pdfjs-dist/package.json')));
 const mimeTypes: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -58,7 +72,10 @@ const mimeTypes: Record<string, string> = {
   '.icc': 'application/vnd.iccprofile'
 };
 const json = (value: unknown, status = 200) =>
-  Response.json(value, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  Response.json(value, {
+    status,
+    headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
+  });
 const metaFromParams = (params: URLSearchParams) => ({
   paperTitle: params.get('paperTitle') ?? undefined,
   authors: params.get('authors') ?? undefined,
@@ -69,10 +86,19 @@ const metaFromParams = (params: URLSearchParams) => ({
 function localDesktopRequest(req: Request, listener: WebListener | undefined): boolean {
   // DSH's HTTP bridge uses dsh.internal for Request.url. Its authenticated
   // browser carrier forwards Host and Origin and exposes the real bound listener.
-  if (!listener) return false;
+  if (!listener) {
+    return false;
+  }
   const browser = URL.parse(req.headers.get('origin') || '');
   const host = req.headers.get('host');
-  if (!browser || !host || !['http:', 'https:'].includes(browser.protocol) || !onLoopback(browser)) return false;
+  if (
+    !browser ||
+    !host ||
+    !['http:', 'https:'].includes(browser.protocol) ||
+    !onLoopback(browser)
+  ) {
+    return false;
+  }
   const authority = URL.parse(browser.protocol + '//' + host);
   try {
     const bound = new URL(listener.getOrigin());
@@ -87,15 +113,21 @@ function localDesktopRequest(req: Request, listener: WebListener | undefined): b
   }
 }
 async function boundedBody(request: Request, limit: number): Promise<Buffer> {
-  if (Number(request.headers.get('content-length')) > limit) fail('The file exceeds the size limit.', 413);
+  if (Number(request.headers.get('content-length')) > limit) {
+    fail('The file exceeds the size limit.', 413);
+  }
   const reader = request.body?.getReader();
-  if (!reader) fail('The request body is empty.');
+  if (!reader) {
+    fail('The request body is empty.');
+  }
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   try {
     for (;;) {
       const next = await reader.read();
-      if (next.done) break;
+      if (next.done) {
+        break;
+      }
       bytes += next.value.byteLength;
       if (bytes > limit) {
         await reader.cancel();
@@ -111,42 +143,58 @@ async function boundedBody(request: Request, limit: number): Promise<Buffer> {
 
 export function apply(ctx: ReaderHost): void {
   const root =
-    process.env.PAPER_READER_HOME || path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'paper-reader');
+    process.env.PAPER_READER_HOME ||
+    path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'paper-reader');
   const store = new ReaderStore(root);
   const library = new Library(root, publicResource, id => store.deleteDocument(id));
-  const models: { llm?: unknown; attachments?: unknown; sessionController?: unknown; agentDefaultModel?: unknown } = {};
+  const models: {
+    llm?: unknown;
+    attachments?: unknown;
+    sessionController?: unknown;
+    agentDefaultModel?: unknown;
+  } = {};
   let listener: WebListener | undefined;
   ctx.inject(['webServer'], child => {
     const current = child.webServer;
     listener = current;
     return () => {
-      if (listener === current) listener = undefined;
+      if (listener === current) {
+        listener = undefined;
+      }
     };
   });
   ctx.inject(['llm'], child => {
     const provider = child.llm;
     models.llm = provider;
     return () => {
-      if (models.llm === provider) delete models.llm;
+      if (models.llm === provider) {
+        delete models.llm;
+      }
     };
   });
   ctx.inject(['sessionController'], child => {
     const controller = (models.sessionController = child.sessionController);
     return () => {
-      if (models.sessionController === controller) delete models.sessionController;
+      if (models.sessionController === controller) {
+        delete models.sessionController;
+      }
     };
   });
   ctx.inject(['agentDefaultModel'], child => {
     const defaults = (models.agentDefaultModel = child.agentDefaultModel);
     return () => {
-      if (models.agentDefaultModel === defaults) delete models.agentDefaultModel;
+      if (models.agentDefaultModel === defaults) {
+        delete models.agentDefaultModel;
+      }
     };
   });
   ctx.inject(['attachments'], child => {
     const store = child.attachments;
     models.attachments = store;
     return () => {
-      if (models.attachments === store) delete models.attachments;
+      if (models.attachments === store) {
+        delete models.attachments;
+      }
     };
   });
   const resourceDeps = { root, library, store, readResource: publicResource };
@@ -174,7 +222,10 @@ export function apply(ctx: ReaderHost): void {
           return await fetch(request);
         } catch (error: unknown) {
           const explicitStatus =
-            isRecord(error) && typeof error.status === 'number' && error.status >= 400 && error.status <= 599
+            isRecord(error) &&
+            typeof error.status === 'number' &&
+            error.status >= 400 &&
+            error.status <= 599
               ? error.status
               : undefined;
           const status = explicitStatus ?? 400;
@@ -196,19 +247,29 @@ export function apply(ctx: ReaderHost): void {
     route(
       url,
       ['GET', 'HEAD'],
-      createStaticAssetHandler(url, file, mimeTypes[path.extname(file)] ?? 'application/octet-stream')
+      createStaticAssetHandler(
+        url,
+        file,
+        mimeTypes[path.extname(file)] ?? 'application/octet-stream'
+      )
     );
   function assets(url: string, dir: string): void {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) assets(url + entry.name + '/', file);
-      else if (entry.isFile() && Object.hasOwn(mimeTypes, path.extname(entry.name))) asset(url + entry.name, file);
+      if (entry.isDirectory()) {
+        assets(url + entry.name + '/', file);
+      } else if (entry.isFile() && Object.hasOwn(mimeTypes, path.extname(entry.name))) {
+        asset(url + entry.name, file);
+      }
     }
   }
   assets('app/', publicDir);
-  for (const file of ['pdf.mjs', 'pdf.worker.mjs', 'pdf.renderer.mjs'])
+  for (const file of ['pdf.mjs', 'pdf.worker.mjs', 'pdf.renderer.mjs']) {
     asset('vendor/' + file, path.join(pdfDir, 'build', file));
-  for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) assets('vendor/' + dir + '/', path.join(pdfDir, dir));
+  }
+  for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+    assets('vendor/' + dir + '/', path.join(pdfDir, dir));
+  }
   route('pdf', ['GET', 'HEAD'], async req =>
     pdfBytesResponse(req, await library.bytes(new URL(req.url).searchParams.get('id')))
   );
@@ -234,7 +295,9 @@ export function apply(ctx: ReaderHost): void {
     'import-pdf',
     ['POST'],
     async req => {
-      if (req.headers.get('content-type')?.split(';')[0] !== 'application/pdf') fail('Choose a PDF file.', 415);
+      if (req.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
+        fail('Choose a PDF file.', 415);
+      }
       const params = new URL(req.url).searchParams;
       const bytes = await boundedBody(req, PDF_LIMIT);
       const doc = await library.importPdf(
@@ -245,7 +308,9 @@ export function apply(ctx: ReaderHost): void {
       );
       try {
         const pages = await extractPdfPages(bytes);
-        if (pages.length && library.hasSync(doc.id)) store.withDb(true, db => replaceDocPages(db, doc.id, pages));
+        if (pages.length && library.hasSync(doc.id)) {
+          store.withDb(true, db => replaceDocPages(db, doc.id, pages));
+        }
       } catch (error) {
         recordDiagnostic('pdf-index', error, 'import-pdf');
       }
@@ -265,7 +330,13 @@ export function apply(ctx: ReaderHost): void {
       const bytes = await boundedBody(req, limit);
       const opened = await importLocalFile(
         { library, store },
-        { filename, bytes, contentType, url: params.get('url') ?? undefined, meta: metaFromParams(params) }
+        {
+          filename,
+          bytes,
+          contentType,
+          url: params.get('url') ?? undefined,
+          meta: metaFromParams(params)
+        }
       );
       scheduleResourceDiscovery(resourceDeps, opened.doc, true);
       return json(opened);
@@ -276,10 +347,14 @@ export function apply(ctx: ReaderHost): void {
     'attach-pdf',
     ['POST'],
     async req => {
-      if (req.headers.get('content-type')?.split(';')[0] !== 'application/pdf') fail('Choose a PDF file.', 415);
+      if (req.headers.get('content-type')?.split(';')[0] !== 'application/pdf') {
+        fail('Choose a PDF file.', 415);
+      }
       const id = new URL(req.url).searchParams.get('id');
       const { doc, pages } = await library.attachPdf(id, await boundedBody(req, PDF_LIMIT));
-      if (pages.length && library.hasSync(doc.id)) store.withDb(true, db => replaceDocPages(db, doc.id, pages));
+      if (pages.length && library.hasSync(doc.id)) {
+        store.withDb(true, db => replaceDocPages(db, doc.id, pages));
+      }
       return json({ doc, pages: pages.length });
     },
     'streaming'
@@ -288,12 +363,17 @@ export function apply(ctx: ReaderHost): void {
     'action',
     ['POST'],
     async req => {
-      if (req.headers.get('content-type')?.split(';')[0] !== 'application/json')
+      if (req.headers.get('content-type')?.split(';')[0] !== 'application/json') {
         fail('A JSON request is required.', 415);
+      }
       const body: unknown = JSON.parse((await boundedBody(req, 5 * 1024 * 1024)).toString('utf8'));
-      if (!isRecord(body) || typeof body.op !== 'string') fail('The operation name is missing.');
+      if (!isRecord(body) || typeof body.op !== 'string') {
+        fail('The operation name is missing.');
+      }
       const input = body.payload ?? {};
-      if (!isRecord(input)) fail('Invalid operation parameters.');
+      if (!isRecord(input)) {
+        fail('Invalid operation parameters.');
+      }
       switch (body.op) {
         case 'notebook.get':
         case 'notebook.write': {
@@ -304,7 +384,9 @@ export function apply(ctx: ReaderHost): void {
           });
         }
         case 'notebook.open': {
-          if (!localDesktopRequest(req, listener)) fail('Use the notebook link to open Obsidian on this device.', 403);
+          if (!localDesktopRequest(req, listener)) {
+            fail('Use the notebook link to open Obsidian on this device.', 403);
+          }
           return json(await service(body.op, input));
         }
         case 'ai':
@@ -313,15 +395,17 @@ export function apply(ctx: ReaderHost): void {
         case 'review.screen':
         case 'review.extract':
         case 'deepSearch.run': {
-          const op = body.op,
-            structured = op === 'deepSearch.run';
+          const op = body.op;
+          const structured = op === 'deepSearch.run';
           if (req.headers.get('accept')?.includes('application/x-ndjson')) {
-            const encoder = new TextEncoder(),
-              controller = new AbortController(),
-              abort = () => controller.abort();
+            const encoder = new TextEncoder();
+            const controller = new AbortController();
+            const abort = () => controller.abort();
             let closed = false;
             req.signal.addEventListener('abort', abort, { once: true });
-            if (req.signal.aborted) abort();
+            if (req.signal.aborted) {
+              abort();
+            }
             const stream = new ReadableStream<Uint8Array>({
               start(sink) {
                 const closeSink = () => {
@@ -333,13 +417,14 @@ export function apply(ctx: ReaderHost): void {
                   }
                 };
                 const sendLine = (value: unknown) => {
-                  if (!closed && !controller.signal.aborted)
+                  if (!closed && !controller.signal.aborted) {
                     try {
                       sink.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
                     } catch {
                       closed = true;
                       abort();
                     }
+                  }
                 };
                 void service(op, input, {
                   signal: controller.signal,
@@ -348,7 +433,9 @@ export function apply(ctx: ReaderHost): void {
                       try {
                         sendLine(JSON.parse(delta));
                       } catch {}
-                    } else sendLine({ delta });
+                    } else {
+                      sendLine({ delta });
+                    }
                   }
                 })
                   .then(
@@ -357,8 +444,11 @@ export function apply(ctx: ReaderHost): void {
                       closeSink();
                     },
                     error => {
-                      if (!closed && !controller.signal.aborted)
-                        sendLine({ error: error instanceof Error ? error.message : 'The request failed.' });
+                      if (!closed && !controller.signal.aborted) {
+                        sendLine({
+                          error: error instanceof Error ? error.message : 'The request failed.'
+                        });
+                      }
                       closeSink();
                     }
                   )

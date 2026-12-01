@@ -25,10 +25,14 @@ export function regionPng(canvas: HTMLCanvasElement): string {
 
 export function pngDataUrlToBlob(dataUrl: string): Blob {
   const prefix = 'data:image/png;base64,';
-  if (!dataUrl.startsWith(prefix)) throw new Error('Expected a PNG data URL.');
+  if (!dataUrl.startsWith(prefix)) {
+    throw new Error('Expected a PNG data URL.');
+  }
   const raw = atob(dataUrl.slice(prefix.length));
   const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  for (let i = 0; i < raw.length; i++) {
+    bytes[i] = raw.charCodeAt(i);
+  }
   return new Blob([bytes], { type: 'image/png' });
 }
 

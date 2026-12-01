@@ -41,8 +41,10 @@ const RESEARCH_ICON_PATHS: Record<ResearchIconName, string> = {
   'deep-search': 'M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13m8.5 15-3.9-3.9M11 8v6M8 11h6',
   'citation-map':
     'M6.5 6a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4m11 0a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M12 15a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M8.4 9.6l2.5 5.6m4.7-5.6-2.5 5.6M8.7 8.2h6.6',
-  citations: 'M5.5 10.5h4v5.5h-4zm0 0c0-2.8 1.4-4.5 3.8-5.5m5.2 5.5h4v5.5h-4zm0 0c0-2.8 1.4-4.5 3.8-5.5',
-  'review-table': 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1M3 10h18M9 5v14M15 5v14',
+  citations:
+    'M5.5 10.5h4v5.5h-4zm0 0c0-2.8 1.4-4.5 3.8-5.5m5.2 5.5h4v5.5h-4zm0 0c0-2.8 1.4-4.5 3.8-5.5',
+  'review-table':
+    'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1M3 10h18M9 5v14M15 5v14',
   'field-trends': 'M4 19h16M6 15l4-4 3 3 5-7M15 7h3v3',
   'library-chat': 'M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5'
 };
@@ -60,8 +62,9 @@ export function researchIcon(name: ResearchIconName, size = 24): SVGSVGElement {
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
     'aria-hidden': 'true'
-  }))
+  })) {
     svg.setAttribute(k, String(v));
+  }
   const path = document.createElementNS(ns, 'path');
   path.setAttribute('d', RESEARCH_ICON_PATHS[name]);
   svg.append(path);
@@ -72,7 +75,9 @@ let openTip: HTMLButtonElement | null = null;
 const boundTipDocs = new WeakSet<object>();
 
 const closeOpenTip = (): void => {
-  if (!openTip) return;
+  if (!openTip) {
+    return;
+  }
   openTip.classList.remove('is-open');
   openTip.setAttribute('aria-expanded', 'false');
   openTip = null;
@@ -87,24 +92,33 @@ export function dismissInfoTip(): boolean {
       ? active
       : null;
   const target =
-    openTip ?? focused ?? document.querySelector?.<HTMLButtonElement>('.re-info-btn:hover:not(.is-dismissed)') ?? null;
-  if (!target) return false;
+    openTip ??
+    focused ??
+    document.querySelector?.<HTMLButtonElement>('.re-info-btn:hover:not(.is-dismissed)') ??
+    null;
+  if (!target) {
+    return false;
+  }
   const hadOpen = openTip;
   closeOpenTip();
   target.classList.add('is-dismissed');
-  if (hadOpen) hadOpen.focus({ preventScroll: true });
+  if (hadOpen) {
+    hadOpen.focus({ preventScroll: true });
+  }
   return true;
 }
 
 const syncTipShift = (btn: HTMLButtonElement): void => {
-  const r = btn.getBoundingClientRect(),
-    vw = typeof innerWidth === 'number' && innerWidth > 0 ? innerWidth : 1024;
-  if (!r.width && !r.height) return;
-  const d = btn.closest?.('dialog, .wl-drawer, .cm-edge-panel')?.getBoundingClientRect(),
-    box = d && d.width > 0 ? d : undefined,
-    pad = box ? 12 : 16;
-  const minL = (box ? box.left : 0) + pad,
-    maxR = (box ? box.right : vw) - pad;
+  const r = btn.getBoundingClientRect();
+  const vw = typeof innerWidth === 'number' && innerWidth > 0 ? innerWidth : 1024;
+  if (!r.width && !r.height) {
+    return;
+  }
+  const d = btn.closest?.('dialog, .wl-drawer, .cm-edge-panel')?.getBoundingClientRect();
+  const box = d && d.width > 0 ? d : undefined;
+  const pad = box ? 12 : 16;
+  const minL = (box ? box.left : 0) + pad;
+  const maxR = (box ? box.right : vw) - pad;
   const overflow = r.left + Math.min(320, Math.max(0, maxR - minL)) - maxR;
   btn.style.setProperty(
     '--tip-shift',
@@ -116,7 +130,9 @@ export function infoTip(text: string, label?: string): HTMLButtonElement {
   if (typeof document !== 'undefined' && !boundTipDocs.has(document)) {
     boundTipDocs.add(document);
     document.addEventListener('pointerdown', e => {
-      if (openTip && !(e.target instanceof Node && openTip.contains(e.target))) closeOpenTip();
+      if (openTip && !(e.target instanceof Node && openTip.contains(e.target))) {
+        closeOpenTip();
+      }
     });
     document.addEventListener(
       'keydown',
@@ -140,11 +156,15 @@ export function infoTip(text: string, label?: string): HTMLButtonElement {
     syncTipShift(btn);
   });
   btn.addEventListener('pointerleave', () => {
-    if (!btn.matches(':focus-visible')) btn.classList.remove('is-dismissed');
+    if (!btn.matches(':focus-visible')) {
+      btn.classList.remove('is-dismissed');
+    }
   });
   btn.addEventListener('focus', () => syncTipShift(btn));
   btn.addEventListener('blur', () => {
-    if (!btn.matches(':hover')) btn.classList.remove('is-dismissed');
+    if (!btn.matches(':hover')) {
+      btn.classList.remove('is-dismissed');
+    }
   });
   btn.addEventListener('click', e => {
     e.stopPropagation();

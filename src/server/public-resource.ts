@@ -31,32 +31,41 @@ for (const [address, prefix] of [
   ['203.0.113.0', 24],
   ['224.0.0.0', 4],
   ['240.0.0.0', 4]
-] as const)
+] as const) {
   special.addSubnet(address, prefix, 'ipv4');
+}
 for (const [address, prefix] of [
   ['2001::', 23],
   ['2001:db8::', 32],
   ['2002::', 16],
   ['3fff::', 20]
-] as const)
+] as const) {
   special.addSubnet(address, prefix, 'ipv6');
+}
 
 export function publicAddress(address: string): boolean {
   const family = isIP(address);
-  if (family === 4) return !special.check(address, 'ipv4');
+  if (family === 4) {
+    return !special.check(address, 'ipv4');
+  }
   return family === 6 && /^[23]/i.test(address) && !special.check(address, 'ipv6');
 }
 
 function checkedUrl(raw: unknown): URL {
   const url = typeof raw === 'string' ? articleUrl(raw) : undefined;
-  if (!url) fail('Enter a public HTTP or HTTPS webpage address.');
+  if (!url) {
+    fail('Enter a public HTTP or HTTPS webpage address.');
+  }
   const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (
     (!host.includes('.') && !isIP(host)) ||
     /(?:^|\.)(localhost|local|internal|home\.arpa)$/.test(host) ||
     (isIP(host) && !publicAddress(host))
-  )
-    fail('Use a public webpage address. For a private page, open it in your browser and use the reader extension.');
+  ) {
+    fail(
+      'Use a public webpage address. For a private page, open it in your browser and use the reader extension.'
+    );
+  }
   url.hash = '';
   return url;
 }
@@ -64,19 +73,29 @@ function checkedUrl(raw: unknown): URL {
 const publicLookup: RequestOptions['lookup'] = (hostname, options, callback) => {
   void lookup(hostname, { all: true, verbatim: true })
     .then(addresses => {
-      if (!addresses.length || addresses.some(({ address }) => !publicAddress(address)))
+      if (!addresses.length || addresses.some(({ address }) => !publicAddress(address))) {
         throw new Error('This address does not resolve to a public website.');
+      }
       // The socket uses this exact answer. A second DNS lookup at connect time could otherwise change the destination.
-      const preferred = addresses.find(item => item.family === (options.family || 4)) || addresses[0];
-      if (options.all) callback(null, [preferred, ...addresses.filter(item => item !== preferred)]);
-      else callback(null, preferred.address, preferred.family);
+      const preferred =
+        addresses.find(item => item.family === (options.family || 4)) || addresses[0];
+      if (options.all) {
+        callback(null, [preferred, ...addresses.filter(item => item !== preferred)]);
+      } else {
+        callback(null, preferred.address, preferred.family);
+      }
     })
     .catch((error: Error) => callback(error, '', 0));
 };
 
-const REACH_ERROR = 'The website could not be reached. Open the original webpage and try the browser extension.';
+const REACH_ERROR =
+  'The website could not be reached. Open the original webpage and try the browser extension.';
 type ProxyTarget = { protocol: 'http:' | 'https:'; host: string; port: number; auth?: string };
-type PublicResourceOptions = { lookup?: RequestOptions['lookup']; ca?: string | Buffer; signal?: AbortSignal };
+type PublicResourceOptions = {
+  lookup?: RequestOptions['lookup'];
+  ca?: string | Buffer;
+  signal?: AbortSignal;
+};
 
 const pickEnv = (env: NodeJS.ProcessEnv, upper: string, lower: string): string =>
   env[upper]?.trim() || env[lower]?.trim() || '';
@@ -89,7 +108,9 @@ const decodeCredential = (value: string): string => {
 };
 
 function matchesNoProxy(url: URL, noProxy: string): boolean {
-  if (!noProxy) return false;
+  if (!noProxy) {
+    return false;
+  }
   const host = url.hostname
     .replace(/^\[|\]$/g, '')
     .replace(/\.$/, '')
@@ -97,34 +118,63 @@ function matchesNoProxy(url: URL, noProxy: string): boolean {
   const port = url.port || (url.protocol === 'https:' ? '443' : '80');
   for (const raw of noProxy.split(',')) {
     const token = raw.trim().toLowerCase();
-    if (!token) continue;
-    if (token === '*') return true;
+    if (!token) {
+      continue;
+    }
+    if (token === '*') {
+      return true;
+    }
     const bracket = token.startsWith('[') ? /^\[([^\]]+)\](?::(\d+))?$/.exec(token) : null;
-    if (token.startsWith('[') && !bracket) continue;
-    const colon = !bracket && token.indexOf(':') === token.lastIndexOf(':') ? token.indexOf(':') : -1;
+    if (token.startsWith('[') && !bracket) {
+      continue;
+    }
+    const colon =
+      !bracket && token.indexOf(':') === token.lastIndexOf(':') ? token.indexOf(':') : -1;
     const entryHost = bracket ? bracket[1] : colon !== -1 ? token.slice(0, colon) : token;
     const entryPort = bracket ? (bracket[2] ?? '') : colon !== -1 ? token.slice(colon + 1) : '';
-    if (entryPort && entryPort !== port) continue;
-    if (entryHost === '*') return true;
+    if (entryPort && entryPort !== port) {
+      continue;
+    }
+    if (entryHost === '*') {
+      return true;
+    }
     const pattern = entryHost.replace(/^\.+/, '').replace(/\.$/, '');
-    if (pattern && (host === pattern || host.endsWith('.' + pattern))) return true;
+    if (pattern && (host === pattern || host.endsWith('.' + pattern))) {
+      return true;
+    }
   }
   return false;
 }
 
-export function resolveProxy(url: URL, env: NodeJS.ProcessEnv = process.env): ProxyTarget | undefined {
+export function resolveProxy(
+  url: URL,
+  env: NodeJS.ProcessEnv = process.env
+): ProxyTarget | undefined {
   const raw =
-    url.protocol === 'https:' ? pickEnv(env, 'HTTPS_PROXY', 'https_proxy') : pickEnv(env, 'HTTP_PROXY', 'http_proxy');
-  if (!raw || matchesNoProxy(url, pickEnv(env, 'NO_PROXY', 'no_proxy'))) return undefined;
+    url.protocol === 'https:'
+      ? pickEnv(env, 'HTTPS_PROXY', 'https_proxy')
+      : pickEnv(env, 'HTTP_PROXY', 'http_proxy');
+  if (!raw || matchesNoProxy(url, pickEnv(env, 'NO_PROXY', 'no_proxy'))) {
+    return undefined;
+  }
   const parsed = URL.parse(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : 'http://' + raw);
-  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return undefined;
+  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+    return undefined;
+  }
   const port = parsed.port ? Number(parsed.port) : parsed.protocol === 'https:' ? 443 : 80;
   const auth =
     parsed.username || parsed.password
       ? 'Basic ' +
-        Buffer.from(`${decodeCredential(parsed.username)}:${decodeCredential(parsed.password)}`).toString('base64')
+        Buffer.from(
+          `${decodeCredential(parsed.username)}:${decodeCredential(parsed.password)}`
+        ).toString('base64')
       : undefined;
-  return { protocol: parsed.protocol, host: parsed.hostname.replace(/^\[|\]$/g, ''), port, ...(auth ? { auth } : {}) };
+  return {
+    protocol: parsed.protocol,
+    host: parsed.hostname.replace(/^\[|\]$/g, ''),
+    port,
+    ...(auth ? { auth } : {})
+  };
 }
 
 function requestViaTunnel(
@@ -139,20 +189,22 @@ function requestViaTunnel(
       reject(new Error(REACH_ERROR));
       return;
     }
-    const targetPort = url.port || '443',
-      authority = `${url.hostname}:${targetPort}`,
-      servername = url.hostname.replace(/^\[|\]$/g, '');
-    let settled = false,
-      rawSocket: Duplex | undefined,
-      tlsSocket: TLSSocket | undefined,
-      innerReq: ClientRequest | undefined;
+    const targetPort = url.port || '443';
+    const authority = `${url.hostname}:${targetPort}`;
+    const servername = url.hostname.replace(/^\[|\]$/g, '');
+    let settled = false;
+    let rawSocket: Duplex | undefined;
+    let tlsSocket: TLSSocket | undefined;
+    let innerReq: ClientRequest | undefined;
     const cleanup = () => signal.removeEventListener('abort', onAbort);
     const destroySockets = () => {
       tlsSocket?.destroy();
       rawSocket?.destroy();
     };
     const failReach = () => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       cleanup();
       destroySockets();
@@ -191,7 +243,9 @@ function requestViaTunnel(
         failReach();
         return;
       }
-      if (head.length) socket.unshift(head);
+      if (head.length) {
+        socket.unshift(head);
+      }
       innerReq = getHttps(
         {
           host: servername,
@@ -239,7 +293,9 @@ function openResponse(
   options?: PublicResourceOptions
 ): Promise<IncomingMessage> {
   const proxy = resolveProxy(url);
-  if (proxy && url.protocol === 'https:') return requestViaTunnel(url, proxy, headers, signal, options?.ca);
+  if (proxy && url.protocol === 'https:') {
+    return requestViaTunnel(url, proxy, headers, signal, options?.ca);
+  }
   return new Promise((resolve, reject) => {
     const request = proxy
       ? (proxy.protocol === 'https:' ? getHttps : getHttp)(
@@ -250,7 +306,11 @@ function openResponse(
             agent: false,
             signal,
             ...(proxy.protocol === 'https:' && options?.ca ? { ca: options.ca } : {}),
-            headers: { ...headers, host: url.host, ...(proxy.auth ? { 'proxy-authorization': proxy.auth } : {}) }
+            headers: {
+              ...headers,
+              host: url.host,
+              ...(proxy.auth ? { 'proxy-authorization': proxy.auth } : {})
+            }
           },
           resolve
         )
@@ -304,7 +364,9 @@ export async function publicResource(
     if (status < 200 || status >= 300) {
       response.destroy();
       fail(
-        'The website returned HTTP ' + status + '. Open the original webpage to sign in or use the reader extension.',
+        'The website returned HTTP ' +
+          status +
+          '. Open the original webpage to sign in or use the reader extension.',
         502
       );
     }
@@ -318,7 +380,13 @@ export async function publicResource(
     if (
       (kind === 'image' && !imageType.test(type)) ||
       (kind === 'document' &&
-        !['application/pdf', 'application/octet-stream', 'text/html', 'application/xhtml+xml', ''].includes(type))
+        ![
+          'application/pdf',
+          'application/octet-stream',
+          'text/html',
+          'application/xhtml+xml',
+          ''
+        ].includes(type))
     ) {
       response.destroy();
       fail(
@@ -329,7 +397,14 @@ export async function publicResource(
       );
     }
     const html = ['text/html', 'application/xhtml+xml'].includes(type);
-    const limit = kind === 'json' ? 1024 * 1024 : kind === 'image' ? 12 * 1024 * 1024 : html ? HTML_LIMIT : PDF_LIMIT;
+    const limit =
+      kind === 'json'
+        ? 1024 * 1024
+        : kind === 'image'
+          ? 12 * 1024 * 1024
+          : html
+            ? HTML_LIMIT
+            : PDF_LIMIT;
     if (Number(response.headers['content-length']) > limit) {
       response.destroy();
       fail('This resource is too large to open.', 413);
@@ -348,20 +423,29 @@ export async function publicResource(
       fail('The website returned an unsupported transfer encoding.', 415);
     }
     const source = decoder ? response.pipe(decoder) : response;
-    if (decoder) response.on('error', error => decoder.destroy(error));
+    if (decoder) {
+      response.on('error', error => decoder.destroy(error));
+    }
     const chunks: Buffer[] = [];
     let length = 0;
     try {
       for await (const chunk of source) {
         length += chunk.length;
-        if (length > limit) fail('This resource is too large to open.', 413);
+        if (length > limit) {
+          fail('This resource is too large to open.', 413);
+        }
         chunks.push(chunk);
       }
     } finally {
       response.destroy();
       decoder?.destroy();
     }
-    return { url, type, charset: /charset\s*=\s*["']?([\w-]+)/i.exec(mime)?.[1], bytes: Buffer.concat(chunks, length) };
+    return {
+      url,
+      type,
+      charset: /charset\s*=\s*["']?([\w-]+)/i.exec(mime)?.[1],
+      bytes: Buffer.concat(chunks, length)
+    };
   }
   fail('This website redirects too many times.', 502);
 }

@@ -13,7 +13,8 @@ export interface PaperPickerExternalItem {
   meta?: string;
   paper?: GraphPaper;
 }
-type PaperPickerExternalResult = PaperPickerExternalItem[] | { items: PaperPickerExternalItem[]; note?: string };
+type PaperPickerExternalResult =
+  PaperPickerExternalItem[] | { items: PaperPickerExternalItem[]; note?: string };
 interface PaperPickerOptions {
   docs: () => readonly DocumentInfo[];
   selectedDocId?: () => string;
@@ -90,7 +91,9 @@ export class PaperPicker {
       }
     });
     this.searchInput.addEventListener('keydown', e => {
-      if (e.isComposing) return;
+      if (e.isComposing) {
+        return;
+      }
       if (e.key === 'ArrowDown' && this.optionBtns.length) {
         e.preventDefault();
         this.moveFocus(1);
@@ -99,9 +102,15 @@ export class PaperPicker {
         this.moveFocus(-1);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (this.activeIdx >= 0 && this.optionBtns[this.activeIdx]) this.optionBtns[this.activeIdx].click();
-        else if (this.opts.onSubmitRaw?.(this.searchInput.value.trim(), this.optionBtns.length > 0)) return;
-        else this.optionBtns[0]?.click();
+        if (this.activeIdx >= 0 && this.optionBtns[this.activeIdx]) {
+          this.optionBtns[this.activeIdx].click();
+        } else if (
+          this.opts.onSubmitRaw?.(this.searchInput.value.trim(), this.optionBtns.length > 0)
+        ) {
+          return;
+        } else {
+          this.optionBtns[0]?.click();
+        }
       }
     });
   }
@@ -121,14 +130,18 @@ export class PaperPicker {
     this.extItems = [];
     this.extNote = '';
     const q = this.searchInput.value.trim();
-    if (!this.opts.externalSearch || q.length < 2) return;
+    if (!this.opts.externalSearch || q.length < 2) {
+      return;
+    }
     const seq = this.extSeq;
     this.extLoading = true;
     this.extTimer = setTimeout(() => {
       this.extCtrl = new AbortController();
       void this.opts.externalSearch!(q, this.extCtrl.signal)
         .then(res => {
-          if (seq !== this.extSeq) return;
+          if (seq !== this.extSeq) {
+            return;
+          }
           this.extLoading = false;
           this.extItems = Array.isArray(res) ? res : res.items;
           this.extNote = Array.isArray(res) ? '' : (res.note ?? '');
@@ -145,7 +158,8 @@ export class PaperPicker {
   }
   private moveFocus(delta: number): void {
     const n = this.optionBtns.length;
-    this.activeIdx = this.activeIdx < 0 ? (delta > 0 ? 0 : n - 1) : (this.activeIdx + delta + n) % n;
+    this.activeIdx =
+      this.activeIdx < 0 ? (delta > 0 ? 0 : n - 1) : (this.activeIdx + delta + n) % n;
     this.optionBtns.forEach((b, i) => b.classList.toggle('is-focused', i === this.activeIdx));
     this.optionBtns[this.activeIdx]?.scrollIntoView({ block: 'nearest' });
   }
@@ -165,22 +179,26 @@ export class PaperPicker {
     this.abortExternal();
   }
   refresh(): void {
-    if (!this.root.hidden) this.render();
+    if (!this.root.hidden) {
+      this.render();
+    }
   }
   dispose(): void {
     this.abortExternal();
   }
 
   private render(): void {
-    const docs = this.opts.docs(),
-      selected = this.opts.selectedDocId?.() ?? '';
+    const docs = this.opts.docs();
+    const selected = this.opts.selectedDocId?.() ?? '';
     const { total, matched, items } = filterLibraryPapers(docs, this.searchInput.value);
-    const curId = this.opts.currentReadingDocId?.() ?? '',
-      curDoc = curId ? docs.find(d => d.id === curId) : undefined;
+    const curId = this.opts.currentReadingDocId?.() ?? '';
+    const curDoc = curId ? docs.find(d => d.id === curId) : undefined;
     this.currentWrap.replaceChildren();
     this.currentWrap.hidden = !curDoc;
     if (curDoc) {
-      const btn = mkBtn('btn pp-current-btn', researchText.pickerCurrentPaper(), () => this.opts.onSelectDoc(curDoc));
+      const btn = mkBtn('btn pp-current-btn', researchText.pickerCurrentPaper(), () =>
+        this.opts.onSelectDoc(curDoc)
+      );
       btn.dataset.currentDocId = curDoc.id;
       btn.title = curDoc.paperTitle || curDoc.title;
       this.currentWrap.append(btn);
@@ -190,22 +208,33 @@ export class PaperPicker {
     this.optionBtns = [];
     const optCls = this.opts.optionClass ?? 'pp-opt';
     for (const d of items) {
-      const full = d.paperTitle || d.title,
-        meta = [formatCompactAuthors(d.authors, d.authorList) ?? '', d.year ?? ''].filter(Boolean).join(' · ');
-      const opt = mkBtn(`${optCls}${d.id === selected ? ' is-active' : ''}`, '', () => this.opts.onSelectDoc(d));
+      const full = d.paperTitle || d.title;
+      const meta = [formatCompactAuthors(d.authors, d.authorList) ?? '', d.year ?? '']
+        .filter(Boolean)
+        .join(' · ');
+      const opt = mkBtn(`${optCls}${d.id === selected ? ' is-active' : ''}`, '', () =>
+        this.opts.onSelectDoc(d)
+      );
       opt.setAttribute('role', 'option');
       opt.setAttribute('aria-selected', String(d.id === selected));
       opt.dataset.docId = d.id;
-      opt.append(el('span', `${optCls}-title`, full), ...(meta ? [el('span', `${optCls}-meta`, meta)] : []));
+      opt.append(
+        el('span', `${optCls}-title`, full),
+        ...(meta ? [el('span', `${optCls}-meta`, meta)] : [])
+      );
       this.listEl.append(opt);
       this.optionBtns.push(opt);
     }
     const shownIds = new Set(items.map(d => d.id));
-    const extShown = this.extItems.filter(item => !item.paper?.docId || !shownIds.has(item.paper.docId));
-    if (!items.length && !this.extLoading && !extShown.length)
+    const extShown = this.extItems.filter(
+      item => !item.paper?.docId || !shownIds.has(item.paper.docId)
+    );
+    if (!items.length && !this.extLoading && !extShown.length) {
       this.listEl.append(el('p', 'cm-seed-empty', researchText.pickerEmpty()));
-    if (this.extLoading) this.listEl.append(el('p', 'cm-seed-empty', researchText.pickerSearching()));
-    else if (extShown.length && this.opts.onSelectExternal) {
+    }
+    if (this.extLoading) {
+      this.listEl.append(el('p', 'cm-seed-empty', researchText.pickerSearching()));
+    } else if (extShown.length && this.opts.onSelectExternal) {
       this.listEl.append(el('div', 'pp-section-label', researchText.pickerExternalHeading()));
       for (const item of extShown) {
         const opt = mkBtn(`${optCls} is-external`, '', () => this.opts.onSelectExternal!(item));
@@ -223,7 +252,9 @@ export class PaperPicker {
       note.setAttribute('role', 'status');
       this.listEl.append(note);
     }
-    if (this.activeIdx >= this.optionBtns.length) this.activeIdx = -1;
+    if (this.activeIdx >= this.optionBtns.length) {
+      this.activeIdx = -1;
+    }
     this.optionBtns.forEach((b, i) => b.classList.toggle('is-focused', i === this.activeIdx));
   }
 }

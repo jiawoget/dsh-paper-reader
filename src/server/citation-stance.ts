@@ -67,14 +67,19 @@ interface CitationDeps {
 }
 type TargetMeta = CitationTargetInfo & { s2Id?: string };
 
-const TTL_CITATIONS = 43_200_000,
-  MIN_CONTEXT_LEN = 20,
-  BATCH_SIZE = 8,
-  MAX_EPMC_XML = 2_000_000,
-  PMCID_RE = /^PMC\d+$/i;
-const STANCE_SET = new Set<string>(VALID_CITATION_STANCES),
-  SECTION_SET = new Set<string>(VALID_CITATION_SECTIONS);
-const CLASSIFIED_STANCES = new Set<CitationStance>(['supporting', 'extending', 'contrasting', 'mentioning']);
+const TTL_CITATIONS = 43_200_000;
+const MIN_CONTEXT_LEN = 20;
+const BATCH_SIZE = 8;
+const MAX_EPMC_XML = 2_000_000;
+const PMCID_RE = /^PMC\d+$/i;
+const STANCE_SET = new Set<string>(VALID_CITATION_STANCES);
+const SECTION_SET = new Set<string>(VALID_CITATION_SECTIONS);
+const CLASSIFIED_STANCES = new Set<CitationStance>([
+  'supporting',
+  'extending',
+  'contrasting',
+  'mentioning'
+]);
 const TITLE_STOP = new Set([
   'about',
   'after',
@@ -131,7 +136,9 @@ const parseYear = (raw?: string): number | undefined => {
 };
 const splitAuthors = (raw?: string): string[] => {
   const c = normSpace(raw ?? '');
-  if (!c) return [];
+  if (!c) {
+    return [];
+  }
   return (c.includes(';') ? c.split(/\s*;\s*/) : c.split(/\s+and\s+/i))
     .flatMap(p => (p.includes(',') && p.split(',').length > 2 ? p.split(/\s*,\s*/) : [p]))
     .map(p => p.replace(/\bet\s+al\.?/gi, '').trim())
@@ -167,10 +174,16 @@ export function buildSciteUrl(doi?: string, title?: string): string {
     ? `https://scite.ai/reports/${encodeURIComponent(cleaned)}`
     : `https://scite.ai/search?q=${encodeURIComponent(normSpace(title ?? ''))}`;
 }
-function makeTargetKey(t: { doi?: string; arxivId?: string; pmid?: string; title?: string; docId?: string }): string {
-  const doi = cleanDoi(t.doi)?.toLowerCase(),
-    arxiv = t.arxivId?.toLowerCase(),
-    axDoi = Boolean(doi && /^10\.48550\/arxiv\./i.test(doi));
+function makeTargetKey(t: {
+  doi?: string;
+  arxivId?: string;
+  pmid?: string;
+  title?: string;
+  docId?: string;
+}): string {
+  const doi = cleanDoi(t.doi)?.toLowerCase();
+  const arxiv = t.arxivId?.toLowerCase();
+  const axDoi = Boolean(doi && /^10\.48550\/arxiv\./i.test(doi));
   return doi && !axDoi
     ? 'doi:' + doi
     : arxiv
@@ -184,15 +197,22 @@ function makeTargetKey(t: { doi?: string; arxivId?: string; pmid?: string; title
             : 'doc:' + (t.docId ?? 'unknown');
 }
 function mapHeadingToSection(text: string): CitationSection {
-  if (/\b(?:introduction|background|related\s+work|prior\s+work|overview)\b/i.test(text)) return 'Introduction';
+  if (/\b(?:introduction|background|related\s+work|prior\s+work|overview)\b/i.test(text)) {
+    return 'Introduction';
+  }
   if (
     /\b(?:methods?|methodology|materials|approach|design|implementation|experimental\s+setup|protocol|participants?)\b/i.test(
       text
     )
-  )
+  ) {
     return 'Methods';
-  if (/\b(?:results?|evaluation|experiments?|findings?|outcomes?|ablation)\b/i.test(text)) return 'Results';
-  if (/\b(?:discussion|conclusions?|limitations?|future\s+work|safety)\b/i.test(text)) return 'Discussion';
+  }
+  if (/\b(?:results?|evaluation|experiments?|findings?|outcomes?|ablation)\b/i.test(text)) {
+    return 'Results';
+  }
+  if (/\b(?:discussion|conclusions?|limitations?|future\s+work|safety)\b/i.test(text)) {
+    return 'Discussion';
+  }
   return 'Unknown';
 }
 function inferSection(
@@ -203,63 +223,94 @@ function inferSection(
 ): CitationSection {
   for (const intent of intents ?? []) {
     const low = intent.toLowerCase();
-    if (low === 'methodology') return 'Methods';
-    if (low === 'result') return 'Results';
-    if (low === 'background') return 'Introduction';
+    if (low === 'methodology') {
+      return 'Methods';
+    }
+    if (low === 'result') {
+      return 'Results';
+    }
+    if (low === 'background') {
+      return 'Introduction';
+    }
   }
   const headingRe =
     /(?:^|\n|\s)(?:\d+(?:\.\d+)*\.?\s+)?(Introduction|Background|Related\s+Work|Methods?|Methodology|Materials(?:\s+and\s+Methods)?|Approach|Design|Experimental\s+Setup|Results?|Evaluation|Experiments?|Findings?|Discussion|Conclusions?|Limitations?)\b/gi;
-  const lastHeading = [...pageText.slice(0, Math.max(0, matchIndex)).matchAll(headingRe)].at(-1)?.[1] ?? '';
+  const lastHeading =
+    [...pageText.slice(0, Math.max(0, matchIndex)).matchAll(headingRe)].at(-1)?.[1] ?? '';
   const fromHeading = lastHeading ? mapHeadingToSection(lastHeading) : 'Unknown';
   return fromHeading !== 'Unknown' ? fromHeading : mapHeadingToSection(context);
 }
 function extractSnippet(clean: string, index: number, len: number): string {
-  let start = Math.max(0, index - 160),
-    end = Math.min(clean.length, index + len + 260);
+  let start = Math.max(0, index - 160);
+  let end = Math.min(clean.length, index + len + 260);
   if (start > 0) {
-    const sent = clean.indexOf('. ', start),
-      sp = clean.indexOf(' ', start);
-    start = sent > start && sent + 2 < index ? sent + 2 : sp > start && sp + 1 < index ? sp + 1 : start;
+    const sent = clean.indexOf('. ', start);
+    const sp = clean.indexOf(' ', start);
+    start =
+      sent > start && sent + 2 < index ? sent + 2 : sp > start && sp + 1 < index ? sp + 1 : start;
   }
   if (end < clean.length) {
     const dot = clean.slice(index + len, Math.min(clean.length, end + 60)).search(/[.!?](?:\s|$)/);
-    if (dot >= 0 && index + len + dot + 1 - start <= 500) end = index + len + dot + 1;
-    else {
+    if (dot >= 0 && index + len + dot + 1 - start <= 500) {
+      end = index + len + dot + 1;
+    } else {
       const sp = clean.lastIndexOf(' ', end);
-      if (sp > index + len) end = sp;
+      if (sp > index + len) {
+        end = sp;
+      }
     }
   }
   return clean.slice(start, Math.min(end, start + 500)).trim();
 }
 function findCitationMatch(
   clean: string,
-  target: { title: string; authors: readonly string[]; year?: number; doi?: string; arxivId?: string }
+  target: {
+    title: string;
+    authors: readonly string[];
+    year?: number;
+    doi?: string;
+    arxivId?: string;
+  }
 ): { index: number; len: number } | undefined {
   const lower = clean.toLowerCase();
   if (target.doi) {
     const i = lower.indexOf(target.doi.toLowerCase());
-    if (i >= 0) return { index: i, len: target.doi.length };
+    if (i >= 0) {
+      return { index: i, len: target.doi.length };
+    }
   }
   if (target.arxivId) {
     const i = lower.indexOf(target.arxivId.toLowerCase());
-    if (i >= 0) return { index: i, len: target.arxivId.length };
+    if (i >= 0) {
+      return { index: i, len: target.arxivId.length };
+    }
   }
-  for (const nt of [target.title, target.title.split(':')[0] ?? ''].map(normTitle).filter(t => t.length >= 18)) {
-    const words = nt.split(' ').filter(Boolean),
-      m = words.length >= 3 ? new RegExp(words.map(escapeRe).join('[\\s\\p{P}]+'), 'iu').exec(clean) : null;
-    if (m) return { index: m.index, len: m[0].length };
+  for (const nt of [target.title, target.title.split(':')[0] ?? '']
+    .map(normTitle)
+    .filter(t => t.length >= 18)) {
+    const words = nt.split(' ').filter(Boolean);
+    const m =
+      words.length >= 3
+        ? new RegExp(words.map(escapeRe).join('[\\s\\p{P}]+'), 'iu').exec(clean)
+        : null;
+    if (m) {
+      return { index: m.index, len: m[0].length };
+    }
   }
   const surname = extractSurname(target.authors[0]);
   if (surname.length >= 3 && target.year) {
-    const m = new RegExp(`\\b${escapeRe(surname)}(?:\\s+et\\s+al\\.?)?\\s*[\\(\\[,]?\\s*${target.year}\\b`, 'i').exec(
-      clean
-    );
+    const m = new RegExp(
+      `\\b${escapeRe(surname)}(?:\\s+et\\s+al\\.?)?\\s*[\\(\\[,]?\\s*${target.year}\\b`,
+      'i'
+    ).exec(clean);
     if (m) {
       const kws = normTitle(target.title)
-          .split(' ')
-          .filter(w => w.length >= 5 && !TITLE_STOP.has(w)),
-        win = lower.slice(Math.max(0, m.index - 600), Math.min(clean.length, m.index + 600));
-      if (kws.length > 0 && kws.some(w => win.includes(w))) return { index: m.index, len: m[0].length };
+        .split(' ')
+        .filter(w => w.length >= 5 && !TITLE_STOP.has(w));
+      const win = lower.slice(Math.max(0, m.index - 600), Math.min(clean.length, m.index + 600));
+      if (kws.length > 0 && kws.some(w => win.includes(w))) {
+        return { index: m.index, len: m[0].length };
+      }
     }
   }
   return undefined;
@@ -268,11 +319,11 @@ function docMatchesTarget(
   doc: DocumentInfo,
   t: { docId?: string; title?: string; doi?: string; arxivId?: string }
 ): boolean {
-  const tDoi = cleanDoi(t.doi)?.toLowerCase(),
-    dDoi = cleanDoi(doc.doi)?.toLowerCase(),
-    tAx = (t.arxivId ?? extractArxivId(t.doi))?.toLowerCase(),
-    dAx = extractArxivId(doc.url, doc.doi)?.toLowerCase(),
-    tTitle = normTitle(t.title);
+  const tDoi = cleanDoi(t.doi)?.toLowerCase();
+  const dDoi = cleanDoi(doc.doi)?.toLowerCase();
+  const tAx = (t.arxivId ?? extractArxivId(t.doi))?.toLowerCase();
+  const dAx = extractArxivId(doc.url, doc.doi)?.toLowerCase();
+  const tTitle = normTitle(t.title);
   return Boolean(
     (t.docId && doc.id === t.docId) ||
     (tDoi && dDoi && tDoi === dDoi) ||
@@ -281,8 +332,8 @@ function docMatchesTarget(
   );
 }
 const isBareId = (s: string, doi?: string, arxivId?: string, pmid?: string): boolean => {
-  const t = s.trim(),
-    low = t.toLowerCase();
+  const t = s.trim();
+  const low = t.toLowerCase();
   return (
     !t ||
     (Boolean(doi) && low === doi!.toLowerCase()) ||
@@ -292,10 +343,13 @@ const isBareId = (s: string, doi?: string, arxivId?: string, pmid?: string): boo
   );
 };
 function enrichFromDoc(t: TargetMeta, doc: DocumentInfo | undefined): TargetMeta {
-  if (!doc) return t;
-  const doi = t.doi ?? cleanDoi(doc.doi),
-    arxivId = t.arxivId ?? extractArxivId(doc.url, doc.doi),
-    title = t.title && !isBareId(t.title, doi, arxivId, t.pmid) ? t.title : doc.paperTitle || doc.title;
+  if (!doc) {
+    return t;
+  }
+  const doi = t.doi ?? cleanDoi(doc.doi);
+  const arxivId = t.arxivId ?? extractArxivId(doc.url, doc.doi);
+  const title =
+    t.title && !isBareId(t.title, doi, arxivId, t.pmid) ? t.title : doc.paperTitle || doc.title;
   return {
     ...t,
     docId: t.docId ?? doc.id,
@@ -308,14 +362,18 @@ function enrichFromDoc(t: TargetMeta, doc: DocumentInfo | undefined): TargetMeta
   };
 }
 async function readBoundedText(res: Response, maxChars: number): Promise<string> {
-  if (!res.body) return (await res.text()).slice(0, maxChars);
-  const reader = res.body.getReader(),
-    dec = new TextDecoder();
+  if (!res.body) {
+    return (await res.text()).slice(0, maxChars);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
   let out = '';
   try {
     while (out.length < maxChars) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        break;
+      }
       out += dec.decode(value, { stream: true });
     }
     return (out + dec.decode()).slice(0, maxChars);
@@ -338,8 +396,8 @@ export function scanLocalBackCitations(
   getPages: (docId: string) => DocPageRecord[],
   direction: CitationDirection = 'cited_by'
 ): CitationStatement[] {
-  const out: CitationStatement[] = [],
-    now = new Date().toISOString();
+  const out: CitationStatement[] = [];
+  const now = new Date().toISOString();
   const loadPages = (doc: DocumentInfo) => {
     const r = getPages(doc.id);
     return (r.length ? r : doc.abstract ? [{ page: 1, text: doc.abstract }] : [])
@@ -362,18 +420,22 @@ export function scanLocalBackCitations(
               idx: m.index,
               len: m.len,
               isRefPage:
-                /\b(?:references|bibliography)\b/i.test(p.clean.slice(0, Math.min(m.index, 400))) && m.index > 0
+                /\b(?:references|bibliography)\b/i.test(p.clean.slice(0, Math.min(m.index, 400))) &&
+                m.index > 0
             }
           ]
         : [];
     });
-    const chosen = (hits.some(h => !h.isRefPage) ? hits.filter(h => !h.isRefPage) : hits).slice(0, 2);
-    const authors = splitAuthors(entryDoc.authors),
-      doi = cleanDoi(entryDoc.doi),
-      arxiv = extractArxivId(entryDoc.url, entryDoc.doi);
+    const chosen = (hits.some(h => !h.isRefPage) ? hits.filter(h => !h.isRefPage) : hits).slice(
+      0,
+      2
+    );
+    const authors = splitAuthors(entryDoc.authors);
+    const doi = cleanDoi(entryDoc.doi);
+    const arxiv = extractArxivId(entryDoc.url, entryDoc.doi);
     for (const h of chosen) {
       const context = extractSnippet(h.clean, h.idx, h.len);
-      if (context.length >= MIN_CONTEXT_LEN)
+      if (context.length >= MIN_CONTEXT_LEN) {
         out.push({
           targetKey: target.targetKey,
           direction,
@@ -397,18 +459,21 @@ export function scanLocalBackCitations(
           manualOverride: false,
           updatedAt: now
         });
+      }
     }
   };
-  if (direction === 'cited_by')
+  if (direction === 'cited_by') {
     for (const doc of docs) {
-      if (!docMatchesTarget(doc, target)) scanPages(loadPages(doc), target, doc, target.docId);
+      if (!docMatchesTarget(doc, target)) {
+        scanPages(loadPages(doc), target, doc, target.docId);
+      }
     }
-  else {
-    const selfDoc = docs.find(d => docMatchesTarget(d, target)),
-      selfPages = selfDoc ? loadPages(selfDoc) : [];
-    if (selfDoc)
-      for (const o of docs)
-        if (!docMatchesTarget(o, target))
+  } else {
+    const selfDoc = docs.find(d => docMatchesTarget(d, target));
+    const selfPages = selfDoc ? loadPages(selfDoc) : [];
+    if (selfDoc) {
+      for (const o of docs) {
+        if (!docMatchesTarget(o, target)) {
           scanPages(
             selfPages,
             {
@@ -423,6 +488,9 @@ export function scanLocalBackCitations(
             o,
             selfDoc.id
           );
+        }
+      }
+    }
   }
   return out;
 }
@@ -448,35 +516,45 @@ function extractEpmcXmlContext(
     }
   }
   const xm = rid
-    ? new RegExp(`<xref\\b[^>]*\\brid="(?:[^"]*\\s)?${escapeRe(rid)}(?:\\s[^"]*)?"[^>]*>`, 'i').exec(xml)
+    ? new RegExp(
+        `<xref\\b[^>]*\\brid="(?:[^"]*\\s)?${escapeRe(rid)}(?:\\s[^"]*)?"[^>]*>`,
+        'i'
+      ).exec(xml)
     : null;
-  if (!xm) return undefined;
-  const xIdx = xm.index,
-    prevClose = xml.lastIndexOf('</p>', xIdx),
-    scanFrom = Math.max(prevClose >= 0 ? prevClose + 4 : 0, xIdx - 8000);
-  const openP = [...xml.slice(scanFrom, xIdx).matchAll(/<p(?:\s[^>]*)?>/gi)].at(-1),
-    closeRel = openP ? xml.slice(xIdx, xIdx + 8000).search(/<\/p>/i) : -1;
-  if (!openP || closeRel < 0) return undefined;
-  const pStart = scanFrom + openP.index!,
-    bodyStart = pStart + openP[0].length,
-    raw = xml.slice(bodyStart, xIdx + closeRel),
-    beforeP = xml.slice(Math.max(0, pStart - 8000), pStart);
+  if (!xm) {
+    return undefined;
+  }
+  const xIdx = xm.index;
+  const prevClose = xml.lastIndexOf('</p>', xIdx);
+  const scanFrom = Math.max(prevClose >= 0 ? prevClose + 4 : 0, xIdx - 8000);
+  const openP = [...xml.slice(scanFrom, xIdx).matchAll(/<p(?:\s[^>]*)?>/gi)].at(-1);
+  const closeRel = openP ? xml.slice(xIdx, xIdx + 8000).search(/<\/p>/i) : -1;
+  if (!openP || closeRel < 0) {
+    return undefined;
+  }
+  const pStart = scanFrom + openP.index!;
+  const bodyStart = pStart + openP[0].length;
+  const raw = xml.slice(bodyStart, xIdx + closeRel);
+  const beforeP = xml.slice(Math.max(0, pStart - 8000), pStart);
   const secMatches = [
     ...beforeP.matchAll(
       /<sec\b[^>]*>(?:\s*<label[^>]*>[\s\S]{0,40}?<\/label>)?\s*<title[^>]*>([\s\S]{1,120}?)<\/title>/gi
     )
   ];
   const sec =
-    (secMatches.length ? secMatches : [...beforeP.matchAll(/<title[^>]*>([\s\S]{1,120}?)<\/title>/gi)])
+    (secMatches.length
+      ? secMatches
+      : [...beforeP.matchAll(/<title[^>]*>([\s\S]{1,120}?)<\/title>/gi)]
+    )
       .map(m => mapHeadingToSection(stripXml(m[1])))
       .filter(s => s !== 'Unknown')
       .at(-1) ?? 'Unknown';
-  const clean = stripXml(raw),
-    context = extractSnippet(
-      clean,
-      Math.min(stripXml(raw.slice(0, xIdx - bodyStart)).length, Math.max(0, clean.length - 1)),
-      8
-    );
+  const clean = stripXml(raw);
+  const context = extractSnippet(
+    clean,
+    Math.min(stripXml(raw.slice(0, xIdx - bodyStart)).length, Math.max(0, clean.length - 1)),
+    8
+  );
   return context.length >= MIN_CONTEXT_LEN
     ? { context, section: sec !== 'Unknown' ? sec : mapHeadingToSection(context) }
     : undefined;
@@ -489,8 +567,8 @@ async function fetchExternalCitations(
   degraded: Set<string>,
   forceRefresh: boolean
 ): Promise<CitationStatement[]> {
-  const out: CitationStatement[] = [],
-    now = new Date().toISOString();
+  const out: CitationStatement[] = [];
+  const now = new Date().toISOString();
   const s2Key =
     target.s2Id ||
     (target.doi && !/^10\.48550\/arxiv\./i.test(target.doi)
@@ -510,7 +588,7 @@ async function fetchExternalCitations(
     section: CitationSection,
     isInfluential: boolean
   ) => {
-    if (paper)
+    if (paper) {
       out.push({
         targetKey: target.targetKey,
         direction,
@@ -532,10 +610,11 @@ async function fetchExternalCitations(
         manualOverride: false,
         updatedAt: now
       });
+    }
   };
   if (s2Key && !degraded.has('s2')) {
-    const ep = direction === 'references' ? 'references' : 'citations',
-      field = direction === 'references' ? 'citedPaper' : 'citingPaper';
+    const ep = direction === 'references' ? 'references' : 'citations';
+    const field = direction === 'references' ? 'citedPaper' : 'citingPaper';
     const res = await fetchJson(
       's2',
       `cit:s2:${direction}:${limit}:${s2Key.toLowerCase()}`,
@@ -548,14 +627,16 @@ async function fetchExternalCitations(
     );
     for (const row of arrOf(isObject(res?.data) ? res.data.data : undefined)) {
       const paper = isObject(row) ? parseS2Paper(row[field]) : undefined;
-      if (!isObject(row) || !paper) continue;
-      const intents = arrOf(row.intents).filter((x): x is string => typeof x === 'string'),
-        ctxs = arrOf(row.contexts)
-          .map(c => (typeof c === 'string' ? normSpace(c) : ''))
-          .filter(c => c.length >= MIN_CONTEXT_LEN)
-          .slice(0, 2);
+      if (!isObject(row) || !paper) {
+        continue;
+      }
+      const intents = arrOf(row.intents).filter((x): x is string => typeof x === 'string');
+      const ctxs = arrOf(row.contexts)
+        .map(c => (typeof c === 'string' ? normSpace(c) : ''))
+        .filter(c => c.length >= MIN_CONTEXT_LEN)
+        .slice(0, 2);
       const baseKey = 's2:' + (paper.s2Id || paperIdentityKeys(paper)[0] || normTitle(paper.title));
-      if (ctxs.length)
+      if (ctxs.length) {
         ctxs.forEach((c, i) =>
           pushExt(
             's2',
@@ -566,11 +647,21 @@ async function fetchExternalCitations(
             Boolean(row.isInfluential)
           )
         );
-      else pushExt('s2', baseKey, paper, '', inferSection('', 0, '', intents), Boolean(row.isInfluential));
+      } else {
+        pushExt(
+          's2',
+          baseKey,
+          paper,
+          '',
+          inferSection('', 0, '', intents),
+          Boolean(row.isInfluential)
+        );
+      }
     }
   }
   let pmid = target.pmid;
-  const nonArxivDoi = target.doi && !/^10\.48550\/arxiv\./i.test(target.doi) ? target.doi : undefined;
+  const nonArxivDoi =
+    target.doi && !/^10\.48550\/arxiv\./i.test(target.doi) ? target.doi : undefined;
   if (!pmid && nonArxivDoi && !degraded.has('europepmc')) {
     const r = await fetchJson(
       'europepmc',
@@ -582,8 +673,12 @@ async function fetchExternalCitations(
       { method: 'GET' },
       forceRefresh
     );
-    const hit = arrOf(isObject(r?.data) && isObject(r.data.resultList) ? r.data.resultList.result : undefined)[0];
-    if (isObject(hit) && typeof hit.pmid === 'string' && /^\d+$/.test(hit.pmid)) pmid = hit.pmid;
+    const hit = arrOf(
+      isObject(r?.data) && isObject(r.data.resultList) ? r.data.resultList.result : undefined
+    )[0];
+    if (isObject(hit) && typeof hit.pmid === 'string' && /^\d+$/.test(hit.pmid)) {
+      pmid = hit.pmid;
+    }
   }
   if (
     pmid &&
@@ -602,15 +697,19 @@ async function fetchExternalCitations(
       forceRefresh
     );
     const oaItems = arrOf(
-      isObject(oaRes?.data) && isObject(oaRes.data.resultList) ? oaRes.data.resultList.result : undefined
+      isObject(oaRes?.data) && isObject(oaRes.data.resultList)
+        ? oaRes.data.resultList.result
+        : undefined
     )
       .filter(isObject)
       .slice(0, 4);
     await Promise.allSettled(
       oaItems.map(async item => {
-        const paper = parseEpmcItem(item),
-          pmcid = typeof item.pmcid === 'string' ? item.pmcid.trim() : '';
-        if (!paper) return;
+        const paper = parseEpmcItem(item);
+        const pmcid = typeof item.pmcid === 'string' ? item.pmcid.trim() : '';
+        if (!paper) {
+          return;
+        }
         const exRes = PMCID_RE.test(pmcid)
           ? await cachedFetch<{ context: string; section: CitationSection } | null>(
               'europepmc',
@@ -643,21 +742,25 @@ async function fetchExternalCitations(
     );
   }
   if (pmid && !degraded.has('europepmc') && out.length < 6) {
-    const ep = direction === 'references' ? 'references' : 'citations',
-      r = await fetchJson(
-        'europepmc',
-        `cit:epmc:${ep}:${pmid}`,
-        `https://www.ebi.ac.uk/europepmc/webservices/rest/MED/${pmid}/${ep}?format=json&pageSize=15`,
-        ctx,
-        degraded,
-        TTL_CITATIONS,
-        { method: 'GET' },
-        forceRefresh
-      );
-    const listObj = isObject(r?.data) ? r.data[ep === 'references' ? 'referenceList' : 'citationList'] : undefined;
-    for (const item of arrOf(isObject(listObj) ? listObj[ep === 'references' ? 'reference' : 'citation'] : undefined)) {
+    const ep = direction === 'references' ? 'references' : 'citations';
+    const r = await fetchJson(
+      'europepmc',
+      `cit:epmc:${ep}:${pmid}`,
+      `https://www.ebi.ac.uk/europepmc/webservices/rest/MED/${pmid}/${ep}?format=json&pageSize=15`,
+      ctx,
+      degraded,
+      TTL_CITATIONS,
+      { method: 'GET' },
+      forceRefresh
+    );
+    const listObj = isObject(r?.data)
+      ? r.data[ep === 'references' ? 'referenceList' : 'citationList']
+      : undefined;
+    for (const item of arrOf(
+      isObject(listObj) ? listObj[ep === 'references' ? 'reference' : 'citation'] : undefined
+    )) {
       const p = parseEpmcItem(item);
-      if (p)
+      if (p) {
         pushExt(
           'europepmc',
           'epmc:' + (p.pmid || paperIdentityKeys(p)[0] || normTitle(p.title)),
@@ -666,14 +769,22 @@ async function fetchExternalCitations(
           'Unknown',
           false
         );
+      }
     }
   }
   const byPaper = new Map<string, CitationStatement[]>();
   for (const s of out) {
-    const pk = s.citingDoi?.toLowerCase() || s.citingArxiv?.toLowerCase() || normTitle(s.citingTitle) || s.citingKey,
-      list = byPaper.get(pk) ?? [];
-    if (s.context) byPaper.set(pk, [...list.filter(x => x.context), s]);
-    else if (!list.length) byPaper.set(pk, [s]);
+    const pk =
+      s.citingDoi?.toLowerCase() ||
+      s.citingArxiv?.toLowerCase() ||
+      normTitle(s.citingTitle) ||
+      s.citingKey;
+    const list = byPaper.get(pk) ?? [];
+    if (s.context) {
+      byPaper.set(pk, [...list.filter(x => x.context), s]);
+    } else if (!list.length) {
+      byPaper.set(pk, [s]);
+    }
   }
   return [...byPaper.values()].flat().slice(0, limit);
 }
@@ -683,13 +794,20 @@ export async function classifyCitationContexts(
   questionModel?: unknown,
   signal?: AbortSignal
 ): Promise<Map<string, CitationClassifyResult>> {
-  const results = new Map<string, CitationClassifyResult>(),
-    valid: CitationClassifyItem[] = [];
+  const results = new Map<string, CitationClassifyResult>();
+  const valid: CitationClassifyItem[] = [];
   for (const item of items) {
     const clean = normSpace(item.context);
-    if (clean.length < MIN_CONTEXT_LEN)
-      results.set(item.id, { id: item.id, stance: 'unclassified', rationale: '', section: item.section ?? 'Unknown' });
-    else valid.push({ ...item, context: clean.slice(0, 700) });
+    if (clean.length < MIN_CONTEXT_LEN) {
+      results.set(item.id, {
+        id: item.id,
+        stance: 'unclassified',
+        rationale: '',
+        section: item.section ?? 'Unknown'
+      });
+    } else {
+      valid.push({ ...item, context: clean.slice(0, 700) });
+    }
   }
   for (let i = 0; i < valid.length; i += BATCH_SIZE) {
     const batch = valid.slice(i, i + BATCH_SIZE);
@@ -707,9 +825,9 @@ export async function classifyCitationContexts(
       },
       { signal, questionModel }
     );
-    const s = text.replace(/```(?:json)?\s*|\s*```/gi, '').trim(),
-      a = s.indexOf('{'),
-      b = s.lastIndexOf('}');
+    const s = text.replace(/```(?:json)?\s*|\s*```/gi, '').trim();
+    const a = s.indexOf('{');
+    const b = s.lastIndexOf('}');
     let parsed: unknown;
     try {
       parsed = a >= 0 && b > a ? JSON.parse(s.slice(a, b + 1)) : undefined;
@@ -717,7 +835,9 @@ export async function classifyCitationContexts(
       parsed = undefined;
     }
     for (const row of arrOf(isObject(parsed) ? parsed.results : undefined)) {
-      if (!isObject(row) || typeof row.idx !== 'number' || !batch[row.idx]) continue;
+      if (!isObject(row) || typeof row.idx !== 'number' || !batch[row.idx]) {
+        continue;
+      }
       const item = batch[row.idx];
       const stance: CitationStance =
         typeof row.stance === 'string' && CLASSIFIED_STANCES.has(row.stance as CitationStance)
@@ -734,14 +854,16 @@ export async function classifyCitationContexts(
         section
       });
     }
-    for (const item of batch)
-      if (!results.has(item.id))
+    for (const item of batch) {
+      if (!results.has(item.id)) {
         results.set(item.id, {
           id: item.id,
           stance: 'unclassified',
           rationale: '',
           section: item.section ?? 'Unknown'
         });
+      }
+    }
   }
   return results;
 }
@@ -750,21 +872,23 @@ async function resolveLocalTarget(
   input: Input,
   docs: readonly DocumentInfo[]
 ): Promise<CitationTargetInfo> {
-  const docId = input.docId !== undefined ? single(input.docId, 'document ID', 512, true) : undefined;
-  const query = single(input.query, 'query', 500),
-    rawDoi = single(input.doi, 'DOI', 250),
-    rawArxiv = single(input.arxivId, 'arXiv ID', 64),
-    rawTitle = single(input.title, 'title', 300),
-    parsed = query ? parseAcademicInput(query) : undefined;
+  const docId =
+    input.docId !== undefined ? single(input.docId, 'document ID', 512, true) : undefined;
+  const query = single(input.query, 'query', 500);
+  const rawDoi = single(input.doi, 'DOI', 250);
+  const rawArxiv = single(input.arxivId, 'arXiv ID', 64);
+  const rawTitle = single(input.title, 'title', 300);
+  const parsed = query ? parseAcademicInput(query) : undefined;
   const pmidDirect = /^pmid:?\s*(\d+)$/i.exec(query)?.[1];
-  const inDoi = cleanDoi(rawDoi) ?? (parsed?.kind === 'doi' ? parsed.doi : undefined),
-    inArxiv = extractArxivId(rawArxiv, rawDoi) ?? (parsed?.kind === 'arxiv' ? parsed.id : undefined),
-    inTitle = rawTitle || (parsed || pmidDirect ? '' : query);
+  const inDoi = cleanDoi(rawDoi) ?? (parsed?.kind === 'doi' ? parsed.doi : undefined);
+  const inArxiv =
+    extractArxivId(rawArxiv, rawDoi) ?? (parsed?.kind === 'arxiv' ? parsed.id : undefined);
+  const inTitle = rawTitle || (parsed || pmidDirect ? '' : query);
   const doc = docId
     ? await deps.library.get(docId)
     : docs.find(d => docMatchesTarget(d, { doi: inDoi, arxivId: inArxiv, title: inTitle }));
-  const doi = inDoi ?? cleanDoi(doc?.doi),
-    arxivId = inArxiv ?? extractArxivId(doc?.url, doc?.doi);
+  const doi = inDoi ?? cleanDoi(doc?.doi);
+  const arxivId = inArxiv ?? extractArxivId(doc?.url, doc?.doi);
   const title =
     rawTitle ||
     doc?.paperTitle ||
@@ -773,8 +897,9 @@ async function resolveLocalTarget(
     doi ||
     (arxivId ? 'arXiv:' + arxivId : '') ||
     (pmidDirect ? 'PMID:' + pmidDirect : '');
-  if (!title && !doi && !arxivId && !pmidDirect && !docId)
+  if (!title && !doi && !arxivId && !pmidDirect && !docId) {
     throw new ServiceError(400, 'Provide a docId, DOI, arXiv ID, or query.');
+  }
   return {
     targetKey: makeTargetKey({ doi, arxivId, pmid: pmidDirect, title, docId: doc?.id }),
     ...(doc ? { docId: doc.id } : {}),
@@ -800,10 +925,11 @@ export async function analyzeCitations(
   input: Input,
   opts?: StreamOptions
 ): Promise<CitationReport> {
-  const direction = readDirection(input.direction),
-    forceRefresh = input.forceRefresh === true;
-  if (input.forceRefresh !== undefined && typeof input.forceRefresh !== 'boolean')
+  const direction = readDirection(input.direction);
+  const forceRefresh = input.forceRefresh === true;
+  if (input.forceRefresh !== undefined && typeof input.forceRefresh !== 'boolean') {
     throw new ServiceError(400, 'Invalid forceRefresh option.');
+  }
   const limit =
     input.limit === undefined
       ? 25
@@ -812,16 +938,18 @@ export async function analyzeCitations(
         : (() => {
             throw new ServiceError(400, 'Invalid limit.');
           })();
-  const questionModel = readQuestionModel(input.questionModel),
-    docs = await deps.library.list(),
-    explicitTitle = Boolean(single(input.title, 'title', 300));
+  const questionModel = readQuestionModel(input.questionModel);
+  const docs = await deps.library.list();
+  const explicitTitle = Boolean(single(input.title, 'title', 300));
   let target: TargetMeta = await resolveLocalTarget(deps, input, docs);
-  let existing = deps.store.withDb(false, db => listCitationStances(db, target.targetKey, direction)),
-    existingMap = new Map(existing.map(r => [r.citingKey, r])),
-    cachedExternal = existing.filter(r => r.source !== 'local');
+  let existing = deps.store.withDb(false, db =>
+    listCitationStances(db, target.targetKey, direction)
+  );
+  let existingMap = new Map(existing.map(r => [r.citingKey, r]));
+  let cachedExternal = existing.filter(r => r.source !== 'local');
   const degraded = new Set<string>();
-  let fromCache = !forceRefresh && cachedExternal.length > 0,
-    external: CitationStatement[] = cachedExternal;
+  let fromCache = !forceRefresh && cachedExternal.length > 0;
+  let external: CitationStatement[] = cachedExternal;
   const ctx: GraphContext = {
     withDb: (w, run) => deps.store.withDb(w, run),
     settings: deps.store.settings(),
@@ -843,9 +971,9 @@ export async function analyzeCitations(
     },
     preserveKey = false
   ) => {
-    const doi = target.doi ?? p.doi,
-      arxivId = target.arxivId ?? p.arxivId,
-      pmid = target.pmid ?? p.pmid;
+    const doi = target.doi ?? p.doi;
+    const arxivId = target.arxivId ?? p.arxivId;
+    const pmid = target.pmid ?? p.pmid;
     const title =
       (target.docId || explicitTitle) && !isBareId(target.title, doi, arxivId, pmid)
         ? target.title
@@ -861,12 +989,13 @@ export async function analyzeCitations(
       year: target.year ?? p.year,
       sciteUrl: buildSciteUrl(doi, title)
     };
-    if (!target.docId)
+    if (!target.docId) {
       target = enrichFromDoc(
         target,
         p.docId ? docs.find(d => d.id === p.docId) : docs.find(d => docMatchesTarget(d, target))
       );
-    if (!preserveKey)
+    }
+    if (!preserveKey) {
       target = {
         ...target,
         targetKey: makeTargetKey({
@@ -877,27 +1006,40 @@ export async function analyzeCitations(
           docId: target.docId
         })
       };
+    }
   };
   if (fromCache && !target.docId) {
     const cachedDocId = existing.find(r => r.docId)?.docId;
-    if (cachedDocId)
+    if (cachedDocId) {
       target = enrichFromDoc(
         target,
         docs.find(d => d.id === cachedDocId)
       );
-    if (!target.docId && (!target.authors.length || isBareId(target.title, target.doi, target.arxivId, target.pmid))) {
+    }
+    if (
+      !target.docId &&
+      (!target.authors.length || isBareId(target.title, target.doi, target.arxivId, target.pmid))
+    ) {
       const hit = deps.store.withDb(false, db =>
         getGraphCache<Partial<TargetMeta>>(db, 'cit:meta:' + target.targetKey)
       )?.value;
-      if (hit) applyMeta(hit, true);
+      if (hit) {
+        applyMeta(hit, true);
+      }
     }
   }
   if (
     !fromCache ||
-    (!target.docId && (!target.authors.length || isBareId(target.title, target.doi, target.arxivId, target.pmid)))
+    (!target.docId &&
+      (!target.authors.length || isBareId(target.title, target.doi, target.arxivId, target.pmid)))
   ) {
     const lookup =
-      target.doi || (target.arxivId ? 'arXiv:' + target.arxivId : target.pmid ? 'PMID:' + target.pmid : target.title);
+      target.doi ||
+      (target.arxivId
+        ? 'arXiv:' + target.arxivId
+        : target.pmid
+          ? 'PMID:' + target.pmid
+          : target.title);
     if (lookup) {
       const prevKey = target.targetKey;
       const resolved = await resolveAcademicPaper(lookup, ctx).catch(() => ({
@@ -905,10 +1047,18 @@ export async function analyzeCitations(
         degraded: ['openalex'],
         fromCache: false
       }));
-      if (!fromCache) for (const d of resolved.degraded) degraded.add(d);
+      if (!fromCache) {
+        for (const d of resolved.degraded) {
+          degraded.add(d);
+        }
+      }
       if (resolved.paper) {
         applyMeta(resolved.paper);
-        if (!target.docId && target.title && !isBareId(target.title, target.doi, target.arxivId, target.pmid)) {
+        if (
+          !target.docId &&
+          target.title &&
+          !isBareId(target.title, target.doi, target.arxivId, target.pmid)
+        ) {
           deps.store.withDb(true, db =>
             setGraphCache(
               db,
@@ -927,10 +1077,13 @@ export async function analyzeCitations(
           );
         }
         if (target.targetKey !== prevKey) {
-          const nextRows = deps.store.withDb(false, db => listCitationStances(db, target.targetKey, direction)),
-            nextExt = nextRows.filter(r => r.source !== 'local');
-          if (fromCache && !nextExt.length) target = { ...target, targetKey: prevKey };
-          else {
+          const nextRows = deps.store.withDb(false, db =>
+            listCitationStances(db, target.targetKey, direction)
+          );
+          const nextExt = nextRows.filter(r => r.source !== 'local');
+          if (fromCache && !nextExt.length) {
+            target = { ...target, targetKey: prevKey };
+          } else {
             existing = nextRows;
             existingMap = new Map(existing.map(r => [r.citingKey, r]));
             cachedExternal = nextExt;
@@ -943,7 +1096,9 @@ export async function analyzeCitations(
       }
     }
   }
-  if (!fromCache) external = await fetchExternalCitations(target, direction, limit, ctx, degraded, forceRefresh);
+  if (!fromCache) {
+    external = await fetchExternalCitations(target, direction, limit, ctx, degraded, forceRefresh);
+  }
   const local = deps.store.withDb(false, db =>
     scanLocalBackCitations(target, docs, id => getDocPages(db, id), direction)
   );
@@ -953,7 +1108,13 @@ export async function analyzeCitations(
     merged.set(
       s.citingKey,
       prev?.manualOverride
-        ? { ...s, stance: prev.stance, rationale: prev.rationale, manualOverride: true, updatedAt: prev.updatedAt }
+        ? {
+            ...s,
+            stance: prev.stance,
+            rationale: prev.rationale,
+            manualOverride: true,
+            updatedAt: prev.updatedAt
+          }
         : !forceRefresh && prev && prev.stance !== 'unclassified' && prev.context === s.context
           ? prev
           : s
@@ -962,7 +1123,9 @@ export async function analyzeCitations(
   const toClassify = [...merged.values()]
     .filter(
       s =>
-        !s.manualOverride && s.context.trim().length >= MIN_CONTEXT_LEN && (forceRefresh || s.stance === 'unclassified')
+        !s.manualOverride &&
+        s.context.trim().length >= MIN_CONTEXT_LEN &&
+        (forceRefresh || s.stance === 'unclassified')
     )
     .map(s => ({
       id: s.citingKey,
@@ -973,9 +1136,14 @@ export async function analyzeCitations(
     }));
   if (toClassify.length) {
     try {
-      for (const [key, res] of await classifyCitationContexts(deps, toClassify, questionModel, opts?.signal)) {
+      for (const [key, res] of await classifyCitationContexts(
+        deps,
+        toClassify,
+        questionModel,
+        opts?.signal
+      )) {
         const cur = merged.get(key);
-        if (cur && !cur.manualOverride)
+        if (cur && !cur.manualOverride) {
           merged.set(key, {
             ...cur,
             stance: res.stance,
@@ -983,23 +1151,32 @@ export async function analyzeCitations(
             section: res.section,
             updatedAt: new Date().toISOString()
           });
+        }
       }
     } catch (err) {
-      if (isAbort(err, opts?.signal)) throw err;
+      if (isAbort(err, opts?.signal)) {
+        throw err;
+      }
       degraded.add('llm');
     }
   }
   const statements = [...merged.values()].filter(
-    s => (!s.docId || deps.library.hasSync(s.docId)) && (!s.citingDocId || deps.library.hasSync(s.citingDocId))
+    s =>
+      (!s.docId || deps.library.hasSync(s.docId)) &&
+      (!s.citingDocId || deps.library.hasSync(s.citingDocId))
   );
-  const extDegraded = [...degraded].some(d => d !== 'llm'),
-    pruneExt = !fromCache && (external.length > 0 || (forceRefresh && !extDegraded));
-  const localKeys = new Set(statements.filter(s => s.source === 'local').map(s => s.citingKey)),
-    extKeys = new Set(statements.filter(s => s.source !== 'local').map(s => s.citingKey));
+  const extDegraded = [...degraded].some(d => d !== 'llm');
+  const pruneExt = !fromCache && (external.length > 0 || (forceRefresh && !extDegraded));
+  const localKeys = new Set(statements.filter(s => s.source === 'local').map(s => s.citingKey));
+  const extKeys = new Set(statements.filter(s => s.source !== 'local').map(s => s.citingKey));
   const finalList = deps.store.withDb(true, db => {
     pruneCitationStances(db, target.targetKey, direction, 'local', localKeys);
-    if (pruneExt) pruneCitationStances(db, target.targetKey, direction, 'external', extKeys);
-    if (statements.length) upsertCitationStances(db, statements);
+    if (pruneExt) {
+      pruneCitationStances(db, target.targetKey, direction, 'external', extKeys);
+    }
+    if (statements.length) {
+      upsertCitationStances(db, statements);
+    }
     return listCitationStances(db, target.targetKey, direction);
   });
   const offline = !fromCache && external.length === 0 && extDegraded;
@@ -1034,13 +1211,16 @@ export async function readCachedCitations(
   statements: CitationStatement[];
   hasCachedExternal: boolean;
 }> {
-  const direction = readDirection(input.direction),
-    docs = deps.docs ?? (await deps.library.list()),
-    baseTarget = await resolveLocalTarget(deps, input, docs);
-  const runDb = deps.withDb ?? (<T>(fn: (db?: DatabaseSync) => T) => deps.store!.withDb(false, db => fn(db)));
+  const direction = readDirection(input.direction);
+  const docs = deps.docs ?? (await deps.library.list());
+  const baseTarget = await resolveLocalTarget(deps, input, docs);
+  const runDb =
+    deps.withDb ?? (<T>(fn: (db?: DatabaseSync) => T) => deps.store!.withDb(false, db => fn(db)));
   const { cached, local, target } = runDb(db => {
-    const c = hasTbl(db, 'citation_stances') ? listCitationStances(db, baseTarget.targetKey, direction) : [],
-      cid = !baseTarget.docId ? c.find(r => r.docId)?.docId : undefined;
+    const c = hasTbl(db, 'citation_stances')
+      ? listCitationStances(db, baseTarget.targetKey, direction)
+      : [];
+    const cid = !baseTarget.docId ? c.find(r => r.docId)?.docId : undefined;
     const t = cid
       ? enrichFromDoc(
           baseTarget,
@@ -1049,21 +1229,31 @@ export async function readCachedCitations(
       : baseTarget;
     return {
       cached: c,
-      local: scanLocalBackCitations(t, docs, id => (hasTbl(db, 'doc_pages') ? getDocPages(db, id) : []), direction),
+      local: scanLocalBackCitations(
+        t,
+        docs,
+        id => (hasTbl(db, 'doc_pages') ? getDocPages(db, id) : []),
+        direction
+      ),
       target: t
     };
   });
-  const cachedByKey = new Map(cached.map(s => [s.citingKey, s])),
-    merged = new Map(cached.filter(s => s.source !== 'local' || s.manualOverride).map(s => [s.citingKey, s]));
+  const cachedByKey = new Map(cached.map(s => [s.citingKey, s]));
+  const merged = new Map(
+    cached.filter(s => s.source !== 'local' || s.manualOverride).map(s => [s.citingKey, s])
+  );
   for (const s of local) {
     const prev = cachedByKey.get(s.citingKey);
     merged.set(
       s.citingKey,
-      prev && (prev.manualOverride || (prev.stance !== 'unclassified' && prev.context === s.context)) ? prev : s
+      prev &&
+        (prev.manualOverride || (prev.stance !== 'unclassified' && prev.context === s.context))
+        ? prev
+        : s
     );
   }
-  const statements = [...merged.values()],
-    hasCachedExternal = cached.some(s => s.source !== 'local');
+  const statements = [...merged.values()];
+  const hasCachedExternal = cached.some(s => s.source !== 'local');
   return {
     target,
     direction,
@@ -1087,13 +1277,18 @@ export async function summarizeCitations(
     hasCachedExternal: res.hasCachedExternal
   };
 }
-export function reclassifyCitation(deps: Pick<CitationDeps, 'store'>, input: Input): CitationReclassifyResult {
-  const targetKey = single(input.targetKey, 'target key', 512, true),
-    direction = readDirection(input.direction),
-    citingKey = single(input.citingKey, 'citing key', 512, true);
-  if (typeof input.stance !== 'string' || !STANCE_SET.has(input.stance))
+export function reclassifyCitation(
+  deps: Pick<CitationDeps, 'store'>,
+  input: Input
+): CitationReclassifyResult {
+  const targetKey = single(input.targetKey, 'target key', 512, true);
+  const direction = readDirection(input.direction);
+  const citingKey = single(input.citingKey, 'citing key', 512, true);
+  if (typeof input.stance !== 'string' || !STANCE_SET.has(input.stance)) {
     throw new ServiceError(400, 'Choose a valid citation stance.');
-  const rationale = input.rationale === undefined ? undefined : single(input.rationale, 'rationale', 400);
+  }
+  const rationale =
+    input.rationale === undefined ? undefined : single(input.rationale, 'rationale', 400);
   return deps.store.withDb(true, db => {
     const updated = reclassifyCitationStance(
       db,
@@ -1103,12 +1298,16 @@ export function reclassifyCitation(deps: Pick<CitationDeps, 'store'>, input: Inp
       input.stance as CitationStance,
       rationale
     );
-    if (!updated) throw new ServiceError(404, 'Citation statement not found.');
+    if (!updated) {
+      throw new ServiceError(404, 'Citation statement not found.');
+    }
     const list = listCitationStances(db, targetKey, direction);
     return {
       statement: updated,
       tallies: computeCitationTallies(list),
-      coverage: computeCitationCoverage(list, { hasCachedExternal: list.some(s => s.source !== 'local') })
+      coverage: computeCitationCoverage(list, {
+        hasCachedExternal: list.some(s => s.source !== 'local')
+      })
     };
   });
 }

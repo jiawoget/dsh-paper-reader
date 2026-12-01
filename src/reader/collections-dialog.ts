@@ -14,11 +14,14 @@ import {
 
 const close = () => byId<HTMLDialogElement>('dialog').close();
 
-export function collectionsDialog(app: ReaderPort, tab: 'vocabulary' | 'history' = 'vocabulary'): void {
+export function collectionsDialog(
+  app: ReaderPort,
+  tab: 'vocabulary' | 'history' = 'vocabulary'
+): void {
   const body = modal(label('Vocabulary and history', '生词与历史'));
   let activeTab: 'vocabulary' | 'history' = tab;
-  const tabs = el('div', 'tabs'),
-    panel = el('div');
+  const tabs = el('div', 'tabs');
+  const panel = el('div');
   tabs.setAttribute('aria-label', label('Collection view', '收藏视图'));
   panel.id = 'collections-panel';
   panel.setAttribute('role', 'tabpanel');
@@ -61,10 +64,14 @@ export function collectionsDialog(app: ReaderPort, tab: 'vocabulary' | 'history'
     for (const [rowIndex, word] of records.entries()) {
       const line = el('div', 'list-row');
       line.append(el('strong', '', word.text));
-      if (word.meaning) line.append(el('p', '', word.meaning));
-      else if (word.context) {
+      if (word.meaning) {
+        line.append(el('p', '', word.meaning));
+      } else if (word.context) {
         const detail = el('details', 'selection-counterpart');
-        detail.append(el('summary', '', label('Passage context', '上下文')), el('p', '', word.context));
+        detail.append(
+          el('summary', '', label('Passage context', '上下文')),
+          el('p', '', word.context)
+        );
         line.append(detail);
       }
       const actions = el('div', 'row');
@@ -85,7 +92,9 @@ export function collectionsDialog(app: ReaderPort, tab: 'vocabulary' | 'history'
               close();
             } else {
               const link = safeWeb(word.sourceUrl);
-              if (link) window.open(link, '_blank', 'noopener');
+              if (link) {
+                window.open(link, '_blank', 'noopener');
+              }
             }
           },
           'text-btn',
@@ -102,7 +111,10 @@ export function collectionsDialog(app: ReaderPort, tab: 'vocabulary' | 'history'
               display();
               const remaining = panel.querySelectorAll<HTMLElement>('.list-row');
               const nextRow = remaining[Math.min(rowIndex, remaining.length - 1)];
-              (nextRow?.querySelector<HTMLElement>('button:last-of-type') ?? tabButtons.get(activeTab))?.focus({
+              (
+                nextRow?.querySelector<HTMLElement>('button:last-of-type') ??
+                tabButtons.get(activeTab)
+              )?.focus({
                 preventScroll: true
               });
             },

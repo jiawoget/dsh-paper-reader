@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/server/index.ts!",
+    "src/server/local-translation-worker.ts!",
+    "src/client/dsh.ts!",
+    "src/reader/app.ts!",
+    "src/extension/background.ts!",
+    "src/extension/content.ts!",
+    "src/extension/popup.ts!",
+    "scripts/*.ts",
+    "tests/*.test.ts",
+    "tests/e2e/*.ts",
+    "tests/e2e/question-model-fixture.mjs"
+  ],
+  "project": ["src/**/*.ts!", "scripts/**/*.ts", "tests/**/*.{ts,mjs}"],
+  "ignoreBinaries": ["dsh", "openssl"],
+  "ignoreDependencies": ["react"]
+}

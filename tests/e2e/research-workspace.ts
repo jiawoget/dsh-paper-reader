@@ -6,7 +6,14 @@ import { openReaderPage, openResearchDesk } from './helpers/reader.js';
 import { assertMobileChromeBudget, assertMobilePanelTargets } from './helpers/dom-probes.js';
 import { assertNoZhEnglishLeaks, collectChromeStrings } from './helpers/i18n.js';
 
-const EN_VIEWS = ['Deep Search', 'Citation Map', 'Citations', 'Review Table', 'Field Trends', 'Library Chat'];
+const EN_VIEWS = [
+  'Deep Search',
+  'Citation Map',
+  'Citations',
+  'Review Table',
+  'Field Trends',
+  'Library Chat'
+];
 const ZH_VIEWS = ['深度检索', '引文脉络', '引用分析', '文献筛选与提取', '研究趋势', '文献库对话'];
 
 async function run(): Promise<void> {
@@ -14,9 +21,16 @@ async function run(): Promise<void> {
     async host => {
       const browser = await chromium.launch({ executablePath: host.executable, headless: true });
       try {
-        const { ctx, page, pageErrors, consoleErrors, assertClean } = await openResearchDesk(browser, host, 'rw-en');
+        const { ctx, page, pageErrors, consoleErrors, assertClean } = await openResearchDesk(
+          browser,
+          host,
+          'rw-en'
+        );
         assert.equal(await page.locator('#expandResearch').count(), 0);
-        assert.equal(await page.locator('.topbar #workspaceSwitch .rw-sw-read[aria-pressed="true"]').count(), 1);
+        assert.equal(
+          await page.locator('.topbar #workspaceSwitch .rw-sw-read[aria-pressed="true"]').count(),
+          1
+        );
         await page.locator('.topbar #workspaceSwitch .rw-sw-research').click();
         const ws = page.locator('#researchWorkspace');
         await ws.waitFor({ state: 'visible' });
@@ -26,7 +40,10 @@ async function run(): Promise<void> {
           (await ws.locator('.rw-nav-btn .rw-label').allTextContents()).map(s => s.trim()),
           EN_VIEWS
         );
-        assert.equal(await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view'), 'deep-search');
+        assert.equal(
+          await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view'),
+          'deep-search'
+        );
         assert.ok(Math.abs((await ws.locator('.rw-rail').boundingBox())!.width - 220) <= 2);
         assert.ok(
           await ws
@@ -146,9 +163,13 @@ async function run(): Promise<void> {
         assert.match(await page.locator('.return-workspace-go').innerText(), /Citations/);
         assert.equal(await page.locator('#jumpBack').isEnabled(), true);
         await page.locator('#jumpBack').click();
-        await page.waitForFunction(() => document.getElementById('pageCount')?.textContent?.trim() === '5 / 16');
+        await page.waitForFunction(
+          () => document.getElementById('pageCount')?.textContent?.trim() === '5 / 16'
+        );
         await page.locator('#jumpForward').click();
-        await page.waitForFunction(() => document.getElementById('pageCount')?.textContent?.trim() === '6 / 16');
+        await page.waitForFunction(
+          () => document.getElementById('pageCount')?.textContent?.trim() === '6 / 16'
+        );
         await page.locator('.return-workspace-go').click();
         await ws.waitFor({ state: 'visible' });
         assert.equal(await ws.locator('.cit-search-input').inputValue(), 'block table');
@@ -172,9 +193,9 @@ async function run(): Promise<void> {
         await ws.locator('.cit-jump-btn', { hasText: 'p. 6' }).first().click();
         await page.locator('.topbar #returnWorkspace').waitFor({ state: 'visible' });
         const pillFit = await page.evaluate(() => {
-          const go = document.querySelector('.return-workspace-go')!,
-            pill = document.getElementById('returnWorkspace')!,
-            bar = document.getElementById('mobileBar')!;
+          const go = document.querySelector('.return-workspace-go')!;
+          const pill = document.getElementById('returnWorkspace')!;
+          const bar = document.getElementById('mobileBar')!;
           return {
             sw: go.scrollWidth,
             cw: go.clientWidth,
@@ -196,21 +217,35 @@ async function run(): Promise<void> {
 
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.locator('#more').click();
-        await page.locator('#menu').getByRole('button', { name: 'Connections', exact: true }).click();
+        await page
+          .locator('#menu')
+          .getByRole('button', { name: 'Connections', exact: true })
+          .click();
         const dlg = page.getByRole('dialog');
         await dlg.getByRole('tab', { name: 'Academic APIs', exact: true }).click();
-        const saveBtnBox = (await dlg.getByRole('button', { name: 'Save connections', exact: true }).boundingBox())!;
+        const saveBtnBox = (await dlg
+          .getByRole('button', { name: 'Save connections', exact: true })
+          .boundingBox())!;
         assert.ok(saveBtnBox.y + saveBtnBox.height <= 900);
         await dlg.getByLabel('OpenAlex email (polite pool)').fill('researcher@example.edu');
         await dlg.getByLabel('OpenAlex API key').fill('oa-secret-test');
         await dlg.getByRole('button', { name: 'Save connections', exact: true }).click();
         await dlg.waitFor({ state: 'hidden' });
         await page.locator('#more').click();
-        await page.locator('#menu').getByRole('button', { name: 'Connections', exact: true }).click();
+        await page
+          .locator('#menu')
+          .getByRole('button', { name: 'Connections', exact: true })
+          .click();
         await dlg.getByRole('tab', { name: 'Academic APIs', exact: true }).click();
-        assert.equal(await dlg.getByLabel('OpenAlex email (polite pool)').inputValue(), 'researcher@example.edu');
+        assert.equal(
+          await dlg.getByLabel('OpenAlex email (polite pool)').inputValue(),
+          'researcher@example.edu'
+        );
         assert.equal(await dlg.getByLabel('OpenAlex API key').inputValue(), '');
-        assert.equal(await dlg.getByLabel('OpenAlex API key').getAttribute('placeholder'), 'Key saved');
+        assert.equal(
+          await dlg.getByLabel('OpenAlex API key').getAttribute('placeholder'),
+          'Key saved'
+        );
         await page.locator('#closeDialog').click();
 
         const seedP = {
@@ -273,7 +308,10 @@ async function run(): Promise<void> {
           inLibrary: false
         }));
         await page.route('**/api/paper-reader/action', async route => {
-          const body = route.request().postDataJSON() as { op?: string; payload?: Record<string, unknown> };
+          const body = route.request().postDataJSON() as {
+            op?: string;
+            payload?: Record<string, unknown>;
+          };
           if (body.op === 'graph.resolve') {
             await route.fulfill({
               status: 200,
@@ -313,15 +351,25 @@ async function run(): Promise<void> {
           await route.fallback();
         });
 
-        if (!(await page.locator('#rail').isVisible())) await page.locator('#mobileRail').click();
+        if (!(await page.locator('#rail').isVisible())) {
+          await page.locator('#mobileRail').click();
+        }
         await page.locator('#refsTab').click();
         await page.locator('.ref-graph-actions button[data-graph-dir="earlier"]').click();
         await ws.waitFor({ state: 'visible' });
         assert.equal(await ws.getAttribute('data-rail-collapsed'), 'true');
         await ws.locator('.cm-node[data-node-id="W2"]').waitFor({ state: 'visible' });
-        assert.equal(await ws.locator('.cm-node[data-node-id="W1"]').getAttribute('data-kind'), 'library');
-        assert.equal(await ws.locator('.cm-node[data-node-id="W2"]').getAttribute('data-kind'), 'discovery');
-        assert.ok((await ws.locator('.cm-row[data-node-id="W2"] .cm-row-title').boundingBox())!.height >= 24);
+        assert.equal(
+          await ws.locator('.cm-node[data-node-id="W1"]').getAttribute('data-kind'),
+          'library'
+        );
+        assert.equal(
+          await ws.locator('.cm-node[data-node-id="W2"]').getAttribute('data-kind'),
+          'discovery'
+        );
+        assert.ok(
+          (await ws.locator('.cm-row[data-node-id="W2"] .cm-row-title').boundingBox())!.height >= 24
+        );
         const baseW2Fill = await ws
           .locator('.cm-node[data-node-id="W2"] .cm-node-circle')
           .evaluate(el => getComputedStyle(el).fill);
@@ -329,8 +377,12 @@ async function run(): Promise<void> {
         await page.waitForFunction(
           (prev: string) =>
             Boolean(
-              document.querySelector('.cm-node[data-node-id="W2"].is-highlighted .cm-node-circle') &&
-              getComputedStyle(document.querySelector('.cm-node[data-node-id="W2"] .cm-node-circle')!).fill !== prev
+              document.querySelector(
+                '.cm-node[data-node-id="W2"].is-highlighted .cm-node-circle'
+              ) &&
+              getComputedStyle(
+                document.querySelector('.cm-node[data-node-id="W2"] .cm-node-circle')!
+              ).fill !== prev
             ),
           baseW2Fill
         );
@@ -342,18 +394,31 @@ async function run(): Promise<void> {
             )
           )
         );
-        await ws.locator('.cm-graph-bar').getByRole('button', { name: 'Timeline', exact: true }).click();
+        await ws
+          .locator('.cm-graph-bar')
+          .getByRole('button', { name: 'Timeline', exact: true })
+          .click();
         assert.ok(
-          (await ws.locator('.cm-axis-label').count()) >= 2 && (await ws.locator('.cm-axis-y-label').count()) >= 2
+          (await ws.locator('.cm-axis-label').count()) >= 2 &&
+            (await ws.locator('.cm-axis-y-label').count()) >= 2
         );
-        await ws.locator('.cm-graph-bar').getByRole('button', { name: 'Last Author', exact: true }).click();
-        assert.equal((await ws.locator('.cm-node[data-node-id="W2"] .cm-node-label').textContent())?.trim(), 'Re 2022');
+        await ws
+          .locator('.cm-graph-bar')
+          .getByRole('button', { name: 'Last Author', exact: true })
+          .click();
+        assert.equal(
+          (await ws.locator('.cm-node[data-node-id="W2"] .cm-node-label').textContent())?.trim(),
+          'Re 2022'
+        );
         await ws.locator('.cm-list').evaluate(el => {
           el.scrollTop = 48;
         });
         await ws.locator('.cm-row[data-node-id="W2"] .cm-import-btn').click();
         await ws.locator('.cm-row[data-node-id="W2"] .cm-open-btn').waitFor({ state: 'visible' });
-        assert.equal(await ws.locator('.cm-node[data-node-id="W2"]').getAttribute('data-kind'), 'library');
+        assert.equal(
+          await ws.locator('.cm-node[data-node-id="W2"]').getAttribute('data-kind'),
+          'library'
+        );
         assert.ok((await ws.locator('.cm-list').evaluate(el => el.scrollTop)) >= 40);
         await ws.locator('.cm-row[data-node-id="W2"] .cm-row-title').click();
         await ws.locator('.cm-detail').waitFor({ state: 'visible' });
@@ -363,7 +428,9 @@ async function run(): Promise<void> {
         }));
         assert.ok(widths.graph / widths.total >= 0.55, JSON.stringify(widths));
         for (const [idx, dir] of (['later', 'earlier', 'later'] as const).entries()) {
-          if (!(await ws.locator('.cm-detail').isVisible())) await ws.locator('.cm-row-title').first().click();
+          if (!(await ws.locator('.cm-detail').isVisible())) {
+            await ws.locator('.cm-row-title').first().click();
+          }
           await ws.locator(`.cm-detail-dirs button[data-dir="${dir}"]`).click();
           await ws.locator(`.cm-crumb[data-step="${idx + 1}"]`).waitFor({ state: 'visible' });
         }
@@ -372,23 +439,33 @@ async function run(): Promise<void> {
         await page.setViewportSize({ width: 1024, height: 768 });
         const d1024 = await ws.evaluate(() => ({
           ov: document.documentElement.scrollWidth - innerWidth,
-          mOv: document.querySelector('.rw-main')!.scrollWidth - document.querySelector('.rw-main')!.clientWidth,
+          mOv:
+            document.querySelector('.rw-main')!.scrollWidth -
+            document.querySelector('.rw-main')!.clientWidth,
           sw: document.querySelector('.cm-split')!.getBoundingClientRect().width,
           mw: document.querySelector('.rw-main')!.clientWidth
         }));
-        assert.ok(d1024.ov <= 1 && d1024.mOv <= 1 && d1024.sw <= d1024.mw + 1, JSON.stringify(d1024));
+        assert.ok(
+          d1024.ov <= 1 && d1024.mOv <= 1 && d1024.sw <= d1024.mw + 1,
+          JSON.stringify(d1024)
+        );
         await page.setViewportSize({ width: 390, height: 844 });
         await page.waitForTimeout(80);
         const m4 = await ws.evaluate(() => ({
           ov: document.documentElement.scrollWidth - innerWidth,
-          mOv: document.querySelector('.rw-main')!.scrollWidth - document.querySelector('.rw-main')!.clientWidth,
+          mOv:
+            document.querySelector('.rw-main')!.scrollWidth -
+            document.querySelector('.rw-main')!.clientWidth,
           sw: document.querySelector('.cm-split')!.getBoundingClientRect().width
         }));
         assert.ok(m4.ov <= 1 && m4.mOv <= 1 && m4.sw <= 391, JSON.stringify(m4));
         const mCrumbs = await ws
           .locator('.cm-crumb')
           .evaluateAll(els => els.map(el => ({ sw: el.scrollWidth, cw: el.clientWidth })));
-        assert.ok(mCrumbs.length === 4 && mCrumbs.every(c => c.sw <= c.cw + 1), JSON.stringify(mCrumbs));
+        assert.ok(
+          mCrumbs.length === 4 && mCrumbs.every(c => c.sw <= c.cw + 1),
+          JSON.stringify(mCrumbs)
+        );
         await page.setViewportSize({ width: 1440, height: 900 });
         await ws.locator('.cm-crumb[data-step="0"]').click();
         assert.equal(await ws.locator('.cm-crumb').count(), 1);
@@ -411,18 +488,31 @@ async function run(): Promise<void> {
         await page.waitForTimeout(100);
         const listTop = await ws.locator('.cm-list').evaluate(el => el.getBoundingClientRect().top);
         assert.ok(listTop <= 152, `Mobile top chrome above .cm-list ${listTop}px > 152px`);
-        await ws.locator('.cm-mobile-tabs').getByRole('button', { name: 'Graph', exact: true }).click();
+        await ws
+          .locator('.cm-mobile-tabs')
+          .getByRole('button', { name: 'Graph', exact: true })
+          .click();
         assert.equal(await ws.locator('.cm-split').getAttribute('data-mobile-pane'), 'graph');
         const svgTop = await ws.locator('.cm-svg').evaluate(el => el.getBoundingClientRect().top);
         assert.ok(svgTop <= 152, `Mobile top chrome above .cm-svg ${svgTop}px > 152px`);
-        await ws.locator('.cm-mobile-tabs').getByRole('button', { name: 'List', exact: true }).click();
+        await ws
+          .locator('.cm-mobile-tabs')
+          .getByRole('button', { name: 'List', exact: true })
+          .click();
         await assertMobilePanelTargets(page, '#researchWorkspace');
         await page.unroute('**/api/paper-reader/action');
 
-        let trendsQueryCount = 0,
-          trendsRetrySeen = false;
+        let trendsQueryCount = 0;
+        let trendsRetrySeen = false;
         const mkCells = (
-          spec: [number, number | null, number | null, boolean, number, ('ok' | 'missing' | 'ytd')?][]
+          spec: [
+            number,
+            number | null,
+            number | null,
+            boolean,
+            number,
+            ('ok' | 'missing' | 'ytd')?
+          ][]
         ) =>
           spec.map(([year, volume, yoyGrowth, lowBase, citationHeat, st]) => ({
             year,
@@ -491,7 +581,10 @@ async function run(): Promise<void> {
           }
         ];
         await page.route('**/api/paper-reader/action', async route => {
-          const body = route.request().postDataJSON() as { op?: string; payload?: Record<string, unknown> };
+          const body = route.request().postDataJSON() as {
+            op?: string;
+            payload?: Record<string, unknown>;
+          };
           if (body.op === 'graph.savePaper') {
             assert.equal(body.payload?.mode, 'auto');
             await route.continue({
@@ -502,7 +595,9 @@ async function run(): Promise<void> {
           if (body.op === 'trends.query') {
             trendsQueryCount++;
             const isRetry = Boolean(body.payload?.retryMissing);
-            if (isRetry) trendsRetrySeen = true;
+            if (isRetry) {
+              trendsRetrySeen = true;
+            }
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
@@ -527,23 +622,23 @@ async function run(): Promise<void> {
             return;
           }
           if (body.op === 'trends.papers') {
-            const isLib = body.payload?.sort === 'library',
-              papers = isLib
-                ? [
-                    {
-                      ...seedP,
-                      localDocId: 'pagedattention',
-                      primaryTopicId: 'T1',
-                      primaryTopicName: 'KV Cache Compression'
-                    }
-                  ]
-                : [
-                    {
-                      ...ftPaper,
-                      primaryTopicId: body.payload?.topicId ?? 'T2',
-                      primaryTopicName: 'Speculative Decoding'
-                    }
-                  ];
+            const isLib = body.payload?.sort === 'library';
+            const papers = isLib
+              ? [
+                  {
+                    ...seedP,
+                    localDocId: 'pagedattention',
+                    primaryTopicId: 'T1',
+                    primaryTopicName: 'KV Cache Compression'
+                  }
+                ]
+              : [
+                  {
+                    ...ftPaper,
+                    primaryTopicId: body.payload?.topicId ?? 'T2',
+                    primaryTopicName: 'Speculative Decoding'
+                  }
+                ];
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
@@ -573,7 +668,9 @@ async function run(): Promise<void> {
             (await ws.locator('.ft-axis-x.is-ytd').textContent()) === '2026* YTD' &&
             (await ws.locator('.ft-series-ytd[stroke-dasharray="4 4"]').count()) >= 1 &&
             (await ws.locator('.ft-pill.is-cache').count()) === 1 &&
-            (await ws.locator('.ft-point.is-missing[data-topic-id="T2"][data-year="2023"]').count()) === 1 &&
+            (await ws
+              .locator('.ft-point.is-missing[data-topic-id="T2"][data-year="2023"]')
+              .count()) === 1 &&
             !(await ws.locator('.ft-drill').isVisible())
         );
         await ws.locator('.ft-retry-missing-btn').click();
@@ -581,18 +678,30 @@ async function run(): Promise<void> {
         assert.ok(trendsRetrySeen && (await ws.locator('.ft-point.is-missing').count()) === 0);
         await ws.locator('.ft-legend-item[data-topic-id="T2"]').click();
         assert.ok(
-          (await ws.locator('.ft-legend-item[data-topic-id="T2"]').getAttribute('aria-pressed')) === 'true' &&
+          (await ws.locator('.ft-legend-item[data-topic-id="T2"]').getAttribute('aria-pressed')) ===
+            'true' &&
             (await ws.locator('.ft-rank-row[data-topic-id="T2"].is-focused').count()) === 1 &&
-            /My Library ★1/.test(await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').innerText())
+            /My Library ★1/.test(
+              await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').innerText()
+            )
         );
         await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-blind-tag').click();
         await ws.locator('.ft-drill').waitFor({ state: 'visible' });
-        assert.match(await ws.locator('.ft-drill-ctx').innerText(), /Local match: tags, title, abstract/);
+        assert.match(
+          await ws.locator('.ft-drill-ctx').innerText(),
+          /Local match: tags, title, abstract/
+        );
         await ws.locator('.ft-link-local-btn').click();
         await ws.locator('.ft-link-opt[data-doc-id="pagedattention"]').click();
-        assert.match(await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-lib-btn').innerText(), /My Library ★1/);
+        assert.match(
+          await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-lib-btn').innerText(),
+          /My Library ★1/
+        );
         await ctx.request.post(host.origin + '/api/paper-reader/action', {
-          data: { op: 'library.triage', payload: { docId: 'pagedattention', removeTags: ['Speculative Decoding'] } }
+          data: {
+            op: 'library.triage',
+            payload: { docId: 'pagedattention', removeTags: ['Speculative Decoding'] }
+          }
         });
         await page.keyboard.press('Escape');
         await ws.locator('.ft-drill').waitFor({ state: 'hidden' });
@@ -602,8 +711,13 @@ async function run(): Promise<void> {
         await ws.locator('.ft-point[data-topic-id="T2"][data-year="2025"]').click();
         await ws.locator('.ft-drill').waitFor({ state: 'visible' });
         await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-import-btn').click();
-        await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-open-btn').waitFor({ state: 'visible' });
-        assert.match(await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-lib-btn').innerText(), /My Library ★2/);
+        await ws
+          .locator('.ft-paper-card[data-paper-id="FT1"] .ft-open-btn')
+          .waitFor({ state: 'visible' });
+        assert.match(
+          await ws.locator('.ft-rank-row[data-topic-id="T2"] .ft-lib-btn').innerText(),
+          /My Library ★2/
+        );
         await ws.locator('.ft-paper-card[data-paper-id="FT1"] .ft-open-btn').click();
         await page.locator('.topbar #returnWorkspace').waitFor({ state: 'visible' });
         assert.match(await page.locator('.return-workspace-go').innerText(), /Field Trends/);
@@ -613,18 +727,27 @@ async function run(): Promise<void> {
         await ws.locator('.ft-drill').waitFor({ state: 'hidden' });
         assert.equal(await ws.isVisible(), true);
         await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').click();
-        await ws.locator('.ft-drill-tab[data-sort="library"][aria-pressed="true"]').waitFor({ state: 'visible' });
+        await ws
+          .locator('.ft-drill-tab[data-sort="library"][aria-pressed="true"]')
+          .waitFor({ state: 'visible' });
         await page.keyboard.press('Escape');
         await ws.locator('.ft-drill').waitFor({ state: 'hidden' });
         await ws.locator('.ft-seg-btn[data-view-mode="matrix"]').click();
         await ws.locator('.ft-table').waitFor({ state: 'visible' });
         await ws.locator('.ft-seg-btn[data-metric="growth"]').click();
         assert.ok(
-          (await ws.locator('.ft-cell[data-topic-id="T2"][data-year="2024"]').getAttribute('data-low-base')) ===
-            'true' && (await ws.locator('.ft-cell[data-topic-id="T1"][data-year="2026"]').innerText()).trim() === 'YTD*'
+          (await ws
+            .locator('.ft-cell[data-topic-id="T2"][data-year="2024"]')
+            .getAttribute('data-low-base')) === 'true' &&
+            (
+              await ws.locator('.ft-cell[data-topic-id="T1"][data-year="2026"]').innerText()
+            ).trim() === 'YTD*'
         );
         await ws.locator('.ft-seg-btn[data-metric="citations"]').click();
-        assert.equal((await ws.locator('.ft-cell[data-topic-id="T1"][data-year="2024"]').innerText()).trim(), '90');
+        assert.equal(
+          (await ws.locator('.ft-cell[data-topic-id="T1"][data-year="2024"]').innerText()).trim(),
+          '90'
+        );
         await ws.locator('.ft-sort').selectOption('blind_spots_first');
         await ws.locator('.ft-blind-btn').click();
         assert.equal(await ws.locator('.ft-topic-name').count(), 0);
@@ -632,7 +755,10 @@ async function run(): Promise<void> {
         assert.ok((await ws.locator('.ft-topic-name').count()) === 2 && trendsQueryCount === 2);
         await ws.locator('.ft-cell[data-topic-id="T2"][data-year="2024"]').focus();
         await page.keyboard.press('ArrowRight');
-        assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.year), '2025');
+        assert.equal(
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.year),
+          '2025'
+        );
         await page.setViewportSize({ width: 1024, height: 768 });
         assert.ok(
           await ws.evaluate(
@@ -656,14 +782,18 @@ async function run(): Promise<void> {
         await ws.locator('.ft-rank-row[data-topic-id="T1"] .ft-lib-btn').click();
         await ws.locator('.ft-deep-btn').click();
         assert.ok(
-          (await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view')) === 'deep-search' &&
+          (await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view')) ===
+            'deep-search' &&
             /KV Cache Compression/.test(await ws.locator('.ds-query-input').inputValue())
         );
         await page.unroute('**/api/paper-reader/action');
 
         await page.setViewportSize({ width: 1440, height: 900 });
         await ctx.request.post(host.origin + '/api/paper-reader/action', {
-          data: { op: 'ai.selectModel', payload: { questionModel: { provider: 'reader-test', model: 'plain' } } }
+          data: {
+            op: 'ai.selectModel',
+            payload: { questionModel: { provider: 'reader-test', model: 'plain' } }
+          }
         });
         await ws.locator('.rw-nav-btn[data-view="library-chat"]').click();
         await ws.locator('.lc-scope-pane').waitFor({ state: 'visible' });
@@ -682,16 +812,25 @@ async function run(): Promise<void> {
             panes.scope.width <= 340,
           JSON.stringify(panes)
         );
-        assert.match(await ws.locator('.lc-scope-pill').innerText(), /3 \/ 3 papers \(2 Abstract only\)/);
-        const absGroup = ws.locator('input[data-group-id="kind:abstract"]'),
-          untaggedGroup = ws.locator('input[data-group-id="tag:__untagged__"]');
+        assert.match(
+          await ws.locator('.lc-scope-pill').innerText(),
+          /3 \/ 3 papers \(2 Abstract only\)/
+        );
+        const absGroup = ws.locator('input[data-group-id="kind:abstract"]');
+        const untaggedGroup = ws.locator('input[data-group-id="tag:__untagged__"]');
         await absGroup.click();
         assert.equal(await absGroup.isChecked(), false);
-        assert.equal(await untaggedGroup.evaluate(el => (el as HTMLInputElement).indeterminate), true);
+        assert.equal(
+          await untaggedGroup.evaluate(el => (el as HTMLInputElement).indeterminate),
+          true
+        );
         assert.equal((await ws.locator('.lc-scope-pill').innerText()).trim(), '1 / 3 papers');
         await absGroup.click();
         assert.equal(await absGroup.isChecked(), true);
-        assert.equal(await untaggedGroup.evaluate(el => (el as HTMLInputElement).indeterminate), false);
+        assert.equal(
+          await untaggedGroup.evaluate(el => (el as HTMLInputElement).indeterminate),
+          false
+        );
 
         await ws.locator('.lc-input').fill('slow-stream-markdown stop check');
         await ws.locator('.lc-input').press('Enter');
@@ -729,10 +868,14 @@ async function run(): Promise<void> {
         };
         let seenLcModel: unknown;
         await page.route('**/api/paper-reader/action', async route => {
-          const body = route.request().postDataJSON() as { op?: string; payload?: { questionModel?: unknown } };
+          const body = route.request().postDataJSON() as {
+            op?: string;
+            payload?: { questionModel?: unknown };
+          };
           if (body.op === 'library.chat') {
             seenLcModel = body.payload?.questionModel;
-            const answer = 'PagedAttention partitions KV cache into fixed blocks (Kwon et al., 2023, p. 6).';
+            const answer =
+              'PagedAttention partitions KV cache into fixed blocks (Kwon et al., 2023, p. 6).';
             await route.fulfill({
               status: 200,
               contentType: 'application/x-ndjson',
@@ -756,7 +899,11 @@ async function run(): Promise<void> {
         await ws.locator('.lc-preset-chip[data-preset="compare_methods"]').click();
         const citeBtn = ws.locator('.lc-cite').first();
         await citeBtn.waitFor({ state: 'visible' });
-        assert.deepEqual(seenLcModel, { provider: 'reader-test', model: 'reasoner', reasoningEffort: 'high' });
+        assert.deepEqual(seenLcModel, {
+          provider: 'reader-test',
+          model: 'reasoner',
+          reasoningEffort: 'high'
+        });
         await citeBtn.hover();
         await ws.locator('.lc-popover').waitFor({ state: 'visible' });
         assert.match(await ws.locator('.lc-pop-quote').innerText(), /divides the KV cache/);
@@ -775,7 +922,9 @@ async function run(): Promise<void> {
         await page.locator('#toast').getByRole('button', { name: 'View', exact: true }).click();
         await page.locator('#notesTab[aria-selected="true"]').waitFor({ state: 'visible' });
         await page.waitForFunction(() =>
-          (document.getElementById('railBody')?.textContent ?? '').includes('PagedAttention partitions KV cache')
+          (document.getElementById('railBody')?.textContent ?? '').includes(
+            'PagedAttention partitions KV cache'
+          )
         );
         await page.locator('.return-workspace-go').click();
         await ws.locator('.lc-cite').first().waitFor({ state: 'visible' });
@@ -807,11 +956,15 @@ async function run(): Promise<void> {
         await page.setViewportSize({ width: 1440, height: 900 });
         await ws.locator('.rw-nav-btn[data-view="review-table"]').click();
         await ws.locator('.rt-srow').first().waitFor({ state: 'visible' });
-        assert.equal(await ws.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+        assert.equal(
+          await ws.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'),
+          'true'
+        );
         await ws.locator('.rt-step-btn[data-step="extraction"]').click();
         await ws.locator('.rt-empty').waitFor({ state: 'visible' });
         assert.ok(
-          (await ws.locator('.rt-seg-btn[data-extract-scope="included"]').innerText()) === 'Included (0)' &&
+          (await ws.locator('.rt-seg-btn[data-extract-scope="included"]').innerText()) ===
+            'Included (0)' &&
             (await ws.locator('.rt-pilot-btn').isDisabled()) &&
             (await ws.locator('.rt-run-all-btn').isDisabled()) &&
             (await ws.locator('.rt-export-btn').isDisabled())
@@ -835,7 +988,9 @@ async function run(): Promise<void> {
             return (
               b.classList.contains('is-open') &&
               getComputedStyle(b, '::after').content !== 'none' &&
-              document.querySelector('.rt-step-btn[data-step="extraction"]')!.getAttribute('aria-pressed') === 'true'
+              document
+                .querySelector('.rt-step-btn[data-step="extraction"]')!
+                .getAttribute('aria-pressed') === 'true'
             );
           })
         );
@@ -845,7 +1000,9 @@ async function run(): Promise<void> {
           (await ws.isVisible()) &&
             (await ws.evaluate(() => {
               const b = document.querySelector('.rt-step-item .re-info-btn')!;
-              return document.activeElement === b && getComputedStyle(b, '::after').content === 'none';
+              return (
+                document.activeElement === b && getComputedStyle(b, '::after').content === 'none'
+              );
             }))
         );
         await page.keyboard.press('Escape');
@@ -869,7 +1026,10 @@ async function run(): Promise<void> {
             (await ws.locator('.rt-src-badge.is-abstract').count()) >= 1
         );
         await ws.locator('.rt-step-btn[data-step="screening"]').click();
-        assert.equal(await ws.locator('.rt-seg-btn[data-screen-filter="unscreened"]').innerText(), 'Unscreened (3)');
+        assert.equal(
+          await ws.locator('.rt-seg-btn[data-screen-filter="unscreened"]').innerText(),
+          'Unscreened (3)'
+        );
         for (const crit of ['LLM serving', 'Open weights']) {
           await ws.locator('.rt-crit-in').fill(crit);
           await ws.locator('.rt-crit-add').click();
@@ -888,13 +1048,17 @@ async function run(): Promise<void> {
         await ws
           .locator('.rt-part[data-part="excluded"] .rt-srow[data-doc-id="pagedattention"]')
           .waitFor({ state: 'visible' });
-        await ws.locator('.rt-srow[data-doc-id="pagedattention"] .rt-dec-btn[data-decision="yes"]').click();
+        await ws
+          .locator('.rt-srow[data-doc-id="pagedattention"] .rt-dec-btn[data-decision="yes"]')
+          .click();
         await ws
           .locator('.rt-part[data-part="included"] .rt-srow[data-doc-id="pagedattention"]')
           .waitFor({ state: 'visible' });
         await ws.locator('.rt-save-next').click();
         await page.waitForFunction(
-          () => document.querySelector<HTMLElement>('.rt-srow.is-active')?.dataset.docId !== 'pagedattention'
+          () =>
+            document.querySelector<HTMLElement>('.rt-srow.is-active')?.dataset.docId !==
+            'pagedattention'
         );
         await ws.locator('.rt-srow[data-doc-id="pagedattention"] .rt-scrit-cell').first().click();
         await ws.locator('.rt-inspector').waitFor({ state: 'visible' });
@@ -903,12 +1067,18 @@ async function run(): Promise<void> {
         await ws.locator('.rt-inspector').waitFor({ state: 'hidden' });
         const otherIds = await ws
           .locator('.rt-srow')
-          .evaluateAll(els => els.map(e => (e as HTMLElement).dataset.docId!).filter(id => id !== 'pagedattention'));
-        await ws.locator(`.rt-srow[data-doc-id="${otherIds[0]}"] .rt-dec-btn[data-decision="maybe"]`).click();
+          .evaluateAll(els =>
+            els.map(e => (e as HTMLElement).dataset.docId!).filter(id => id !== 'pagedattention')
+          );
+        await ws
+          .locator(`.rt-srow[data-doc-id="${otherIds[0]}"] .rt-dec-btn[data-decision="maybe"]`)
+          .click();
         await ws
           .locator(`.rt-part[data-part="maybe"] .rt-srow[data-doc-id="${otherIds[0]}"]`)
           .waitFor({ state: 'visible' });
-        await ws.locator(`.rt-srow[data-doc-id="${otherIds[1]}"] .rt-dec-btn[data-decision="no"]`).click();
+        await ws
+          .locator(`.rt-srow[data-doc-id="${otherIds[1]}"] .rt-dec-btn[data-decision="no"]`)
+          .click();
         await ws
           .locator(`.rt-part[data-part="excluded"] .rt-srow[data-doc-id="${otherIds[1]}"]`)
           .waitFor({ state: 'visible' });
@@ -920,29 +1090,38 @@ async function run(): Promise<void> {
           ],
           ['Included (1)', 'Maybe (1)', 'Excluded (1)']
         );
-        const rtReqs: { op: string; mode?: string; docIds?: string[] }[] = [],
-          onRtReq = (req: import('playwright-core').Request) => {
-            if (!req.url().includes('/api/paper-reader/action')) return;
-            try {
-              const b = req.postDataJSON() as { op?: string; payload?: { mode?: string; docIds?: string[] } };
-              if (b.op === 'review.extract' || b.op === 'review.export')
-                rtReqs.push({ op: b.op, mode: b.payload?.mode, docIds: b.payload?.docIds });
-            } catch {}
-          };
+        const rtReqs: { op: string; mode?: string; docIds?: string[] }[] = [];
+        const onRtReq = (req: import('playwright-core').Request) => {
+          if (!req.url().includes('/api/paper-reader/action')) {
+            return;
+          }
+          try {
+            const b = req.postDataJSON() as {
+              op?: string;
+              payload?: { mode?: string; docIds?: string[] };
+            };
+            if (b.op === 'review.extract' || b.op === 'review.export') {
+              rtReqs.push({ op: b.op, mode: b.payload?.mode, docIds: b.payload?.docIds });
+            }
+          } catch {}
+        };
         page.on('request', onRtReq);
         await ws.locator('.rt-step-btn[data-step="extraction"]').click();
         await ws.locator('.rt-seg-btn[data-extract-scope="included"]').click();
         await ws.locator('.rt-grid').waitFor({ state: 'visible' });
         assert.ok(
           !(await ws.locator('.rt-inspector').isVisible()) &&
-            (await ws.locator('.rt-seg-btn[data-extract-scope="included"]').innerText()) === 'Included (1)' &&
+            (await ws.locator('.rt-seg-btn[data-extract-scope="included"]').innerText()) ===
+              'Included (1)' &&
             (await ws.locator('.rt-seg-btn[data-extract-scope="non_excluded"]').innerText()) ===
               'All non-excluded (2)' &&
             (await ws.locator('.rt-grid tbody tr').count()) === 1
         );
         await ws.locator('.rt-pilot-btn').click();
         await ws
-          .locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="method"] .rt-cell-badge.is-located')
+          .locator(
+            '.rt-cell[data-doc-id="pagedattention"][data-col-id="method"] .rt-cell-badge.is-located'
+          )
           .waitFor({ state: 'visible' });
         await ws.locator('.rt-run-all-btn').click();
         await page.waitForFunction(() =>
@@ -957,7 +1136,9 @@ async function run(): Promise<void> {
         await ws.locator('.rt-seg-btn[data-extract-scope="included"]').click();
         assert.ok(
           /PagedAttention block KV cache/.test(
-            await ws.locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="method"]').innerText()
+            await ws
+              .locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="method"]')
+              .innerText()
           ) &&
             (await ws
               .locator(
@@ -977,7 +1158,9 @@ async function run(): Promise<void> {
         await ws.locator('.rt-col-label', { hasText: 'Datasets' }).waitFor({ state: 'visible' });
         await ws.locator('.rt-add-col-btn').click();
         await ws.locator('.rt-tpl-btn[data-preset="general"]').click();
-        await ws.locator('.rt-col-label', { hasText: 'Key Findings' }).waitFor({ state: 'visible' });
+        await ws
+          .locator('.rt-col-label', { hasText: 'Key Findings' })
+          .waitFor({ state: 'visible' });
         await ws.locator('.rt-add-col-btn').click();
         await page.keyboard.press('Escape');
         await ws.locator('.rt-col-picker').waitFor({ state: 'hidden' });
@@ -985,9 +1168,11 @@ async function run(): Promise<void> {
         await ws.locator('.rt-col-name-in').fill('Throughput');
         await ws.locator('.rt-col-submit').click();
         await ws.locator('.rt-col-label', { hasText: 'Throughput' }).waitFor({ state: 'visible' });
-        const mCell = ws.locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="method"]'),
-          kfCell = ws.locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="key_findings"]'),
-          ta = ws.locator('.rt-insp-textarea');
+        const mCell = ws.locator('.rt-cell[data-doc-id="pagedattention"][data-col-id="method"]');
+        const kfCell = ws.locator(
+          '.rt-cell[data-doc-id="pagedattention"][data-col-id="key_findings"]'
+        );
+        const ta = ws.locator('.rt-insp-textarea');
         await mCell.click();
         await ws.locator('.rt-inspector').waitFor({ state: 'visible' });
         assert.match(await ws.locator('.rt-insp-quote').innerText(), /block tables/);
@@ -1007,7 +1192,8 @@ async function run(): Promise<void> {
         );
         await ta.fill('Line 1\nLine 2');
         assert.ok(
-          (await ws.locator('.rt-draft-badge').isVisible()) && (await kfCell.getAttribute('data-dirty')) === 'true'
+          (await ws.locator('.rt-draft-badge').isVisible()) &&
+            (await kfCell.getAttribute('data-dirty')) === 'true'
         );
         await mCell.click();
         assert.equal(await ws.locator('.rt-draft-badge').isVisible(), false);
@@ -1042,7 +1228,10 @@ async function run(): Promise<void> {
         );
         await page.locator('.return-workspace-go').click();
         await ws.locator('.rt-inspector').waitFor({ state: 'visible' });
-        const [mdDl] = await Promise.all([page.waitForEvent('download'), ws.locator('.rt-export-btn').click()]);
+        const [mdDl] = await Promise.all([
+          page.waitForEvent('download'),
+          ws.locator('.rt-export-btn').click()
+        ]);
         assert.match(mdDl.suggestedFilename(), /\.md$/);
         await ws.locator('.rt-export-toggle').click();
         const [csvDl] = await Promise.all([
@@ -1074,8 +1263,8 @@ async function run(): Promise<void> {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.waitForTimeout(80);
         const rtMob = await ws.evaluate(() => {
-          const eb = document.querySelector('.rt-extract-bar')!,
-            b = document.querySelector('.rt-mcard .rt-src-badge')!;
+          const eb = document.querySelector('.rt-extract-bar')!;
+          const b = document.querySelector('.rt-mcard .rt-src-badge')!;
           return {
             top: document.querySelector('.rt-body-scroll')!.getBoundingClientRect().top,
             cards: document.querySelectorAll('.rt-mcard').length,
@@ -1085,7 +1274,11 @@ async function run(): Promise<void> {
           };
         });
         assert.ok(
-          rtMob.top <= 150 && rtMob.cards >= 3 && rtMob.ov <= 1 && rtMob.ebOv <= 1 && rtMob.bw < 140,
+          rtMob.top <= 150 &&
+            rtMob.cards >= 3 &&
+            rtMob.ov <= 1 &&
+            rtMob.ebOv <= 1 &&
+            rtMob.bw < 140,
           JSON.stringify(rtMob)
         );
         await assertMobilePanelTargets(page, '#researchWorkspace');
@@ -1155,8 +1348,8 @@ async function run(): Promise<void> {
             return;
           }
           res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8' });
-          const runNo = ++dsRunCount,
-            curve1 = [{ round: 1, evaluated: 12, matched: 1, newMatches: 1 }];
+          const runNo = ++dsRunCount;
+          const curve1 = [{ round: 1, evaluated: 12, matched: 1, newMatches: 1 }];
           res.write(
             JSON.stringify({
               type: 'progress',
@@ -1199,7 +1392,10 @@ async function run(): Promise<void> {
         const streamUrl = `http://127.0.0.1:${(streamSrv.address() as { port: number }).port}/`;
         const wlEntries: Record<string, unknown>[] = [];
         await page.route('**/api/paper-reader/action', async route => {
-          const body = route.request().postDataJSON() as { op?: string; payload?: Record<string, unknown> };
+          const body = route.request().postDataJSON() as {
+            op?: string;
+            payload?: Record<string, unknown>;
+          };
           if (body.op === 'deepSearch.clarify') {
             await route.fulfill({
               status: 200,
@@ -1240,23 +1436,35 @@ async function run(): Promise<void> {
               updatedAt: '2025-01-01T00:00:00Z'
             };
             wlEntries.splice(0, wlEntries.length, e);
-            await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entry: e }) });
-            return;
-          }
-          if (body.op === 'watchlist.check') {
-            if (wlEntries[0])
-              (wlEntries[0] as { unread: unknown[] }).unread = [
-                { key: 'ds2', paper: dsC2, foundAt: '2025-02-01T00:00:00Z' }
-              ];
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
-              body: JSON.stringify({ entries: wlEntries, checkedCount: 1, newItemsCount: 1, degraded: [] })
+              body: JSON.stringify({ entry: e })
+            });
+            return;
+          }
+          if (body.op === 'watchlist.check') {
+            if (wlEntries[0]) {
+              (wlEntries[0] as { unread: unknown[] }).unread = [
+                { key: 'ds2', paper: dsC2, foundAt: '2025-02-01T00:00:00Z' }
+              ];
+            }
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                entries: wlEntries,
+                checkedCount: 1,
+                newItemsCount: 1,
+                degraded: []
+              })
             });
             return;
           }
           if (body.op === 'watchlist.markRead') {
-            if (wlEntries[0]) (wlEntries[0] as { unread: unknown[] }).unread = [];
+            if (wlEntries[0]) {
+              (wlEntries[0] as { unread: unknown[] }).unread = [];
+            }
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
@@ -1278,7 +1486,13 @@ async function run(): Promise<void> {
               body: JSON.stringify(
                 body.op === 'graph.resolve'
                   ? { paper: dsC1, degraded: [], fromCache: false }
-                  : { seeds: [dsC1], nodes: [{ ...dsC1, isSeed: true }], edges: [], degraded: [], fromCache: false }
+                  : {
+                      seeds: [dsC1],
+                      nodes: [{ ...dsC1, isSeed: true }],
+                      edges: [],
+                      degraded: [],
+                      fromCache: false
+                    }
               )
             });
             return;
@@ -1304,7 +1518,9 @@ async function run(): Promise<void> {
         await ws.locator('.ds-curve-svg').waitFor({ state: 'visible' });
         assert.equal(await ws.locator('.ds-scoping').count(), 0);
         await page.waitForFunction(
-          () => document.querySelector('.ds-kpi[data-kpi="evaluated"] .ds-kpi-val')?.textContent === '12'
+          () =>
+            document.querySelector('.ds-kpi[data-kpi="evaluated"] .ds-kpi-val')?.textContent ===
+            '12'
         );
         await ws.locator('.ds-stop-btn').click();
         await ws.locator('.ds-partial-banner').waitFor({ state: 'visible' });
@@ -1312,7 +1528,9 @@ async function run(): Promise<void> {
         await ws.locator('.ds-edit-scope-btn').click();
         await ws.locator('.ds-skip-btn').click();
         await page.waitForFunction(
-          () => document.querySelector('.ds-kpi[data-kpi="evaluated"] .ds-kpi-val')?.textContent === '12'
+          () =>
+            document.querySelector('.ds-kpi[data-kpi="evaluated"] .ds-kpi-val')?.textContent ===
+            '12'
         );
         await ws.locator('.rw-nav-btn[data-view="citation-map"]').click();
         await ws.locator('.rw-nav-btn[data-view="deep-search"]').click();
@@ -1349,7 +1567,11 @@ async function run(): Promise<void> {
         await ws.locator('.ds-card[data-rank="1"] .ds-abs-toggle').focus();
         await page.keyboard.press('Enter');
         await ws.locator('.ds-card[data-rank="1"] .ds-abs-text').waitFor({ state: 'visible' });
-        assert.ok(await ws.evaluate(() => document.activeElement?.matches('.ds-card[data-rank="1"] .ds-abs-toggle')));
+        assert.ok(
+          await ws.evaluate(() =>
+            document.activeElement?.matches('.ds-card[data-rank="1"] .ds-abs-toggle')
+          )
+        );
         await ws.locator('.ds-card[data-rank="1"] .ds-sel-check').focus();
         await page.keyboard.press('Space');
         assert.ok(
@@ -1374,12 +1596,20 @@ async function run(): Promise<void> {
         await page.keyboard.press('Escape');
         await ws.locator('.wl-drawer').waitFor({ state: 'hidden' });
         await ws.locator('.ds-to-review-btn').click();
-        await ws.locator('.rw-nav-btn[data-view="review-table"][aria-current="page"]').waitFor({ state: 'visible' });
+        await ws
+          .locator('.rw-nav-btn[data-view="review-table"][aria-current="page"]')
+          .waitFor({ state: 'visible' });
         await ws.locator('.rt-batch-pill').waitFor({ state: 'visible' });
-        assert.equal(await ws.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+        assert.equal(
+          await ws.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'),
+          'true'
+        );
         await ws.locator('.rw-nav-btn[data-view="deep-search"]').click();
         await ws.locator('.ds-to-map-btn').click();
-        assert.equal(await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view'), 'citation-map');
+        assert.equal(
+          await ws.locator('.rw-nav-btn[aria-current="page"]').getAttribute('data-view'),
+          'citation-map'
+        );
         await ws.locator('.rw-nav-btn[data-view="deep-search"]').click();
         await page.setViewportSize({ width: 390, height: 844 });
         await page.waitForTimeout(80);
@@ -1395,7 +1625,10 @@ async function run(): Promise<void> {
         streamSrv.close();
         await ctx.close();
 
-        const zhCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+        const zhCtx = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+          locale: 'zh-CN'
+        });
         const zhPage = await openReaderPage(zhCtx, host, '?doc=pagedattention&page=5', {
           tag: 'rw-zh',
           scope: { allowZotero503: true },
@@ -1409,7 +1642,10 @@ async function run(): Promise<void> {
           'Later',
           'Similar'
         ]);
-        assertNoZhEnglishLeaks(await collectChromeStrings(zhPage, '.ref-byline'), 'zh-CN Reference triggers');
+        assertNoZhEnglishLeaks(
+          await collectChromeStrings(zhPage, '.ref-byline'),
+          'zh-CN Reference triggers'
+        );
         await zhPage.keyboard.press('Control+Shift+R');
         await zhPage.locator('#researchWorkspace').waitFor({ state: 'visible' });
         assert.deepEqual(
@@ -1424,10 +1660,11 @@ async function run(): Promise<void> {
         assert.equal(await zhPage.locator('.ds-example-chip').count(), 1);
         await zhPage.locator('.ds-wl-btn').click();
         await zhPage.locator('.wl-drawer').waitFor({ state: 'visible' });
-        assertNoZhEnglishLeaks(await collectChromeStrings(zhPage), 'zh-CN Deep Search & Watchlist', [
-          'clarify',
-          'watchlist'
-        ]);
+        assertNoZhEnglishLeaks(
+          await collectChromeStrings(zhPage),
+          'zh-CN Deep Search & Watchlist',
+          ['clarify', 'watchlist']
+        );
         await zhPage.keyboard.press('Escape');
         await zhPage.locator('.wl-drawer').waitFor({ state: 'hidden' });
         await zhPage.locator('.rw-nav-btn[data-view="citations"]').click();
@@ -1440,7 +1677,10 @@ async function run(): Promise<void> {
         );
         await zhPage.locator('.rw-nav-btn[data-view="citation-map"]').click();
         assertNoZhEnglishLeaks(
-          await collectChromeStrings(zhPage, '.cm-seed-pill, .cm-seed-picker, .cm-crumb, .cm-row-title, .cm-row-meta'),
+          await collectChromeStrings(
+            zhPage,
+            '.cm-seed-pill, .cm-seed-picker, .cm-crumb, .cm-row-title, .cm-row-meta'
+          ),
           'zh-CN Citation Map'
         );
         await zhPage.locator('.rw-nav-btn[data-view="field-trends"]').click();
@@ -1461,7 +1701,10 @@ async function run(): Promise<void> {
         );
         await zhPage.locator('.rw-nav-btn[data-view="review-table"]').click();
         await zhPage.locator('.rt-srow').first().waitFor({ state: 'visible' });
-        assert.equal(await zhPage.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'), 'true');
+        assert.equal(
+          await zhPage.locator('.rt-step-btn[data-step="screening"]').getAttribute('aria-pressed'),
+          'true'
+        );
         await zhPage.locator('.rt-step-btn[data-step="extraction"]').click();
         await zhPage.locator('.rt-grid').waitFor({ state: 'visible' });
         await zhPage.locator('.rt-add-col-btn').click();

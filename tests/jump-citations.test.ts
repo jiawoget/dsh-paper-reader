@@ -46,7 +46,9 @@ test('JumpHistory tracks back/forward, strips historyTop, deduplicates, bounds t
   assert.equal(h.forward(pos(1, 100))?.page, 2);
   h.push(pos(4, 0));
   assert.equal(h.canForward(), false);
-  for (let i = 10; i < 70; i++) h.push(pos(i, 0));
+  for (let i = 10; i < 70; i++) {
+    h.push(pos(i, 0));
+  }
   let steps = 0;
   while (h.canBack()) {
     h.back(pos(99));
@@ -69,14 +71,21 @@ test('answerMarkdown decorates closed EN/ZH page citations safely and ignores ma
     'See (p. 6), (pp. 6–8), (p. 3, 12), (pages 2-4), (第 5 页), （第 7–9 页）, (第 4、10 页).',
     16
   );
-  for (const page of [6, 3, 12, 2, 5, 7, 4, 10])
+  for (const page of [6, 3, 12, 2, 5, 7, 4, 10]) {
     assert.match(html, new RegExp(`class="page-cite-chip" data-page="${page}"`));
+  }
   assert.equal(answerMarkdown('See (p. 6) and (第 6 页).', 0).includes('page-cite-chip'), false);
   assert.equal(
-    answerMarkdown('Out of range (p. 0), (p. 17), (pp. 10-4), (pp. 10-20), (p = 0.05).', 16).includes('page-cite-chip'),
+    answerMarkdown(
+      'Out of range (p. 0), (p. 17), (pp. 10-4), (pp. 10-20), (p = 0.05).',
+      16
+    ).includes('page-cite-chip'),
     false
   );
-  assert.equal(answerMarkdown('Partial stream (p. 6 and (第 6 and （第 6 页', 16).includes('page-cite-chip'), false);
+  assert.equal(
+    answerMarkdown('Partial stream (p. 6 and (第 6 and （第 6 页', 16).includes('page-cite-chip'),
+    false
+  );
   assert.equal(
     answerMarkdown(
       '`(p. 6)`\n\n```\n(p. 6)\n```\n\n$x (p. 6)$ $$y (p. 6)$$ [link (p. 6)](https://example.org)',
@@ -139,11 +148,14 @@ test('parseBibliography extracts page, authors, year, arxivId, doi, url, and wra
     const vp = (await pdf.getPage(1)).getViewport({ scale: 1 });
     assert.ok(destinationTop(vp, [0, { name: 'XYZ' }, 54, 400, null])! > 0.4);
     const box = viewportBox(vp, [100, 100, 250, 112]);
-    assert.deepEqual(box && { x: Math.round(box.x), w: Math.round(box.width), h: Math.round(box.height) }, {
-      x: 100,
-      w: 150,
-      h: 12
-    });
+    assert.deepEqual(
+      box && { x: Math.round(box.x), w: Math.round(box.width), h: Math.round(box.height) },
+      {
+        x: 100,
+        w: 150,
+        h: 12
+      }
+    );
     assert.equal(viewportBox(vp, [100, 100, 100.2, 100.2]), undefined);
   } finally {
     await task.destroy();
@@ -151,7 +163,10 @@ test('parseBibliography extracts page, authors, year, arxivId, doi, url, and wra
 });
 
 test('safeWeb allows only http and https URLs', () => {
-  assert.equal(safeWeb('https://arxiv.org/pdf/2303.08774.pdf'), 'https://arxiv.org/pdf/2303.08774.pdf');
+  assert.equal(
+    safeWeb('https://arxiv.org/pdf/2303.08774.pdf'),
+    'https://arxiv.org/pdf/2303.08774.pdf'
+  );
   assert.equal(safeWeb('javascript:alert(1)'), undefined);
   assert.equal(safeWeb('data:text/html,hi'), undefined);
   assert.equal(safeWeb('file:///etc/passwd'), undefined);

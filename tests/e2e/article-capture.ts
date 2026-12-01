@@ -21,7 +21,8 @@ import { dragBox } from './selection-gestures.js';
 
 const appRoute = '/api/paper-reader/app/index.html';
 const bookAddress = bookRoot + sections.first.slug;
-const translatedPassage = '计算融资总额。比较每笔交易发生的时间和金额，再判断现金流是否足以支付下一期账款。';
+const translatedPassage =
+  '计算融资总额。比较每笔交易发生的时间和金额，再判断现金流是否足以支付下一期账款。';
 const followup = '图中的两种资金来源是什么？';
 const afterReload = '重开讨论后，这张图的右侧是什么颜色？';
 const compareCrops = '图中的融资方式与这段中英对照文字有什么关系？';
@@ -34,46 +35,70 @@ const replies = [
   '这张流程图用两个色块表示评估步骤。'
 ];
 type Bounds = readonly [left: number, top: number, right: number, bottom: number];
-type ModelInput = { regionText: string; question?: string; history?: { role: string; content: string }[] };
+type ModelInput = {
+  regionText: string;
+  question?: string;
+  history?: { role: string; content: string }[];
+};
 type ModelPart = { type: string; text?: string; image_url?: { url: string } };
-const captureButton = (page: Page) => page.getByRole('button', { name: /^(截图问 AI|Ask with a screenshot)$/ });
-const cropActions = (page: Page) => page.getByRole('group', { name: /^(截图操作|Screenshot actions)$/ });
+const captureButton = (page: Page) =>
+  page.getByRole('button', { name: /^(截图问 AI|Ask with a screenshot)$/ });
+const cropActions = (page: Page) =>
+  page.getByRole('group', { name: /^(截图操作|Screenshot actions)$/ });
 const chat = (page: Page) => page.locator('#card .selection-chat');
 const preview = (page: Page) => chat(page).getByRole('img').first();
 
 async function startVisionModel() {
-  const model = 'article-vision-fixture',
-    apiKey = randomUUID();
+  const model = 'article-vision-fixture';
+  const apiKey = randomUUID();
   const calls: { image: string; previousImages: string[]; input: ModelInput }[] = [];
   const server = await startJsonFixture((req, url, body) => {
-    if (req.method !== 'POST' || url.pathname !== '/v1/chat/completions') return { status: 404 };
-    if (req.headers.authorization !== 'Bearer ' + apiKey) return { status: 403 };
-    const envelope = body as { model: string; messages: { role: string; content: string | ModelPart[] }[] };
+    if (req.method !== 'POST' || url.pathname !== '/v1/chat/completions') {
+      return { status: 404 };
+    }
+    if (req.headers.authorization !== 'Bearer ' + apiKey) {
+      return { status: 403 };
+    }
+    const envelope = body as {
+      model: string;
+      messages: { role: string; content: string | ModelPart[] }[];
+    };
     const content = envelope.messages.findLast(message => message.role === 'user')?.content;
-    if (envelope.model !== model || !content) return { status: 422 };
+    if (envelope.model !== model || !content) {
+      return { status: 422 };
+    }
     let answer: string;
     if (typeof content === 'string') {
       const { blocks } = JSON.parse(content) as { blocks?: { id: string; text: string }[] };
-      if (!blocks?.length) return { status: 422 };
+      if (!blocks?.length) {
+        return { status: 422 };
+      }
       const translations = Object.fromEntries(
         blocks.map(({ id, text }) => [
           id,
-          text.startsWith(fixturePassages.first) ? translatedPassage : '本段介绍交易金额和日期，并给出一个计算示例。'
+          text.startsWith(fixturePassages.first)
+            ? translatedPassage
+            : '本段介绍交易金额和日期，并给出一个计算示例。'
         ])
       );
       answer = JSON.stringify({ translations });
     } else {
-      const images = content.flatMap(part => (part.type === 'image_url' && part.image_url ? [part.image_url.url] : []));
+      const images = content.flatMap(part =>
+        part.type === 'image_url' && part.image_url ? [part.image_url.url] : []
+      );
       const image = images.pop();
       const text = content.find(part => part.type === 'text')?.text;
-      if (!image?.startsWith('data:image/png;base64,') || !text || calls.length >= replies.length)
+      if (!image?.startsWith('data:image/png;base64,') || !text || calls.length >= replies.length) {
         return { status: 422 };
+      }
       answer = replies[calls.length];
       calls.push({ image, previousImages: images, input: JSON.parse(text) as ModelInput });
     }
     return {
       status: 200,
-      value: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer } }] }
+      value: {
+        choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer } }]
+      }
     };
   });
   return { ...server, calls, settings: { baseUrl: server.origin + '/v1', model, apiKey } };
@@ -112,40 +137,61 @@ async function openAddress(page: Page, host: HostFixture, url: string, title: st
   await library.getByRole('button', { name: /^(打开网页|Open web page)$/ }).click();
   await library.getByRole('textbox', { name: /^(网页地址|Web address)$/ }).fill(url);
   await library
-    .getByRole('button', { name: url === bookAddress ? /^(打开书籍|Open book)$/ : /^(阅读文章|Read article)$/ })
+    .getByRole('button', {
+      name: url === bookAddress ? /^(打开书籍|Open book)$/ : /^(阅读文章|Read article)$/
+    })
     .click();
   await library.waitFor({ state: 'hidden' });
-  await page.locator('#original').getByRole('heading', { name: title, exact: true }).first().waitFor();
-  if (await page.locator('#closeRail').isVisible()) await page.locator('#closeRail').click();
+  await page
+    .locator('#original')
+    .getByRole('heading', { name: title, exact: true })
+    .first()
+    .waitFor();
+  if (await page.locator('#closeRail').isVisible()) {
+    await page.locator('#closeRail').click();
+  }
 }
 
 async function drawCrop(page: Page, target: Locator, area: Bounds, touch = false) {
   await target.scrollIntoViewIfNeeded();
   await target.evaluate(async node => {
-    if (node instanceof HTMLImageElement) await node.decode();
+    if (node instanceof HTMLImageElement) {
+      await node.decode();
+    }
   });
-  if (touch) await captureButton(page).tap();
-  else await captureButton(page).click();
+  if (touch) {
+    await captureButton(page).tap();
+  } else {
+    await captureButton(page).click();
+  }
   await page.getByRole('button', { name: /^(取消截图|Cancel screenshot)$/ }).waitFor();
-  if (touch)
+  if (touch) {
     assert.equal(
       await page.locator('#original .web-reading-sheet').isVisible(),
       false,
       'Touch capture must keep translation visible.'
     );
+  }
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   assert.ok(box, 'The same reading material must remain visible when capture starts.');
-  const x = Math.round(box.x + area[0] * box.width),
-    y = Math.round(box.y + area[1] * box.height);
-  const right = Math.round(box.x + area[2] * box.width),
-    bottom = Math.round(box.y + area[3] * box.height);
+  const x = Math.round(box.x + area[0] * box.width);
+  const y = Math.round(box.y + area[1] * box.height);
+  const right = Math.round(box.x + area[2] * box.width);
+  const bottom = Math.round(box.y + area[3] * box.height);
   const crop = await dragRectangle(page, x, y, right, bottom, touch);
   await cropActions(page).waitFor();
   return crop;
 }
 
-async function dragRectangle(page: Page, x: number, y: number, right: number, bottom: number, touch = false) {
+async function dragRectangle(
+  page: Page,
+  x: number,
+  y: number,
+  right: number,
+  bottom: number,
+  touch = false
+) {
   const clip = { x, y, width: right - x, height: bottom - y };
   const viewport = page.viewportSize()!;
   assert.ok(
@@ -166,18 +212,26 @@ async function matchesPixels(url: string, crop: Awaited<ReturnType<typeof drawCr
     Math.abs(metadata.width / metadata.height / (crop.width / crop.height) - 1) < 0.045,
     'The PNG must match the dragged proportions.'
   );
-  const width = 80,
-    height = Math.max(8, Math.round((width * crop.height) / crop.width));
+  const width = 80;
+  const height = Math.max(8, Math.round((width * crop.height) / crop.width));
   const sample = (image: Buffer) =>
-    sharp(image).flatten({ background: '#fff' }).resize(width, height, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+    sharp(image)
+      .flatten({ background: '#fff' })
+      .resize(width, height, { fit: 'fill' })
+      .removeAlpha()
+      .raw()
+      .toBuffer();
   const [actual, expected] = await Promise.all([sample(png), sample(crop.reference)]);
-  let error = 0,
-    ink = 0;
+  let error = 0;
+  let ink = 0;
   for (let i = 0; i < expected.length; i++) {
     error += Math.abs(actual[i] - expected[i]);
     ink += 255 - expected[i];
   }
-  assert.ok(ink / expected.length > 8, 'The reference rectangle must contain visible illustration or text pixels.');
+  assert.ok(
+    ink / expected.length > 8,
+    'The reference rectangle must contain visible illustration or text pixels.'
+  );
   assert.ok(
     error / ink < 0.45,
     'Model attachment pixels must match the dragged viewport rectangle (relative error ' +
@@ -190,8 +244,11 @@ const visibleAnswer = (page: Page, index: number) =>
   chat(page).locator('.selection-answer').getByText(replies[index], { exact: true }).waitFor();
 async function explain(page: Page, index: number, touch = false) {
   const button = cropActions(page).getByRole('button', { name: /^(解释|Explain)$/ });
-  if (touch) await button.tap();
-  else await button.click();
+  if (touch) {
+    await button.tap();
+  } else {
+    await button.click();
+  }
   await visibleAnswer(page, index);
 }
 async function follow(page: Page, question: string, index: number) {
@@ -201,7 +258,9 @@ async function follow(page: Page, question: string, index: number) {
   await visibleAnswer(page, index);
 }
 async function screenshot(page: Page, host: HostFixture, name: string) {
-  if (!process.argv.includes('--evidence')) return;
+  if (!process.argv.includes('--evidence')) {
+    return;
+  }
   const directory = path.join(host.artifacts, 'reviews', 'article-capture');
   await mkdir(directory, { recursive: true });
   await page.screenshot({ path: path.join(directory, name + '.png'), animations: 'disabled' });
@@ -222,19 +281,31 @@ async function run(host: HostFixture) {
       'OpenStax 1.1 in bilingual view must offer 截图问 AI in the reader toolbar.'
     );
     await page.locator('.article-translation-bar[data-state="prompt"]').waitFor();
-    await page.locator('#original p').filter({ hasText: fixturePassages.first }).scrollIntoViewIfNeeded();
-    await page.locator('.article-translation-bar').getByRole('button', { name: '翻译当前屏', exact: true }).click();
+    await page
+      .locator('#original p')
+      .filter({ hasText: fixturePassages.first })
+      .scrollIntoViewIfNeeded();
+    await page
+      .locator('.article-translation-bar')
+      .getByRole('button', { name: '翻译当前屏', exact: true })
+      .click();
     await page.locator('#translated').getByText(translatedPassage, { exact: true }).waitFor();
     const entry = new URL(page.url());
-    const docId = entry.searchParams.get('doc')!,
-      section = Number(entry.searchParams.get('page'));
-    const diagram = page.locator('#original').getByRole('img', { name: 'Bank financing and equity financing' });
+    const docId = entry.searchParams.get('doc')!;
+    const section = Number(entry.searchParams.get('page'));
+    const diagram = page
+      .locator('#original')
+      .getByRole('img', { name: 'Bank financing and equity financing' });
     const area: Bounds = [0.24, 0.15, 0.72, 0.67];
     await drawCrop(page, diagram, area);
     await page.keyboard.press('Escape');
     await cropActions(page).waitFor({ state: 'hidden' });
     assert.equal(await chat(page).isVisible(), false);
-    assert.equal(model.calls.length, 0, 'Canceling a book screenshot must not send a model request.');
+    assert.equal(
+      model.calls.length,
+      0,
+      'Canceling a book screenshot must not send a model request.'
+    );
 
     await drawCrop(page, diagram, area);
     assert.equal(await page.locator('.pdf-capture-cutout').isVisible(), true);
@@ -245,7 +316,9 @@ async function run(host: HostFixture) {
     await cropActions(page).getByRole('button', { name: '钉选', exact: true }).click();
     const bookPin = page.locator('.figure-pin-card').first();
     await bookPin.waitFor();
-    assert.ok(await bookPin.locator('img').evaluate(node => (node as HTMLImageElement).naturalWidth > 0));
+    assert.ok(
+      await bookPin.locator('img').evaluate(node => (node as HTMLImageElement).naturalWidth > 0)
+    );
     await bookPin.locator('.figure-pin-close').click();
     await bookPin.waitFor({ state: 'hidden' });
 
@@ -277,7 +350,11 @@ async function run(host: HostFixture) {
     assert.equal(exchanges.find(turn => turn.question === followup)?.thread, saved.thread);
 
     await page.reload();
-    await page.locator('#original').getByRole('heading', { name: sections.first.title, exact: true }).first().waitFor();
+    await page
+      .locator('#original')
+      .getByRole('heading', { name: sections.first.title, exact: true })
+      .first()
+      .waitFor();
     await page.getByRole('button', { name: '下一节', exact: true }).click();
     await page
       .locator('#original')
@@ -297,7 +374,11 @@ async function run(host: HostFixture) {
       (await preview(page).getAttribute('src')) === first.image,
       'Reopening the discussion must restore the original PNG.'
     );
-    assert.equal(model.calls.length, 2, 'Opening the saved discussion must not send a new explanation.');
+    assert.equal(
+      model.calls.length,
+      2,
+      'Opening the saved discussion must not send a new explanation.'
+    );
     await follow(page, afterReload, 2);
     assert.equal(model.calls.length, 3);
     assert.ok(
@@ -308,7 +389,10 @@ async function run(host: HostFixture) {
       model.calls[2].input.history?.map(turn => turn.content),
       [saved.question, replies[0], followup, replies[1]]
     );
-    assert.equal((await history()).exchanges.find(turn => turn.question === afterReload)?.thread, saved.thread);
+    assert.equal(
+      (await history()).exchanges.find(turn => turn.question === afterReload)?.thread,
+      saved.thread
+    );
     console.log(
       'PASS OpenStax 1.1 bilingual diagram: cancel, Explain, exact selected pixels, follow-up, reload and resume from another section.'
     );
@@ -319,8 +403,8 @@ async function run(host: HostFixture) {
     const translation = page.locator('#translated').getByText(translatedPassage, { exact: true });
     await sourceParagraph.scrollIntoViewIfNeeded();
     await translation.scrollIntoViewIfNeeded();
-    const sourceBox = await sourceParagraph.boundingBox(),
-      translatedBox = await translation.boundingBox();
+    const sourceBox = await sourceParagraph.boundingBox();
+    const translatedBox = await translation.boundingBox();
     assert.ok(sourceBox && translatedBox && translatedBox.x > sourceBox.x + sourceBox.width);
     const both = await dragRectangle(
       page,
@@ -340,11 +424,15 @@ async function run(host: HostFixture) {
     );
     assert.ok(combined.image !== first.image);
     assert.ok(
-      combined.input.regionText.includes(fixturePassages.first) && combined.input.regionText.includes('计算融资总额'),
+      combined.input.regionText.includes(fixturePassages.first) &&
+        combined.input.regionText.includes('计算融资总额'),
       'Dragging across both panes must include the selected English and Chinese text.'
     );
     await matchesPixels(combined.image, both);
-    assert.equal((await history()).exchanges.find(turn => turn.question === compareCrops)?.thread, saved.thread);
+    assert.equal(
+      (await history()).exchanges.find(turn => turn.question === compareCrops)?.thread,
+      saved.thread
+    );
     console.log(
       'PASS cross-column drag: one PNG contains both languages, and the model receives the earlier diagram alongside it.'
     );
@@ -377,13 +465,20 @@ async function run(host: HostFixture) {
 
     const article = await openPage(browser, host);
     await openAddress(article, host, googleUrl, fixtureBlog.title);
-    const image = article.locator('#original').getByRole('img', { name: 'Two paths through the evaluation' });
+    const image = article
+      .locator('#original')
+      .getByRole('img', { name: 'Two paths through the evaluation' });
     const articleCrop = await drawCrop(article, image, [0.32, 0.04, 0.94, 0.71]);
     await explain(article, 5);
     assert.equal(model.calls.length, 6);
     await matchesPixels(model.calls[5].image, articleCrop);
-    assert.ok(model.calls[5].image !== first.image, 'A different crop must send different PNG bytes.');
-    console.log('PASS ordinary HTML article: a different figure crop opens a model-backed explanation.');
+    assert.ok(
+      model.calls[5].image !== first.image,
+      'A different crop must send different PNG bytes.'
+    );
+    console.log(
+      'PASS ordinary HTML article: a different figure crop opens a model-backed explanation.'
+    );
   } finally {
     await browser.close();
     await model.close();
@@ -394,7 +489,10 @@ const fixture = await startPublisherFixture({ includeFinanceDiagram: true });
 const scratch = await mkdtemp(path.join(os.tmpdir(), 'paper-reader-article-capture-'));
 try {
   await withHost(run, {
-    NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + new URL('./book-reading-preload.ts', import.meta.url).href]
+    NODE_OPTIONS: [
+      process.env.NODE_OPTIONS,
+      '--import=' + new URL('./book-reading-preload.ts', import.meta.url).href
+    ]
       .filter(Boolean)
       .join(' '),
     PAPER_READER_E2E_PUBLISHER_FIXTURE: fixture.origin,

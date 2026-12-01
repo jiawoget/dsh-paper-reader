@@ -1,0 +1,15 @@
+id: no-unscoped-important-pdf
+language: Css
+severity: error
+message: "Only '.pdf-sheet' rules may use !important in public/pdf-view.css."
+files:
+  - "public/pdf-view.css"
+rule:
+  kind: important
+  not:
+    inside:
+      stopBy: end
+      kind: rule_set
+      has:
+        kind: selectors
+        regex: "\\.pdf-sheet(\\[|:|\\s|$)"

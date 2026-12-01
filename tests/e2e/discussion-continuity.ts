@@ -6,7 +6,7 @@ import path from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright-core';
 import { closeServer } from './helpers/fixtures.js';
 import { action } from './helpers/reader.js';
-import { withHost, type HostFixture } from './host.js';
+import { withHost } from './host.js';
 
 const docId = 'pagedattention';
 const title = 'PagedAttention.pdf';
@@ -36,8 +36,8 @@ interface ModelRequest {
 }
 
 async function discussionModel(hold: boolean) {
-  const key = randomUUID(),
-    model = 'discussion-continuity-fixture';
+  const key = randomUUID();
+  const model = 'discussion-continuity-fixture';
   const replies = new Map([
     [question, answer],
     [followup, followupAnswer],
@@ -65,31 +65,43 @@ async function discussionModel(hold: boolean) {
     }
     try {
       const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      for await (const chunk of request) {
+        chunks.push(Buffer.from(chunk));
+      }
       const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
         model: string;
         messages: { role: string; content: string | ModelPart[] }[];
       };
       const input = envelope.messages.find(message => message.role === 'user')?.content;
-      const json = typeof input === 'string' ? input : input?.find(part => part.type === 'text')?.text;
+      const json =
+        typeof input === 'string' ? input : input?.find(part => part.type === 'text')?.text;
       if (envelope.model !== model || !json) {
         response.writeHead(400).end();
         return;
       }
-      const image = Array.isArray(input) ? input.find(part => part.type === 'image_url')?.image_url?.url : undefined;
+      const image = Array.isArray(input)
+        ? input.find(part => part.type === 'image_url')?.image_url?.url
+        : undefined;
       const payload = { ...JSON.parse(json), image } as ModelRequest;
       const reply = replies.get(payload.question);
-      if (!reply || (payload.question !== textQuestion) !== Boolean(image?.startsWith('data:image/png;base64,'))) {
+      if (
+        !reply ||
+        (payload.question !== textQuestion) !== Boolean(image?.startsWith('data:image/png;base64,'))
+      ) {
         response.writeHead(422).end();
         return;
       }
       calls.push(payload);
       const gate = gates.get(payload.question);
       gate?.reached.resolve(payload);
-      if (hold && gate) await gate.release.promise;
+      if (hold && gate) {
+        await gate.release.promise;
+      }
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(
-        JSON.stringify({ choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }] })
+        JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }]
+        })
       );
     } catch {
       response.writeHead(400).end();
@@ -105,7 +117,9 @@ async function discussionModel(hold: boolean) {
     gates,
     origin: 'http://127.0.0.1:' + address.port,
     close: () => {
-      for (const gate of gates.values()) gate.release.resolve();
+      for (const gate of gates.values()) {
+        gate.release.resolve();
+      }
       return closeServer(server);
     }
   };
@@ -121,7 +135,10 @@ async function drawCrop(page: Page, figureNumber = 6, intent = '提问'): Promis
   await page.mouse.down();
   await page.mouse.move(area.x + area.width * 0.59, area.y + area.height * 0.75, { steps: 12 });
   await page.mouse.up();
-  await page.locator('.pdf-capture-actions').getByRole('button', { name: intent, exact: true }).click();
+  await page
+    .locator('.pdf-capture-actions')
+    .getByRole('button', { name: intent, exact: true })
+    .click();
 }
 
 async function visibleClick(page: Page, locator: Locator): Promise<void> {
@@ -130,15 +147,16 @@ async function visibleClick(page: Page, locator: Locator): Promise<void> {
     const area = element.getBoundingClientRect();
     for (const horizontal of [0.03, 0.97, 0.06, 0.93, 0.12, 0.88]) {
       for (const vertical of [0.1, 0.19, 0.27, 0.4, 0.58, 0.72, 0.86]) {
-        const x = area.left + area.width * horizontal,
-          y = area.top + area.height * vertical;
+        const x = area.left + area.width * horizontal;
+        const y = area.top + area.height * vertical;
         const target = document.elementFromPoint(x, y);
         if (
           target?.closest('#paperScroll') &&
           !target.closest('[data-block-id], #card, button, #rail') &&
           target.closest('#original, #translated') === element.closest('#original, #translated')
-        )
+        ) {
           return { x, y };
+        }
       }
     }
     return undefined;
@@ -151,14 +169,22 @@ async function dragText(page: Page, run: Locator, words: string): Promise<void> 
   await run.scrollIntoViewIfNeeded();
   const points = await run.evaluate((element, phrase) => {
     const node = element.firstChild;
-    if (!(node instanceof Text)) throw Error('A visible PDF text run is required.');
+    if (!(node instanceof Text)) {
+      throw Error('A visible PDF text run is required.');
+    }
     const index = node.data.indexOf(phrase);
-    if (index < 0) throw Error('The PDF text run did not contain ' + phrase);
+    if (index < 0) {
+      throw Error('The PDF text run did not contain ' + phrase);
+    }
     const range = document.createRange();
     range.setStart(node, index);
     range.setEnd(node, index + phrase.length);
     const bounds = range.getBoundingClientRect();
-    return { left: bounds.left + 0.4, right: bounds.right - 0.4, y: bounds.top + bounds.height / 2 };
+    return {
+      left: bounds.left + 0.4,
+      right: bounds.right - 0.4,
+      y: bounds.top + bounds.height / 2
+    };
   }, words);
   await page.mouse.move(points.left, points.y);
   await page.mouse.down();
@@ -168,7 +194,10 @@ async function dragText(page: Page, run: Locator, words: string): Promise<void> 
 
 async function afterPaint(page: Page): Promise<void> {
   await page.evaluate(
-    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    () =>
+      new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
   );
 }
 
@@ -195,21 +224,32 @@ await withHost(async host => {
     const history = page.getByRole('region', { name: '全文问答' });
     const figure = page.locator('#original .pdf-figure[data-block-id="figure-6"]');
     const sourceRun = (words: string) =>
-      page.locator('#original .pdf-native-text [data-block-id="block-tables"]').filter({ hasText: words }).first();
+      page
+        .locator('#original .pdf-native-text [data-block-id="block-tables"]')
+        .filter({ hasText: words })
+        .first();
     const translated = page
       .locator('#translated .pdf-translated-text[data-block-id="block-tables"]')
       .filter({ hasText: /逻辑/ });
-    const getBook = () => action(page, host.origin, 'notebook.get', { docId, title, sourceUrl: entry });
+    const getBook = () =>
+      action(page, host.origin, 'notebook.get', { docId, title, sourceUrl: entry });
     const getHistory = () => action(page, host.origin, 'chat.history', { docId });
-    const questionRow = (value: string) => history.locator('.paper-chat-question').filter({ hasText: value });
-    const answerRow = (value: string) => history.locator('.paper-chat-reply').filter({ hasText: value });
+    const questionRow = (value: string) =>
+      history.locator('.paper-chat-question').filter({ hasText: value });
+    const answerRow = (value: string) =>
+      history.locator('.paper-chat-reply').filter({ hasText: value });
     const showHistory = async () => {
-      if (!(await history.getByRole('textbox').isVisible()))
+      if (!(await history.getByRole('textbox').isVisible())) {
         await history.getByRole('button', { name: '全文问答', exact: true }).click();
+      }
     };
     await page.goto(host.authenticatedUrl);
     const base = host.origin;
-    await action(page, base, 'settings.save', { baseUrl: model.origin + '/v1', apiKey: model.key, model: model.model });
+    await action(page, base, 'settings.save', {
+      baseUrl: model.origin + '/v1',
+      apiKey: model.key,
+      model: model.model
+    });
     if (sameReply) {
       const book = await getBook();
       await action(page, host.origin, 'notebook.write', {
@@ -293,8 +333,9 @@ await withHost(async host => {
       await Promise.race([
         first.reached.promise,
         page.waitForTimeout(12_000).then(() => {
-          if (!model.calls.some(call => call.question === question))
+          if (!model.calls.some(call => call.question === question)) {
             throw Error('The loopback model did not receive the first screenshot.');
+          }
         })
       ]);
       first.release.resolve();
@@ -313,7 +354,9 @@ await withHost(async host => {
       await page.locator('#loading').waitFor({ state: 'hidden' });
       await page.locator('#parallel').click();
       await page.locator('#zoom').selectOption('1.25');
-      if (returnInColumn) await page.locator('#translationMode').selectOption('column');
+      if (returnInColumn) {
+        await page.locator('#translationMode').selectOption('column');
+      }
       await showHistory();
       const paper = page.locator('#paperScroll');
       await paper.evaluate(node => {
@@ -333,11 +376,12 @@ await withHost(async host => {
       console.log(JSON.stringify({ before }));
       assert.equal(before.mode, 'bilingual');
       assert.ok(before.top > 0);
-      if (returnInColumn)
+      if (returnInColumn) {
         assert.ok(
           before.translationTop && before.translationTop > 0,
           'The selected translated column must have measurable independent scroll.'
         );
+      }
       await photo('02-跳转前第7页双语位置');
       await history.getByRole('button', { name: '继续问这张截图', exact: true }).click();
       await page.waitForURL(url => url.searchParams.get('page') === '6');
@@ -359,7 +403,9 @@ await withHost(async host => {
       const after = await position();
       assert.equal(after.mode, before.mode);
       assert.equal(after.translationScope, before.translationScope);
-      console.log(JSON.stringify({ before, after, historyRestored: true, recoveredExactCrop: true }));
+      console.log(
+        JSON.stringify({ before, after, historyRestored: true, recoveredExactCrop: true })
+      );
       await photo('03-收起讨论后的实际阅读位置');
       await history.getByRole('button', { name: '全文问答', exact: true }).click();
       await page.locator('#originalMode').click();
@@ -368,14 +414,21 @@ await withHost(async host => {
       await field.fill(comparison);
       await field.press('Home');
       await field.press('ArrowRight');
-      await chat.locator('.followup-material').getByRole('button', { name: '图 6', exact: true }).click();
+      await chat
+        .locator('.followup-material')
+        .getByRole('button', { name: '图 6', exact: true })
+        .click();
       await page.waitForURL(url => url.searchParams.get('page') === '6');
       await page.getByRole('button', { name: '返回讨论', exact: true }).click();
       await page.waitForURL(url => url.searchParams.get('page') === '7');
       await field.waitFor();
       assert.equal(await field.inputValue(), comparison);
       assert.equal(await field.evaluate(input => (input as HTMLTextAreaElement).selectionStart), 1);
-      assert.equal(model.calls.length, 1, 'Inspecting earlier evidence and returning must not send the draft.');
+      assert.equal(
+        model.calls.length,
+        1,
+        'Inspecting earlier evidence and returning must not send the draft.'
+      );
       console.log('从图 8 回图 6 核对，返回同一追问及停笔处。');
       await chat.getByRole('button', { name: '移除刚加入的材料' }).click();
       await page.waitForURL(url => url.searchParams.get('page') === '6');
@@ -459,7 +512,10 @@ await withHost(async host => {
       await page.keyboard.insertText(addedByReader);
       assert.ok((await wrote).ok());
       const afterWriting = (await getBook()).markdown;
-      assert.ok(afterWriting.startsWith(addedByReader + firstParagraph) && afterWriting.endsWith(secondParagraph));
+      assert.ok(
+        afterWriting.startsWith(addedByReader + firstParagraph) &&
+          afterWriting.endsWith(secondParagraph)
+      );
       await photo('03-刷新后查看保留原有及新增文字');
       await archived.getByRole('button', { name: '撤销', exact: true }).click();
       await archived.getByText('已记入', { exact: true }).waitFor({ state: 'hidden' });
@@ -481,7 +537,9 @@ await withHost(async host => {
       await fresh.goto(entry);
       await fresh.getByRole('button', { name: '打开笔记' }).click();
       const oldSource = fresh.getByRole('link', { name: 'p. 6 · 截图选区', exact: true });
-      const discussion = oldSource.locator('..').getByRole('link', { name: '查看讨论', exact: true });
+      const discussion = oldSource
+        .locator('..')
+        .getByRole('link', { name: '查看讨论', exact: true });
       const copied = (await discussion.getAttribute('href'))!;
       await oldSource.click();
       await fresh.waitForURL(url => url.searchParams.get('anchor') === originalSource.anchor);
@@ -494,8 +552,12 @@ await withHost(async host => {
       assert.equal(await focused.getAttribute('data-reply-id'), original.requestId);
       assert.equal((await getBook()).markdown, legacy);
       await fresh.close();
-      console.log('PASS a legacy screenshot citation opens its crop and exact discussion in a fresh browser session.');
-      console.log('PASS same screenshot reply can be reviewed and undone from history without a duplicate.');
+      console.log(
+        'PASS a legacy screenshot citation opens its crop and exact discussion in a fresh browser session.'
+      );
+      console.log(
+        'PASS same screenshot reply can be reviewed and undone from history without a duplicate.'
+      );
       return;
     }
 
@@ -535,7 +597,9 @@ await withHost(async host => {
       console.log('点实际译段后截图讨论：' + String(await dockStatus()));
       await page.locator('#originalMode').click();
       await restoreOldRegion();
-      console.log('同一页面点击出处与框后保留未发草稿：' + String((await field.inputValue()) === draft));
+      console.log(
+        '同一页面点击出处与框后保留未发草稿：' + String((await field.inputValue()) === draft)
+      );
 
       const highlightBounds = await highlight.boundingBox();
       assert.ok(highlightBounds);
@@ -549,7 +613,9 @@ await withHost(async host => {
       await page.locator('.annotation-editor').waitFor();
       console.log('点实际已有高亮后截图讨论：' + String(await dockStatus()));
       await page.getByRole('button', { name: '关闭标记', exact: true }).click();
-      if (await page.locator('#closeRail').isVisible()) await page.locator('#closeRail').click();
+      if (await page.locator('#closeRail').isVisible()) {
+        await page.locator('#closeRail').click();
+      }
       await restoreOldRegion();
 
       await dragText(page, sourceRun(words), words);
@@ -561,7 +627,11 @@ await withHost(async host => {
       await page.waitForURL(url => url.searchParams.get('page') === '7');
       console.log('翻至下一页后截图讨论：' + String(await dockStatus()));
       await restoreOldRegion();
-      assert.equal(model.calls.length, 1, 'Legacy source navigation and reopening must not contact the model.');
+      assert.equal(
+        model.calls.length,
+        1,
+        'Legacy source navigation and reopening must not contact the model.'
+      );
     }
 
     await page.reload();
@@ -618,10 +688,14 @@ await withHost(async host => {
     await photo('05-全文历史直接存全答与回链');
     await savedLink.click();
     await page.waitForURL(
-      url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === originalSource.anchor
+      url =>
+        url.searchParams.get('page') === '6' &&
+        url.searchParams.get('anchor') === originalSource.anchor
     );
     await page.locator('#original .pdf-region-marker').waitFor();
-    if (await page.locator('#closeRail').isVisible()) await page.locator('#closeRail').click();
+    if (await page.locator('#closeRail').isVisible()) {
+      await page.locator('#closeRail').click();
+    }
     await page.locator('#next').click();
     await page.waitForURL(url => url.searchParams.get('page') === '7');
     await showHistory();

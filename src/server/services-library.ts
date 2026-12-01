@@ -11,7 +11,12 @@ import { exportBulkRefs, parseBulkRefs, type BulkRefFormat } from '../shared/cit
 import type { ResourceReader } from './academic-intake.js';
 import { captureWebImport, captureWebOpen } from './capture-receipt.js';
 import { resolveDocAbstract } from './doc-abstract.js';
-import { bulkDeleteDocuments, bulkUpdateDocTriage, readBulkDocIds, suggestDocTags } from './doc-meta.js';
+import {
+  bulkDeleteDocuments,
+  bulkUpdateDocTriage,
+  readBulkDocIds,
+  suggestDocTags
+} from './doc-meta.js';
 import { discoverDocResources } from './doc-resources-discover.js';
 import {
   addDocResource,
@@ -43,7 +48,12 @@ export interface LibraryServiceRuntime {
   readonly documents: Library;
   readonly model: ReaderModel;
   readonly readResource: ResourceReader;
-  readonly resourceDeps: { root: string; library: Library; store: ReaderStore; readResource: ResourceReader };
+  readonly resourceDeps: {
+    root: string;
+    library: Library;
+    store: ReaderStore;
+    readResource: ResourceReader;
+  };
   scheduleDiscover(doc: DocumentInfo): void;
   withDoc<T>(id: unknown, write: () => T): Promise<T>;
   indexDoc(doc: DocumentInfo, force?: boolean): Promise<number>;
@@ -56,7 +66,16 @@ const EXPORT_REF_FORMATS = ['bibtex', 'ris', 'csv'] as const;
 const RESOURCE_STATUSES = ['linked', 'dismissed'] as const;
 
 export function createLibraryHandlers(rt: LibraryServiceRuntime) {
-  const { database, documents, model, readResource, resourceDeps, scheduleDiscover, withDoc, indexDoc } = rt;
+  const {
+    database,
+    documents,
+    model,
+    readResource,
+    resourceDeps,
+    scheduleDiscover,
+    withDoc,
+    indexDoc
+  } = rt;
   const webDeps = () => ({
     documents,
     readResource,
@@ -69,17 +88,23 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
   return {
     'library.list': async () => ({ docs: await rt.listDocsWithMeta() }),
     'library.get': async (input: Input) => {
-      const doc = await documents.get(input.id),
-        meta = database.listDocMeta(doc.id).get(doc.id);
+      const doc = await documents.get(input.id);
+      const meta = database.listDocMeta(doc.id).get(doc.id);
       return { doc: meta ? { ...doc, meta } : doc };
     },
-    'library.abstract': (input: Input) => resolveDocAbstract(input, { store: database, library: documents }),
-    'library.rename': async (input: Input) => ({ doc: await documents.rename(input.id, input.title) }),
+    'library.abstract': (input: Input) =>
+      resolveDocAbstract(input, { store: database, library: documents }),
+    'library.rename': async (input: Input) => ({
+      doc: await documents.rename(input.id, input.title)
+    }),
     'library.updateMeta': async (input: Input) => ({ doc: await documents.updateMeta(input) }),
     ...createTrashHandlers(resourceDeps),
     'library.bulkDelete': (input: Input) =>
       bulkDeleteDocuments(
-        { hasSync: id => documents.hasSync(id), delete: id => deleteDocumentWithTrash(resourceDeps, { docId: id }) },
+        {
+          hasSync: id => documents.hasSync(id),
+          delete: id => deleteDocumentWithTrash(resourceDeps, { docId: id })
+        },
         input.docIds
       ),
     'library.createAbstract': async (input: Input) => {
@@ -94,29 +119,35 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         input.format === undefined
           ? 'auto'
           : readEnum(input.format, IMPORT_REF_FORMATS, 'Choose BibTeX, RIS, CSV, or auto.');
-      const tag = single(input.tag, 'tag', 40),
-        parsed = parseBulkRefs(text, format);
-      if (parsed.length > 500) throw new ServiceError(400, 'Import at most 500 references at once.');
-      const before = new Set((await documents.list()).map(d => d.id)),
-        seen = new Set<string>(),
-        docs: DocumentInfo[] = [],
-        items: BulkImportItem[] = [];
-      let created = 0,
-        existing = 0,
-        skipped = 0;
+      const tag = single(input.tag, 'tag', 40);
+      const parsed = parseBulkRefs(text, format);
+      if (parsed.length > 500) {
+        throw new ServiceError(400, 'Import at most 500 references at once.');
+      }
+      const before = new Set((await documents.list()).map(d => d.id));
+      const seen = new Set<string>();
+      const docs: DocumentInfo[] = [];
+      const items: BulkImportItem[] = [];
+      let created = 0;
+      let existing = 0;
+      let skipped = 0;
       for (const entry of parsed) {
         try {
-          const doc = await documents.createAbstract(entry),
-            dup = before.has(doc.id) || seen.has(doc.id);
-          if (dup) existing++;
-          else created++;
+          const doc = await documents.createAbstract(entry);
+          const dup = before.has(doc.id) || seen.has(doc.id);
+          if (dup) {
+            existing++;
+          } else {
+            created++;
+          }
           const extra = [...(entry.tags ?? []), ...(tag ? [tag] : [])];
           let meta = database.listDocMeta(doc.id).get(doc.id);
-          if (extra.length)
+          if (extra.length) {
             meta = database.updateDocTriage({
               docId: doc.id,
               tags: [...new Set([...(meta?.tags ?? []), ...extra])].slice(0, 50)
             });
+          }
           await indexDoc(doc, doc.kind === 'abstract').catch(() => 0);
           if (!seen.has(doc.id)) {
             seen.add(doc.id);
@@ -136,18 +167,25 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       return { created, existing, skipped, docs, items };
     },
     'library.exportRefs': async (input: Input) => {
-      const format: BulkRefFormat = readEnum(input.format, EXPORT_REF_FORMATS, 'Choose BibTeX, RIS, or CSV.');
-      const filter = input.docIds === undefined ? undefined : new Set(readBulkDocIds(input.docIds, false));
-      const listed = (await documents.list()).filter(d => !filter || filter.has(d.id)),
-        metas = database.listDocMeta();
+      const format: BulkRefFormat = readEnum(
+        input.format,
+        EXPORT_REF_FORMATS,
+        'Choose BibTeX, RIS, or CSV.'
+      );
+      const filter =
+        input.docIds === undefined ? undefined : new Set(readBulkDocIds(input.docIds, false));
+      const listed = (await documents.list()).filter(d => !filter || filter.has(d.id));
+      const metas = database.listDocMeta();
       const fullDocs = await Promise.all(
         listed.map(async d => {
-          const full = d.id === 'pagedattention' ? d : await documents.get(d.id).catch(() => d),
-            meta = metas.get(full.id);
+          const full = d.id === 'pagedattention' ? d : await documents.get(d.id).catch(() => d);
+          const meta = metas.get(full.id);
           return meta ? { ...full, meta } : full;
         })
       );
-      const incompleteAuthorIds = fullDocs.filter(d => buildCitationMetadata(d).incompleteAuthors).map(d => d.id);
+      const incompleteAuthorIds = fullDocs
+        .filter(d => buildCitationMetadata(d).incompleteAuthors)
+        .map(d => d.id);
       return {
         format,
         filename: `paper-reader-library.${format === 'bibtex' ? 'bib' : format}`,
@@ -156,8 +194,10 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         ...(incompleteAuthorIds.length ? { incompleteAuthorIds } : {})
       };
     },
-    'library.progress.save': (input: Input) => withDoc(input.docId, () => ({ meta: database.saveDocProgress(input) })),
-    'library.triage': (input: Input) => withDoc(input.docId, () => ({ meta: database.updateDocTriage(input) })),
+    'library.progress.save': (input: Input) =>
+      withDoc(input.docId, () => ({ meta: database.saveDocProgress(input) })),
+    'library.triage': (input: Input) =>
+      withDoc(input.docId, () => ({ meta: database.updateDocTriage(input) })),
     'library.bulkTriage': async (input: Input) => {
       const validIds = new Set((await documents.list()).map(d => d.id));
       return database.withDb(true, db => bulkUpdateDocTriage(db, input, validIds));
@@ -174,8 +214,8 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         const pages = await indexDoc(await documents.get(input.docId), force);
         return { indexed: pages > 0 ? 1 : 0, pages };
       }
-      let indexed = 0,
-        pages = 0;
+      let indexed = 0;
+      let pages = 0;
       for (const doc of await documents.list()) {
         const count = await indexDoc(doc, force).catch(() => 0);
         if (count > 0) {
@@ -187,26 +227,45 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
     },
     'pages.search': async (input: Input) => {
       const query = single(input.query, 'search query', 500);
-      if (!query) return { hits: [] };
+      if (!query) {
+        return { hits: [] };
+      }
       const docIds = input.docIds === undefined ? undefined : readBulkDocIds(input.docIds, false);
-      const limit = optionalNumber(input.limit, 'Invalid search limit.', { int: true, min: 1, max: 200 });
-      const docs = await documents.list(),
-        docMap = new Map(docs.map(d => [d.id, d]));
+      const limit = optionalNumber(input.limit, 'Invalid search limit.', {
+        int: true,
+        min: 1,
+        max: 200
+      });
+      const docs = await documents.list();
+      const docMap = new Map(docs.map(d => [d.id, d]));
       for (const target of docIds
         ? docIds.map(id => docMap.get(id)).filter((d): d is DocumentInfo => Boolean(d))
-        : docs)
+        : docs) {
         await indexDoc(target, false).catch(() => 0);
+      }
       const hits: DocPageHit[] = [];
-      for (const hit of database.withDb(false, db => searchDocPagesFts(db, query, { docIds, limit }))) {
+      for (const hit of database.withDb(false, db =>
+        searchDocPagesFts(db, query, { docIds, limit })
+      )) {
         const doc = docMap.get(hit.docId);
-        if (doc) hits.push({ ...hit, docTitle: doc.title, docKind: doc.kind });
+        if (doc) {
+          hits.push({ ...hit, docTitle: doc.title, docKind: doc.kind });
+        }
       }
       return { hits };
     },
     'doc.resources.list': (input: Input) => {
-      const includeDismissed = optionalBool(input.includeDismissed, 'Invalid includeDismissed option.');
-      if (input.docId === undefined)
-        return { resources: [], backlinks: [], pendingCounts: database.withDb(false, pendingResourceCounts) };
+      const includeDismissed = optionalBool(
+        input.includeDismissed,
+        'Invalid includeDismissed option.'
+      );
+      if (input.docId === undefined) {
+        return {
+          resources: [],
+          backlinks: [],
+          pendingCounts: database.withDb(false, pendingResourceCounts)
+        };
+      }
       return database.withDb(false, db =>
         listDocResources(db, single(input.docId, 'document ID', 512, true), includeDismissed)
       );
@@ -216,13 +275,19 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       await documents.get(docId);
       const rawUrl = input.url === undefined ? '' : stringValue(input.url, 'resource URL', 4096);
       const cleanUrl = rawUrl ? (sanitizeResourceUrl(rawUrl) ?? undefined) : undefined;
-      if (rawUrl && !cleanUrl) throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
+      if (rawUrl && !cleanUrl) {
+        throw new ServiceError(400, 'Enter a valid HTTP(S) URL without embedded credentials.');
+      }
       const targetDocId =
         input.targetDocId === undefined || input.targetDocId === ''
           ? undefined
           : single(input.targetDocId, 'target document ID', 512, true);
-      if (!cleanUrl && !targetDocId) throw new ServiceError(400, 'Provide a resource URL or a local library document.');
-      if (targetDocId === docId) throw new ServiceError(400, 'Cannot link a document to itself.');
+      if (!cleanUrl && !targetDocId) {
+        throw new ServiceError(400, 'Provide a resource URL or a local library document.');
+      }
+      if (targetDocId === docId) {
+        throw new ServiceError(400, 'Cannot link a document to itself.');
+      }
       const targetDoc = targetDocId ? await documents.get(targetDocId) : undefined;
       const requestedKind: DocResourceKind | undefined =
         input.kind === undefined
@@ -238,25 +303,44 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
             : 'other');
       const title =
         rawTitle ||
-        (targetDoc ? (targetDoc.paperTitle || targetDoc.title).slice(0, 200) : defaultResourceTitle(cleanUrl!, kind));
-      if (!documents.hasSync(docId)) throw new ServiceError(404, 'Document not found.');
+        (targetDoc
+          ? (targetDoc.paperTitle || targetDoc.title).slice(0, 200)
+          : defaultResourceTitle(cleanUrl!, kind));
+      if (!documents.hasSync(docId)) {
+        throw new ServiceError(404, 'Document not found.');
+      }
       return {
         resource: database.withDb(
           true,
           db =>
-            addDocResource(db, { docId, kind, title, url: cleanUrl, targetDocId, status: 'linked', source: 'manual' })
-              .resource
+            addDocResource(db, {
+              docId,
+              kind,
+              title,
+              url: cleanUrl,
+              targetDocId,
+              status: 'linked',
+              source: 'manual'
+            }).resource
         )
       };
     },
     'doc.resources.remove': (input: Input) => ({
-      removed: database.withDb(true, db => removeDocResource(db, single(input.id, 'resource ID', 128, true)))
+      removed: database.withDb(true, db =>
+        removeDocResource(db, single(input.id, 'resource ID', 128, true))
+      )
     }),
     'doc.resources.update': (input: Input) => {
       const id = single(input.id, 'resource ID', 128, true);
-      const status = readEnum(input.status, RESOURCE_STATUSES, 'Choose linked or dismissed status.');
+      const status = readEnum(
+        input.status,
+        RESOURCE_STATUSES,
+        'Choose linked or dismissed status.'
+      );
       const resource = database.withDb(true, db => updateDocResourceStatus(db, id, status));
-      if (!resource) throw new ServiceError(404, 'Linked resource not found.');
+      if (!resource) {
+        throw new ServiceError(404, 'Linked resource not found.');
+      }
       return { resource };
     },
     'doc.resources.discover': async (input: Input, options?: StreamOptions) =>
@@ -266,10 +350,14 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       }),
     'web.import': (input: Input) => captureWebImport(webDeps(), input),
     'web.open': (input: Input) => captureWebOpen(webDeps(), input),
-    'book.section': async (input: Input) => ({ doc: await documents.bookSection(input.docId, input.page) }),
+    'book.section': async (input: Input) => ({
+      doc: await documents.bookSection(input.docId, input.page)
+    }),
     'book.pages': async (input: Input) => {
       const doc = await documents.get(input.docId);
-      if (!doc.book) return { pages: [] };
+      if (!doc.book) {
+        return { pages: [] };
+      }
       let pages = database.withDb(false, db => getDocPages(db, doc.id));
       if (pages.length < doc.book.sections.length) {
         await indexDoc(doc, true).catch(() => 0);
@@ -278,8 +366,8 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       return { pages };
     },
     'translation.get': async (input: Input) => {
-      const { settings, target } = rt.translationTarget(input),
-        scope = await model.cacheScope(settings, target);
+      const { settings, target } = rt.translationTarget(input);
+      const scope = await model.cacheScope(settings, target);
       return {
         translations: await documents.translations(input.docId, input.page, target, scope),
         engine: scope ? ('local' as const) : ('online' as const),
@@ -288,15 +376,19 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
     },
     'translation.page': async (input: Input, options?: StreamOptions) => {
       const force = optionalBool(input.force, 'Invalid force option.');
-      const { settings, target } = rt.translationTarget(input),
-        scope = await model.cacheScope(settings, target);
+      const { settings, target } = rt.translationTarget(input);
+      const scope = await model.cacheScope(settings, target);
       let engine: 'local' | 'online' = scope ? 'local' : 'online';
       const translations = await documents.translate(
         input.docId,
         input.page,
         input.blocks,
         async (blocks, documentKind) => {
-          const out = await model.blocks(settings, { blocks, documentKind, targetLanguage: target }, options);
+          const out = await model.blocks(
+            settings,
+            { blocks, documentKind, targetLanguage: target },
+            options
+          );
           engine = out.provider === 'local' ? 'local' : 'online';
           return out.translations;
         },

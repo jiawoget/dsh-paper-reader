@@ -10,15 +10,22 @@ const digest = (content: Uint8Array) => createHash('sha256').update(content).dig
 for (const file of modelFiles) {
   const destination = path.join(dir, file.name);
   try {
-    if (digest(await readFile(destination)) === file.digest) continue;
+    if (digest(await readFile(destination)) === file.digest) {
+      continue;
+    }
   } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+      throw error;
+    }
   }
   const response = await fetch(source + file.name, { signal: AbortSignal.timeout(300_000) });
-  if (!response.ok) throw new Error('Could not download ' + file.name + ' (HTTP ' + response.status + ').');
+  if (!response.ok) {
+    throw new Error('Could not download ' + file.name + ' (HTTP ' + response.status + ').');
+  }
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length !== file.bytes || digest(bytes) !== file.digest)
+  if (bytes.length !== file.bytes || digest(bytes) !== file.digest) {
     throw new Error('Integrity check failed for ' + file.name + '.');
+  }
   await mkdir(path.dirname(destination), { recursive: true });
   const temporary = destination + '.' + randomUUID() + '.tmp';
   try {

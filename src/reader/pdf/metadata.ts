@@ -10,18 +10,21 @@ export interface PdfMetadata {
   url?: string;
 }
 
-const BOGUS_TITLE = /^(?:untitled|document|microsoft\s+word\b.*|slide\s*\d+|page\s*\d+|presentation\d*)$/i;
+const BOGUS_TITLE =
+  /^(?:untitled|document|microsoft\s+word\b.*|slide\s*\d+|page\s*\d+|presentation\d*)$/i;
 const PDF_DATE_RE = /^\s*D:\s*(1[5-9]\d{2}|20\d{2}|21\d{2})/i;
-const DOI_LABELED_RE = /(?:https?:\/\/(?:dx\.)?doi\.org\/|doi\s*:\s*)(10\.\d{4,9}\/[^\s<>()[\]"']+)/i;
+const DOI_LABELED_RE =
+  /(?:https?:\/\/(?:dx\.)?doi\.org\/|doi\s*:\s*)(10\.\d{4,9}\/[^\s<>()[\]"']+)/i;
 const DOI_BARE_RE = /\b(10\.\d{4,9}\/[^\s<>()[\]"']+)/i;
 const ARXIV_TEXT_RE = /\barXiv:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\b/i;
 const ARXIV_LINK_RE =
   /https?:\/\/(?:[\w-]+\.)?arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?(?:\.pdf)?/i;
-const ARXIV_STAMP_YEAR_RE = /\[[\w-]+(?:\.[\w-]+)?\]\s*\d{1,2}\s+[A-Za-z]{3}\s+(1[5-9]\d{2}|20\d{2}|21\d{2})/;
+const ARXIV_STAMP_YEAR_RE =
+  /\[[\w-]+(?:\.[\w-]+)?\]\s*\d{1,2}\s+[A-Za-z]{3}\s+(1[5-9]\d{2}|20\d{2}|21\d{2})/;
 const ARXIV_ID_TAG_RE = /^(?:arXiv:\s*\S+|doi:\s*\S+|10\.\d{4,9}\/\S+)$/i;
 
 function cleanText(value: unknown, max: number): string | undefined {
-  if (Array.isArray(value))
+  if (Array.isArray(value)) {
     return (
       value
         .map(v => cleanText(v, max))
@@ -29,7 +32,10 @@ function cleanText(value: unknown, max: number): string | undefined {
         .join('; ')
         .slice(0, max) || undefined
     );
-  if (typeof value !== 'string') return undefined;
+  }
+  if (typeof value !== 'string') {
+    return undefined;
+  }
   return (
     value
       .replace(/[\u0000-\u001f\u007f]+/g, ' ')
@@ -48,7 +54,8 @@ export function parsePdfMetadata(
   xmp: { get(name: string): unknown } | null | undefined,
   page1Text: string
 ): PdfMetadata {
-  const rec = typeof info === 'object' && info !== null ? (info as Record<string, unknown>) : undefined;
+  const rec =
+    typeof info === 'object' && info !== null ? (info as Record<string, unknown>) : undefined;
   const xmpGet = (key: string): unknown => {
     try {
       return xmp?.get(key);
@@ -85,9 +92,13 @@ export function parsePdfMetadata(
   }
   let arxivId = extractArxivId(undefined, doi);
   for (const s of sources) {
-    if (arxivId) break;
+    if (arxivId) {
+      break;
+    }
     arxivId =
-      extractArxivId(s) ?? ARXIV_TEXT_RE.exec(s)?.[1]?.toLowerCase() ?? ARXIV_LINK_RE.exec(s)?.[1]?.toLowerCase();
+      extractArxivId(s) ??
+      ARXIV_TEXT_RE.exec(s)?.[1]?.toLowerCase() ??
+      ARXIV_LINK_RE.exec(s)?.[1]?.toLowerCase();
   }
   const url = arxivId ? 'https://arxiv.org/abs/' + arxivId : undefined;
   const venue =

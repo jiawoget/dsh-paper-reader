@@ -1,5 +1,9 @@
 import { targetsSimplifiedChinese } from '../shared/languages.js';
-import { LOCAL_MODEL_INSTALL_COMMAND, type LocalTranslationDiagnostic, type Settings } from '../shared/types.js';
+import {
+  LOCAL_MODEL_INSTALL_COMMAND,
+  type LocalTranslationDiagnostic,
+  type Settings
+} from '../shared/types.js';
 import { infoTip } from './research/icons.js';
 import { copyText, el, readerLabel as label, toast } from './ui.js';
 
@@ -16,7 +20,9 @@ let tripped: { key: string; diagnostic: LocalTranslationDiagnostic } | undefined
 const settingsKey = (s: Settings): string =>
   `${s.aiMode}|${s.baseUrl}|${s.model}|${Number(s.hasApiKey)}|${Number(Boolean(s.localTranslationAvailable))}`;
 const isLocalDiagnostic = (value: unknown): value is LocalTranslationDiagnostic => {
-  if (typeof value !== 'object' || value === null) return false;
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
   const v = value as Record<string, unknown>;
   return (
     (v.kind === 'missing_weights' || v.kind === 'load_failed') &&
@@ -27,7 +33,9 @@ const isLocalDiagnostic = (value: unknown): value is LocalTranslationDiagnostic 
 };
 
 export const syncLocalTranslationSettings = (s: Settings): void => {
-  if (tripped && tripped.key !== settingsKey(s)) tripped = undefined;
+  if (tripped && tripped.key !== settingsKey(s)) {
+    tripped = undefined;
+  }
 };
 export const clearLocalTranslationFailure = (): void => {
   tripped = undefined;
@@ -38,9 +46,15 @@ export function activeLocalDiagnostic(
   target: string,
   retryLocal = false
 ): LocalTranslationDiagnostic | undefined {
-  if (!targetsSimplifiedChinese(target)) return undefined;
-  if (!retryLocal && tripped && tripped.key === settingsKey(settings)) return tripped.diagnostic;
-  if (settings.aiMode !== 'unconfigured') return undefined;
+  if (!targetsSimplifiedChinese(target)) {
+    return undefined;
+  }
+  if (!retryLocal && tripped && tripped.key === settingsKey(settings)) {
+    return tripped.diagnostic;
+  }
+  if (settings.aiMode !== 'unconfigured') {
+    return undefined;
+  }
   const serverDiag = settings.localTranslationDiagnostic;
   return retryLocal && serverDiag?.kind === 'load_failed' && settings.localTranslationAvailable
     ? undefined
@@ -52,9 +66,14 @@ export function recordLocalTranslationError(
   settings: Settings,
   target: string
 ): LocalTranslationDiagnostic | undefined {
-  if (!targetsSimplifiedChinese(target)) return undefined;
+  if (!targetsSimplifiedChinese(target)) {
+    return undefined;
+  }
   const diagnostic: LocalTranslationDiagnostic | undefined =
-    typeof error === 'object' && error !== null && 'diagnostic' in error && isLocalDiagnostic(error.diagnostic)
+    typeof error === 'object' &&
+    error !== null &&
+    'diagnostic' in error &&
+    isLocalDiagnostic(error.diagnostic)
       ? error.diagnostic
       : error instanceof Error && LOCAL_ERROR_RE.test(error.message)
         ? {
@@ -64,13 +83,17 @@ export function recordLocalTranslationError(
             detail: error.message
           }
         : undefined;
-  if (diagnostic) tripped = { key: settingsKey(settings), diagnostic };
+  if (diagnostic) {
+    tripped = { key: settingsKey(settings), diagnostic };
+  }
   return diagnostic;
 }
 
 export const localDiagnosticTitle = (): string =>
   label('Local translation model unavailable', '本地离线翻译模型未就绪');
-export const localDiagnosticActions = (handlers: LocalDiagnosticHandlers): { label: string; run: () => void }[] => [
+export const localDiagnosticActions = (
+  handlers: LocalDiagnosticHandlers
+): { label: string; run: () => void }[] => [
   { label: label('Switch to online LLM', '切换在线模型'), run: handlers.onSwitchOnline },
   { label: label('Retry translation', '重试翻译'), run: handlers.onRetry }
 ];
@@ -81,8 +104,8 @@ export function renderTranslationDiagnostic(
 ): HTMLElement {
   const root = el('div', 'tr-diag');
   root.dataset.diagnosticKind = diag.kind;
-  const head = el('div', 'tr-diag-head'),
-    dot = el('span', 'tr-diag-dot');
+  const head = el('div', 'tr-diag-head');
+  const dot = el('span', 'tr-diag-dot');
   dot.setAttribute('aria-hidden', 'true');
   const detail =
     diag.kind === 'missing_weights'
@@ -102,22 +125,27 @@ export function renderTranslationDiagnostic(
 
   const meta = el('dl', 'tr-diag-meta');
   const mkRow = (term: string, field: string, value: string, extra?: HTMLElement) => {
-    const row = el('div', 'tr-diag-row'),
-      code = el('code', 'tr-diag-code', value),
-      dd = el('dd', extra ? 'tr-diag-cmd' : '');
+    const row = el('div', 'tr-diag-row');
+    const code = el('code', 'tr-diag-code', value);
+    const dd = el('dd', extra ? 'tr-diag-cmd' : '');
     code.dataset.field = field;
     dd.append(code, ...(extra ? [extra] : []));
     row.append(el('dt', '', term), dd);
     return row;
   };
-  const copyTextLabel = label('Copy command', '复制命令'),
-    copyBtn = el('button', 'btn tr-diag-copy', copyTextLabel);
+  const copyTextLabel = label('Copy command', '复制命令');
+  const copyBtn = el('button', 'btn tr-diag-copy', copyTextLabel);
   copyBtn.type = 'button';
   copyBtn.ariaLabel = label('Copy install command', '复制安装命令');
   let copyTimer = 0;
   copyBtn.addEventListener('click', async () => {
     if (!(await copyText(diag.installCommand))) {
-      toast(label('Clipboard unavailable. Select and copy the command.', '剪贴板不可用，请手动选中命令复制。'));
+      toast(
+        label(
+          'Clipboard unavailable. Select and copy the command.',
+          '剪贴板不可用，请手动选中命令复制。'
+        )
+      );
       return;
     }
     copyBtn.textContent = label('Copied', '已复制');

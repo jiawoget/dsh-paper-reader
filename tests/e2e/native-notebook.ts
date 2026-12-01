@@ -17,14 +17,18 @@ export async function withNativeNotebook(
 ): Promise<void> {
   const exe =
     process.env.OBSIDIAN_PATH ??
-    (process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Obsidian', 'Obsidian.exe'));
+    (process.env.LOCALAPPDATA &&
+      path.join(process.env.LOCALAPPDATA, 'Programs', 'Obsidian', 'Obsidian.exe'));
   if (process.platform !== 'win32' || !exe || !existsSync(exe)) {
     await run();
     return;
   }
-  const roaming = path.join(scratch, 'native-profile'),
-    profile = path.join(roaming, 'obsidian');
-  await Promise.all([mkdir(profile, { recursive: true }), mkdir(path.join(vault, '.obsidian'), { recursive: true })]);
+  const roaming = path.join(scratch, 'native-profile');
+  const profile = path.join(roaming, 'obsidian');
+  await Promise.all([
+    mkdir(profile, { recursive: true }),
+    mkdir(path.join(vault, '.obsidian'), { recursive: true })
+  ]);
   await writeFile(
     path.join(profile, 'obsidian.json'),
     JSON.stringify({ vaults: { a0b0c0d0e0f01122: { path: vault, ts: Date.now(), open: true } } })
@@ -48,13 +52,21 @@ export async function withNativeNotebook(
         data => data.split('\n')[0].trim(),
         () => ''
       );
-      if (!port) await setTimeout(150);
+      if (!port) {
+        await setTimeout(150);
+      }
     }
     assert.match(port, /^\d+$/, 'The isolated Obsidian renderer did not start.');
     browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { timeout: 5000 });
-    const page = browser.contexts()[0].pages()[0] ?? (await browser.contexts()[0].waitForEvent('page'));
-    await page.locator('.workspace-leaf.mod-active .markdown-source-view .cm-content').waitFor({ timeout: 20_000 });
-    assert.ok((await page.title()).includes(path.basename(vault)), 'Only the test vault may be edited.');
+    const page =
+      browser.contexts()[0].pages()[0] ?? (await browser.contexts()[0].waitForEvent('page'));
+    await page
+      .locator('.workspace-leaf.mod-active .markdown-source-view .cm-content')
+      .waitFor({ timeout: 20_000 });
+    assert.ok(
+      (await page.title()).includes(path.basename(vault)),
+      'Only the test vault may be edited.'
+    );
     await run(page);
   } finally {
     await browser?.close();

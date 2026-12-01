@@ -6,24 +6,31 @@ export function trackReadingProgress(opts: {
   pageCount?: number;
   restoreFraction?: number;
 }): (save?: boolean) => void {
-  const paper = byId('paperScroll'),
-    original = byId('original'),
-    events = new AbortController();
-  let restoring = Boolean(opts.restoreFraction && opts.restoreFraction > 0),
-    alignedTop = 0,
-    disposed = false,
-    pending = 0,
-    lastSaved = '';
+  const paper = byId('paperScroll');
+  const original = byId('original');
+  const events = new AbortController();
+  let restoring = Boolean(opts.restoreFraction && opts.restoreFraction > 0);
+  let alignedTop = 0;
+  let disposed = false;
+  let pending = 0;
+  let lastSaved = '';
   const fraction = () => {
     const max = paper.scrollHeight - paper.clientHeight;
-    return max > 4 ? Math.round(Math.max(0, Math.min(1, paper.scrollTop / max)) * 10000) / 10000 : 0;
+    return max > 4
+      ? Math.round(Math.max(0, Math.min(1, paper.scrollTop / max)) * 10000) / 10000
+      : 0;
   };
   const flush = (override?: number) => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     window.clearTimeout(pending);
-    const scrollFraction = override ?? (restoring && opts.restoreFraction ? opts.restoreFraction : fraction());
+    const scrollFraction =
+      override ?? (restoring && opts.restoreFraction ? opts.restoreFraction : fraction());
     const key = `${opts.page}:${opts.pageCount ?? 0}:${scrollFraction}`;
-    if (key === lastSaved) return;
+    if (key === lastSaved) {
+      return;
+    }
     lastSaved = key;
     void api(
       'library.progress.save',
@@ -35,13 +42,19 @@ export function trackReadingProgress(opts: {
       },
       true
     ).catch(() => {
-      if (!disposed && lastSaved === key) lastSaved = '';
+      if (!disposed && lastSaved === key) {
+        lastSaved = '';
+      }
     });
   };
   const applyRestore = () => {
-    if (!restoring || !opts.restoreFraction) return;
+    if (!restoring || !opts.restoreFraction) {
+      return;
+    }
     const max = paper.scrollHeight - paper.clientHeight;
-    if (max <= 4) return;
+    if (max <= 4) {
+      return;
+    }
     paper.scrollTop = Math.round(opts.restoreFraction * max);
     alignedTop = paper.scrollTop;
   };
@@ -54,7 +67,9 @@ export function trackReadingProgress(opts: {
   paper.addEventListener(
     'scroll',
     () => {
-      if (disposed || (restoring && Math.abs(paper.scrollTop - alignedTop) <= 2)) return;
+      if (disposed || (restoring && Math.abs(paper.scrollTop - alignedTop) <= 2)) {
+        return;
+      }
       stopRestore();
       window.clearTimeout(pending);
       pending = window.setTimeout(() => flush(), 320);
@@ -64,17 +79,22 @@ export function trackReadingProgress(opts: {
   paper.addEventListener(
     'scrollend',
     () => {
-      if (!restoring) flush();
+      if (!restoring) {
+        flush();
+      }
     },
     listen
   );
-  for (const name of ['wheel', 'pointerdown', 'touchstart', 'keydown'])
+  for (const name of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
     paper.addEventListener(name, stopRestore, listen);
+  }
   window.addEventListener('pagehide', () => flush(), listen);
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (document.hidden) flush();
+      if (document.hidden) {
+        flush();
+      }
     },
     listen
   );
@@ -82,12 +102,16 @@ export function trackReadingProgress(opts: {
     applyRestore();
     resize.observe(original);
     flush(opts.restoreFraction);
-  } else flush();
+  } else {
+    flush();
+  }
   const settled = window.setTimeout(stopRestore, 800);
   return (save = true) => {
     window.clearTimeout(pending);
     window.clearTimeout(settled);
-    if (save) flush();
+    if (save) {
+      flush();
+    }
     disposed = true;
     events.abort();
     resize.disconnect();

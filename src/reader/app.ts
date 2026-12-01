@@ -12,10 +12,20 @@ import type {
 import { DEFAULT_TARGET_LANGUAGE } from '../shared/languages.js';
 import { readArticleRegion } from '../shared/article-region.js';
 import { savedBookPlace, trackBookPlace } from './book-position.js';
-import { outlineAnchor, outlineLocation, ReaderContents, type ContentsDestination } from './contents.js';
+import {
+  outlineAnchor,
+  outlineLocation,
+  ReaderContents,
+  type ContentsDestination
+} from './contents.js';
 import { AnnotationWorkspace, readPagePoint } from './annotations.js';
 import { AnnotationLayer } from './annotation-layer.js';
-import { discardNotebook, insertNotebookPassage, leaveNotebook, refreshNotebookHighlights } from './notebook-loader.js';
+import {
+  discardNotebook,
+  insertNotebookPassage,
+  leaveNotebook,
+  refreshNotebookHighlights
+} from './notebook-loader.js';
 import {
   quoteLocator,
   readSelectionRange,
@@ -53,7 +63,17 @@ import { readRegion } from './pdf/region-geometry.js';
 import { isScreenshotAnchor } from './selection-context.js';
 import { discussionId } from './passage-links.js';
 import type { DiscussionRef } from './discussion-drafts.js';
-import { api, button, byId, el, message, readerLabel as label, sourceUrl, toast, type ReaderPort } from './ui.js';
+import {
+  api,
+  button,
+  byId,
+  el,
+  message,
+  readerLabel as label,
+  sourceUrl,
+  toast,
+  type ReaderPort
+} from './ui.js';
 import { DocSearch } from './doc-search.js';
 import { JumpHistory, type ReadingPosition } from './jump-history.js';
 import type { ZoomSetting } from './pdf-controls.js';
@@ -79,7 +99,12 @@ function needsTranslation(anchor: string, target?: TranslatedLocator): boolean {
 }
 
 class Reader implements ReaderPort {
-  doc: DocumentInfo = { id: 'pagedattention', title: 'PagedAttention.pdf', kind: 'pdf', defaultPage: 6 };
+  doc: DocumentInfo = {
+    id: 'pagedattention',
+    title: 'PagedAttention.pdf',
+    kind: 'pdf',
+    defaultPage: 6
+  };
   page = 6;
   state: ReaderState = {
     notes: [],
@@ -133,7 +158,9 @@ class Reader implements ReaderPort {
         readTranslatedLocator(url),
         readSelectionRange(url)
       );
-      if (note.docId === this.doc.id && note.page === this.page) this.markLayer.locate(note);
+      if (note.docId === this.doc.id && note.page === this.page) {
+        this.markLayer.locate(note);
+      }
     },
     cite: (note, excerpt) => insertNotebookPassage(this, note, excerpt),
     repaintPage: () => {
@@ -155,7 +182,9 @@ class Reader implements ReaderPort {
     },
     () => {
       this.capture.finishPin();
-      (byId('placePin').offsetParent ? byId('placePin') : byId('more')).focus({ preventScroll: true });
+      (byId('placePin').offsetParent ? byId('placePin') : byId('more')).focus({
+        preventScroll: true
+      });
     }
   );
   private attachingPdf = false;
@@ -228,7 +257,9 @@ class Reader implements ReaderPort {
     restorePosition: anchor => this.restoreReading(anchor),
     inspectFromWorkspace: (target, returnAnchor) => this.inspectFromWorkspace(target, returnAnchor),
     refreshNotebook: docId => {
-      if (docId === this.doc.id) void this.refresh().catch(() => undefined);
+      if (docId === this.doc.id) {
+        void this.refresh().catch(() => undefined);
+      }
     },
     openSettings: tab => settingsDialog(this, tab ?? 'ai'),
     arxivFormat: () => this.state.settings.arxivFormat ?? 'html',
@@ -242,7 +273,9 @@ class Reader implements ReaderPort {
       }
     },
     focusAfterCollapse: () =>
-      (byId('workspaceSwitch').querySelector<HTMLElement>('.rw-sw-research') ?? byId('library')).focus({
+      (
+        byId('workspaceSwitch').querySelector<HTMLElement>('.rw-sw-research') ?? byId('library')
+      ).focus({
         preventScroll: true
       })
   });
@@ -278,9 +311,10 @@ class Reader implements ReaderPort {
       attachAbstractPdf: file => this.attachAbstractPdf(file),
       refreshNotebookHighlights: () => refreshNotebookHighlights(this)
     });
-    const address = new URL(location.href),
-      params = address.searchParams;
-    const id = params.get('doc') || localStorage.getItem('reader.last-document') || 'pagedattention';
+    const address = new URL(location.href);
+    const params = address.searchParams;
+    const id =
+      params.get('doc') || localStorage.getItem('reader.last-document') || 'pagedattention';
     const page = Number(params.get('page')) || undefined;
     await this.navigate(
       id,
@@ -292,15 +326,18 @@ class Reader implements ReaderPort {
       { restoreWithinPage: true }
     );
     this.keepSourceReply(address);
-    if (discussionId(address)) await this.openNotebookSource(address).catch(error => toast(message(error)));
-    else this.research.syncFromHash(address.hash, true);
+    if (discussionId(address)) {
+      await this.openNotebookSource(address).catch(error => toast(message(error)));
+    } else {
+      this.research.syncFromHash(address.hash, true);
+    }
     this.bindings.bindWindowEvents();
   }
   async refresh(): Promise<void> {
     const version = ++this.stateEpoch;
-    const doc = this.doc,
-      page = this.page,
-      chapterId = doc.book?.sections[page - 1]?.chapterId;
+    const doc = this.doc;
+    const page = this.page;
+    const chapterId = doc.book?.sections[page - 1]?.chapterId;
     const markRevision = this.marks.revision;
     const [state, book, marks] = await Promise.all([
       api('state', {}),
@@ -322,18 +359,23 @@ class Reader implements ReaderPort {
       version !== this.stateEpoch ||
       doc.id !== this.doc.id ||
       chapterId !== this.doc.book?.sections[this.page - 1]?.chapterId
-    )
+    ) {
       return;
-    if (markRevision === this.marks.revision) this.marks.accept(marks.items, marks.error);
+    }
+    if (markRevision === this.marks.revision) {
+      this.marks.accept(marks.items, marks.error);
+    }
     const notebookChanged =
       this.notebookError !== book.error ||
       this.notebook?.revision !== book.value?.revision ||
       this.notebook?.desktopOpenAvailable !== book.value?.desktopOpenAvailable ||
       this.notebook?.path !== book.value?.path ||
       this.state.settings.vaultPath !== state.settings.vaultPath ||
-      book.value?.notes.some((note, index) => note.updatedAt !== this.notebook?.notes[index]?.updatedAt);
-    const previousTarget = this.state.settings.targetLanguage,
-      previousAiMode = this.state.settings.aiMode;
+      book.value?.notes.some(
+        (note, index) => note.updatedAt !== this.notebook?.notes[index]?.updatedAt
+      );
+    const previousTarget = this.state.settings.targetLanguage;
+    const previousAiMode = this.state.settings.aiMode;
     this.state = state;
     this.translation.syncSettings(state.settings);
     this.notebookError = book.error;
@@ -343,15 +385,17 @@ class Reader implements ReaderPort {
         ...book.value.notes,
         ...state.notes.filter(
           note =>
-            note.docId !== doc.id || Boolean(chapterId && doc.book?.sections[note.page - 1]?.chapterId !== chapterId)
+            note.docId !== doc.id ||
+            Boolean(chapterId && doc.book?.sections[note.page - 1]?.chapterId !== chapterId)
         )
       ];
     }
     if (
       ((this.tab === 'notes' || this.tab === 'marks') && notebookChanged) ||
       (this.tab !== 'contents' && !byId('railBody').hasChildNodes())
-    )
+    ) {
       this.repaintNotes();
+    }
     this.card.refresh();
     this.chat.render();
     await this.translation.handleSettingsChanged(previousTarget, previousAiMode);
@@ -363,11 +407,15 @@ class Reader implements ReaderPort {
     return this.marks.all();
   }
   notebookHighlights() {
-    if (this.desk.highlightDisplay !== 'inline') return [];
-    const marks = this.marks.savedHighlights(),
-      book = this.doc.book;
+    if (this.desk.highlightDisplay !== 'inline') {
+      return [];
+    }
+    const marks = this.marks.savedHighlights();
+    const book = this.doc.book;
     const chapterId = book?.sections[this.page - 1]?.chapterId;
-    return book ? marks.filter(mark => book.sections[mark.page - 1]?.chapterId === chapterId) : marks;
+    return book
+      ? marks.filter(mark => book.sections[mark.page - 1]?.chapterId === chapterId)
+      : marks;
   }
   editNotebookHighlight(id: string, trigger: HTMLElement): void {
     this.marks.openInline(id, trigger, () => {
@@ -387,32 +435,51 @@ class Reader implements ReaderPort {
     this.repaintNotes();
   }
   private async openContentsEntry(destination: ContentsDestination): Promise<boolean> {
-    const id = this.doc.id,
-      page = destination.page,
-      wasDrawer = this.desk.isNarrow && this.desk.notebookOpen;
+    const id = this.doc.id;
+    const page = destination.page;
+    const wasDrawer = this.desk.isNarrow && this.desk.notebookOpen;
     const isPdf = Boolean(this.pdf);
-    const anchor = isPdf ? outlineAnchor(destination.top, destination.title) : (destination.anchor ?? '');
+    const anchor = isPdf
+      ? outlineAnchor(destination.top, destination.title)
+      : (destination.anchor ?? '');
     await this.navigate(id, page, anchor, '', undefined, undefined, { fromContents: true });
-    if (this.doc.id !== id || this.page !== page || !this.view) return false;
-    if (wasDrawer) this.desk.dismissDrawer();
-    if (isPdf) this.pdfView?.goToOutline(destination.top ?? 0, destination.title);
-    else if (destination.anchor) {
+    if (this.doc.id !== id || this.page !== page || !this.view) {
+      return false;
+    }
+    if (wasDrawer) {
+      this.desk.dismissDrawer();
+    }
+    if (isPdf) {
+      this.pdfView?.goToOutline(destination.top ?? 0, destination.title);
+    } else if (destination.anchor) {
       const area = byId('paperScroll');
       const pane = byId(this.desk.visibleLanguage === 'original' ? 'original' : 'translated');
-      const row = pane.querySelector<HTMLElement>('[data-anchor="' + CSS.escape(destination.anchor) + '"]');
-      if (row) area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - 16;
-    } else byId('paperScroll').scrollTop = 0;
-    if (wasDrawer) byId('paperScroll').focus({ preventScroll: true });
+      const row = pane.querySelector<HTMLElement>(
+        '[data-anchor="' + CSS.escape(destination.anchor) + '"]'
+      );
+      if (row) {
+        area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - 16;
+      }
+    } else {
+      byId('paperScroll').scrollTop = 0;
+    }
+    if (wasDrawer) {
+      byId('paperScroll').focus({ preventScroll: true });
+    }
     return true;
   }
   async openNotebookSource(url: URL): Promise<void> {
-    const query = url.searchParams,
-      doc = query.get('doc')!,
-      page = Number(query.get('page'));
+    const query = url.searchParams;
+    const doc = query.get('doc')!;
+    const page = Number(query.get('page'));
     const exchange = discussionId(url);
     if (exchange) {
-      if (this.doc.id !== doc || !this.view) await this.navigate(doc);
-      if (this.doc.id !== doc) return;
+      if (this.doc.id !== doc || !this.view) {
+        await this.navigate(doc);
+      }
+      if (this.doc.id !== doc) {
+        return;
+      }
       this.card.close();
       this.desk.dismissDrawer();
       await this.chat.revealExchange(exchange);
@@ -421,15 +488,24 @@ class Reader implements ReaderPort {
       history.replaceState(null, '', local);
       return;
     }
-    const anchor = query.get('anchor') ?? '',
-      quote = query.get('quote') ?? '';
-    const target = readTranslatedLocator(url),
-      range = readSelectionRange(url);
-    if (this.view && !this.navigating && this.doc.id === doc && this.page === page && this.card.inspectSource()) {
+    const anchor = query.get('anchor') ?? '';
+    const quote = query.get('quote') ?? '';
+    const target = readTranslatedLocator(url);
+    const range = readSelectionRange(url);
+    if (
+      this.view &&
+      !this.navigating &&
+      this.doc.id === doc &&
+      this.page === page &&
+      this.card.inspectSource()
+    ) {
       this.jumpHistory.push(this.readingPosition(false));
       this.desk.showNotebook(false);
-      if (needsTranslation(anchor, target)) this.setReadingMode('bilingual');
-      else if (this.desk.isNarrow) this.setReadingMode('source');
+      if (needsTranslation(anchor, target)) {
+        this.setReadingMode('bilingual');
+      } else if (this.desk.isNarrow) {
+        this.setReadingMode('source');
+      }
       if (readRegion(anchor)) {
         this.capture.readingText = false;
         this.capture.updatePageFormat();
@@ -440,16 +516,19 @@ class Reader implements ReaderPort {
       byId('paperScroll').focus({ preventScroll: true });
       return;
     }
-    const reading = this.readingPosition(),
-      previousReturn = this.capture.beforeCapture;
-    const question = this.card.discussionVisible && doc === this.doc.id ? this.card.currentQuestion : undefined;
+    const reading = this.readingPosition();
+    const previousReturn = this.capture.beforeCapture;
+    const question =
+      this.card.discussionVisible && doc === this.doc.id ? this.card.currentQuestion : undefined;
     const place = question && this.card.discussionPosition();
     await this.navigate(doc, page, anchor, quote, target, range);
     this.keepSourceReply(url);
     if (question && place && this.doc.id === doc && this.page === page) {
       this.card.offerReturn(async () => {
         await this.resumeDiscussion(question);
-        if (this.doc.id !== reading.doc || this.page !== reading.page) return;
+        if (this.doc.id !== reading.doc || this.page !== reading.page) {
+          return;
+        }
         await this.restoreReading(reading);
         this.capture.beforeCapture = previousReturn;
         place();
@@ -458,17 +537,29 @@ class Reader implements ReaderPort {
     }
   }
   async resumeDiscussion({ source, thread }: DiscussionRef, replyId?: string): Promise<void> {
-    const url = new URL(source.sourceUrl),
-      target = readTranslatedLocator(url),
-      range = readSelectionRange(url);
+    const url = new URL(source.sourceUrl);
+    const target = readTranslatedLocator(url);
+    const range = readSelectionRange(url);
     const initial = this.readingPosition();
     await this.navigate(source.docId, source.page, source.anchor, source.original, target, range);
-    if (this.doc.id !== source.docId || this.page !== source.page || !this.view) return;
+    if (this.doc.id !== source.docId || this.page !== source.page || !this.view) {
+      return;
+    }
     if (isScreenshotAnchor(source.anchor)) {
-      if (!this.view.reopenRegion)
-        throw Error(label('Open the original document to continue this discussion.', '请打开原文档继续讨论这张截图。'));
-      await this.view.reopenRegion(source.anchor, hit => this.card.openRegion(hit, 'ask', { source, thread }, replyId));
-      if (this.doc.id === source.docId && this.page === source.page) this.capture.beforeCapture = initial;
+      if (!this.view.reopenRegion) {
+        throw Error(
+          label(
+            'Open the original document to continue this discussion.',
+            '请打开原文档继续讨论这张截图。'
+          )
+        );
+      }
+      await this.view.reopenRegion(source.anchor, hit =>
+        this.card.openRegion(hit, 'ask', { source, thread }, replyId)
+      );
+      if (this.doc.id === source.docId && this.page === source.page) {
+        this.capture.beforeCapture = initial;
+      }
       return;
     }
     const block = this.view.blocks.find(entry => entry.id === source.anchor);
@@ -526,12 +617,19 @@ class Reader implements ReaderPort {
     const point = readPagePoint(anchor);
     if (point) {
       const pin = this.marks.pinAt(this.page, anchor);
-      if (!(pin && this.markLayer.locate(pin)) && !this.markLayer.locatePoint(point))
+      if (!(pin && this.markLayer.locate(pin)) && !this.markLayer.locatePoint(point)) {
         toast(
-          label('The page is open. The saved position could not be shown.', '页面已打开，但未能定位到保存的位置。')
+          label(
+            'The page is open. The saved position could not be shown.',
+            '页面已打开，但未能定位到保存的位置。'
+          )
         );
-    } else if (!view.locate(anchor, quote, target, range))
-      toast(label('This source is unavailable on the saved page.', '在保存的页面中找不到这段出处。'));
+      }
+    } else if (!view.locate(anchor, quote, target, range)) {
+      toast(
+        label('This source is unavailable on the saved page.', '在保存的页面中找不到这段出处。')
+      );
+    }
   }
   showReadingSide(side: 'source' | 'translation'): void {
     const mode = side === 'source' ? 'source' : 'bilingual';
@@ -557,31 +655,46 @@ class Reader implements ReaderPort {
     this.desk.setContents(this.tab === 'contents');
     const contents = syncSidebarChrome(this.tab, body);
     this.syncHighlightPreference();
-    if (contents) return;
-    if (this.tab === 'marks') this.marks.attach(body, readingPackBar(this, 'marks'));
-    else if (this.tab === 'notes') notesPanel(this, body, this.desk.notebookOpen);
-    else {
+    if (contents) {
+      return;
+    }
+    if (this.tab === 'marks') {
+      this.marks.attach(body, readingPackBar(this, 'marks'));
+    } else if (this.tab === 'notes') {
+      notesPanel(this, body, this.desk.notebookOpen);
+    } else {
       // INVARIANT: Keep an already-mounted Reference panel for the same document intact across page renders and repeat tab clicks so in-flight pickers are not destroyed.
-      if (preserveReference && this.referenceDoc === this.doc && body.hasChildNodes()) return;
+      if (preserveReference && this.referenceDoc === this.doc && body.hasChildNodes()) {
+        return;
+      }
       body.replaceChildren();
       this.referenceDoc = this.doc;
       referencePanel(this, body);
     }
   }
   private keepSourceReply(source: URL): void {
-    const reply = discussionId(source, 'reply'),
-      current = new URL(location.href);
+    const reply = discussionId(source, 'reply');
+    const current = new URL(location.href);
     if (
       reply &&
-      ['doc', 'page', 'anchor'].every(key => current.searchParams.get(key) === source.searchParams.get(key))
+      ['doc', 'page', 'anchor'].every(
+        key => current.searchParams.get(key) === source.searchParams.get(key)
+      )
     ) {
       current.searchParams.set('reply', reply);
       history.replaceState(null, '', current);
     }
   }
-  private remember(anchor = '', quote = '', target?: TranslatedLocator, range?: SavedSelectionRange): void {
+  private remember(
+    anchor = '',
+    quote = '',
+    target?: TranslatedLocator,
+    range?: SavedSelectionRange
+  ): void {
     const url = preserveLibraryFilterParams(new URL(sourceUrl(this.doc.id, this.page, anchor)));
-    if (quote) url.searchParams.set('quote', quoteLocator(quote));
+    if (quote) {
+      url.searchParams.set('quote', quoteLocator(quote));
+    }
     writeTranslatedLocator(url, target);
     writeSelectionRange(url, range);
     history.replaceState(null, '', url);
@@ -592,8 +705,12 @@ class Reader implements ReaderPort {
     const notice =
       formatIntakeToast(opened.intake) ||
       (opened.arxivFallback === 'html-to-pdf' ? researchText.arxivHtmlFallback() : '');
-    if (notice) toast(notice);
-    return this.navigate(opened.doc.id, opened.page, opened.anchor, '', undefined, undefined, { opened: opened.doc });
+    if (notice) {
+      toast(notice);
+    }
+    return this.navigate(opened.doc.id, opened.page, opened.anchor, '', undefined, undefined, {
+      opened: opened.doc
+    });
   }
   async navigate(
     id: string,
@@ -618,18 +735,26 @@ class Reader implements ReaderPort {
       ((page ?? this.page) !== this.page ||
         Boolean(anchor) ||
         Boolean(options?.fromContents && byId('paperScroll').scrollTop > 4))
-    )
+    ) {
       this.jumpHistory.push(this.readingPosition(false));
+    }
     const readingLink = Boolean(anchor && !options?.fromContents && !outlineLocation(anchor));
-    this.capture.clearForNavigate(readingLink || id !== this.loadedId || Boolean(options?.forceReload));
+    this.capture.clearForNavigate(
+      readingLink || id !== this.loadedId || Boolean(options?.forceReload)
+    );
     this.marks.closePageEditor();
-    if (readingLink) this.desk.dismissDrawer();
+    if (readingLink) {
+      this.desk.dismissDrawer();
+    }
     closeTagPopover();
     this.card.close();
     const translatedSource = needsTranslation(anchor, target);
     const revealTranslation = translatedSource && !this.parallel;
-    if (revealTranslation) this.setReadingMode('bilingual');
-    else if (readingLink && !translatedSource && this.desk.isNarrow) this.setReadingMode('source');
+    if (revealTranslation) {
+      this.setReadingMode('bilingual');
+    } else if (readingLink && !translatedSource && this.desk.isNarrow) {
+      this.setReadingMode('source');
+    }
     if (
       !options?.forceReload &&
       !revealTranslation &&
@@ -638,9 +763,13 @@ class Reader implements ReaderPort {
       id === this.loadedId &&
       (page ?? this.page) === this.page
     ) {
-      if (anchor) this.locateAnchor(this.view, anchor, quote, target, range);
-      else if (quote) locateQuoteInView(this.view, quote);
-      else if (this.doc.book && page && options?.opened) byId('paperScroll').scrollTop = 0;
+      if (anchor) {
+        this.locateAnchor(this.view, anchor, quote, target, range);
+      } else if (quote) {
+        locateQuoteInView(this.view, quote);
+      } else if (this.doc.book && page && options?.opened) {
+        byId('paperScroll').scrollTop = 0;
+      }
       this.remember(anchor, quote, target, range);
       return;
     }
@@ -658,21 +787,35 @@ class Reader implements ReaderPort {
           : changed
             ? (await api('library.get', { id })).doc
             : this.doc;
-      if (version !== this.epoch) return;
-      const place = doc.book && !anchor && (!page || options?.restoreWithinPage) ? await savedBookPlace(id) : undefined;
-      if (version !== this.epoch) return;
+      if (version !== this.epoch) {
+        return;
+      }
+      const place =
+        doc.book && !anchor && (!page || options?.restoreWithinPage)
+          ? await savedBookPlace(id)
+          : undefined;
+      if (version !== this.epoch) {
+        return;
+      }
       let pdf = changed ? undefined : this.pdf;
       if (changed && doc.kind === 'pdf') {
         const [res, { openPdf }] = await Promise.all([
-          fetch(doc.id === 'pagedattention' ? bundledPdfUrl : '../pdf?id=' + encodeURIComponent(doc.id), {
-            credentials: 'same-origin'
-          }),
+          fetch(
+            doc.id === 'pagedattention' ? bundledPdfUrl : '../pdf?id=' + encodeURIComponent(doc.id),
+            {
+              credentials: 'same-origin'
+            }
+          ),
           loadPdfView()
         ]);
-        if (!res.ok)
+        if (!res.ok) {
           throw new Error(
-            label('Could not open this PDF (HTTP ' + res.status + ').', '无法打开此 PDF（HTTP ' + res.status + '）。')
+            label(
+              'Could not open this PDF (HTTP ' + res.status + ').',
+              '无法打开此 PDF（HTTP ' + res.status + '）。'
+            )
           );
+        }
         pdf = await openPdf(new Uint8Array(await res.arrayBuffer()));
         if (version !== this.epoch) {
           await pdf.destroy();
@@ -693,13 +836,17 @@ class Reader implements ReaderPort {
       );
       if (doc.book && doc.sectionPage !== number) {
         doc = (await api('book.section', { docId: id, page: number })).doc;
-        if (version !== this.epoch) return;
+        if (version !== this.epoch) {
+          return;
+        }
       }
       const chapter = doc.book?.sections[number - 1]?.chapterId;
       if (changed || chapter !== this.doc.book?.sections[this.page - 1]?.chapterId) {
         await leaveNotebook(this, id, chapter);
         if (version !== this.epoch) {
-          if (changed && pdf && this.pdf !== pdf) await pdf.destroy();
+          if (changed && pdf && this.pdf !== pdf) {
+            await pdf.destroy();
+          }
           return;
         }
       }
@@ -708,20 +855,27 @@ class Reader implements ReaderPort {
       this.leaveProgress?.();
       this.leaveProgress = undefined;
       if (changed || (doc.book && (number !== this.page || !this.view))) {
-        const newNotebook = changed || chapter !== this.doc.book?.sections[this.page - 1]?.chapterId;
+        const newNotebook =
+          changed || chapter !== this.doc.book?.sections[this.page - 1]?.chapterId;
         this.view?.dispose?.();
         this.view = undefined;
         const previous = this.pdf;
         this.pdf = pdf;
-        if (previous && previous !== pdf) void previous.destroy().catch(() => undefined);
+        if (previous && previous !== pdf) {
+          void previous.destroy().catch(() => undefined);
+        }
         this.doc = doc;
         this.loadedId = id;
         this.page = number;
         if (changed) {
-          if (!options?.keepHistory) this.jumpHistory.clear();
+          if (!options?.keepHistory) {
+            this.jumpHistory.clear();
+          }
           this.pins.clear();
           const last = localStorage.getItem('reader.tab.' + doc.id);
-          this.tab = Object.values(SIDEBAR_TABS).find(tab => tab === last) ?? (doc.book ? 'contents' : 'notes');
+          this.tab =
+            Object.values(SIDEBAR_TABS).find(tab => tab === last) ??
+            (doc.book ? 'contents' : 'notes');
         }
         this.desk.setDocument(Boolean(pdf), Boolean(doc.book));
         this.contents.document(doc, number, pdf);
@@ -734,18 +888,30 @@ class Reader implements ReaderPort {
         this.chat.document(doc, pdf);
         this.search.document(doc, pdf);
         await this.refresh();
-        if (version !== this.epoch) return;
+        if (version !== this.epoch) {
+          return;
+        }
       }
       this.page = number;
       if (doc.book && anchor.startsWith('publisher:')) {
         const fragment = anchor.slice('publisher:'.length);
-        anchor = Object.entries(doc.articleLayout || {}).find(([, block]) => block.ids?.includes(fragment))?.[0] ?? '';
+        anchor =
+          Object.entries(doc.articleLayout || {}).find(([, block]) =>
+            block.ids?.includes(fragment)
+          )?.[0] ?? '';
       }
       await this.render(version, anchor, quote, target, range);
       if (version === this.epoch) {
-        if (changed && this.doc.kind !== 'abstract') void api('pages.index', { docId: id }).catch(() => undefined);
-        if (this.doc.book)
-          this.leaveBookReading = trackBookPlace(id, number, place?.page === number ? place : undefined);
+        if (changed && this.doc.kind !== 'abstract') {
+          void api('pages.index', { docId: id }).catch(() => undefined);
+        }
+        if (this.doc.book) {
+          this.leaveBookReading = trackBookPlace(
+            id,
+            number,
+            place?.page === number ? place : undefined
+          );
+        }
         const savedScroll =
           !anchor &&
           !quote &&
@@ -753,7 +919,9 @@ class Reader implements ReaderPort {
           !range &&
           !this.doc.book &&
           (this.doc.meta?.scrollFraction ?? 0) > 0 &&
-          (this.doc.kind === 'web' || !page || (options?.restoreWithinPage && this.doc.meta?.lastPage === number))
+          (this.doc.kind === 'web' ||
+            !page ||
+            (options?.restoreWithinPage && this.doc.meta?.lastPage === number))
             ? this.doc.meta?.scrollFraction
             : undefined;
         this.leaveProgress = trackReadingProgress({
@@ -764,12 +932,19 @@ class Reader implements ReaderPort {
         });
       }
     } catch (error) {
-      if (version !== this.epoch) return;
-      if (this.view) byId('loading').hidden = true;
-      else byId('loading').textContent = message(error);
+      if (version !== this.epoch) {
+        return;
+      }
+      if (this.view) {
+        byId('loading').hidden = true;
+      } else {
+        byId('loading').textContent = message(error);
+      }
       throw error;
     } finally {
-      if (this.navigating === version) this.navigating = undefined;
+      if (this.navigating === version) {
+        this.navigating = undefined;
+      }
     }
   }
   private async render(
@@ -779,25 +954,32 @@ class Reader implements ReaderPort {
     target?: TranslatedLocator,
     range?: SavedSelectionRange
   ): Promise<void> {
-    const doc = this.doc,
-      page = this.page;
+    const doc = this.doc;
+    const page = this.page;
     this.translation.abort();
     this.card.close();
     this.view?.dispose?.();
     this.view = undefined;
     const pdf = this.pdf;
     const targetLanguage = this.translation.targetLanguage;
-    const initial = pdf ? undefined : await api('translation.get', { docId: doc.id, page, targetLanguage }),
-      translations = initial?.translations ?? {};
-    if (version !== this.epoch) return;
+    const initial = pdf
+      ? undefined
+      : await api('translation.get', { docId: doc.id, page, targetLanguage });
+    const translations = initial?.translations ?? {};
+    if (version !== this.epoch) {
+      return;
+    }
     syncDocumentHeader(doc, page, pdf?.pages);
     this.bindings?.firstRun.sync(doc);
-    const sourceEl = byId('original'),
-      translationEl = byId('translated');
+    const sourceEl = byId('original');
+    const translationEl = byId('translated');
     const focusKey = 'reader.focus.' + doc.id + '.' + page;
     this.bindings?.pdfControls.syncDocument(Boolean(pdf));
     this.bindings?.pdfControls.syncTargetLanguage(targetLanguage);
-    this.translation.syncProvenance(initial && Object.keys(translations).length ? 'cache' : undefined, initial);
+    this.translation.syncProvenance(
+      initial && Object.keys(translations).length ? 'cache' : undefined,
+      initial
+    );
     const opening = new AbortController();
     let interacted = false;
     let capturedAnchor = '';
@@ -805,33 +987,52 @@ class Reader implements ReaderPort {
       interacted = true;
     };
     const onSelect = (selection: SelectionHit) => {
-      if (version !== this.epoch) return;
-      if (selection.previewClick && this.card.hasOpenTool) return;
-      if (!opening.signal.aborted) markInteraction();
+      if (version !== this.epoch) {
+        return;
+      }
+      if (selection.previewClick && this.card.hasOpenTool) {
+        return;
+      }
+      if (!opening.signal.aborted) {
+        markInteraction();
+      }
       void this.card.open(selection).catch(error => toast(message(error)));
-      if (!this.parallel && this.pdfView) void this.translation.translatePdf(this.pdfView, doc, page);
+      if (!this.parallel && this.pdfView) {
+        void this.translation.translatePdf(this.pdfView, doc, page);
+      }
     };
     const onMounted = (view: PdfPageView) => {
-      if (version !== this.epoch) return;
+      if (version !== this.epoch) {
+        return;
+      }
       this.view = view;
       this.paintMarks();
       this.search.syncPage();
       const events = { signal: opening.signal };
-      for (const event of ['pointerdown', 'keydown', 'wheel'])
+      for (const event of ['pointerdown', 'keydown', 'wheel']) {
         byId('reader').addEventListener(event, markInteraction, events);
+      }
       document.addEventListener(
         'selectionchange',
         () => {
           const node = document.getSelection()?.focusNode;
-          if (node && (sourceEl.contains(node) || translationEl.contains(node))) markInteraction();
+          if (node && (sourceEl.contains(node) || translationEl.contains(node))) {
+            markInteraction();
+          }
         },
         events
       );
-      if (this.desk.focus !== options.focusMode) view.setFocusMode(this.desk.focus);
-      if (this.zoom !== options.zoom) view.setZoom(this.zoom);
+      if (this.desk.focus !== options.focusMode) {
+        view.setFocusMode(this.desk.focus);
+      }
+      if (this.zoom !== options.zoom) {
+        view.setZoom(this.zoom);
+      }
       this.capture.updatePageFormat();
       this.translation.syncRetranslate();
-      if (this.parallel) void this.translation.translatePdf(view, doc, page);
+      if (this.parallel) {
+        void this.translation.translatePdf(view, doc, page);
+      }
     };
     const options = {
       doc,
@@ -851,7 +1052,10 @@ class Reader implements ReaderPort {
         this.navigate(doc.id, number, fragment ? 'publisher:' + fragment : ''),
       onAmbiguousQuote: () =>
         toast(
-          label('This quote occurs more than once. Showing its paragraph.', '这段引文在段内出现多次，已定位到段落。')
+          label(
+            'This quote occurs more than once. Showing its paragraph.',
+            '这段引文在段内出现多次，已定位到段落。'
+          )
         ),
       canContinueRegion: (anchorId: string) => this.capture.canContinueRegion(page, anchorId),
       onRegion: (hit: SelectionHit, intent: Parameters<ReaderCapture['handleRegion']>[2]) =>
@@ -863,20 +1067,33 @@ class Reader implements ReaderPort {
           (hitId, sourceAddress) => {
             capturedAnchor = hitId;
             this.remember(hitId);
-            if (intent === 'reopen') this.keepSourceReply(sourceAddress);
+            if (intent === 'reopen') {
+              this.keepSourceReply(sourceAddress);
+            }
           }
         ),
       onTranslationState: () => {
-        if (version === this.epoch) this.card.refresh();
+        if (version === this.epoch) {
+          this.card.refresh();
+        }
       },
       zoom: this.zoom,
       translationVisible: this.parallel,
       minReadableFontSize: 12,
       focusMode: this.desk.focus,
       focusId: localStorage.getItem(focusKey) || undefined,
-      onFocus: (id: string, focusLabel: string, effective?: TranslationFocus, degraded?: boolean) => {
-        if (version !== this.epoch) return;
-        if (id) localStorage.setItem(focusKey, id);
+      onFocus: (
+        id: string,
+        focusLabel: string,
+        effective?: TranslationFocus,
+        degraded?: boolean
+      ) => {
+        if (version !== this.epoch) {
+          return;
+        }
+        if (id) {
+          localStorage.setItem(focusKey, id);
+        }
         const eff = effective ?? this.desk.focus;
         this.desk.setEffectiveFocus(eff);
         this.bindings?.pdfControls.syncFocus(eff, focusLabel, Boolean(degraded), this.desk.focus);
@@ -898,7 +1115,9 @@ class Reader implements ReaderPort {
             })
           : renderArticle({ ...options, zoom: this.zoom === 'fit-page' ? 1 : this.zoom });
     } catch (error) {
-      if (version !== this.epoch) return;
+      if (version !== this.epoch) {
+        return;
+      }
       this.card.close();
       this.view = undefined;
       throw error;
@@ -924,26 +1143,38 @@ class Reader implements ReaderPort {
     }
     byId('paperScroll').scrollTop = 0;
     this.remember(anchor, quote, target, range);
-    if (anchor) this.locateAnchor(view, anchor, quote, target, range);
-    else if (quote) locateQuoteInView(view, quote);
+    if (anchor) {
+      this.locateAnchor(view, anchor, quote, target, range);
+    } else if (quote) {
+      locateQuoteInView(view, quote);
+    }
     this.translation.syncArticle();
   }
   retranslateBlocks(blockIds?: string[]): Promise<void> {
     return this.translation.retranslateBlocks(blockIds);
   }
   private async attachAbstractPdf(file: File, rethrow = false): Promise<void> {
-    if (this.attachingPdf) return;
-    const targetId = this.doc.id,
-      version = this.epoch,
-      active = () => this.doc.id === targetId && this.epoch === version;
+    if (this.attachingPdf) {
+      return;
+    }
+    const targetId = this.doc.id;
+    const version = this.epoch;
+    const active = () => this.doc.id === targetId && this.epoch === version;
     this.attachingPdf = true;
     try {
       const { doc } = await attachPdfToAbstract(targetId, file);
-      if (active()) await this.handleAttachedPdf(doc);
-      else toast(label('PDF attached and indexed.', '已附加 PDF 并建立全文索引。'));
+      if (active()) {
+        await this.handleAttachedPdf(doc);
+      } else {
+        toast(label('PDF attached and indexed.', '已附加 PDF 并建立全文索引。'));
+      }
     } catch (error) {
-      if (rethrow) throw error;
-      if (active()) toast(message(error));
+      if (rethrow) {
+        throw error;
+      }
+      if (active()) {
+        toast(message(error));
+      }
     } finally {
       this.attachingPdf = false;
     }
@@ -959,34 +1190,52 @@ class Reader implements ReaderPort {
     toast(label('PDF attached and indexed.', '已附加 PDF 并建立全文索引。'), {
       label: label('Re-extract matrix cells', '重抽该篇矩阵列'),
       run: () =>
-        window.dispatchEvent(new CustomEvent('paper-reader:reextract-matrix', { detail: { docId: upgraded.id } }))
+        window.dispatchEvent(
+          new CustomEvent('paper-reader:reextract-matrix', { detail: { docId: upgraded.id } })
+        )
     });
   }
   async importFiles(files: readonly File[], onProgress?: (text: string) => void): Promise<boolean> {
     const { imported, summary } = await importPdfFiles(files, onProgress);
-    if (imported.length) await this.navigate(imported.at(-1)!.id);
-    if (summary) toast(summary);
+    if (imported.length) {
+      await this.navigate(imported.at(-1)!.id);
+    }
+    if (summary) {
+      toast(summary);
+    }
     return imported.length > 0;
   }
   private setReadingMode(mode: ReadingMode): void {
-    if (mode === this.desk.mode) return;
+    if (mode === this.desk.mode) {
+      return;
+    }
     this.capture.cancelCapture(false);
     this.capture.cancelPin();
     this.marks.closePageEditor();
     const paper = byId('paperScroll');
-    const visiblePane = () => byId(this.desk.visibleLanguage === 'translation' ? 'translated' : 'original');
+    const visiblePane = () =>
+      byId(this.desk.visibleLanguage === 'translation' ? 'translated' : 'original');
     const offset = paper.scrollTop / Math.max(1, visiblePane().scrollHeight);
     const format = byId('reader').dataset.pageFormat;
     this.desk.setMode(mode);
     this.capture.updatePageFormat();
     if (this.pdfView) {
       const view = this.pdfView;
-      if (mode === 'bilingual') view.setFocusMode(this.desk.focus);
+      if (mode === 'bilingual') {
+        view.setFocusMode(this.desk.focus);
+      }
       view.setZoom(this.zoom);
-      if (mode === 'bilingual') void this.translation.translatePdf(view, this.doc, this.page);
-    } else if (mode === 'bilingual') this.translation.syncArticle();
-    else this.translation.abort();
-    if (format === byId('reader').dataset.pageFormat) paper.scrollTop = offset * visiblePane().scrollHeight;
+      if (mode === 'bilingual') {
+        void this.translation.translatePdf(view, this.doc, this.page);
+      }
+    } else if (mode === 'bilingual') {
+      this.translation.syncArticle();
+    } else {
+      this.translation.abort();
+    }
+    if (format === byId('reader').dataset.pageFormat) {
+      paper.scrollTop = offset * visiblePane().scrollHeight;
+    }
     this.search.paintPage();
     this.card.revealIn(visiblePane());
   }
@@ -997,8 +1246,8 @@ class Reader implements ReaderPort {
     return this.capture.discussionScreenshot(source);
   }
   private readingPosition(includeChat = true): ReadingPosition {
-    const paper = byId('paperScroll'),
-      translation = byId('translated');
+    const paper = byId('paperScroll');
+    const translation = byId('translated');
     return {
       doc: this.doc.id,
       page: this.page,
@@ -1013,7 +1262,9 @@ class Reader implements ReaderPort {
   }
   private async jumpInHistory(dir: 'back' | 'forward'): Promise<void> {
     const next = this.jumpHistory[dir](this.readingPosition(false));
-    if (next) await this.restoreReading(next);
+    if (next) {
+      await this.restoreReading(next);
+    }
   }
   regionDiscussionClosed(explicit: boolean): void {
     this.capture.regionDiscussionClosed(explicit);
@@ -1027,34 +1278,57 @@ class Reader implements ReaderPort {
   openPaperChat(): void {
     this.chat.open();
   }
-  private async inspectFromWorkspace(target: InspectTarget, returnAnchor?: ReturnAnchor): Promise<void> {
+  private async inspectFromWorkspace(
+    target: InspectTarget,
+    returnAnchor?: ReturnAnchor
+  ): Promise<void> {
     const origin = returnAnchor ?? this.readingPosition(false);
     this.desk.dismissDrawer();
-    await this.navigate(target.docId, target.page, target.anchor ?? '', target.quote ?? '', undefined, undefined, {
-      keepHistory: true,
-      skipHistory: true
-    });
+    await this.navigate(
+      target.docId,
+      target.page,
+      target.anchor ?? '',
+      target.quote ?? '',
+      undefined,
+      undefined,
+      {
+        keepHistory: true,
+        skipHistory: true
+      }
+    );
     if (this.doc.id === target.docId && target.openNotes) {
       await this.refresh();
       this.showNotebook();
     }
-    if (this.doc.id === target.docId && target.openChat) this.chat.open();
-    if (this.doc.id === target.docId && (origin.doc !== this.doc.id || origin.page !== this.page))
+    if (this.doc.id === target.docId && target.openChat) {
+      this.chat.open();
+    }
+    if (this.doc.id === target.docId && (origin.doc !== this.doc.id || origin.page !== this.page)) {
       this.jumpHistory.push(origin);
+    }
   }
   private async restoreReading(initial: ReadingPosition): Promise<void> {
-    if (initial.doc !== this.doc.id || initial.page !== this.page)
+    if (initial.doc !== this.doc.id || initial.page !== this.page) {
       await this.navigate(initial.doc, initial.page, '', '', undefined, undefined, {
         skipHistory: true,
         keepHistory: true
       });
-    if (initial.doc !== this.doc.id || initial.page !== this.page) return;
+    }
+    if (initial.doc !== this.doc.id || initial.page !== this.page) {
+      return;
+    }
     this.setReadingMode(initial.mode);
     this.capture.readingText = initial.text;
     this.capture.updatePageFormat();
-    if (initial.historyTop !== undefined) this.chat.restorePosition(initial.historyTop);
+    if (initial.historyTop !== undefined) {
+      this.chat.restorePosition(initial.historyTop);
+    }
     byId('paperScroll').scrollTo({ top: initial.top, left: initial.left, behavior: 'instant' });
-    byId('translated').scrollTo({ top: initial.translationTop, left: initial.translationLeft, behavior: 'instant' });
+    byId('translated').scrollTo({
+      top: initial.translationTop,
+      left: initial.translationLeft,
+      behavior: 'instant'
+    });
   }
   private selectTab(tab: SidebarTab): void {
     this.tab = tab;
@@ -1069,7 +1343,11 @@ class Reader implements ReaderPort {
     const switching = this.desk.notebookOpen;
     this.desk.showNotebook(true, tab === 'contents');
     this.selectTab(tab);
-    if (switching) byId(Object.entries(SIDEBAR_TABS).find(([, t]) => t === tab)![0]).focus({ preventScroll: true });
+    if (switching) {
+      byId(Object.entries(SIDEBAR_TABS).find(([, t]) => t === tab)![0]).focus({
+        preventScroll: true
+      });
+    }
   }
 }
 const reader = new Reader();

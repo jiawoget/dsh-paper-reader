@@ -11,16 +11,27 @@ import {
   formatStanceCount
 } from '../src/shared/citation-coverage.js';
 import type { CitationStatement } from '../src/shared/citation-stance-types.js';
-import { buildSciteUrl, classifyCitationContexts, scanLocalBackCitations } from '../src/server/citation-stance.js';
+import {
+  buildSciteUrl,
+  classifyCitationContexts,
+  scanLocalBackCitations
+} from '../src/server/citation-stance.js';
 import { Library } from '../src/server/library.js';
 import { ReaderModel } from '../src/server/reader-model.js';
 import { ReaderStore } from '../src/server/reader-store.js';
-import { ensureResearchSchema, hasResearchSchema, replaceDocPages } from '../src/server/research-store.js';
+import {
+  ensureResearchSchema,
+  hasResearchSchema,
+  replaceDocPages
+} from '../src/server/research-store.js';
 import { createServices } from '../src/server/services.js';
 import { citationCoverage } from './helpers/fixtures.js';
 
 const okJson = (payload: unknown) =>
-  new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
+  new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { 'content-type': 'application/json' }
+  });
 const hasStatus = (status: number) => (err: unknown) =>
   err instanceof Error && 'status' in err && (err as { status: number }).status === status;
 const stubLlm = (onCall: (items: { idx: number; context: string }[]) => string) => ({
@@ -42,7 +53,10 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
     buildSciteUrl('https://doi.org/10.1056/NEJMoa2032183', 'Semaglutide'),
     'https://scite.ai/reports/10.1056%2FNEJMoa2032183'
   );
-  assert.equal(buildSciteUrl('', 'PagedAttention KV Cache'), 'https://scite.ai/search?q=PagedAttention%20KV%20Cache');
+  assert.equal(
+    buildSciteUrl('', 'PagedAttention KV Cache'),
+    'https://scite.ai/search?q=PagedAttention%20KV%20Cache'
+  );
 
   const mem = new DatabaseSync(':memory:');
   t.after(() => mem.close());
@@ -55,25 +69,30 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
     'CREATE TABLE extraction_tables(id TEXT PRIMARY KEY)',
     'CREATE TABLE extraction_cells(table_id TEXT, doc_id TEXT, col_id TEXT)',
     'CREATE TABLE watchlist(id TEXT PRIMARY KEY)'
-  ])
+  ]) {
     mem.exec(ddl);
+  }
   assert.equal(hasResearchSchema(mem), false);
   ensureResearchSchema(mem);
   assert.equal(hasResearchSchema(mem), true);
   const root = await mkdtemp(path.join(tmpdir(), 'reader-citations-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
 
-  let offlineMode = true,
-    s2Mode: 'initial' | 'refresh' | 'empty' = 'initial',
-    failLlm = false;
-  const counts = { s2: 0, llm: 0 },
-    seenContexts: string[] = [];
+  let offlineMode = true;
+  let s2Mode: 'initial' | 'refresh' | 'empty' = 'initial';
+  let failLlm = false;
+  const counts = { s2: 0, llm: 0 };
+  const seenContexts: string[] = [];
   const host = stubLlm(items => {
     counts.llm++;
-    if (failLlm) throw new Error('LLM provider unavailable');
-    for (const it of items) seenContexts.push(it.context);
+    if (failLlm) {
+      throw new Error('LLM provider unavailable');
+    }
+    for (const it of items) {
+      seenContexts.push(it.context);
+    }
     return JSON.stringify({
       results: items.map(it => ({
         idx: it.idx,
@@ -90,9 +109,13 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
   const EPMC_XML =
     '<article><body><sec><title>Introduction</title><p>Background text on obesity trials.</p></sec><sec><title>Results</title><p>First results paragraph cites <xref rid="b1-2">2</xref> showing no effect.</p><p>Second paragraph <xref rid="b1">1</xref> corroborates 14.9% weight reduction.</p></sec></body><back><ref-list><ref id="b1"><pub-id pub-id-type="pmid">33567185</pub-id></ref></ref-list></back></article>';
   const fetchImpl: typeof fetch = async input => {
-    if (offlineMode) throw Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH' });
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-    if (url.hostname === 'api.openalex.org' && url.pathname.includes('2401.99999'))
+    if (offlineMode) {
+      throw Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH' });
+    }
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    );
+    if (url.hostname === 'api.openalex.org' && url.pathname.includes('2401.99999')) {
       return okJson({
         id: 'https://openalex.org/W1',
         doi: 'https://doi.org/10.1000/paged-test',
@@ -100,16 +123,21 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
         publication_year: 2023,
         authorships: [{ author: { display_name: 'Woosuk Kwon' } }]
       });
+    }
     if (url.hostname === 'api.semanticscholar.org' && url.pathname.includes('/citations')) {
       counts.s2++;
-      if (s2Mode === 'empty' || url.pathname.includes('NEJMoa2032183')) return okJson({ data: [] });
-      if (s2Mode === 'refresh')
+      if (s2Mode === 'empty' || url.pathname.includes('NEJMoa2032183')) {
+        return okJson({ data: [] });
+      }
+      if (s2Mode === 'refresh') {
         return okJson({
           data: [
             {
               isInfluential: false,
               intents: ['result'],
-              contexts: ['We extend PagedAttention with adaptive paging for multi-tenant serving clusters.'],
+              contexts: [
+                'We extend PagedAttention with adaptive paging for multi-tenant serving clusters.'
+              ],
               citingPaper: {
                 paperId: 's2-c3',
                 title: 'Adaptive Paging Followup',
@@ -120,6 +148,7 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
             }
           ]
         });
+      }
       return okJson({
         data: [
           {
@@ -153,10 +182,14 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
       });
     }
     if (url.hostname === 'www.ebi.ac.uk') {
-      if (url.pathname.endsWith('/PMC999999/fullTextXML'))
-        return new Response(EPMC_XML, { status: 200, headers: { 'content-type': 'application/xml' } });
+      if (url.pathname.endsWith('/PMC999999/fullTextXML')) {
+        return new Response(EPMC_XML, {
+          status: 200,
+          headers: { 'content-type': 'application/xml' }
+        });
+      }
       const q = url.searchParams.get('query') ?? '';
-      if (q.includes('10.1056/NEJMoa2032183'))
+      if (q.includes('10.1056/NEJMoa2032183')) {
         return okJson({
           resultList: {
             result: [
@@ -169,7 +202,8 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
             ]
           }
         });
-      if (q.includes('CITES:33567185_MED'))
+      }
+      if (q.includes('CITES:33567185_MED')) {
         return okJson({
           resultList: {
             result: [
@@ -183,6 +217,7 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
             ]
           }
         });
+      }
     }
     return new Response('', { status: 404 });
   };
@@ -214,7 +249,10 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
       }
     ]);
     replaceDocPages(db, docB.id, [
-      { page: 1, text: '1 Introduction. Serving large models efficiently requires careful memory layout.' },
+      {
+        page: 1,
+        text: '1 Introduction. Serving large models efficiently requires careful memory layout.'
+      },
       { page: 2, text: '2 Methods. We design a two-tier block allocator for inference servers.' },
       {
         page: 3,
@@ -222,13 +260,21 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
       }
     ]);
   });
-  const emptyGuard = await classifyCitationContexts({ store, model: new ReaderModel(host, fetchImpl) }, [
-    { id: 'empty-1', targetTitle: docA.title, citingTitle: 'Empty', context: '   ' }
-  ]);
+  const emptyGuard = await classifyCitationContexts(
+    { store, model: new ReaderModel(host, fetchImpl) },
+    [{ id: 'empty-1', targetTitle: docA.title, citingTitle: 'Empty', context: '   ' }]
+  );
   assert.equal(emptyGuard.get('empty-1')?.stance, 'unclassified');
   assert.equal(counts.llm, 0);
-  const offlineRes = await createServices({ root, library, store, fetchImpl })('citations.analyze', { docId: docA.id });
-  assert.ok(offlineRes.offline && offlineRes.tallies.localBackCitations === 1 && offlineRes.statements.length === 1);
+  const offlineRes = await createServices({ root, library, store, fetchImpl })(
+    'citations.analyze',
+    { docId: docA.id }
+  );
+  assert.ok(
+    offlineRes.offline &&
+      offlineRes.tallies.localBackCitations === 1 &&
+      offlineRes.statements.length === 1
+  );
   assert.ok(
     offlineRes.statements[0].citingDocId === docB.id &&
       offlineRes.statements[0].citingPage === 3 &&
@@ -243,7 +289,13 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
       summaryBefore.sciteUrl === 'https://scite.ai/reports/10.1000%2Fpaged-test'
   );
   const localRefs = scanLocalBackCitations(
-    { targetKey: offlineRes.target.targetKey, docId: docB.id, title: docB.title, authors: ['Dana Park'], year: 2024 },
+    {
+      targetKey: offlineRes.target.targetKey,
+      docId: docB.id,
+      title: docB.title,
+      authors: ['Dana Park'],
+      year: 2024
+    },
     [docA, docB],
     id =>
       store.withDb(false, db =>
@@ -327,8 +379,8 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
   assert.equal((await act('citations.summary', { docId: docA.id })).tallies.localBackCitations, 1);
   s2Mode = 'refresh';
   const refreshed = await act('citations.analyze', { docId: docA.id, forceRefresh: true });
-  const refKeys = new Set(refreshed.statements.map(s => s.citingKey)),
-    kept = refreshed.statements.find(s => s.citingKey === 's2:s2-c1')!;
+  const refKeys = new Set(refreshed.statements.map(s => s.citingKey));
+  const kept = refreshed.statements.find(s => s.citingKey === 's2:s2-c1')!;
   assert.ok(
     refKeys.has(`local:${docB.id}:p4`) &&
       !refKeys.has(`local:${docB.id}:p3`) &&
@@ -339,9 +391,9 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
       kept.rationale === 'Manual expert review'
   );
 
-  const epmcStmt = (await act('citations.analyze', { doi: '10.1056/NEJMoa2032183' })).statements.find(
-    s => s.source === 'europepmc'
-  )!;
+  const epmcStmt = (
+    await act('citations.analyze', { doi: '10.1056/NEJMoa2032183' })
+  ).statements.find(s => s.source === 'europepmc')!;
   assert.ok(
     epmcStmt.section === 'Results' &&
       epmcStmt.context.includes('corroborates 14.9% weight reduction') &&
@@ -358,7 +410,9 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
     Number(
       (
         roDb
-          .prepare("SELECT COUNT(*) AS n FROM graph_cache WHERE payload LIKE '%<sec%' OR payload LIKE '%<ref%'")
+          .prepare(
+            "SELECT COUNT(*) AS n FROM graph_cache WHERE payload LIKE '%<sec%' OR payload LIKE '%<ref%'"
+          )
           .get() as { n: number }
       ).n
     ),
@@ -367,7 +421,11 @@ test('buildSciteUrl, unclassified guard, offline local back-citations, cache/rec
   await act('library.delete', { id: docB.id });
   assert.equal(
     Number(
-      (roDb.prepare('SELECT COUNT(*) AS n FROM citation_stances WHERE citing_doc_id=?').get(docB.id) as { n: number }).n
+      (
+        roDb
+          .prepare('SELECT COUNT(*) AS n FROM citation_stances WHERE citing_doc_id=?')
+          .get(docB.id) as { n: number }
+      ).n
     ),
     0
   );
@@ -412,7 +470,8 @@ test('citation coverage distinguishes unclassified pending, partial after manual
   const make25 = (
     stanceOf: (i: number) => CitationStatement['stance'],
     ctxOf: (i: number) => string
-  ): CitationStatement[] => Array.from({ length: 25 }, (_, i) => mkRow(i, i < 19 ? i : i - 19, stanceOf(i), ctxOf(i)));
+  ): CitationStatement[] =>
+    Array.from({ length: 25 }, (_, i) => mkRow(i, i < 19 ? i : i - 19, stanceOf(i), ctxOf(i)));
 
   const unclass25 = make25(
     () => 'unclassified',
@@ -429,8 +488,14 @@ test('citation coverage distinguishes unclassified pending, partial after manual
     coverageState: 'unclassified',
     scope: 'external_and_local'
   });
-  assert.equal(formatCitationCoverageSummary(covUnclass, false), '19 citing papers · 25 statements · 0/25 classified');
-  assert.equal(formatCitationCoverageSummary(covUnclass, true), '19 篇施引论文 · 25 条记录 · 已分类 0/25');
+  assert.equal(
+    formatCitationCoverageSummary(covUnclass, false),
+    '19 citing papers · 25 statements · 0/25 classified'
+  );
+  assert.equal(
+    formatCitationCoverageSummary(covUnclass, true),
+    '19 篇施引论文 · 25 条记录 · 已分类 0/25'
+  );
   assert.deepEqual(formatStanceCount('supporting', 0, covUnclass, false), {
     text: 'Pending',
     detail: 'Pending (0/25 classified)',
@@ -455,7 +520,10 @@ test('citation coverage distinguishes unclassified pending, partial after manual
     () => 'mentioning',
     i => `Classified context ${i} citing background work.`
   );
-  const covComplete = computeCitationCoverage(completeZeroSup, { offline: false, fromCache: false });
+  const covComplete = computeCitationCoverage(completeZeroSup, {
+    offline: false,
+    fromCache: false
+  });
   assert.deepEqual(covComplete, {
     citingPapers: 19,
     totalStatements: 25,
@@ -477,7 +545,12 @@ test('citation coverage distinguishes unclassified pending, partial after manual
   assert.equal(formatCitationCoverageNote(covOnlineZero, [], false), '');
   assert.equal(
     computeCitationCoverage(
-      [mkRow(0, 0, 'unclassified', '')].map(r => ({ ...r, citingDoi: '  ', citingTitle: '---', citingKey: 's2:k1' })),
+      [mkRow(0, 0, 'unclassified', '')].map(r => ({
+        ...r,
+        citingDoi: '  ',
+        citingTitle: '---',
+        citingKey: 's2:k1'
+      })),
       { offline: false }
     ).citingPapers,
     1
@@ -486,7 +559,13 @@ test('citation coverage distinguishes unclassified pending, partial after manual
     formatStanceCount(
       'unclassified',
       1,
-      { ...covUnclass, missingContexts: 5, unclassifiedCount: 1, classifiedCount: 24, coverageState: 'partial' },
+      {
+        ...covUnclass,
+        missingContexts: 5,
+        unclassifiedCount: 1,
+        classifiedCount: 24,
+        coverageState: 'partial'
+      },
       false
     ).detail,
     '1 unclassified (missing upstream context)'
@@ -494,8 +573,8 @@ test('citation coverage distinguishes unclassified pending, partial after manual
 
   const root = await mkdtemp(path.join(tmpdir(), 'reader-cit-cov-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, undefined, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, undefined, id => store.deleteDocument(id));
   const s2Rows = Array.from({ length: 19 }, (_, p) => ({
     isInfluential: false,
     intents: ['result'],
@@ -515,9 +594,12 @@ test('citation coverage distinguishes unclassified pending, partial after manual
     }
   }));
   const fetchImpl: typeof fetch = async input => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-    if (url.hostname === 'api.semanticscholar.org' && url.pathname.includes('/citations'))
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    );
+    if (url.hostname === 'api.semanticscholar.org' && url.pathname.includes('/citations')) {
       return okJson({ data: s2Rows });
+    }
     return new Response('', { status: 404 });
   };
   const act = createServices({
@@ -560,16 +642,22 @@ test('citation coverage distinguishes unclassified pending, partial after manual
     rationale: 'Verified by researcher'
   });
   assert.deepEqual(overridden.coverage, citationCoverage(1, 'partial'));
-  assert.deepEqual(formatStanceCount('supporting', overridden.tallies.supporting, overridden.coverage, false), {
-    text: '1',
-    detail: '1 of 1 classified (24 pending)',
-    pending: false
-  });
-  assert.deepEqual(formatStanceCount('supporting', overridden.tallies.supporting, overridden.coverage, true), {
-    text: '1',
-    detail: '已分类 1 条中支持 1 条（24 条待判）',
-    pending: false
-  });
+  assert.deepEqual(
+    formatStanceCount('supporting', overridden.tallies.supporting, overridden.coverage, false),
+    {
+      text: '1',
+      detail: '1 of 1 classified (24 pending)',
+      pending: false
+    }
+  );
+  assert.deepEqual(
+    formatStanceCount('supporting', overridden.tallies.supporting, overridden.coverage, true),
+    {
+      text: '1',
+      detail: '已分类 1 条中支持 1 条（24 条待判）',
+      pending: false
+    }
+  );
   const summary = await act('citations.summary', { docId: targetDoc.id });
   assert.deepEqual(summary.coverage, overridden.coverage);
 });

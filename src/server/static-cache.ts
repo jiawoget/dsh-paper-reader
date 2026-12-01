@@ -17,18 +17,28 @@ export function shortDigest(bytes: Uint8Array): string {
 }
 
 export function etagMatches(header: string | null, etag: string): boolean {
-  if (!header) return false;
+  if (!header) {
+    return false;
+  }
   const trimmed = header.trim();
-  if (trimmed === '*') return true;
+  if (trimmed === '*') {
+    return true;
+  }
   const normalized = etag.replace(/^W\//, '');
   return trimmed.split(',').some(part => part.trim().replace(/^W\//, '') === normalized);
 }
 
 function cacheControlFor(url: string, requestUrl: string, hash: string): string {
   const version = URL.parse(requestUrl)?.searchParams.get('v');
-  if (version && version === hash) return 'private, max-age=31536000, immutable';
-  if (IMMUTABLE_PREFIXES.some(prefix => url.startsWith(prefix))) return 'private, max-age=31536000, immutable';
-  if (LONG_CACHE_PREFIXES.some(prefix => url.startsWith(prefix))) return 'private, max-age=86400';
+  if (version && version === hash) {
+    return 'private, max-age=31536000, immutable';
+  }
+  if (IMMUTABLE_PREFIXES.some(prefix => url.startsWith(prefix))) {
+    return 'private, max-age=31536000, immutable';
+  }
+  if (LONG_CACHE_PREFIXES.some(prefix => url.startsWith(prefix))) {
+    return 'private, max-age=86400';
+  }
   return 'private, no-cache';
 }
 
@@ -52,7 +62,9 @@ export function createStaticAssetHandler(
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer'
     };
-    if (etagMatches(req.headers.get('if-none-match'), cached.etag)) return new Response(null, { status: 304, headers });
+    if (etagMatches(req.headers.get('if-none-match'), cached.etag)) {
+      return new Response(null, { status: 304, headers });
+    }
     return new Response(req.method === 'HEAD' ? null : cached.bytes, { headers });
   };
 }
@@ -65,6 +77,8 @@ export function pdfBytesResponse(req: Request, bytes: Buffer): Response {
     etag,
     'x-content-type-options': 'nosniff'
   };
-  if (etagMatches(req.headers.get('if-none-match'), etag)) return new Response(null, { status: 304, headers });
+  if (etagMatches(req.headers.get('if-none-match'), etag)) {
+    return new Response(null, { status: 304, headers });
+  }
   return new Response(req.method === 'HEAD' ? null : new Uint8Array(bytes), { headers });
 }

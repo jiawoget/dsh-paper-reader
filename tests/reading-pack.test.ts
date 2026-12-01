@@ -54,19 +54,38 @@ test('YAML frontmatter escapes adversarial scalars, supports CJK, and blocks loc
   assert.ok(fm.includes('zotero: "zotero://select/library/items/ABCD1234"'));
   assert.doesNotMatch(fm, /\burl:|127\.0\.0\.1|localhost|user:pass|\/api\/paper-reader\/app\//);
 
-  const localUrlDoc: DocumentInfo = { id: 'pdf-2', kind: 'pdf', title: 'Local', url: 'http://[::1]:3080/paper.pdf' };
+  const localUrlDoc: DocumentInfo = {
+    id: 'pdf-2',
+    kind: 'pdf',
+    title: 'Local',
+    url: 'http://[::1]:3080/paper.pdf'
+  };
   assert.doesNotMatch(formatYamlFrontmatter(localUrlDoc), /\burl:/);
   for (const bad of [
     'http://[::ffff:127.0.0.1]:3080/a.pdf',
     'http://localhost.:3080/a.pdf',
     'https://example.org/api/paper-reader/app?doc=x'
   ]) {
-    assert.doesNotMatch(formatYamlFrontmatter({ id: 'pdf-2b', kind: 'pdf', title: 'True', url: bad }), /\burl:/);
+    assert.doesNotMatch(
+      formatYamlFrontmatter({ id: 'pdf-2b', kind: 'pdf', title: 'True', url: bad }),
+      /\burl:/
+    );
   }
-  const c1 = formatYamlFrontmatter({ id: 'pdf-2c', kind: 'pdf', title: 'True', paperTitle: 'C1\u0080\u0084\u009fEnd' });
+  const c1 = formatYamlFrontmatter({
+    id: 'pdf-2c',
+    kind: 'pdf',
+    title: 'True',
+    paperTitle: 'C1\u0080\u0084\u009fEnd'
+  });
   assert.ok(c1.includes('title: "C1 End"') && c1.includes('citekey: "c1"'));
-  assert.ok(formatYamlFrontmatter({ id: 'pdf-2d', kind: 'pdf', title: 'True' }).includes('citekey: "true"'));
-  assert.ok(formatYamlFrontmatter({ id: 'pdf-2e', kind: 'pdf', title: '12345' }).includes('citekey: "12345"'));
+  assert.ok(
+    formatYamlFrontmatter({ id: 'pdf-2d', kind: 'pdf', title: 'True' }).includes('citekey: "true"')
+  );
+  assert.ok(
+    formatYamlFrontmatter({ id: 'pdf-2e', kind: 'pdf', title: '12345' }).includes(
+      'citekey: "12345"'
+    )
+  );
   assert.equal(
     readingPackFilename({
       id: 'pdf-3',
@@ -78,7 +97,13 @@ test('YAML frontmatter escapes adversarial scalars, supports CJK, and blocks loc
     'kwon2023pagedattention.md'
   );
   assert.equal(
-    readingPackFilename({ id: 'pdf-4', kind: 'pdf', title: '中文标题', authors: '李四', year: '2024' }).endsWith('.md'),
+    readingPackFilename({
+      id: 'pdf-4',
+      kind: 'pdf',
+      title: '中文标题',
+      authors: '李四',
+      year: '2024'
+    }).endsWith('.md'),
     true
   );
   assert.equal(readingPackFilename({ id: 'pdf-5', kind: 'pdf', title: 'CON' }), 'paper-con.md');
@@ -90,8 +115,8 @@ test('formatHighlightsSection filters tombstones/drafts, escapes HTML comments, 
     content: null
   };
   const emptyPin = makeAnn({ id: 'draft-pin', kind: 'pin', quote: '', text: '   ' });
-  const badPage = makeAnn({ id: 'bad', page: 0 }),
-    floatPage = makeAnn({ id: 'flt', page: 1.5, quote: 'Float page' });
+  const badPage = makeAnn({ id: 'bad', page: 0 });
+  const floatPage = makeAnn({ id: 'flt', page: 1.5, quote: 'Float page' });
   const list: (PaperAnnotation | null | undefined)[] = [
     null,
     undefined,
@@ -143,13 +168,18 @@ test('formatHighlightsSection filters tombstones/drafts, escapes HTML comments, 
   assert.ok(pdfSection.includes('Check &lt;!-- hidden --&gt; flow'));
   assert.doesNotMatch(pdfSection, /Deleted text|draft-pin|bad|Float page/);
 
-  const bookSection = formatHighlightsSection([makeAnn({ id: 'b1', page: 3, label: 'Paragraph 2' })], {
-    sectionTitle: page => (page === 3 ? '1.2 Markets' : undefined)
-  });
+  const bookSection = formatHighlightsSection(
+    [makeAnn({ id: 'b1', page: 3, label: 'Paragraph 2' })],
+    {
+      sectionTitle: page => (page === 3 ? '1.2 Markets' : undefined)
+    }
+  );
   assert.ok(bookSection.includes('### 1.2 Markets'));
   assert.doesNotMatch(bookSection, /### Page \d+/);
 
-  const webSection = formatHighlightsSection([makeAnn({ id: 'w1', page: 1, label: 'Lead' })], { isWeb: true });
+  const webSection = formatHighlightsSection([makeAnn({ id: 'w1', page: 1, label: 'Lead' })], {
+    isWeb: true
+  });
   assert.doesNotMatch(webSection, /### Page/);
   assert.equal(formatHighlightsSection([null, emptyPin]), '');
 });
@@ -191,7 +221,15 @@ test('formatReadingPackMarkdown cleans notebook boilerplate/local links, support
   const pack = formatReadingPackMarkdown(
     doc,
     liveNotebook,
-    [makeAnn({ id: 'h1', page: 6, color: 'green', quote: 'Logical blocks', text: 'Maps to physical cache' })],
+    [
+      makeAnn({
+        id: 'h1',
+        page: 6,
+        color: 'green',
+        quote: 'Logical blocks',
+        text: 'Maps to physical cache'
+      })
+    ],
     [
       {
         text: 'KV cache',
@@ -259,7 +297,10 @@ test('formatReadingPackMarkdown cleans notebook boilerplate/local links, support
   assert.ok(webPack.includes('## Notes\n\n**Intro**\n\n> Quoted line\n\nJournal thought'));
 
   const samplePack = formatReadingPackMarkdown(sample, [], []);
-  const expectedYamlAuthors = ['authors:', ...(sample.authorList ?? []).map(a => `  - "${a}"`)].join('\n');
+  const expectedYamlAuthors = [
+    'authors:',
+    ...(sample.authorList ?? []).map(a => `  - "${a}"`)
+  ].join('\n');
   assert.ok(samplePack.includes(expectedYamlAuthors));
   assert.equal(samplePack.includes('authors_incomplete'), false);
 

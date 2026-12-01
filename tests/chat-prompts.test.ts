@@ -28,8 +28,8 @@ import { createServices } from '../src/server/services.js';
 test('built-in research prompts cover paper and selection scopes in EN and ZH with clickable (p. N) brief', () => {
   const scopes: readonly PromptScope[] = ['paper', 'selection'];
   for (const scope of scopes) {
-    const en: ResearchPrompt[] = promptsForScope(scope, '', false),
-      zh: ResearchPrompt[] = promptsForScope(scope, '', true);
+    const en: ResearchPrompt[] = promptsForScope(scope, '', false);
+    const zh: ResearchPrompt[] = promptsForScope(scope, '', true);
     assert.equal(en.length, 4);
     assert.equal(zh.length, 4);
     assert.deepEqual(
@@ -38,8 +38,14 @@ test('built-in research prompts cover paper and selection scopes in EN and ZH wi
     );
     assert.ok(en.every((p, i) => p.label !== zh[i].label && p.prompt !== zh[i].prompt));
   }
-  assert.match(promptsForScope('paper', '', false).find(p => p.id === 'brief')!.prompt, /\(p\. N\)/);
-  assert.match(answerMarkdown('PagedAttention cuts waste (p. 6).', 16), /class="page-cite-chip" data-page="6"/);
+  assert.match(
+    promptsForScope('paper', '', false).find(p => p.id === 'brief')!.prompt,
+    /\(p\. N\)/
+  );
+  assert.match(
+    answerMarkdown('PagedAttention cuts waste (p. 6).', 16),
+    /class="page-cite-chip" data-page="6"/
+  );
 });
 
 test('parseCustomPrompts handles scopes, full-width delimiters, comments, malformed lines, dedup, and 20-item cap', () => {
@@ -72,9 +78,15 @@ test('parseCustomPrompts handles scopes, full-width delimiters, comments, malfor
       .map(p => p.label),
     ['Proof', '图表读数', 'summary']
   );
-  assert.equal(parseCustomPrompts(Array.from({ length: 25 }, (_, i) => `P${i} | Prompt ${i}`).join('\n')).length, 20);
+  assert.equal(
+    parseCustomPrompts(Array.from({ length: 25 }, (_, i) => `P${i} | Prompt ${i}`).join('\n'))
+      .length,
+    20
+  );
   assert.deepEqual(
-    parseCustomPrompts('paper: | foo\nselection: | foo\nregion: | foo\npaper：| foo\nregion：  ｜ foo'),
+    parseCustomPrompts(
+      'paper: | foo\nselection: | foo\nregion: | foo\npaper：| foo\nregion：  ｜ foo'
+    ),
     []
   );
 });
@@ -84,13 +96,21 @@ test('settings.save persists customPrompts in prefs, preserves on partial save, 
   try {
     const act = createServices({ root });
     assert.equal(
-      (await act('settings.save', { customPrompts: 'paper: Brief | Check\r\nShared | Go' })).settings.customPrompts,
+      (await act('settings.save', { customPrompts: 'paper: Brief | Check\r\nShared | Go' }))
+        .settings.customPrompts,
       'paper: Brief | Check\nShared | Go'
     );
     await act('settings.save', { model: 'deepseek-chat' });
-    assert.equal((await createServices({ root })('state')).settings.customPrompts, 'paper: Brief | Check\nShared | Go');
-    await assert.rejects(() => act('settings.save', { customPrompts: 'bad\u0007prompt' }), { status: 400 });
-    await assert.rejects(() => act('settings.save', { customPrompts: 'x'.repeat(8001) }), { status: 400 });
+    assert.equal(
+      (await createServices({ root })('state')).settings.customPrompts,
+      'paper: Brief | Check\nShared | Go'
+    );
+    await assert.rejects(() => act('settings.save', { customPrompts: 'bad\u0007prompt' }), {
+      status: 400
+    });
+    await assert.rejects(() => act('settings.save', { customPrompts: 'x'.repeat(8001) }), {
+      status: 400
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -135,11 +155,19 @@ test('groundingPrompt prohibits unsupported whole-paper negatives and provenance
     /partial page excerpts \(p\. 1, p\. 10; 2 of 16 pages\); uninspected pages exist.*Not shown in the inspected pages\/crop \(p\. 1, p\. 10\); other pages were not checked\./
   );
   assert.equal(
-    paperEvidenceNotice({ pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] }, false, false),
+    paperEvidenceNotice(
+      { pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] },
+      false,
+      false
+    ),
     'Inspected: p. 1, p. 10 (2 of 16 pages)'
   );
   assert.equal(
-    paperEvidenceNotice({ pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] }, false, true),
+    paperEvidenceNotice(
+      { pageCount: 16, pagesUsed: 2, partial: true, inspectedPages: [1, 10] },
+      false,
+      true
+    ),
     '已检阅：第 1、10 页（全篇 16 页中的 2 页）'
   );
   const source = {

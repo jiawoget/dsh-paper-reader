@@ -9,7 +9,8 @@ export interface ClaimEvidenceMeta {
 }
 
 const scopes = new Set<string>(['crop_only', 'selection_only', 'current_page', 'retrieved_pages']);
-const stopWords = /^(?:the|for|and|with|this|that|what|does|how|are|was|were|have|paper|from|about)$/;
+const stopWords =
+  /^(?:the|for|and|with|this|that|what|does|how|are|was|were|have|paper|from|about)$/;
 const figureQueryRe =
   /\b(?:fig(?:ure)?s?|tables?|charts?|plots?|graphs?|throughput|latency|tokens?\s*\/\s*s|req(?:uests?)?\s*\/\s*s|speedup|benchmark)\b|图(?:表|像|示)?|表(?:格)?|吞吐|延迟|指标|速度/iu;
 const figureCaptionRe = /(?:^|[\n.])\s*(?:fig(?:ure)?\.?|table|图|表)\s*\d+/imu;
@@ -23,9 +24,11 @@ export const figureLabelFromText = (label: string): string | undefined => {
   return figureLabelRe.test(name) ? name : undefined;
 };
 const uniqueSortedPages = (pages: readonly (number | undefined)[]): number[] =>
-  [...new Set(pages.filter((p): p is number => typeof p === 'number' && Number.isInteger(p) && p >= 1))].sort(
-    (a, b) => a - b
-  );
+  [
+    ...new Set(
+      pages.filter((p): p is number => typeof p === 'number' && Number.isInteger(p) && p >= 1)
+    )
+  ].sort((a, b) => a - b);
 
 export function selectionEvidenceScope(opts: {
   isCrop: boolean;
@@ -33,7 +36,9 @@ export function selectionEvidenceScope(opts: {
   page?: number;
   priorPages?: readonly number[];
 }): EvidenceScope {
-  if (opts.isolated) return opts.isCrop ? 'crop_only' : 'selection_only';
+  if (opts.isolated) {
+    return opts.isCrop ? 'crop_only' : 'selection_only';
+  }
   return opts.priorPages?.some(page => page !== opts.page) ? 'retrieved_pages' : 'current_page';
 }
 
@@ -60,7 +65,8 @@ export function passageEvidenceMeta(opts: {
     ...(opts.priorLabels ?? []).map(t => Number(/(?:page|p[.]|第)\s*(\d+)/iu.exec(t)?.[1] ?? 0))
   ]);
   const scope =
-    opts.scope ?? selectionEvidenceScope({ isCrop: opts.hasImage, isolated: false, page: opts.page, priorPages });
+    opts.scope ??
+    selectionEvidenceScope({ isCrop: opts.hasImage, isolated: false, page: opts.page, priorPages });
   const isolated = scope === 'crop_only' || scope === 'selection_only';
   return {
     scope,
@@ -72,11 +78,15 @@ export function passageEvidenceMeta(opts: {
 
 export function formatInspectedPages(pages: readonly number[], zh = false): string {
   const sorted = uniqueSortedPages(pages);
-  if (!sorted.length) return '';
+  if (!sorted.length) {
+    return '';
+  }
   const ranges: string[] = [];
   for (let i = 0; i < sorted.length;) {
     let j = i;
-    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) {
+      j++;
+    }
     const span =
       j - i >= 2
         ? `${sorted[i]}–${sorted[j]}`
@@ -92,10 +102,10 @@ export function formatInspectedPages(pages: readonly number[], zh = false): stri
 }
 
 export function groundingPrompt(meta: ClaimEvidenceMeta): string {
-  const pages = formatInspectedPages(meta.inspectedPages),
-    anchor = [meta.figureLabel, pages].filter(Boolean).join(', ');
-  const detail = anchor ? ` (${anchor})` : '',
-    pDetail = pages ? ` (${pages})` : '';
+  const pages = formatInspectedPages(meta.inspectedPages);
+  const anchor = [meta.figureLabel, pages].filter(Boolean).join(', ');
+  const detail = anchor ? ` (${anchor})` : '';
+  const pDetail = pages ? ` (${pages})` : '';
   const scopeLine =
     meta.scope === 'crop_only'
       ? `Evidence scope: current crop only${detail}; prior conversation history and other pages were excluded.`
@@ -115,26 +125,46 @@ export function groundingPrompt(meta: ClaimEvidenceMeta): string {
 }
 
 export function createPageScorer(query: string): (page: number, text: string) => number {
-  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].filter(t => !stopWords.test(t));
+  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].filter(
+    t => !stopWords.test(t)
+  );
   const unitTerms = [
-    ...new Set((query.toLowerCase().match(/[a-z]+\s*\/\s*[a-z]+/g) ?? []).map(u => u.replace(/\s+/g, '')))
+    ...new Set(
+      (query.toLowerCase().match(/[a-z]+\s*\/\s*[a-z]+/g) ?? []).map(u => u.replace(/\s+/g, ''))
+    )
   ];
-  const mentionedPages = new Set([...query.matchAll(/(?:page|p[.]|第)\s*(\d+)/giu)].map(m => Number(m[1])));
+  const mentionedPages = new Set(
+    [...query.matchAll(/(?:page|p[.]|第)\s*(\d+)/giu)].map(m => Number(m[1]))
+  );
   const figPatterns = [
-    ...new Set([...query.matchAll(/(?:fig(?:ure)?\.?|table|图|表)\s*(\d+)/giu)].map(m => Number(m[1])))
+    ...new Set(
+      [...query.matchAll(/(?:fig(?:ure)?\.?|table|图|表)\s*(\d+)/giu)].map(m => Number(m[1]))
+    )
   ].map(n => new RegExp(`(?:fig(?:ure)?\\.?|table|图|表)\\s*${n}(?!\\d)`, 'iu'));
   const asksFigure = figureQueryRe.test(query);
   return (page: number, text: string): number => {
     const lower = text.toLowerCase();
     let score =
-      terms.reduce((sum, term) => sum + (lower.includes(term) ? 1 : 0), 0) + (mentionedPages.has(page) ? 4 : 0);
-    for (const unit of unitTerms)
-      if (lower.replace(/\s+/g, '').includes(unit) || lower.includes(unit.replace('/s', 's/s'))) score += 2;
-    for (const pattern of figPatterns) if (pattern.test(text)) score += 5;
+      terms.reduce((sum, term) => sum + (lower.includes(term) ? 1 : 0), 0) +
+      (mentionedPages.has(page) ? 4 : 0);
+    for (const unit of unitTerms) {
+      if (lower.replace(/\s+/g, '').includes(unit) || lower.includes(unit.replace('/s', 's/s'))) {
+        score += 2;
+      }
+    }
+    for (const pattern of figPatterns) {
+      if (pattern.test(text)) {
+        score += 5;
+      }
+    }
     if (asksFigure) {
       const hasCaption = figureCaptionRe.test(text);
-      if (hasCaption) score += 2;
-      if (page === 1 && (hasCaption || page1MetricRe.test(text))) score += 3;
+      if (hasCaption) {
+        score += 2;
+      }
+      if (page === 1 && (hasCaption || page1MetricRe.test(text))) {
+        score += 3;
+      }
     }
     return score;
   };
@@ -145,9 +175,19 @@ export function paperEvidenceNotice(
   isBook: boolean,
   zh: boolean
 ): string | undefined {
-  if (!coverage) return;
-  if (isBook) return coverage.partial ? (zh ? '依据书中小节作答。' : 'Based on a section of this book.') : undefined;
-  const pages = coverage.inspectedPages?.length ? formatInspectedPages(coverage.inspectedPages, zh) : '';
+  if (!coverage) {
+    return;
+  }
+  if (isBook) {
+    return coverage.partial
+      ? zh
+        ? '依据书中小节作答。'
+        : 'Based on a section of this book.'
+      : undefined;
+  }
+  const pages = coverage.inspectedPages?.length
+    ? formatInspectedPages(coverage.inspectedPages, zh)
+    : '';
   if (coverage.partial) {
     return pages
       ? zh
@@ -176,15 +216,17 @@ export function selectionEvidenceNotice(opts: {
         : `p. ${opts.source.page}`
     : '';
   const loc = [place, fig].filter(Boolean).join(' · ');
-  if (opts.scope === 'crop_only')
+  if (opts.scope === 'crop_only') {
     return opts.zh
       ? `依据：仅此截图（${loc ? `${loc}，` : ''}未带历史）`
       : `Source: This crop only (${loc ? `${loc}, ` : ''}no history)`;
-  if (opts.scope === 'selection_only' && !opts.isCrop)
+  }
+  if (opts.scope === 'selection_only' && !opts.isCrop) {
     return opts.zh
       ? `依据：仅此选段（${loc ? `${loc}，` : ''}未带历史）`
       : `Source: Selection only (${loc ? `${loc}, ` : ''}no history)`;
-  if (opts.isCrop)
+  }
+  if (opts.isCrop) {
     return opts.zh
       ? loc
         ? `依据：截图（${loc}）`
@@ -192,6 +234,7 @@ export function selectionEvidenceNotice(opts: {
       : loc
         ? `Source: Crop on ${loc}`
         : 'Source: Current crop';
+  }
   return loc ? (opts.zh ? `依据：选段（${loc}）` : `Source: Selection on ${loc}`) : undefined;
 }
 
@@ -203,7 +246,9 @@ export function noteSourceAnchor(
     ? (figureLabelFromText(source.label) ?? (opts.zh ? '截图选区' : 'Screenshot'))
     : source.selected;
   return {
-    place: opts.bookSection ?? (opts.isWeb ? source.label || (opts.zh ? '文章' : 'Article') : source.page),
+    place:
+      opts.bookSection ??
+      (opts.isWeb ? source.label || (opts.zh ? '文章' : 'Article') : source.page),
     caption
   };
 }

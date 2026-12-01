@@ -1,7 +1,21 @@
 import { el, readerLabel as label } from '../../ui.js';
-import { FLIGHT_MS, INK_EASE, onStage, pictureOf, removeStage, runInkFlip, runInkWash } from '../ink-stage.js';
+import {
+  FLIGHT_MS,
+  INK_EASE,
+  onStage,
+  pictureOf,
+  removeStage,
+  runInkFlip,
+  runInkWash
+} from '../ink-stage.js';
 import { animateHighlightStroke } from '../ink-stroke.js';
-import type { GlideTrack, SkinDefinition, SkinHooks, SkinPageState, SkinRuntime } from '../types.js';
+import type {
+  GlideTrack,
+  SkinDefinition,
+  SkinHooks,
+  SkinPageState,
+  SkinRuntime
+} from '../types.js';
 
 const RASTER_WAIT_MS = 700;
 const MAX_LEAVES = 9;
@@ -20,7 +34,8 @@ const TURN_BACK = [
 ];
 
 function fan(count: number, side: 1 | -1): string {
-  const leaves = count <= 0 ? 0 : Math.min(MAX_LEAVES, Math.max(1, Math.round(1.4 * Math.sqrt(count))));
+  const leaves =
+    count <= 0 ? 0 : Math.min(MAX_LEAVES, Math.max(1, Math.round(1.4 * Math.sqrt(count))));
   const shadows = Array.from({ length: leaves }, (_, index) => {
     const leaf = index + 1;
     const x = side * 3 * leaf;
@@ -66,7 +81,9 @@ function createInkHooks(): SkinHooks {
     let done = false;
     const stopTimer = () => clearTimeout(timer);
     const finish = () => {
-      if (done || ac.signal.aborted) return;
+      if (done || ac.signal.aborted) {
+        return;
+      }
       done = true;
       stopTimer();
       ac.signal.removeEventListener('abort', stopTimer);
@@ -99,12 +116,18 @@ function createInkHooks(): SkinHooks {
     flying = leaves;
     const at = came.getBoundingClientRect();
     const stage = onStage(old, at);
-    if (stage) stage.style.perspectiveOrigin = at.left - stage.getBoundingClientRect().left + 'px 50%';
+    if (stage) {
+      stage.style.perspectiveOrigin = at.left - stage.getBoundingClientRect().left + 'px 50%';
+    }
     const land = () => {
-      for (const leaf of leaves) leaf.remove();
+      for (const leaf of leaves) {
+        leaf.remove();
+      }
     };
     whenReady(came, () => {
-      if (flying !== leaves) return;
+      if (flying !== leaves) {
+        return;
+      }
       const fresh = direction < 0 ? pictureOf(rt?.snapshotOf(came), came, land) : undefined;
       if (fresh) {
         leaves.push(fresh);
@@ -112,7 +135,11 @@ function createInkHooks(): SkinHooks {
       }
       const motion = fresh
         ? fresh.animate(TURN_BACK, { duration: TURN_MS, easing: 'cubic-bezier(.2, .7, .2, 1)' })
-        : old.animate(TURN_AWAY, { duration: TURN_MS, easing: 'cubic-bezier(.3, .55, .25, 1)', fill: 'forwards' });
+        : old.animate(TURN_AWAY, {
+            duration: TURN_MS,
+            easing: 'cubic-bezier(.3, .55, .25, 1)',
+            fill: 'forwards'
+          });
       motion.finished.then(land, land);
     });
   };
@@ -121,10 +148,14 @@ function createInkHooks(): SkinHooks {
   const attachGlide = (track: GlideTrack) => {
     gliders.get(track.element)?.();
     const mark = track.separateMark ? el('div', 'ink-place') : undefined;
-    if (mark) mark.setAttribute('aria-hidden', 'true');
+    if (mark) {
+      mark.setAttribute('aria-hidden', 'true');
+    }
     const holder = mark ?? track.element;
     const sync = () => {
-      if (mark && mark.parentElement !== track.element) track.element.append(mark);
+      if (mark && mark.parentElement !== track.element) {
+        track.element.append(mark);
+      }
       const active = track.element.querySelector<HTMLElement>(track.currentSelector);
       if (!active?.offsetWidth) {
         delete track.element.dataset.inkGlide;
@@ -132,7 +163,10 @@ function createInkHooks(): SkinHooks {
       }
       const from = track.element.getBoundingClientRect();
       const to = active.getBoundingClientRect();
-      holder.style.setProperty('--ink-glide-x', to.left - from.left + track.element.scrollLeft + 'px');
+      holder.style.setProperty(
+        '--ink-glide-x',
+        to.left - from.left + track.element.scrollLeft + 'px'
+      );
       holder.style.setProperty('--ink-glide-y', to.top - from.top + track.element.scrollTop + 'px');
       holder.style.setProperty('--ink-glide-w', String(to.width));
       holder.style.setProperty('--ink-glide-h', String(to.height));
@@ -155,8 +189,9 @@ function createInkHooks(): SkinHooks {
       document.fonts?.removeEventListener('loadingdone', sync);
       mark?.remove();
       delete track.element.dataset.inkGlide;
-      for (const prop of ['--ink-glide-x', '--ink-glide-y', '--ink-glide-w', '--ink-glide-h'])
+      for (const prop of ['--ink-glide-x', '--ink-glide-y', '--ink-glide-w', '--ink-glide-h']) {
         holder.style.removeProperty(prop);
+      }
     });
   };
 
@@ -180,7 +215,9 @@ function createInkHooks(): SkinHooks {
         workspace.append(folio, thread);
         // WHY: measures are written on the two marks that use them so resizing never restyles every text run.
         const measure = () => {
-          if (!folio || !thread || !original) return;
+          if (!folio || !thread || !original) {
+            return;
+          }
           const room = original.getBoundingClientRect().left - paper.getBoundingClientRect().left;
           folio.dataset.room = String(room >= MIN_MARGIN);
           for (const mark of [folio, thread]) {
@@ -192,8 +229,11 @@ function createInkHooks(): SkinHooks {
         };
         const card = document.getElementById('card');
         const cover = () => {
-          if (!folio || !nowEl || !card) return;
-          const slip = card.hidden || card.dataset.docked ? undefined : card.getBoundingClientRect();
+          if (!folio || !nowEl || !card) {
+            return;
+          }
+          const slip =
+            card.hidden || card.dataset.docked ? undefined : card.getBoundingClientRect();
           const mark = nowEl.getBoundingClientRect();
           const covered =
             slip &&
@@ -213,7 +253,10 @@ function createInkHooks(): SkinHooks {
         let cardMo: MutationObserver | undefined;
         if (card) {
           cardMo = new MutationObserver(coverSoon);
-          cardMo.observe(card, { attributes: true, attributeFilter: ['hidden', 'style', 'data-docked'] });
+          cardMo.observe(card, {
+            attributes: true,
+            attributeFilter: ['hidden', 'style', 'data-docked']
+          });
         }
         const sizes = new ResizeObserver(() => {
           measure();
@@ -227,7 +270,9 @@ function createInkHooks(): SkinHooks {
         });
         measure();
       }
-      for (const track of runtime.glideTracks()) attachGlide(track);
+      for (const track of runtime.glideTracks()) {
+        attachGlide(track);
+      }
     },
 
     unmount() {
@@ -236,14 +281,24 @@ function createInkHooks(): SkinHooks {
         cancelAnimationFrame(checking);
         checking = 0;
       }
-      for (const anim of animations) anim.cancel();
+      for (const anim of animations) {
+        anim.cancel();
+      }
       animations.clear();
-      for (const leaf of flying) leaf.remove();
+      for (const leaf of flying) {
+        leaf.remove();
+      }
       flying = [];
-      for (const stroke of document.querySelectorAll('.ink-stroke')) stroke.remove();
-      for (const fn of cleanups) fn();
+      for (const stroke of document.querySelectorAll('.ink-stroke')) {
+        stroke.remove();
+      }
+      for (const fn of cleanups) {
+        fn();
+      }
       cleanups.length = 0;
-      for (const teardown of gliders.values()) teardown();
+      for (const teardown of gliders.values()) {
+        teardown();
+      }
       gliders.clear();
       folio?.remove();
       thread?.remove();
@@ -259,12 +314,16 @@ function createInkHooks(): SkinHooks {
     onPageChange(state: SkinPageState) {
       const sameDoc = docId === state.docId;
       docId = state.docId;
-      if (folio) folio.hidden = state.pages < 2;
+      if (folio) {
+        folio.hidden = state.pages < 2;
+      }
       for (const host of [original, translated]) {
         host?.style.setProperty('--ink-stack-read', fan(state.page - 1, -1));
         host?.style.setProperty('--ink-stack-left', fan(state.pages - state.page, 1));
       }
-      if (state.page === page && sameDoc) return;
+      if (state.page === page && sameDoc) {
+        return;
+      }
       turn = sameDoc && page ? Math.sign(state.page - page) : 0;
       page = state.page;
       pendingHosts = new Set([original, translated].filter((h): h is HTMLElement => Boolean(h)));
@@ -272,7 +331,7 @@ function createInkHooks(): SkinHooks {
         nowEl.textContent = String(state.page);
         nowEl.dataset.digits = String(String(state.page).length);
         totalEl.textContent = label('of ' + state.pages, '共 ' + state.pages + ' 页');
-        if (turn && moves())
+        if (turn && moves()) {
           nowEl.animate(
             [
               { transform: `translateY(${turn * 0.24}em)`, opacity: 0 },
@@ -280,28 +339,40 @@ function createInkHooks(): SkinHooks {
             ],
             { duration: FLIGHT_MS, easing: INK_EASE }
           );
+        }
       }
     },
 
     onSheetMounted(host, prev, next) {
-      if (!next.isConnected || prev === next || !moves() || !next.getClientRects().length) return;
+      if (!next.isConnected || prev === next || !moves() || !next.getClientRects().length) {
+        return;
+      }
       const isPending = pendingHosts.delete(host);
       if (host === original) {
-        for (const leaf of flying) leaf.remove();
+        for (const leaf of flying) {
+          leaf.remove();
+        }
         flying = [];
       }
-      if (host === original && prev && isPending && turn) turnLeaf(prev, next, turn);
-      else if (!prev || isPending) develop(next);
+      if (host === original && prev && isPending && turn) {
+        turnLeaf(prev, next, turn);
+      } else if (!prev || isPending) {
+        develop(next);
+      }
     },
 
     onLayoutTransition(update, hosts) {
-      if (!moves() || !rt) return false;
+      if (!moves() || !rt) {
+        return false;
+      }
       runInkFlip(update, hosts, rt.snapshotOf, trackAnim);
       return true;
     },
 
     onHighlightCommit(range, color) {
-      if (moves()) animateHighlightStroke(range, color, ac.signal);
+      if (moves()) {
+        animateHighlightStroke(range, color, ac.signal);
+      }
     },
 
     onGlideTrackRegistered(track) {
@@ -309,7 +380,9 @@ function createInkHooks(): SkinHooks {
     },
 
     onTransitionTo(_next, apply, signal) {
-      if (!moves()) return false;
+      if (!moves()) {
+        return false;
+      }
       runInkWash(apply, signal);
       return true;
     }

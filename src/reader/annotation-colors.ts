@@ -51,13 +51,27 @@ export function filterAnnotations(
   const needle = filter.query.trim().toLowerCase();
   return items
     .filter(note => {
-      if (filter.kind !== 'all' && note.kind !== filter.kind) return false;
-      if (filter.kind !== 'pin' && filter.color !== 'all' && (note.kind !== 'highlight' || note.color !== filter.color))
+      if (filter.kind !== 'all' && note.kind !== filter.kind) {
         return false;
-      if (!needle) return true;
-      return [quoteOf(note), note.quote, note.text, note.label].some(part => part.toLowerCase().includes(needle));
+      }
+      if (
+        filter.kind !== 'pin' &&
+        filter.color !== 'all' &&
+        (note.kind !== 'highlight' || note.color !== filter.color)
+      ) {
+        return false;
+      }
+      if (!needle) {
+        return true;
+      }
+      return [quoteOf(note), note.quote, note.text, note.label].some(part =>
+        part.toLowerCase().includes(needle)
+      );
     })
-    .sort((a, b) => a.page - b.page || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        a.page - b.page || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+    );
 }
 
 export function buildMarksFilters(
@@ -83,7 +97,11 @@ export function buildMarksFilters(
   const colorFilters = el('div', 'annotation-color-filters');
   colorFilters.setAttribute('role', 'group');
   colorFilters.ariaLabel = label('Filter by color', '按颜色筛选');
-  const allColors = button(label('All colors', '全部颜色'), () => onColor('all'), 'annotation-color-filter');
+  const allColors = button(
+    label('All colors', '全部颜色'),
+    () => onColor('all'),
+    'annotation-color-filter'
+  );
   allColors.dataset.colorFilter = 'all';
   colorButtons.set('all', allColors);
   colorFilters.append(allColors);
@@ -103,8 +121,12 @@ export function buildMarksFilters(
     nodes: [el('h2', '', label('Marks', '标记')), categories, colorFilters, search],
     search,
     sync(filter) {
-      for (const [value, btn] of kindButtons) btn.setAttribute('aria-pressed', String(filter.kind === value));
-      for (const [value, btn] of colorButtons) btn.setAttribute('aria-pressed', String(filter.color === value));
+      for (const [value, btn] of kindButtons) {
+        btn.setAttribute('aria-pressed', String(filter.kind === value));
+      }
+      for (const [value, btn] of colorButtons) {
+        btn.setAttribute('aria-pressed', String(filter.color === value));
+      }
       colorFilters.hidden = filter.kind === 'pin';
     },
     reset() {
@@ -117,7 +139,11 @@ export function hasActiveMarksFilter(filter: AnnotationFilter): boolean {
   return (filter.kind !== 'pin' && filter.color !== 'all') || filter.query.trim().length > 0;
 }
 
-export function buildEmptyMarksNotice(hasAny: boolean, filter: AnnotationFilter, onClear: () => void): HTMLElement {
+export function buildEmptyMarksNotice(
+  hasAny: boolean,
+  filter: AnnotationFilter,
+  onClear: () => void
+): HTMLElement {
   if (hasAny && hasActiveMarksFilter(filter)) {
     const empty = el('div', 'annotation-empty');
     empty.append(
@@ -137,7 +163,10 @@ export function buildEmptyMarksNotice(hasAny: boolean, filter: AnnotationFilter,
   );
 }
 
-export function buildColorPalette(current: AnnotationColor, onSelect: (color: AnnotationColor) => void): HTMLElement {
+export function buildColorPalette(
+  current: AnnotationColor,
+  onSelect: (color: AnnotationColor) => void
+): HTMLElement {
   const palette = el('fieldset', 'annotation-palette');
   palette.append(el('legend', '', label('Highlight color', '高亮颜色')));
   const buttons: HTMLButtonElement[] = [];
@@ -146,7 +175,9 @@ export function buildColorPalette(current: AnnotationColor, onSelect: (color: An
       colorName(color),
       () => {
         onSelect(color);
-        for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.color === color));
+        for (const b of buttons) {
+          b.setAttribute('aria-pressed', String(b.dataset.color === color));
+        }
       },
       'annotation-swatch'
     );

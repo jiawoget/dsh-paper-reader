@@ -1,0 +1,15 @@
+id: no-inline-suppression-ts
+language: TypeScript
+severity: error
+message: "Inline formatter/linter suppression comments (prettier-ignore, eslint-disable, stylelint-disable, ast-grep-ignore) are forbidden."
+rule:
+  kind: comment
+  regex: "\\b(prettier-ignore|eslint-disable|stylelint-disable|ast-grep-ignore)\\b"
+---
+id: no-inline-suppression-css
+language: Css
+severity: error
+message: "Inline formatter/linter suppression comments (prettier-ignore, stylelint-disable, ast-grep-ignore) are forbidden in CSS."
+rule:
+  kind: comment
+  regex: "\\b(prettier-ignore|stylelint-disable|ast-grep-ignore)\\b"

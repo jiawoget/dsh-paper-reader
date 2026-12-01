@@ -74,7 +74,9 @@ export class SelectionNotes {
     document.addEventListener(
       'pointerdown',
       event => {
-        if (event.target !== this.editing?.editor) this.captureCaret();
+        if (event.target !== this.editing?.editor) {
+          this.captureCaret();
+        }
       },
       { capture: true, signal: this.events.signal }
     );
@@ -84,8 +86,12 @@ export class SelectionNotes {
   private restoreDraft(): NoteDraft | undefined {
     try {
       const saved = sessionStorage.getItem(this.draftKey);
-      if (!saved) return;
-      const { origin, base, text, start, end, createId, additional } = JSON.parse(saved) as Partial<NoteDraft>;
+      if (!saved) {
+        return;
+      }
+      const { origin, base, text, start, end, createId, additional } = JSON.parse(
+        saved
+      ) as Partial<NoteDraft>;
       if (
         !origin ||
         !matchesSource(origin.source, this.item.source) ||
@@ -101,8 +107,9 @@ export class SelectionNotes {
         start < 0 ||
         end < start ||
         end > text.length
-      )
+      ) {
         return;
+      }
       if (
         base !== undefined &&
         (!matchesSource(base, origin.source) ||
@@ -111,12 +118,14 @@ export class SelectionNotes {
           typeof base.quote !== 'string' ||
           typeof base.createdAt !== 'string' ||
           typeof base.updatedAt !== 'string')
-      )
+      ) {
         return;
+      }
       return { origin, base, text, start, end, createId, additional };
     } catch {
       /* Ignore inaccessible storage or an unreadable draft. */
     }
+    return undefined;
   }
   private persistDraft(): void {
     const draft = this.state.draft;
@@ -127,7 +136,10 @@ export class SelectionNotes {
       }
       // Retry with the original link and note revision after reload. In-flight saves belong to the live editor.
       const { origin, base, text, start, end, createId, additional } = draft;
-      sessionStorage.setItem(this.draftKey, JSON.stringify({ origin, base, text, start, end, createId, additional }));
+      sessionStorage.setItem(
+        this.draftKey,
+        JSON.stringify({ origin, base, text, start, end, createId, additional })
+      );
     } catch {
       /* The live workspace retains the draft when storage is unavailable. */
     }
@@ -138,13 +150,23 @@ export class SelectionNotes {
   }
   private captureCaret(field: Element | null = document.activeElement): void {
     const controls = this.editing;
-    if (!controls || field !== controls.editor || !controls.editor.isConnected || this.state.draft !== controls.draft)
+    if (
+      !controls ||
+      field !== controls.editor ||
+      !controls.editor.isConnected ||
+      this.state.draft !== controls.draft
+    ) {
       return;
+    }
     const anchor = document.getSelection()?.anchorNode;
     // Chromium can still report the textarea as focused while the document's range already belongs to an answer.
-    if (anchor && !anchor.contains(controls.editor) && !controls.editor.contains(anchor)) return;
+    if (anchor && !anchor.contains(controls.editor) && !controls.editor.contains(anchor)) {
+      return;
+    }
     const { selectionStart, selectionEnd } = controls.editor;
-    if (controls.draft.start === selectionStart && controls.draft.end === selectionEnd) return;
+    if (controls.draft.start === selectionStart && controls.draft.end === selectionEnd) {
+      return;
+    }
     controls.draft.start = selectionStart;
     controls.draft.end = selectionEnd;
     this.persistDraft();
@@ -167,7 +189,9 @@ export class SelectionNotes {
       } catch (error) {
         toast(message(error));
       }
-      if (!this.action.isConnected) return;
+      if (!this.action.isConnected) {
+        return;
+      }
     }
     if (!this.state.draft && !this.saved().length) {
       this.begin();
@@ -177,7 +201,9 @@ export class SelectionNotes {
     this.focusNote();
   }
   private begin(base?: JournalNote): void {
-    if (this.state.draft) return;
+    if (this.state.draft) {
+      return;
+    }
     const { source, original, selection } = this.item;
     const text = base?.text ?? '';
     this.state.draft = {
@@ -223,7 +249,9 @@ export class SelectionNotes {
     });
   }
   private async save(draft: NoteDraft): Promise<void> {
-    if (draft.saving || draft.conflict) return;
+    if (draft.saving || draft.conflict) {
+      return;
+    }
     const saved = Promise.withResolvers<void>();
     draft.saving = saved.promise;
     draft.error = undefined;
@@ -240,9 +268,12 @@ export class SelectionNotes {
     } catch (error) {
       draft.error = message(error);
       await this.synchronize();
-      const latest = draft.base ? this.app.state.notes.find(note => note.id === draft.base!.id) : this.saved()[0];
-      if (draft.base ? latest?.updatedAt !== draft.base.updatedAt : latest && !draft.additional)
+      const latest = draft.base
+        ? this.app.state.notes.find(note => note.id === draft.base!.id)
+        : this.saved()[0];
+      if (draft.base ? latest?.updatedAt !== draft.base.updatedAt : latest && !draft.additional) {
         draft.conflict = { latest };
+      }
     } finally {
       draft.saving = undefined;
       saved.resolve();
@@ -251,10 +282,15 @@ export class SelectionNotes {
   }
   async waitForSave(): Promise<void> {
     const draft = this.state.draft;
-    if (!draft) return;
+    if (!draft) {
+      return;
+    }
     await draft.saving;
-    if (draft.error)
-      throw Error(readerLabel('Save the note and retry the question.', '请先保存这条笔记，再重试提问。'));
+    if (draft.error) {
+      throw Error(
+        readerLabel('Save the note and retry the question.', '请先保存这条笔记，再重试提问。')
+      );
+    }
   }
   get saving(): boolean {
     return Boolean(this.state.draft?.saving);
@@ -263,11 +299,17 @@ export class SelectionNotes {
     return Boolean(this.state.draft || this.state.opened);
   }
   insertExcerpt(text: string): void {
-    if (this.saving) return;
-    if (!this.state.draft) this.begin();
-    const editor = this.editing?.editor,
-      draft = this.state.draft;
-    if (!editor || !draft) return;
+    if (this.saving) {
+      return;
+    }
+    if (!this.state.draft) {
+      this.begin();
+    }
+    const editor = this.editing?.editor;
+    const draft = this.state.draft;
+    if (!editor || !draft) {
+      return;
+    }
     const { start, end } = draft;
     editor.focus({ preventScroll: true });
     editor.setSelectionRange(start, end);
@@ -283,12 +325,13 @@ export class SelectionNotes {
       this.saved()
         .map(note => note.id + note.updatedAt)
         .join() !== this.version
-    )
+    ) {
       this.render();
+    }
   }
   render(): void {
-    const saved = this.saved(),
-      draft = this.state.draft;
+    const saved = this.saved();
+    const draft = this.state.draft;
     this.version = saved.map(note => note.id + note.updatedAt).join();
     this.root.hidden = !saved.length && !draft;
     this.action.replaceChildren(
@@ -305,7 +348,9 @@ export class SelectionNotes {
         el(
           'h3',
           '',
-          saved.length === 1 ? readerLabel('Saved note', '已保存的笔记') : readerLabel('Saved notes', '已保存的笔记')
+          saved.length === 1
+            ? readerLabel('Saved note', '已保存的笔记')
+            : readerLabel('Saved notes', '已保存的笔记')
         )
       );
       this.savedList.append(header);
@@ -315,7 +360,12 @@ export class SelectionNotes {
         const body = el('div', 'selection-prose');
         body.dir = 'auto';
         body.innerHTML = answerMarkdown(note.text);
-        const edit = button(readerLabel('Edit', '编辑'), () => this.begin(note), 'text-btn', 'edit');
+        const edit = button(
+          readerLabel('Edit', '编辑'),
+          () => this.begin(note),
+          'text-btn',
+          'edit'
+        );
         edit.disabled = Boolean(draft);
         row.append(body, edit);
         this.savedList.append(row);
@@ -332,7 +382,9 @@ export class SelectionNotes {
       const status = el(
         'span',
         'selection-status',
-        saved.some(note => note.id === this.state.lastSaved) ? readerLabel('Note saved.', '笔记已保存。') : ''
+        saved.some(note => note.id === this.state.lastSaved)
+          ? readerLabel('Note saved.', '笔记已保存。')
+          : ''
       );
       status.setAttribute('role', 'status');
       footer.append(
@@ -343,17 +395,22 @@ export class SelectionNotes {
     }
   }
   private createEditor(draft: NoteDraft): DraftControls {
-    const field = el('label', 'selection-note-field'),
-      editor = el('textarea');
+    const field = el('label', 'selection-note-field');
+    const editor = el('textarea');
     const caption = el('span');
     field.append(caption, editor);
     editor.ariaLabel = readerLabel('Your note', '笔记内容');
-    editor.placeholder = readerLabel('Write a thought or save the paper quotation.', '记录想法，或直接保存所选引文。');
+    editor.placeholder = readerLabel(
+      'Write a thought or save the paper quotation.',
+      '记录想法，或直接保存所选引文。'
+    );
     editor.rows = 3;
     editor.value = draft.text;
     const submit = button('', () => this.save(draft), 'btn primary');
     const remember = () => {
-      if (this.editing?.editor === editor) this.captureCaret();
+      if (this.editing?.editor === editor) {
+        this.captureCaret();
+      }
     };
     editor.onselect = editor.onkeyup = editor.onpointerup = remember;
     editor.addEventListener('selectionchange', remember);
@@ -368,7 +425,9 @@ export class SelectionNotes {
         : readerLabel('Save quote', '保存引文');
     };
     editor.onkeydown = event => {
-      if (event.key === 'Tab') remember();
+      if (event.key === 'Tab') {
+        remember();
+      }
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault();
         submit.click();
@@ -390,7 +449,9 @@ export class SelectionNotes {
   }
   private renderEditor(draft: NoteDraft): void {
     // Saved notes can change during a gesture. Keep the live editor, its focus, IME composition, and native undo history.
-    if (this.editing?.draft !== draft) this.editing = this.createEditor(draft);
+    if (this.editing?.draft !== draft) {
+      this.editing = this.createEditor(draft);
+    }
     const { editor, caption, submit, cancel } = this.editing;
     caption.textContent = draft.base
       ? readerLabel('Edit note', '编辑笔记')
@@ -409,7 +470,7 @@ export class SelectionNotes {
       alert.textContent = draft.error;
       if (draft.conflict) {
         const { latest } = draft.conflict;
-        if (latest)
+        if (latest) {
           alert.append(
             el('blockquote', '', latest.text),
             button(
@@ -421,9 +482,12 @@ export class SelectionNotes {
               'text-btn'
             )
           );
+        }
         alert.append(
           button(
-            latest ? readerLabel('Keep my draft', '保留我的草稿') : readerLabel('Keep as a new note', '另存为新笔记'),
+            latest
+              ? readerLabel('Keep my draft', '保留我的草稿')
+              : readerLabel('Keep as a new note', '另存为新笔记'),
             () => {
               draft.base = latest;
               draft.additional = true;

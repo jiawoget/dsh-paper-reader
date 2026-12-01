@@ -9,14 +9,16 @@ export interface Block {
   reference: string;
 }
 export function chapterPassageLabel(section: string, label: string): string {
-  if (!label || label === section) return section;
+  if (!label || label === section) {
+    return section;
+  }
   return label.startsWith(section + ' · ') ? label : section + ' · ' + label;
 }
 export function escapedComments(text: string): string {
   return text.replaceAll('<!--', '&lt;!--').replaceAll('-->', '--&gt;');
 }
 export function markdownHeading(text: string): string {
-  return escapedComments(text.replace(/\s+/g, ' ')).replace(/([\\#*_\[\]<>])/g, '\\$1');
+  return escapedComments(text.replace(/\s+/g, ' ')).replace(/([\\#*_[\]<>])/g, '\\$1');
 }
 const marker =
   /^<!-- paper-reader:(note|source|end) ([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}) -->\r?$/gm;
@@ -39,12 +41,16 @@ export function notebookBlocks(markdown: string): Block[] {
       open[2] !== source[2] ||
       open[2] !== end[2] ||
       seen.has(open[2])
-    )
+    ) {
       throw markerError();
+    }
     seen.add(open[2]);
     const afterOpen = open.index + open[0].length;
-    const bodyStart = afterOpen + (markdown.slice(afterOpen, source.index).match(/^\n(?:\r?\n)?/)?.[0].length ?? 0);
-    const bodyEnd = source.index - (markdown.slice(bodyStart, source.index).match(/(?:\r?\n){1,2}$/)?.[0].length ?? 0);
+    const bodyStart =
+      afterOpen + (markdown.slice(afterOpen, source.index).match(/^\n(?:\r?\n)?/)?.[0].length ?? 0);
+    const bodyEnd =
+      source.index -
+      (markdown.slice(bodyStart, source.index).match(/(?:\r?\n){1,2}$/)?.[0].length ?? 0);
     result.push({
       id: open[2],
       start: open.index,

@@ -31,36 +31,59 @@ export function isScreenshotAnchor(anchor: string): boolean {
 
 export function materialKey(source: ChatSource): string {
   const location = [source.docId, source.page, source.anchor];
-  if (isScreenshotAnchor(source.anchor)) return JSON.stringify(location);
+  if (isScreenshotAnchor(source.anchor)) {
+    return JSON.stringify(location);
+  }
   const url = new URL(source.sourceUrl);
-  return JSON.stringify([...location, source.original, readSelectionRange(url), readTranslatedLocator(url)]);
+  return JSON.stringify([
+    ...location,
+    source.original,
+    readSelectionRange(url),
+    readTranslatedLocator(url)
+  ]);
 }
 
-export function previousDiscussionSources(sources: readonly ChatSource[], current: ChatSource): ChatSource[] {
+export function previousDiscussionSources(
+  sources: readonly ChatSource[],
+  current: ChatSource
+): ChatSource[] {
   const others = new Map<string, ChatSource>();
   const currentKey = materialKey(current);
   for (const source of sources) {
     const key = materialKey(source);
-    if (source.docId === current.docId && key !== currentKey) others.set(key, source);
+    if (source.docId === current.docId && key !== currentKey) {
+      others.set(key, source);
+    }
   }
   return [...others.values()];
 }
 
 export async function conversationThread(item: SelectionContext): Promise<string> {
-  if (item.thread) return item.thread;
+  if (item.thread) {
+    return item.thread;
+  }
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(selectionKey(item)));
-  return 'selection-' + Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
+  return (
+    'selection-' +
+    Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('')
+  );
 }
 
 const normalized = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
 
-type NoteSelection = Pick<SelectionContext, 'source' | 'original' | 'selection' | 'exactPair' | 'pairedTranslation'> & {
-  hit: Pick<SelectionHit, 'side' | 'regionText' | 'context' | 'sourceText' | 'sourceOffset' | 'translatedOffset'>;
+type NoteSelection = Pick<
+  SelectionContext,
+  'source' | 'original' | 'selection' | 'exactPair' | 'pairedTranslation'
+> & {
+  hit: Pick<
+    SelectionHit,
+    'side' | 'regionText' | 'context' | 'sourceText' | 'sourceOffset' | 'translatedOffset'
+  >;
 };
 
 function repeatedOriginal(item: NoteSelection): boolean {
-  const text = normalized(item.hit.sourceText ?? item.hit.context),
-    quote = normalized(item.original);
+  const text = normalized(item.hit.sourceText ?? item.hit.context);
+  const quote = normalized(item.original);
   const first = text.indexOf(quote);
   return first >= 0 && text.indexOf(quote, first + 1) >= 0;
 }
@@ -68,12 +91,16 @@ function repeatedOriginal(item: NoteSelection): boolean {
 export function selectionKey(item: SelectionContext): string {
   const { source, original, selection, hit, exactPair } = item;
   const position: (number | string | undefined)[] = [source.docId, source.page, source.anchor];
-  if (hit.regionText !== undefined) return JSON.stringify(position);
+  if (hit.regionText !== undefined) {
+    return JSON.stringify(position);
+  }
   position.push(normalized(original));
   const repeated = repeatedOriginal(item);
   if (hit.side === 'translation' && (!exactPair || (repeated && hit.sourceOffset === undefined))) {
     position.push('translation', normalized(selection), hit.translatedOffset);
-  } else if (repeated) position.push('source', hit.sourceOffset);
+  } else if (repeated) {
+    position.push('source', hit.sourceOffset);
+  }
   return JSON.stringify(position);
 }
 
@@ -105,8 +132,12 @@ export function notesForSelection(notes: JournalNote[], item: NoteSelection): Jo
   const quote = normalized(original);
   const repeated = repeatedOriginal(item);
   return notes.filter(note => {
-    if (note.docId !== source.docId || note.page !== source.page || note.anchor !== source.anchor) return false;
-    if (hit.regionText !== undefined) return true;
+    if (note.docId !== source.docId || note.page !== source.page || note.anchor !== source.anchor) {
+      return false;
+    }
+    if (hit.regionText !== undefined) {
+      return true;
+    }
     const savedQuote = normalized(note.quote);
     const picked = normalized(note.context ?? '');
     const url = URL.parse(note.sourceUrl);
@@ -114,10 +145,12 @@ export function notesForSelection(notes: JournalNote[], item: NoteSelection): Jo
     const start = url ? readSelectionRange(url)?.start : undefined;
     const fromSource = !target && (!picked || picked === savedQuote);
     if (hit.side === 'source') {
-      if (fromSource)
+      if (fromSource) {
         return (
-          savedQuote === quote && (start === undefined || hit.sourceOffset === undefined || start === hit.sourceOffset)
+          savedQuote === quote &&
+          (start === undefined || hit.sourceOffset === undefined || start === hit.sourceOffset)
         );
+      }
       return Boolean(
         !repeated &&
         exactPair &&
@@ -137,9 +170,17 @@ export function notesForSelection(notes: JournalNote[], item: NoteSelection): Jo
         (savedQuote.includes(quote) || savedQuote === normalized(hit.sourceText ?? hit.context))
       );
     }
-    if (fromSource) return !repeated && (Boolean(exactPair) || picked === normalized(selection));
-    if (picked !== normalized(selection)) return false;
+    if (fromSource) {
+      return !repeated && (Boolean(exactPair) || picked === normalized(selection));
+    }
+    if (picked !== normalized(selection)) {
+      return false;
+    }
     // Earlier reader versions did not store an offset. Their matching text is still recoverable.
-    return targetOffset === undefined || hit.translatedOffset === undefined || targetOffset === hit.translatedOffset;
+    return (
+      targetOffset === undefined ||
+      hit.translatedOffset === undefined ||
+      targetOffset === hit.translatedOffset
+    );
   });
 }

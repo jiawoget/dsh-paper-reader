@@ -18,11 +18,15 @@ function createMemStorage(throwOn?: {
   return {
     map,
     getItem(key) {
-      if (throwOn?.get) throw new Error('blocked');
+      if (throwOn?.get) {
+        throw new Error('blocked');
+      }
       return map.get(key) ?? null;
     },
     setItem(key, value) {
-      if (throwOn?.set) throw new Error('quota');
+      if (throwOn?.set) {
+        throw new Error('quota');
+      }
       map.set(key, value);
     }
   };
@@ -42,13 +46,26 @@ test('review step persistence isolates per-table progress, defaults new tables a
   assert.equal(resolveReviewEntryStep('default', undefined, { storage: store }), 'extraction');
   assert.equal(resolveReviewEntryStep('study-b', undefined, { storage: store }), 'screening');
 
-  assert.equal(resolveReviewEntryStep('default', { docIds: ['p1', 'p2'] }, { storage: store }), 'screening');
   assert.equal(
-    resolveReviewEntryStep('default', { docIds: ['p1'], initialStep: 'extraction' }, { storage: store }),
+    resolveReviewEntryStep('default', { docIds: ['p1', 'p2'] }, { storage: store }),
+    'screening'
+  );
+  assert.equal(
+    resolveReviewEntryStep(
+      'default',
+      { docIds: ['p1'], initialStep: 'extraction' },
+      { storage: store }
+    ),
     'extraction'
   );
-  assert.equal(resolveReviewEntryStep('study-b', { docId: 'p1' }, { storage: store }), 'extraction');
-  assert.equal(resolveReviewEntryStep('study-b', { initialStep: 'extraction' }, { storage: store }), 'extraction');
+  assert.equal(
+    resolveReviewEntryStep('study-b', { docId: 'p1' }, { storage: store }),
+    'extraction'
+  );
+  assert.equal(
+    resolveReviewEntryStep('study-b', { initialStep: 'extraction' }, { storage: store }),
+    'extraction'
+  );
 
   store.map.set(reviewStepStorageKey('corrupt'), 'bogus');
   assert.equal(readReviewStep('corrupt', store), undefined);
@@ -95,7 +112,10 @@ test('ReviewStepMemory falls back safely on quota/security errors and resolves r
     assert.equal(writeReviewStep('sec', 'extraction'), false);
     assert.equal(resolveReviewEntryStep('sec'), 'screening');
   } finally {
-    if (origDesc) Object.defineProperty(globalThis, 'localStorage', origDesc);
-    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (origDesc) {
+      Object.defineProperty(globalThis, 'localStorage', origDesc);
+    } else {
+      Reflect.deleteProperty(globalThis, 'localStorage');
+    }
   }
 });

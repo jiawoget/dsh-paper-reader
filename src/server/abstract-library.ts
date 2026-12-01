@@ -34,12 +34,22 @@ export function abstractDocId(input: CreateAbstractInput): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
-  const key = doi ? 'doi:' + doi : arxiv ? 'arxiv:' + arxiv : 'title:' + normTitle + '|' + (meta.year ?? '');
+  const key = doi
+    ? 'doi:' + doi
+    : arxiv
+      ? 'arxiv:' + arxiv
+      : 'title:' + normTitle + '|' + (meta.year ?? '');
   return 'abs-' + createHash('sha256').update(key).digest('hex');
 }
 
-export async function createAbstractRecord(dir: string, input: unknown, withLock: MetaLock): Promise<{ id: string }> {
-  if (!isObject(input)) bad('Invalid abstract record payload.');
+export async function createAbstractRecord(
+  dir: string,
+  input: unknown,
+  withLock: MetaLock
+): Promise<{ id: string }> {
+  if (!isObject(input)) {
+    bad('Invalid abstract record payload.');
+  }
   const rawTitle =
     typeof input.title === 'string' && input.title.trim()
       ? input.title.trim()
@@ -51,7 +61,9 @@ export async function createAbstractRecord(dir: string, input: unknown, withLock
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 250);
-  if (!title) bad('A document title is required.');
+  if (!title) {
+    bad('A document title is required.');
+  }
   const cleanMeta = sanitizeDocMeta(input);
   const safeUrl = typeof input.url === 'string' ? articleUrl(input.url)?.href : undefined;
   const id = abstractDocId({ title, ...(safeUrl ? { url: safeUrl } : {}), ...cleanMeta });
@@ -69,7 +81,9 @@ export async function createAbstractRecord(dir: string, input: unknown, withLock
         saved[k] = v;
         changed = true;
       }
-      if (changed) await writeAtomic(file, JSON.stringify(saved));
+      if (changed) {
+        await writeAtomic(file, JSON.stringify(saved));
+      }
       return { id };
     }
     const doc: DocumentInfo = {
@@ -93,22 +107,31 @@ export async function attachPdfToRecord(
   limit: number,
   withLock: MetaLock
 ): Promise<{ pages: DocPageRecord[] }> {
-  if (doc.kind !== 'abstract') bad('Only abstract-only records can attach a PDF.');
-  if (!bytes.length || bytes.length > limit || !bytes.subarray(0, 1024).includes('%PDF-'))
+  if (doc.kind !== 'abstract') {
+    bad('Only abstract-only records can attach a PDF.');
+  }
+  if (!bytes.length || bytes.length > limit || !bytes.subarray(0, 1024).includes('%PDF-')) {
     bad('Choose a valid PDF of up to 80 MB.');
+  }
   let pages: DocPageRecord[];
   try {
     pages = await extractPdfPages(bytes);
   } catch {
     bad('The uploaded PDF is damaged or unreadable.');
   }
-  if (!pages.length) bad('The uploaded PDF has no readable pages.');
-  const jsonFile = path.join(dir, doc.id + '.json'),
-    pdfFile = path.join(dir, doc.id + '.pdf');
+  if (!pages.length) {
+    bad('The uploaded PDF has no readable pages.');
+  }
+  const jsonFile = path.join(dir, doc.id + '.json');
+  const pdfFile = path.join(dir, doc.id + '.pdf');
   await withLock(doc.id, async () => {
-    if (!existsSync(jsonFile)) bad('This document has not been imported.', 404);
+    if (!existsSync(jsonFile)) {
+      bad('This document has not been imported.', 404);
+    }
     const saved = JSON.parse(await readFile(jsonFile, 'utf8')) as Record<string, unknown>;
-    if (saved.kind !== 'abstract') bad('Only abstract-only records can attach a PDF.');
+    if (saved.kind !== 'abstract') {
+      bad('Only abstract-only records can attach a PDF.');
+    }
     await writeAtomic(pdfFile, bytes);
     if (!existsSync(jsonFile)) {
       await rm(pdfFile, { force: true });

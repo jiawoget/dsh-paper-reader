@@ -40,11 +40,18 @@ export interface ServiceOptions {
 type Operation = keyof ServiceResults;
 type Result = ServiceResults[Operation];
 type Handlers = {
-  [K in Operation]: (input: Input, options?: StreamOptions) => ServiceResults[K] | Promise<ServiceResults[K]>;
+  [K in Operation]: (
+    input: Input,
+    options?: StreamOptions
+  ) => ServiceResults[K] | Promise<ServiceResults[K]>;
 };
 type ServiceRuntime = LibraryServiceRuntime & ResearchServiceRuntime;
 interface ServiceAction {
-  <K extends Operation>(operation: K, payload?: unknown, options?: StreamOptions): Promise<ServiceResults[K]>;
+  <K extends Operation>(
+    operation: K,
+    payload?: unknown,
+    options?: StreamOptions
+  ): Promise<ServiceResults[K]>;
   (operation: string, payload?: unknown, options?: StreamOptions): Promise<Result>;
 }
 
@@ -76,40 +83,56 @@ export function createServices({
     readResource,
     resourceDeps,
     scheduleDiscover(doc: DocumentInfo) {
-      if (autoDiscover) scheduleResourceDiscovery(resourceDeps, doc, true);
+      if (autoDiscover) {
+        scheduleResourceDiscovery(resourceDeps, doc, true);
+      }
     },
     async withDoc<T>(id: unknown, write: () => T): Promise<T> {
       await documents.get(id);
-      if (!documents.hasSync(id)) throw new ServiceError(404, 'Document not found.');
+      if (!documents.hasSync(id)) {
+        throw new ServiceError(404, 'Document not found.');
+      }
       return write();
     },
     indexDoc(doc: DocumentInfo, force = false): Promise<number> {
       const prior = indexJobs.get(doc.id);
-      if (prior && !force) return prior;
+      if (prior && !force) {
+        return prior;
+      }
       const job = (async () => {
-        if (prior) await prior.catch(() => 0);
-        if (!force && database.withDb(false, db => hasDocPages(db, doc.id))) return 0;
+        if (prior) {
+          await prior.catch(() => 0);
+        }
+        if (!force && database.withDb(false, db => hasDocPages(db, doc.id))) {
+          return 0;
+        }
         const full =
-          doc.kind === 'pdf' || doc.paragraphs || doc.abstract || doc.book ? doc : await documents.get(doc.id);
+          doc.kind === 'pdf' || doc.paragraphs || doc.abstract || doc.book
+            ? doc
+            : await documents.get(doc.id);
         const pdfBytes = full.kind === 'pdf' ? await documents.bytes(full.id) : undefined;
         const pages = await extractDocumentPages(
           full,
           pdfBytes,
           full.book ? page => documents.cachedSection(full, page) : undefined
         );
-        if (!pages.length || !documents.hasSync(full.id)) return 0;
+        if (!pages.length || !documents.hasSync(full.id)) {
+          return 0;
+        }
         return database.withDb(true, db => replaceDocPages(db, full.id, pages));
       })();
       indexJobs.set(doc.id, job);
       const clear = () => {
-        if (indexJobs.get(doc.id) === job) indexJobs.delete(doc.id);
+        if (indexJobs.get(doc.id) === job) {
+          indexJobs.delete(doc.id);
+        }
       };
       job.then(clear, clear);
       return job;
     },
     async listDocsWithMeta(): Promise<DocumentInfo[]> {
-      const docs = await documents.list(),
-        metas = database.listDocMeta();
+      const docs = await documents.list();
+      const metas = database.listDocMeta();
       return docs.map(doc => {
         const meta = metas.get(doc.id);
         return meta ? { ...doc, meta } : doc;
@@ -128,7 +151,10 @@ export function createServices({
       const settings = database.settings();
       return {
         settings,
-        target: input.targetLanguage === undefined ? settings.targetLanguage : readTargetLanguage(input.targetLanguage)
+        target:
+          input.targetLanguage === undefined
+            ? settings.targetLanguage
+            : readTargetLanguage(input.targetLanguage)
       };
     }
   };
@@ -142,22 +168,35 @@ export function createServices({
     'outline.generate': input => outlines.generate(input),
     'book.progress.get': input => ({ place: database.bookPosition(input.docId) }),
     'book.progress.save': input =>
-      runtime.withDoc(input.docId, () => ({ place: database.saveBookPosition(input.docId, input.place) })),
+      runtime.withDoc(input.docId, () => ({
+        place: database.saveBookPosition(input.docId, input.place)
+      })),
     state: async () => {
       const { settings, ...entries } = database.state();
       return { ...entries, settings: await model.publicSettings(settings) };
     },
     'diagnostics.summary': () => buildDiagnosticsSummary({ store: database, library: documents }),
     'ai.selectModel': async input => {
-      if (input.questionModel === undefined) throw new ServiceError(400, 'Choose a question model.');
+      if (input.questionModel === undefined) {
+        throw new ServiceError(400, 'Choose a question model.');
+      }
       const selection = readQuestionModel(input.questionModel);
-      if (selection) await model.selectedRoute(selection);
-      return { questionModel: database.configure({ questionModel: selection ?? null }).questionModel };
+      if (selection) {
+        await model.selectedRoute(selection);
+      }
+      return {
+        questionModel: database.configure({ questionModel: selection ?? null }).questionModel
+      };
     },
     'settings.save': async input => ({
-      settings: await model.publicSettings(database.configure({ ...input, questionModel: undefined }))
+      settings: await model.publicSettings(
+        database.configure({ ...input, questionModel: undefined })
+      )
     }),
-    'ai.models': async () => ({ ...(await model.catalog()), selected: database.settings().questionModel }),
+    'ai.models': async () => ({
+      ...(await model.catalog()),
+      selected: database.settings().questionModel
+    }),
     'annotation.list': input => ({ annotations: database.listAnnotations(input) }),
     'annotation.save': input => ({ annotation: database.saveAnnotation(input) }),
     'annotation.delete': input => ({ deleted: database.deleteAnnotation(input) }),
@@ -180,7 +219,8 @@ export function createServices({
     'zotero.browse': input => zotero().browse(input),
     'zotero.open': input => zotero().open(input, documents),
     'zotero.status': input => {
-      const { zoteroMode, zoteroLibraryType, zoteroLibraryId, zoteroApiKey, clearZoteroKey } = input;
+      const { zoteroMode, zoteroLibraryType, zoteroLibraryId, zoteroApiKey, clearZoteroKey } =
+        input;
       const settings = mergeSettings(database.settings(), {
         zoteroMode,
         zoteroLibraryType,
@@ -213,8 +253,14 @@ export function createServices({
     options?: StreamOptions
   ): Promise<ServiceResults[K]>;
   function run(operation: string, payload?: unknown, options?: StreamOptions): Promise<Result>;
-  async function run(operation: string, payload: unknown = {}, options?: StreamOptions): Promise<Result> {
-    if (!supported(operation)) throw new ServiceError(404, 'Unknown Paper Reader operation.');
+  async function run(
+    operation: string,
+    payload: unknown = {},
+    options?: StreamOptions
+  ): Promise<Result> {
+    if (!supported(operation)) {
+      throw new ServiceError(404, 'Unknown Paper Reader operation.');
+    }
     return handlers[operation](inputObject(payload), options);
   }
   return run;

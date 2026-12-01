@@ -16,7 +16,16 @@ import {
 } from './library-search.js';
 import { createDocLink, docHref } from './library-url-state.js';
 import { researchText } from './research/labels.js';
-import { api, button, el, isZhLocale, message, readerLabel as t, toast, type ReaderPort } from './ui.js';
+import {
+  api,
+  button,
+  el,
+  isZhLocale,
+  message,
+  readerLabel as t,
+  toast,
+  type ReaderPort
+} from './ui.js';
 
 export class LibrarySearchController {
   readonly matchesEl = el('section', 'library-search-matches');
@@ -25,16 +34,25 @@ export class LibrarySearchController {
   private hitLimit = LIBRARY_PAGE_SIZE;
 
   constructor(
-    private readonly opts: { app: ReaderPort; isOpen: () => boolean; closeDialog: () => void; onUpdate: () => void }
+    private readonly opts: {
+      app: ReaderPort;
+      isOpen: () => boolean;
+      closeDialog: () => void;
+      onUpdate: () => void;
+    }
   ) {
     this.matchesEl.hidden = true;
   }
 
   schedule(rawQuery: string, immediate = false, keepHits = false): void {
     window.clearTimeout(this.timer);
-    if (!keepHits) this.hitLimit = LIBRARY_PAGE_SIZE;
+    if (!keepHits) {
+      this.hitLimit = LIBRARY_PAGE_SIZE;
+    }
     this.state = beginLibrarySearch(this.state, rawQuery, keepHits);
-    if (this.state.phase !== 'pending') return;
+    if (this.state.phase !== 'pending') {
+      return;
+    }
     const { seq, query } = this.state;
     const settle = (next: LibrarySearchState) => {
       if (this.opts.isOpen() && next !== this.state) {
@@ -47,12 +65,17 @@ export class LibrarySearchController {
         ({ hits }) => settle(applyLibrarySearchResult(this.state, seq, hits)),
         error => settle(applyLibrarySearchError(this.state, seq, message(error)))
       );
-    if (immediate) run();
-    else this.timer = window.setTimeout(run, 180);
+    if (immediate) {
+      run();
+    } else {
+      this.timer = window.setTimeout(run, 180);
+    }
   }
 
   private refresh(rawQuery: string, keepHits: boolean): void {
-    if (rawQuery.trim().length >= 2) this.schedule(rawQuery, true, keepHits);
+    if (rawQuery.trim().length >= 2) {
+      this.schedule(rawQuery, true, keepHits);
+    }
   }
   onDocRenamed(docId: string, title: string, rawQuery: string): void {
     this.state = renameDocInSearch(this.state, docId, title);
@@ -62,7 +85,9 @@ export class LibrarySearchController {
     const pending = this.state.phase === 'pending';
     window.clearTimeout(this.timer);
     this.state = removeDocsFromSearch(this.state, ids);
-    if (pending) this.refresh(rawQuery, true);
+    if (pending) {
+      this.refresh(rawQuery, true);
+    }
   }
   onDocRestored(rawQuery: string): void {
     this.state = bumpSearchSeq(this.state);
@@ -76,15 +101,19 @@ export class LibrarySearchController {
     this.state = bumpSearchSeq(this.state);
   }
 
-  render(rawQuery: string, eligibleIds: ReadonlySet<string>, shownIds: ReadonlySet<string>): string {
+  render(
+    rawQuery: string,
+    eligibleIds: ReadonlySet<string>,
+    shownIds: ReadonlySet<string>
+  ): string {
     const query = rawQuery.trim();
     if (!query) {
       this.matchesEl.hidden = true;
       this.matchesEl.replaceChildren();
       return shownIds.size ? '' : t('No matching documents.', '没有找到符合条件的文档。');
     }
-    const loc = isZhLocale() ? 'zh' : 'en',
-      errorText = this.state.phase === 'error' ? this.state.error : '';
+    const loc = isZhLocale() ? 'zh' : 'en';
+    const errorText = this.state.phase === 'error' ? this.state.error : '';
     const summary = summarizeLibrarySearch(this.state, shownIds.size, {
       eligibleDocIds: eligibleIds,
       excludeDocIds: shownIds
@@ -92,23 +121,32 @@ export class LibrarySearchController {
     this.matchesEl.replaceChildren();
     if (errorText) {
       this.matchesEl.hidden = shownIds.size === 0;
-      if (!this.matchesEl.hidden) this.matchesEl.append(el('p', 'library-status', errorText));
+      if (!this.matchesEl.hidden) {
+        this.matchesEl.append(el('p', 'library-status', errorText));
+      }
       return shownIds.size === 0 ? errorText : formatSearchLiveSummary(summary, query, loc);
     }
     this.matchesEl.hidden = !summary.groups.length && !summary.pending;
-    if (!summary.groups.length && summary.pending)
-      this.matchesEl.append(el('p', 'library-search-loading', t('Searching library…', '正在检索资料库…')));
-    let remaining = this.hitLimit,
-      truncated = false;
+    if (!summary.groups.length && summary.pending) {
+      this.matchesEl.append(
+        el('p', 'library-search-loading', t('Searching library…', '正在检索资料库…'))
+      );
+    }
+    let remaining = this.hitLimit;
+    let truncated = false;
     for (const group of summary.groups) {
       if (remaining <= 0) {
         truncated = true;
         break;
       }
       const visible = group.items.slice(0, remaining);
-      if (visible.length < group.items.length) truncated = true;
+      if (visible.length < group.items.length) {
+        truncated = true;
+      }
       remaining -= visible.length;
-      this.matchesEl.append(el('h3', 'library-matches-title', formatGroupHeading(group.kind, group.items.length, loc)));
+      this.matchesEl.append(
+        el('h3', 'library-matches-title', formatGroupHeading(group.kind, group.items.length, loc))
+      );
       for (const hit of visible) {
         const anchor = group.kind === 'page' ? '' : 'anchor' in hit ? hit.anchor || '' : '';
         const quote = group.kind === 'page' ? '' : 'quote' in hit ? hit.quote || '' : '';
@@ -116,10 +154,13 @@ export class LibrarySearchController {
           docHref(hit.docId, hit.page, anchor, quote),
           'doc-row library-search-hit',
           async () => {
-            if (group.kind === 'page') await this.opts.app.navigate(hit.docId, hit.page);
-            else {
+            if (group.kind === 'page') {
+              await this.opts.app.navigate(hit.docId, hit.page);
+            } else {
               await this.opts.app.navigate(hit.docId, hit.page, anchor, quote);
-              if (group.kind === 'note') this.opts.app.showNotebook();
+              if (group.kind === 'note') {
+                this.opts.app.showNotebook();
+              }
             }
             this.opts.closeDialog();
           }
@@ -129,7 +170,11 @@ export class LibrarySearchController {
         badge.dataset.kind = group.kind;
         const text = el('span', 'library-row-text');
         text.append(
-          el('strong', '', hit.docTitle + (hit.page ? ' · ' + t('p. ' + hit.page, '第 ' + hit.page + ' 页') : '')),
+          el(
+            'strong',
+            '',
+            hit.docTitle + (hit.page ? ' · ' + t('p. ' + hit.page, '第 ' + hit.page + ' 页') : '')
+          ),
           el('small', '', hit.snippet)
         );
         row.append(badge, text);
@@ -145,9 +190,8 @@ export class LibrarySearchController {
             const nextIdx = this.hitLimit;
             this.hitLimit += LIBRARY_PAGE_SIZE;
             this.opts.onUpdate();
-            this.matchesEl
-              .querySelectorAll<HTMLElement>('.library-search-hit')
-              [nextIdx]?.focus({ preventScroll: true });
+            const hits = this.matchesEl.querySelectorAll<HTMLElement>('.library-search-hit');
+            hits[nextIdx]?.focus({ preventScroll: true });
           },
           'btn library-search-more'
         )
@@ -163,11 +207,11 @@ export function buildLibraryRenameForm(
   onSaved: (title: string) => void,
   onCancel: () => void
 ): { form: HTMLFormElement; input: HTMLInputElement } {
-  const form = el('form', 'library-rename'),
-    rowEl = el('div', 'library-rename-row'),
-    input = el('input', 'search');
-  const errId = 'library-rename-err-' + doc.id,
-    errEl = el('p', 'library-rename-error');
+  const form = el('form', 'library-rename');
+  const rowEl = el('div', 'library-rename-row');
+  const input = el('input', 'search');
+  const errId = 'library-rename-err-' + doc.id;
+  const errEl = el('p', 'library-rename-error');
   errEl.id = errId;
   errEl.setAttribute('role', 'alert');
   errEl.hidden = true;
@@ -193,7 +237,9 @@ export function buildLibraryRenameForm(
     }
   };
   input.addEventListener('input', () => {
-    if (!errEl.hidden && input.value.trim()) setErr('');
+    if (!errEl.hidden && input.value.trim()) {
+      setErr('');
+    }
   });
   form.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !e.isComposing) {

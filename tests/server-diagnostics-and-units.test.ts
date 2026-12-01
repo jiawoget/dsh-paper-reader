@@ -63,7 +63,10 @@ test('diagnostics sanitization, ring buffer FIFO eviction, and report formatting
   const sample = sanitizeDiagnosticText(
     'Failed Bearer tok_abc123 sk-proj-9876543210 api_key=my_secret token=tok_9 key=k_7 /home/alice/reader.sqlite C:\\Users\\alice\\vault\\a.md "secret"... is not valid JSON'
   );
-  assert.doesNotMatch(sample, /tok_abc123|9876543210|my_secret|tok_9|k_7|alice|reader\.sqlite|"secret"/);
+  assert.doesNotMatch(
+    sample,
+    /tok_abc123|9876543210|my_secret|tok_9|k_7|alice|reader\.sqlite|"secret"/
+  );
   assert.match(sample, /\[redacted\]/);
   assert.match(sample, /<path>/);
   assert.match(sample, /<json> is not valid JSON/);
@@ -94,7 +97,9 @@ test('diagnostics sanitization, ring buffer FIFO eviction, and report formatting
   t.after(() => emptyDb.close());
   assert.deepEqual(readSqliteDiagnostics(emptyDb).migrationVersions, []);
 
-  for (let i = 1; i <= MAX_DIAGNOSTIC_ENTRIES + 5; i++) recordDiagnostic('unit', new Error(`err-${i}`), `ctx-${i}`);
+  for (let i = 1; i <= MAX_DIAGNOSTIC_ENTRIES + 5; i++) {
+    recordDiagnostic('unit', new Error(`err-${i}`), `ctx-${i}`);
+  }
   const listed: DiagnosticEntry[] = listDiagnostics();
   assert.equal(listed.length, MAX_DIAGNOSTIC_ENTRIES);
   assert.match(listed[0].summary, /^ctx-6: err-6$/);
@@ -138,7 +143,9 @@ test('diagnostics.summary RPC records SQLite & 5xx HTTP errors while ignoring 4x
   assert.deepEqual(summary.migrationVersions, [1, 2, 3]);
   assert.equal(summary.journalMode.toLowerCase(), 'wal');
   assert.ok(summary.docCount >= 1);
-  assert.ok(summary.recentErrors.some(e => e.source === 'sqlite' && /nonexistent_diag_tbl/.test(e.summary)));
+  assert.ok(
+    summary.recentErrors.some(e => e.source === 'sqlite' && /nonexistent_diag_tbl/.test(e.summary))
+  );
 
   clearDiagnostics();
   const action = mountPluginRoutes(t, root).get('/api/paper-reader/action')!;
@@ -164,7 +171,8 @@ test('diagnostics.summary RPC records SQLite & 5xx HTTP errors while ignoring 4x
 });
 
 test('provider-http send, providerFailure, bounded responses, and readJson', async () => {
-  const hasStatus = (status: number) => (e: unknown) => e instanceof ServiceError && e.status === status;
+  const hasStatus = (status: number) => (e: unknown) =>
+    e instanceof ServiceError && e.status === status;
   let seenRedirect: RequestRedirect | undefined;
   const okRes = await send(
     async (_url, init) => {
@@ -249,7 +257,10 @@ test('provider-http send, providerFailure, bounded responses, and readJson', asy
   await assert.rejects(() => boundedResponseBytes(new Response(null), 10), /Empty response/);
   assert.deepEqual(await readJson(new Response('{"a":1}'), 'Svc', 64), { a: 1 });
   await assert.rejects(() => readJson(new Response('not-json'), 'Svc', 64), hasStatus(502));
-  await assert.rejects(() => readJson(new Response('rate limited', { status: 429 }), 'Svc', 64), hasStatus(429));
+  await assert.rejects(
+    () => readJson(new Response('rate limited', { status: 429 }), 'Svc', 64),
+    hasStatus(429)
+  );
 });
 
 test('review-store persists tables, cells, manual override locks, and cascade deletes', t => {
@@ -272,7 +283,12 @@ test('review-store persists tables, cells, manual override locks, and cascade de
   assert.equal(decoded.strictCriterion, true);
   assert.equal(decoded.columns[0].id, 'method');
 
-  const corrupt = decodeReviewTable({ id: 'bad', preset: 'general', criteria_json: '{', columns_json: '{' });
+  const corrupt = decodeReviewTable({
+    id: 'bad',
+    preset: 'general',
+    criteria_json: '{',
+    columns_json: '{'
+  });
   assert.equal(corrupt.id, 'bad');
   assert.ok(corrupt.columns.length > 0);
 
@@ -298,12 +314,22 @@ test('review-store persists tables, cells, manual override locks, and cascade de
   assert.equal(fetched?.verified, true);
 
   store.withDb(true, db =>
-    writeReviewCell(db, { ...baseCell, value: 'Manual Edit', manualOverride: true, updatedAt: 1700000002000 }, false)
+    writeReviewCell(
+      db,
+      { ...baseCell, value: 'Manual Edit', manualOverride: true, updatedAt: 1700000002000 },
+      false
+    )
   );
   const protectedWrite = store.withDb(true, db =>
     writeReviewCell(
       db,
-      { ...baseCell, value: 'Auto Overwrite', status: 'not_reported', manualOverride: false, updatedAt: 1700000003000 },
+      {
+        ...baseCell,
+        value: 'Auto Overwrite',
+        status: 'not_reported',
+        manualOverride: false,
+        updatedAt: 1700000003000
+      },
       true
     )
   );
@@ -406,8 +432,12 @@ test('doc-trash soft-deletes with snapshot, restores records, and purges trash',
 test('ooxml-parser rejects invalid archives and parses minimal docx & pptx edge cases', () => {
   assert.throws(() => parseDocxBuffer(Buffer.from('not-a-zip')), { status: 400 });
   assert.throws(() => parsePptxBuffer(Buffer.from('not-a-zip')), { status: 400 });
-  assert.throws(() => parseDocxBuffer(buildZip([{ name: 'empty.txt', data: 'hi' }])), { status: 415 });
-  assert.throws(() => parsePptxBuffer(buildZip([{ name: 'empty.txt', data: 'hi' }])), { status: 415 });
+  assert.throws(() => parseDocxBuffer(buildZip([{ name: 'empty.txt', data: 'hi' }])), {
+    status: 415
+  });
+  assert.throws(() => parsePptxBuffer(buildZip([{ name: 'empty.txt', data: 'hi' }])), {
+    status: 415
+  });
 
   const docx = buildZip([
     {

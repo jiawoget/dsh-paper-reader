@@ -14,11 +14,16 @@ async function libraryFor(t: TestContext) {
 
 const pages = [
   { page: 1, lines: [{ text: '1 Introduction', top: 0.17, prominent: true }] },
-  { page: 2, lines: [{ text: 'We raised the temperature of each sample independently.', top: 0.46 }] }
+  {
+    page: 2,
+    lines: [{ text: 'We raised the temperature of each sample independently.', top: 0.46 }]
+  }
 ];
 
 function reply(content: string) {
-  return Response.json({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] });
+  return Response.json({
+    choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }]
+  });
 }
 
 test('the selected source line fixes each destination, simultaneous readers share generation, and contents survive a restart by PDF identity', async t => {
@@ -26,8 +31,8 @@ test('the selected source line fixes each destination, simultaneous readers shar
   const bytes = Buffer.from('%PDF-1.7\noutline storage fixture');
   const doc = await library.importPdf('Study.pdf', bytes);
   const other = await library.importPdf('Study.pdf', Buffer.from('%PDF-1.7\nother study'));
-  const started = Promise.withResolvers<void>(),
-    release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
   let requests = 0;
   const fetchImpl: typeof fetch = async (url, options) => {
     requests++;
@@ -83,26 +88,37 @@ test('long PDFs cover the middle and last pages in bounded calls and a failed la
     page: index + 1,
     lines: [
       { text: `Section ${index + 1}`, top: 0.18 },
-      ...Array.from({ length: 9 }, () => ({ text: '本文逐项核对每份样本在测试前后的结果。'.repeat(7), top: 0.35 }))
+      ...Array.from({ length: 9 }, () => ({
+        text: '本文逐项核对每份样本在测试前后的结果。'.repeat(7),
+        top: 0.35
+      }))
     ]
   }));
   const visited = new Set<number>();
   const pick = new Set([1, 61, 117]);
-  let failOnMiddle = true,
-    calls = 0;
+  let failOnMiddle = true;
+  let calls = 0;
   const act = createServices({
     root,
     fetchImpl: async (_url, options) => {
       calls++;
       const message: string = JSON.parse(String(options?.body)).messages[1].content;
-      assert.ok(Buffer.byteLength(message) < 40_000, 'Each completion must fit a modest context window.');
+      assert.ok(
+        Buffer.byteLength(message) < 40_000,
+        'Each completion must fit a modest context window.'
+      );
       const batch = JSON.parse(message) as { pages: { page: number; lines: { id: string }[] }[] };
-      for (const page of batch.pages) visited.add(page.page);
-      if (failOnMiddle && batch.pages.some(p => p.page === 61))
+      for (const page of batch.pages) {
+        visited.add(page.page);
+      }
+      if (failOnMiddle && batch.pages.some(p => p.page === 61)) {
         return reply('{"entries":[{"id":"p5000-l5","level":1}]}');
+      }
       return reply(
         JSON.stringify({
-          entries: batch.pages.filter(p => pick.has(p.page)).map(p => ({ id: p.lines[0].id, level: 1 }))
+          entries: batch.pages
+            .filter(p => pick.has(p.page))
+            .map(p => ({ id: p.lines[0].id, level: 1 }))
         })
       );
     }
@@ -110,7 +126,9 @@ test('long PDFs cover the middle and last pages in bounded calls and a failed la
   await act('settings.save', { baseUrl: 'http://127.0.0.1:8301/v1' });
   const input = { docId: doc.id, pageCount: total, pages: longPages };
   await assert.rejects(act('outline.generate', input), { status: 502 });
-  assert.deepEqual(await createServices({ root })('outline.get', { docId: doc.id }), { entries: [] });
+  assert.deepEqual(await createServices({ root })('outline.get', { docId: doc.id }), {
+    entries: []
+  });
   failOnMiddle = false;
   visited.clear();
   calls = 0;
@@ -126,20 +144,32 @@ test('invalid page evidence, non-PDF identities, scanned PDFs and missing models
   const { root, library } = await libraryFor(t);
   const act = createServices({ root });
   const docId = (await library.importPdf('Notes.pdf', Buffer.from('%PDF-1.7\nnotes'))).id;
-  const article = await library.importWeb({ url: 'https://example.org', paragraphs: ['Article body.'] });
-  await assert.rejects(act('outline.generate', { docId: article.id, pages, pageCount: 2 }), { status: 415 });
+  const article = await library.importWeb({
+    url: 'https://example.org',
+    paragraphs: ['Article body.']
+  });
+  await assert.rejects(act('outline.generate', { docId: article.id, pages, pageCount: 2 }), {
+    status: 415
+  });
   await assert.rejects(act('outline.get', { docId: 'pdf-' + '0'.repeat(64) }), { status: 404 });
   for (const invalid of [
     { pages, pageCount: 3 },
     { pages: [pages[1], pages[1]], pageCount: 2 },
     { pages: [{ page: 1, lines: [{ text: 'Introduction', top: -0.1 }] }], pageCount: 1 }
-  ])
+  ]) {
     await assert.rejects(act('outline.generate', { docId, ...invalid }), { status: 400 });
-  await assert.rejects(act('outline.generate', { docId, pageCount: 1, pages: [{ page: 1, lines: [] }] }), {
-    status: 422,
-    message: /OCR/
+  }
+  await assert.rejects(
+    act('outline.generate', { docId, pageCount: 1, pages: [{ page: 1, lines: [] }] }),
+    {
+      status: 422,
+      message: /OCR/
+    }
+  );
+  await assert.rejects(act('outline.generate', { docId, pages, pageCount: 2 }), {
+    status: 503,
+    message: /Settings/
   });
-  await assert.rejects(act('outline.generate', { docId, pages, pageCount: 2 }), { status: 503, message: /Settings/ });
   assert.deepEqual(await act('outline.get', { docId }), { entries: [] });
 });
 
@@ -153,10 +183,17 @@ test('a DSH model can generate contents after returning malformed or empty outpu
       llm: {
         listProviders: () => [{ id: 'lab' }],
         listModels: () => [{ id: 'text-model', inputModalities: ['text'] }],
-        async *stream(request: { provider: string; model: string; messages: { content: { text: string }[] }[] }) {
+        async *stream(request: {
+          provider: string;
+          model: string;
+          messages: { content: { text: string }[] }[];
+        }) {
           assert.equal(request.provider, 'lab');
           assert.equal(request.model, 'text-model');
-          assert.equal(JSON.parse(request.messages[0].content[0].text).pages[0].lines[0].text, '1 Introduction');
+          assert.equal(
+            JSON.parse(request.messages[0].content[0].text).pages[0].lines[0].text,
+            '1 Introduction'
+          );
           yield { type: 'text-delta', text: answer };
           yield { type: 'finish', reason: { kind: 'stop' } };
         }
@@ -164,7 +201,11 @@ test('a DSH model can generate contents after returning malformed or empty outpu
     }
   });
   const input = { docId, pages, pageCount: 2 };
-  for (const invalid of ['broken JSON', '{"entries":[]}', '{"entries":[{"id":"p1-l1","level":0}]}']) {
+  for (const invalid of [
+    'broken JSON',
+    '{"entries":[]}',
+    '{"entries":[{"id":"p1-l1","level":0}]}'
+  ]) {
     answer = invalid;
     await assert.rejects(act('outline.generate', input), { status: 502 });
     assert.deepEqual(await act('outline.get', { docId }), { entries: [] });

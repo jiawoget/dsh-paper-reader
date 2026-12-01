@@ -30,8 +30,12 @@ let mountSeq = 0;
 
 function resourceErrorText(error: unknown): string {
   const detail = message(error);
-  if (/valid HTTP\(S\) URL/i.test(detail)) return researchText.resourceInvalidUrl();
-  if (/Provide a resource URL/i.test(detail)) return researchText.resourceNeedTarget();
+  if (/valid HTTP\(S\) URL/i.test(detail)) {
+    return researchText.resourceInvalidUrl();
+  }
+  if (/Provide a resource URL/i.test(detail)) {
+    return researchText.resourceNeedTarget();
+  }
   return detail;
 }
 
@@ -45,10 +49,15 @@ function externalLink(cls: string, href: string, title: string): HTMLAnchorEleme
 }
 
 function isSlideDoc(doc: DocumentInfo): boolean {
-  return /\.pptx?$/i.test(doc.title) || Boolean(doc.book?.sections.some(s => s.chapterId === 'slides'));
+  return (
+    /\.pptx?$/i.test(doc.title) || Boolean(doc.book?.sections.some(s => s.chapterId === 'slides'))
+  );
 }
 
-export function mountDocResourcesPanel(container: HTMLElement, opts: DocResourcesPanelOptions): void {
+export function mountDocResourcesPanel(
+  container: HTMLElement,
+  opts: DocResourcesPanelOptions
+): void {
   const token = String(++mountSeq);
   container.dataset.resSeq = token;
   const alive = () => container.isConnected && container.dataset.resSeq === token;
@@ -62,15 +71,19 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
 
   const docTitle = (id: string, fallback: string, preferCustom = false): string => {
     const match = docs.find(d => d.id === id);
-    if (!match) return fallback;
-    if (preferCustom && fallback && fallback !== match.title && fallback !== match.paperTitle) return fallback;
+    if (!match) {
+      return fallback;
+    }
+    if (preferCustom && fallback && fallback !== match.title && fallback !== match.paperTitle) {
+      return fallback;
+    }
     return match.paperTitle || match.title;
   };
 
   const section = el('section', 'doc-res');
   section.setAttribute('aria-label', researchText.resourcesHeading());
-  const head = el('div', 'doc-res-head'),
-    titleGroup = el('div', 'doc-res-title-group');
+  const head = el('div', 'doc-res-head');
+  const titleGroup = el('div', 'doc-res-title-group');
   const dot = el('span', 'doc-res-dot');
   dot.hidden = true;
   titleGroup.append(el('h3', '', researchText.resourcesHeading()), dot);
@@ -103,7 +116,9 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
   titleIn.ariaLabel = researchText.resourceTitleLabel();
   const kindSel = el('select', 'doc-res-kind');
   kindSel.ariaLabel = researchText.resourceKindLabel();
-  for (const k of DOC_RESOURCE_KINDS) kindSel.append(new Option(researchText.resourceKind(k), k));
+  for (const k of DOC_RESOURCE_KINDS) {
+    kindSel.append(new Option(researchText.resourceKind(k), k));
+  }
 
   const errEl = el('p', 'doc-res-error');
   errEl.setAttribute('role', 'alert');
@@ -121,10 +136,17 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
       .filter(d => d.id !== opts.docId)
       .sort((a, b) => (a.paperTitle || a.title).localeCompare(b.paperTitle || b.title));
     docSel.replaceChildren(
-      new Option(others.length ? researchText.resourceDocPlaceholder() : researchText.resourceNoOtherDocs(), '')
+      new Option(
+        others.length ? researchText.resourceDocPlaceholder() : researchText.resourceNoOtherDocs(),
+        ''
+      )
     );
-    for (const d of others) docSel.append(new Option(d.paperTitle || d.title, d.id));
-    if (prev && others.some(d => d.id === prev)) docSel.value = prev;
+    for (const d of others) {
+      docSel.append(new Option(d.paperTitle || d.title, d.id));
+    }
+    if (prev && others.some(d => d.id === prev)) {
+      docSel.value = prev;
+    }
     docSel.disabled = !others.length;
   };
 
@@ -141,7 +163,9 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
       const chosen = docs.find(d => d.id === docSel.value);
       kindSel.value = chosen && isSlideDoc(chosen) ? 'slides' : 'other';
     } else {
-      kindSel.value = urlIn.value.trim() ? classifyResourceKind(urlIn.value.trim(), titleIn.value.trim()) : 'code';
+      kindSel.value = urlIn.value.trim()
+        ? classifyResourceKind(urlIn.value.trim(), titleIn.value.trim())
+        : 'code';
     }
   };
 
@@ -153,7 +177,9 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
     docSel.value = '';
     kindTouched = false;
     addToggle.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) addToggle.focus({ preventScroll: true });
+    if (restoreFocus) {
+      addToggle.focus({ preventScroll: true });
+    }
   };
 
   const findBtn = mkBtn('btn doc-res-find', researchText.findLinks(), () => {
@@ -162,14 +188,18 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
     void api('doc.resources.discover', { docId: opts.docId })
       .then(
         res => {
-          if (!alive()) return;
+          if (!alive()) {
+            return;
+          }
           resources = res.resources;
           backlinks = res.backlinks;
           render();
           toast(researchText.resourceFoundToast(res.discovered));
         },
         error => {
-          if (alive()) toast(message(error));
+          if (alive()) {
+            toast(message(error));
+          }
         }
       )
       .finally(() => {
@@ -226,13 +256,13 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
     linkedWrap.replaceChildren();
     linkedWrap.hidden = linked.length === 0;
     for (const item of linked) {
-      const chip = el('span', 'doc-res-chip'),
-        iconEl = researchIcon(KIND_ICON[item.kind], 16);
+      const chip = el('span', 'doc-res-chip');
+      const iconEl = researchIcon(KIND_ICON[item.kind], 16);
       chip.dataset.kind = item.kind;
       chip.dataset.resourceId = item.id;
       if (item.targetDocId) {
-        const targetId = item.targetDocId,
-          label = docTitle(targetId, item.title, true);
+        const targetId = item.targetDocId;
+        const label = docTitle(targetId, item.title, true);
         chip.dataset.targetDocId = targetId;
         const openBtn = mkBtn('doc-res-chip-main', '', () => opts.onOpenDoc(targetId));
         openBtn.title = label;
@@ -240,7 +270,9 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
         chip.append(openBtn);
       } else {
         const href = item.url ? sanitizeResourceUrl(item.url) : null;
-        if (!href) continue;
+        if (!href) {
+          continue;
+        }
         const link = externalLink('doc-res-chip-main', href, item.title);
         link.append(iconEl, el('span', 'doc-res-chip-title', item.title));
         chip.append(link);
@@ -249,7 +281,9 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
         delBtn.disabled = true;
         void api('doc.resources.remove', { id: item.id }).then(
           () => {
-            if (!alive()) return;
+            if (!alive()) {
+              return;
+            }
             resources = resources.filter(r => r.id !== item.id);
             render();
           },
@@ -286,8 +320,8 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
     if (suggested.length > 0) {
       sugWrap.append(el('span', 'doc-res-subhead', researchText.resourceSuggested()));
       for (const item of suggested) {
-        const rowEl = el('div', 'doc-res-sug-row'),
-          info = el('div', 'doc-res-sug-info');
+        const rowEl = el('div', 'doc-res-sug-row');
+        const info = el('div', 'doc-res-sug-info');
         rowEl.dataset.resourceId = item.id;
         info.append(researchIcon(KIND_ICON[item.kind], 16));
         const href = item.url ? sanitizeResourceUrl(item.url) : null;
@@ -295,12 +329,16 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
           const link = externalLink('doc-res-sug-link', href, href);
           link.textContent = item.title;
           info.append(link);
-        } else info.append(el('span', 'doc-res-sug-link', item.title));
+        } else {
+          info.append(el('span', 'doc-res-sug-link', item.title));
+        }
         const update = (status: 'linked' | 'dismissed') => {
           acceptBtn.disabled = dismissBtn.disabled = true;
           void api('doc.resources.update', { id: item.id, status }).then(
             ({ resource }) => {
-              if (!alive()) return;
+              if (!alive()) {
+                return;
+              }
               resources =
                 status === 'dismissed'
                   ? resources.filter(r => r.id !== item.id)
@@ -315,8 +353,12 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
             }
           );
         };
-        const acceptBtn = mkBtn('btn doc-res-accept', researchText.resourceAccept(), () => update('linked'));
-        const dismissBtn = mkBtn('btn doc-res-dismiss', researchText.resourceDismiss(), () => update('dismissed'));
+        const acceptBtn = mkBtn('btn doc-res-accept', researchText.resourceAccept(), () =>
+          update('linked')
+        );
+        const dismissBtn = mkBtn('btn doc-res-dismiss', researchText.resourceDismiss(), () =>
+          update('dismissed')
+        );
         const actions = el('div', 'doc-res-sug-actions');
         actions.append(acceptBtn, dismissBtn);
         rowEl.append(info, actions);
@@ -329,13 +371,18 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
     kindTouched = true;
   });
   urlIn.addEventListener('input', () => {
-    if (!kindTouched && urlIn.value.trim())
+    if (!kindTouched && urlIn.value.trim()) {
       kindSel.value = classifyResourceKind(urlIn.value.trim(), titleIn.value.trim());
+    }
   });
   docSel.addEventListener('change', () => {
-    if (kindTouched) return;
+    if (kindTouched) {
+      return;
+    }
     const chosen = docs.find(d => d.id === docSel.value);
-    if (chosen) kindSel.value = isSlideDoc(chosen) ? 'slides' : 'other';
+    if (chosen) {
+      kindSel.value = isSlideDoc(chosen) ? 'slides' : 'other';
+    }
   });
   form.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !e.isComposing) {
@@ -346,12 +393,14 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
   });
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    if (busy) return;
+    if (busy) {
+      return;
+    }
     showError('');
-    const kind = kindSel.value as DocResourceKind,
-      title = titleIn.value.trim() || undefined;
-    const rawUrl = urlIn.value.trim(),
-      targetDocId = docSel.value;
+    const kind = kindSel.value as DocResourceKind;
+    const title = titleIn.value.trim() || undefined;
+    const rawUrl = urlIn.value.trim();
+    const targetDocId = docSel.value;
     if ((mode === 'url' && !rawUrl) || (mode === 'doc' && !targetDocId)) {
       showError(researchText.resourceNeedTarget());
       return;
@@ -364,12 +413,16 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
     submitBtn.disabled = true;
     try {
       const { resource } = await api('doc.resources.add', payload);
-      if (!alive()) return;
+      if (!alive()) {
+        return;
+      }
       resources = [resource, ...resources.filter(r => r.id !== resource.id)];
       closeForm(true);
       render();
     } catch (error) {
-      if (alive()) showError(resourceErrorText(error));
+      if (alive()) {
+        showError(resourceErrorText(error));
+      }
     } finally {
       if (alive()) {
         busy = false;
@@ -386,7 +439,9 @@ export function mountDocResourcesPanel(container: HTMLElement, opts: DocResource
         .catch(() => [] as DocumentInfo[]);
   void Promise.all([api('doc.resources.list', { docId: opts.docId }), docsPromise])
     .then(([listRes, loadedDocs]) => {
-      if (!alive()) return;
+      if (!alive()) {
+        return;
+      }
       docs = loadedDocs;
       resources = listRes.resources;
       backlinks = listRes.backlinks;

@@ -52,13 +52,19 @@ test('opening a saved web quote preserves its document and paragraph using an au
 });
 
 test('the unpacked extension grants permanent access only to local DSH hosts', async () => {
-  const data = JSON.parse(await readFile(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
+  const data = JSON.parse(
+    await readFile(new URL('../extension/manifest.json', import.meta.url), 'utf8')
+  );
   assert.equal(data.manifest_version, 3);
-  assert.deepEqual(data.permissions.sort(), ['activeTab', 'contextMenus', 'scripting', 'storage'].sort());
+  assert.deepEqual(
+    data.permissions.sort(),
+    ['activeTab', 'contextMenus', 'scripting', 'storage'].sort()
+  );
   assert.equal(data.content_scripts, undefined);
   assert.ok(data.host_permissions.length > 0);
-  for (const match of data.host_permissions)
+  for (const match of data.host_permissions) {
     assert.match(match, /^(?:https?|\*):\/\/(localhost|127\.0\.0\.1|\[::1\])\/\*$/);
+  }
 });
 
 test('isDirectPaperUrl detects direct PDF and arXiv paper URLs while rejecting non-paper or unsafe URLs', () => {
@@ -95,8 +101,8 @@ test('capture receipt detects canonical URL, DOI, and arXiv duplicates and repor
     scheduleDiscover: () => {},
     readArxivFormat,
     readResource: async (raw: unknown) => {
-      const url = new URL(String(raw)),
-        pdf = url.pathname.endsWith('.pdf');
+      const url = new URL(String(raw));
+      const pdf = url.pathname.endsWith('.pdf');
       return {
         url,
         type: pdf ? 'application/pdf' : 'text/html',
@@ -130,9 +136,12 @@ test('capture receipt detects canonical URL, DOI, and arXiv duplicates and repor
     [false, 'html', true, first.doc.id, 'html']
   );
   assert.equal(
-    findExistingCaptureDoc([{ ...first.doc, url: 'https://example.org/post?id=1', doi: undefined }], {
-      url: 'https://example.org/post?id=2'
-    }),
+    findExistingCaptureDoc(
+      [{ ...first.doc, url: 'https://example.org/post?id=1', doi: undefined }],
+      {
+        url: 'https://example.org/post?id=2'
+      }
+    ),
     undefined
   );
   const abs = await documents.createAbstract({
@@ -147,21 +156,41 @@ test('capture receipt detects canonical URL, DOI, and arXiv duplicates and repor
     paragraphs: ['Teaser.'],
     dedupe: true
   });
-  assert.deepEqual([dupDoi.duplicate, dupDoi.doc.id, dupDoi.artifactKind], [true, abs.id, 'abstract']);
-  const pdfFirst = await captureWebOpen(deps, { url: 'https://arxiv.org/pdf/2501.00001.pdf', dedupe: true });
-  const pdfDup = await captureWebOpen(deps, { url: 'https://arxiv.org/abs/2501.00001', dedupe: true });
   assert.deepEqual(
-    [pdfFirst.duplicate, pdfFirst.artifactKind, pdfDup.duplicate, pdfDup.doc.id, pdfDup.artifactKind],
+    [dupDoi.duplicate, dupDoi.doc.id, dupDoi.artifactKind],
+    [true, abs.id, 'abstract']
+  );
+  const pdfFirst = await captureWebOpen(deps, {
+    url: 'https://arxiv.org/pdf/2501.00001.pdf',
+    dedupe: true
+  });
+  const pdfDup = await captureWebOpen(deps, {
+    url: 'https://arxiv.org/abs/2501.00001',
+    dedupe: true
+  });
+  assert.deepEqual(
+    [
+      pdfFirst.duplicate,
+      pdfFirst.artifactKind,
+      pdfDup.duplicate,
+      pdfDup.doc.id,
+      pdfDup.artifactKind
+    ],
     [false, 'pdf', true, pdfFirst.doc.id, 'pdf']
   );
   assert.equal(findExistingCaptureDoc([sample], { url: sample.url, doi: sample.doi }), undefined);
-  const en = (e: string) => e,
-    zh = (_: string, z: string) => z;
+  const en = (e: string) => e;
+  const zh = (_: string, z: string) => z;
   const saved = buildCaptureReceipt(pdfFirst, 'http://127.0.0.1:29812', 'Fallback');
   const dup = buildCaptureReceipt(dupDoi, 'http://127.0.0.1:29812', 'Fallback');
   const offline = buildErrorReceipt(new Error('Could not reach your local DSH.'), 'Notes', 'html');
   assert.deepEqual(
-    [saved.status, saved.artifactKind, receiptStatusLabel(saved, en), receiptActionLabel(saved, en)],
+    [
+      saved.status,
+      saved.artifactKind,
+      receiptStatusLabel(saved, en),
+      receiptActionLabel(saved, en)
+    ],
     ['saved', 'pdf', 'Saved', 'Open']
   );
   assert.deepEqual(
@@ -174,7 +203,12 @@ test('capture receipt detects canonical URL, DOI, and arXiv duplicates and repor
     ['duplicate', 'Abstract', '摘要', '文库中已有']
   );
   assert.deepEqual(
-    [offline.status, receiptStatusLabel(offline, en), receiptStatusLabel(offline, zh), receiptActionLabel(offline, zh)],
+    [
+      offline.status,
+      receiptStatusLabel(offline, en),
+      receiptStatusLabel(offline, zh),
+      receiptActionLabel(offline, zh)
+    ],
     ['retryable_error', 'Save failed — host offline', '保存失败 — 本机服务未连接', '重试']
   );
 });

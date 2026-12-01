@@ -35,7 +35,10 @@ function createStorageMock(initial: Record<string, string> = {}) {
 
 function createDomStub(initialSkin = '') {
   const meta = { name: 'theme-color', content: '' };
-  const dataset: Record<string, string> = { theme: 'light', ...(initialSkin ? { skin: initialSkin } : {}) };
+  const dataset: Record<string, string> = {
+    theme: 'light',
+    ...(initialSkin ? { skin: initialSkin } : {})
+  };
   return {
     hidden: false,
     documentElement: { dataset },
@@ -97,7 +100,8 @@ describe('pluggable multi-skin host', () => {
           },
           unmount: () => events.push('sepia:unmount'),
           onPageChange: s => pagesSeen.push(s),
-          onSheetMounted: (_host, prev, next) => sheetsSeen.push(`${Boolean(prev)}->${Boolean(next)}`),
+          onSheetMounted: (_host, prev, next) =>
+            sheetsSeen.push(`${Boolean(prev)}->${Boolean(next)}`),
           onLayoutTransition: update => {
             layoutHandled = true;
             update();
@@ -192,7 +196,10 @@ describe('pluggable multi-skin host', () => {
     } finally {
       Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true });
       Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true });
-      Object.defineProperty(globalThis, 'matchMedia', { value: prevMatchMedia, configurable: true });
+      Object.defineProperty(globalThis, 'matchMedia', {
+        value: prevMatchMedia,
+        configurable: true
+      });
     }
   });
 
@@ -261,9 +268,19 @@ describe('skin build artifacts', () => {
     const html = readFileSync(path.join(webDir, 'index.html'), 'utf8');
     assert.match(html, /<script src="\.\/skin-init\.js"><\/script>/);
     const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/gi)];
-    assert.equal(inlineScripts.length, 0, 'dist/web/index.html must not contain inline <script> tags');
+    assert.equal(
+      inlineScripts.length,
+      0,
+      'dist/web/index.html must not contain inline <script> tags'
+    );
     const bundleCss = readFileSync(path.join(webDir, 'reader.bundle.css'), 'utf8');
-    assert.ok(bundleCss.includes('url(./assets/fonts/Newsreader-'), 'rewritten Newsreader font URL missing');
-    assert.ok(!bundleCss.includes('../../assets/'), 'unrewritten relative ../../assets/ URL found in bundle');
+    assert.ok(
+      bundleCss.includes('url(./assets/fonts/Newsreader-'),
+      'rewritten Newsreader font URL missing'
+    );
+    assert.ok(
+      !bundleCss.includes('../../assets/'),
+      'unrewritten relative ../../assets/ URL found in bundle'
+    );
   });
 });

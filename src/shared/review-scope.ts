@@ -38,19 +38,34 @@ const isCellMap = (
   v: ReadonlyMap<string, ReadonlyMap<string, ExtractionCell>> | readonly ExtractionCell[]
 ): v is ReadonlyMap<string, ReadonlyMap<string, ExtractionCell>> => v instanceof Map;
 const isAuthorized = (status: ReviewScreeningStatus, scope: ReviewExtractScope): boolean =>
-  scope === 'all' ? true : scope === 'non_excluded' ? status === 'yes' || status === 'maybe' : status === 'yes';
+  scope === 'all'
+    ? true
+    : scope === 'non_excluded'
+      ? status === 'yes' || status === 'maybe'
+      : status === 'yes';
 
 export function resolveReviewScope(
   docs: readonly DocumentInfo[],
-  table: Pick<ReviewTable, 'criteria' | 'strictCriterion' | 'threshold'> & { columns?: readonly { id: string }[] },
+  table: Pick<ReviewTable, 'criteria' | 'strictCriterion' | 'threshold'> & {
+    columns?: readonly { id: string }[];
+  },
   cells: ReadonlyMap<string, ReadonlyMap<string, ExtractionCell>> | readonly ExtractionCell[],
-  opts: { screenFilter?: ReviewScreeningFilter; extractScope?: ReviewExtractScope; pilotLimit?: number } = {}
+  opts: {
+    screenFilter?: ReviewScreeningFilter;
+    extractScope?: ReviewExtractScope;
+    pilotLimit?: number;
+  } = {}
 ): ResolvedReviewScope {
   const byDoc = isCellMap(cells) ? cells : indexCellsByDoc(cells);
-  const screenFilter = opts.screenFilter ?? 'all',
-    extractScope = opts.extractScope ?? 'included';
+  const screenFilter = opts.screenFilter ?? 'all';
+  const extractScope = opts.extractScope ?? 'included';
   const pilotLimit = Math.max(0, Math.floor(opts.pilotLimit ?? REVIEW_PILOT_LIMIT));
-  const byStatus: Record<ReviewScreeningStatus, ScopedReviewDoc[]> = { yes: [], maybe: [], unscreened: [], no: [] };
+  const byStatus: Record<ReviewScreeningStatus, ScopedReviewDoc[]> = {
+    yes: [],
+    maybe: [],
+    unscreened: [],
+    no: []
+  };
   const authorizedDocs: ScopedReviewDoc[] = [];
   for (const doc of docs) {
     const status = computeScreeningStatus(
@@ -61,14 +76,16 @@ export function resolveReviewScope(
     );
     const item: ScopedReviewDoc = { doc, status };
     byStatus[status.status].push(item);
-    if (isAuthorized(status.status, extractScope)) authorizedDocs.push(item);
+    if (isAuthorized(status.status, extractScope)) {
+      authorizedDocs.push(item);
+    }
   }
   const screeningDocs =
     screenFilter === 'all'
       ? [...byStatus.yes, ...byStatus.maybe, ...byStatus.unscreened, ...byStatus.no]
       : byStatus[screenFilter];
-  const authorizedIds = authorizedDocs.map(x => x.doc.id),
-    cols = table.columns ?? [];
+  const authorizedIds = authorizedDocs.map(x => x.doc.id);
+  const cols = table.columns ?? [];
   const pendingIds = cols.length
     ? authorizedIds.filter(id => {
         const m = byDoc.get(id) ?? EMPTY_CELLS;

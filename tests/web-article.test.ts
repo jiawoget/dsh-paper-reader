@@ -11,7 +11,12 @@ import { Library } from '../src/server/library.js';
 import { publicAddress, publicResource } from '../src/server/public-resource.js';
 import { openWebArticle, parseWebArticle } from '../src/server/web-article.js';
 import { classifyAcademicInput, parseAcademicInput } from '../src/shared/academic-intake.js';
-import { formatIntakeToast, intakeKindLabel, intakePreviewText, isSampleDocument } from '../src/reader/first-run.js';
+import {
+  formatIntakeToast,
+  intakeKindLabel,
+  intakePreviewText,
+  isSampleDocument
+} from '../src/reader/first-run.js';
 import { buildCitationMetadata, formatBibTeX, formatRIS } from '../src/shared/citation-export.js';
 import { extractArticle } from '../src/shared/web-article.js';
 
@@ -40,7 +45,10 @@ test('HTML and saved webpages keep quote anchors, publication structure and rela
     'n\tscore\n5\t1'
   ]);
   assert.deepEqual(page.articleLayout!['p-2'], { kind: 'h2', ids: ['results'] });
-  assert.deepEqual(page.articleLayout!['p-4'].image, { url: 'https://example.org/html/fig/chart.svg', alt: '' });
+  assert.deepEqual(page.articleLayout!['p-4'].image, {
+    url: 'https://example.org/html/fig/chart.svg',
+    alt: ''
+  });
   const [reference, formula] = page.articleLayout!['p-3'].spans!;
   assert.equal(page.paragraphs[2].slice(reference.start, reference.end), 'Figure 1');
   assert.equal(reference.value, url + '#chart');
@@ -59,7 +67,10 @@ test('HTML and saved webpages keep quote anchors, publication structure and rela
   assert.deepEqual((await new Library(root).get(plain.id)).articleLayout, page.articleLayout);
   assert.ok((await library.list()).every(doc => !doc.articleLayout && !doc.paragraphs));
   let fetches = 0;
-  const picture = { type: 'image/svg+xml', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>') };
+  const picture = {
+    type: 'image/svg+xml',
+    bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+  };
   await assert.rejects(
     library.articleImage(plain.id, 'p-4', async () => {
       throw new Error('offline');
@@ -106,17 +117,21 @@ test('remote articles and their images accept only public HTTP destinations', as
     '64:ff9b::7f00:1',
     '2002:7f00:1::',
     '2001:db8::1'
-  ])
+  ]) {
     assert.equal(publicAddress(address), false, address);
-  for (const address of ['8.8.8.8', '2606:4700:4700::1111']) assert.equal(publicAddress(address), true);
+  }
+  for (const address of ['8.8.8.8', '2606:4700:4700::1111']) {
+    assert.equal(publicAddress(address), true);
+  }
   for (const url of [
     'file:///tmp/test',
     'https://admin:pass@example.org/',
     'http://127.1/',
     'http://[::1]/',
     'http://server.internal/'
-  ])
+  ]) {
     await assert.rejects(publicResource(url, 'document'), /public/);
+  }
 });
 
 test('parseWebArticle extracts academic HTML meta tags and persists sanitized citation fields through Library', async t => {
@@ -225,7 +240,12 @@ test('extractArticle extracts head bibliographic meta tags under browser-like in
   };
 
   const serverArticle = parseWebArticle(html, url);
-  const extensionArticle = extractArticle(parse(html, { scriptingEnabled: false }), browserLikeTree, url, '').article;
+  const extensionArticle = extractArticle(
+    parse(html, { scriptingEnabled: false }),
+    browserLikeTree,
+    url,
+    ''
+  ).article;
 
   assert.equal(extensionArticle.paperTitle, serverArticle.paperTitle);
   assert.equal(extensionArticle.authors, serverArticle.authors);
@@ -236,7 +256,10 @@ test('extractArticle extracts head bibliographic meta tags under browser-like in
   assert.equal(extensionArticle.abstract, serverArticle.abstract);
   assert.equal(extensionArticle.paperTitle, 'Structured Attention for Long Contexts');
   assert.equal(extensionArticle.authors, 'Van der Waals, Johannes Diderik; AT&T Research');
-  assert.equal(extensionArticle.articleLayout?.['p-3']?.image?.url, 'https://journal.example.org/assets/fig.png');
+  assert.equal(
+    extensionArticle.articleLayout?.['p-3']?.image?.url,
+    'https://journal.example.org/assets/fig.png'
+  );
 
   const excludedMetaHtml = `<!doctype html><html><head>
     <template><meta name="citation_title" content="Template Title"><meta name="citation_doi" content="10.1000/tpl"></template>
@@ -303,8 +326,9 @@ test('parseAcademicInput classifies arXiv, DOI, URL, and rejects unsafe schemes 
     '10.1000/../secret',
     '10.1000/a\\b',
     'plain words'
-  ])
+  ]) {
     assert.equal(parseAcademicInput(bad), null);
+  }
 });
 
 test('openWebArticle resolves arXiv and DOI targets through local readResource with metadata merge and fallbacks', async t => {
@@ -324,7 +348,10 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
         body: '<meta name="citation_title" content="Lean4Agent: Formal Modeling"><meta name="citation_author" content="Doe, Jane"><meta name="citation_date" content="2026/06/10"><article><p>Abstract text.</p></article>'
       }
     ],
-    ['/pdf/2606.06523v3.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nlean4agent-pdf') }],
+    [
+      '/pdf/2606.06523v3.pdf',
+      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nlean4agent-pdf') }
+    ],
     [
       '/html/2401.00003',
       {
@@ -332,7 +359,10 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
         body: '<title>HTML is not available for the source</title><article><p>HTML is not available for this paper.</p></article>'
       }
     ],
-    ['/pdf/2401.00003.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nstub-fallback-pdf') }],
+    [
+      '/pdf/2401.00003.pdf',
+      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\nstub-fallback-pdf') }
+    ],
     [
       '/abs/2309.06180v1',
       {
@@ -340,7 +370,10 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
         body: '<meta name="citation_title" content="PagedAttention"><meta name="citation_author" content="Kwon, Woosuk"><meta name="citation_date" content="2023/09/12"><article><p>Abstract body.</p></article>'
       }
     ],
-    ['/pdf/2309.06180v1.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\narxiv-bytes') }],
+    [
+      '/pdf/2309.06180v1.pdf',
+      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\narxiv-bytes') }
+    ],
     [
       '/abs/2401.00002',
       {
@@ -388,7 +421,10 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     ],
     ['/cr.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\ncr-pdf-bytes') }],
     ['/abs/2309.06182', { type: 'application/octet-stream', body: 'MAINTENANCE' }],
-    ['/pdf/2309.06182.pdf', { type: 'application/pdf', body: Buffer.from('%PDF-1.7\narxiv-rescue') }],
+    [
+      '/pdf/2309.06182.pdf',
+      { type: 'application/pdf', body: Buffer.from('%PDF-1.7\narxiv-rescue') }
+    ],
     ['/10.1000/non-html', { type: 'application/octet-stream', body: 'NON-HTML' }],
     [
       '/works/10.1000%2Fnon-html',
@@ -432,7 +468,10 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     ],
     [
       '/works/10.1371%2Fjournal.pone.0000308',
-      { type: 'application/json', body: JSON.stringify({ message: { title: ['Open HTML Study'] } }) }
+      {
+        type: 'application/json',
+        body: JSON.stringify({ message: { title: ['Open HTML Study'] } })
+      }
     ]
   ]);
   const server = createServer((req, res) => {
@@ -452,9 +491,11 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     await rm(root, { recursive: true, force: true });
   });
   const readLocal: ResourceReader = async raw => {
-    const target = new URL(String(raw)),
-      res = await fetch(`http://127.0.0.1:${addr.port}${target.pathname}${target.search}`);
-    if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { status: 502 });
+    const target = new URL(String(raw));
+    const res = await fetch(`http://127.0.0.1:${addr.port}${target.pathname}${target.search}`);
+    if (!res.ok) {
+      throw Object.assign(new Error('HTTP ' + res.status), { status: 502 });
+    }
     return {
       url: target,
       type: (res.headers.get('content-type') || '').split(';')[0],
@@ -465,24 +506,58 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
   const htmlDefault = await openWebArticle(library, '2606.06523v3', readLocal);
   assert.equal(htmlDefault.doc.kind, 'web');
   assert.equal(htmlDefault.arxivFallback, undefined);
-  assert.deepEqual(htmlDefault.intake, { inputKind: 'arxiv-id', preferred: 'html', acquired: 'html' });
+  assert.deepEqual(htmlDefault.intake, {
+    inputKind: 'arxiv-id',
+    preferred: 'html',
+    acquired: 'html'
+  });
   assert.equal(htmlDefault.doc.paperTitle, 'Lean4Agent: Formal Modeling');
   assert.equal(htmlDefault.doc.authors, 'Doe, Jane');
   assert.equal(htmlDefault.doc.url, 'https://arxiv.org/html/2606.06523v3');
-  const absHtmlOpen = await openWebArticle(library, 'https://arxiv.org/abs/2606.06523v3', readLocal);
-  assert.deepEqual(absHtmlOpen.intake, { inputKind: 'arxiv-abs', preferred: 'html', acquired: 'html' });
-  const htmlUrlOpen = await openWebArticle(library, 'https://arxiv.org/html/2606.06523v3', readLocal);
+  const absHtmlOpen = await openWebArticle(
+    library,
+    'https://arxiv.org/abs/2606.06523v3',
+    readLocal
+  );
+  assert.deepEqual(absHtmlOpen.intake, {
+    inputKind: 'arxiv-abs',
+    preferred: 'html',
+    acquired: 'html'
+  });
+  const htmlUrlOpen = await openWebArticle(
+    library,
+    'https://arxiv.org/html/2606.06523v3',
+    readLocal
+  );
   assert.equal(htmlUrlOpen.doc.kind, 'web');
   assert.equal(htmlUrlOpen.arxivFallback, undefined);
-  assert.deepEqual(htmlUrlOpen.intake, { inputKind: 'arxiv-html', preferred: 'html', acquired: 'html' });
-  const explicitPdfUrl = await openWebArticle(library, 'https://arxiv.org/pdf/2606.06523v3.pdf', readLocal);
+  assert.deepEqual(htmlUrlOpen.intake, {
+    inputKind: 'arxiv-html',
+    preferred: 'html',
+    acquired: 'html'
+  });
+  const explicitPdfUrl = await openWebArticle(
+    library,
+    'https://arxiv.org/pdf/2606.06523v3.pdf',
+    readLocal
+  );
   assert.equal(explicitPdfUrl.doc.kind, 'pdf');
   assert.equal(explicitPdfUrl.arxivFallback, undefined);
-  assert.deepEqual(explicitPdfUrl.intake, { inputKind: 'arxiv-pdf', preferred: 'pdf', acquired: 'pdf' });
-  const explicitPdfOpt = await openWebArticle(library, '2606.06523v3', readLocal, { arxivFormat: 'pdf' });
+  assert.deepEqual(explicitPdfUrl.intake, {
+    inputKind: 'arxiv-pdf',
+    preferred: 'pdf',
+    acquired: 'pdf'
+  });
+  const explicitPdfOpt = await openWebArticle(library, '2606.06523v3', readLocal, {
+    arxivFormat: 'pdf'
+  });
   assert.equal(explicitPdfOpt.doc.kind, 'pdf');
   assert.equal(explicitPdfOpt.arxivFallback, undefined);
-  assert.deepEqual(explicitPdfOpt.intake, { inputKind: 'arxiv-id', preferred: 'pdf', acquired: 'pdf' });
+  assert.deepEqual(explicitPdfOpt.intake, {
+    inputKind: 'arxiv-id',
+    preferred: 'pdf',
+    acquired: 'pdf'
+  });
   const stubFallback = await openWebArticle(library, '2401.00003', readLocal);
   assert.equal(stubFallback.doc.kind, 'pdf');
   assert.equal(stubFallback.arxivFallback, 'html-to-pdf');
@@ -492,15 +567,19 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     acquired: 'pdf',
     fallback: 'arxiv-html-unavailable'
   });
-  const absUrlFallback = await openWebArticle(library, 'https://arxiv.org/abs/2401.00003', readLocal);
+  const absUrlFallback = await openWebArticle(
+    library,
+    'https://arxiv.org/abs/2401.00003',
+    readLocal
+  );
   assert.deepEqual(absUrlFallback.intake, {
     inputKind: 'arxiv-abs',
     preferred: 'html',
     acquired: 'pdf',
     fallback: 'arxiv-html-unavailable'
   });
-  const arxivRes = await openWebArticle(library, '2309.06180v1', readLocal),
-    absFallback = await openWebArticle(library, '2401.00002', readLocal);
+  const arxivRes = await openWebArticle(library, '2309.06180v1', readLocal);
+  const absFallback = await openWebArticle(library, '2401.00002', readLocal);
   assert.equal(arxivRes.doc.kind, 'pdf');
   assert.equal(arxivRes.arxivFallback, 'html-to-pdf');
   assert.equal(arxivRes.doc.paperTitle, 'PagedAttention');
@@ -514,9 +593,9 @@ test('openWebArticle resolves arXiv and DOI targets through local readResource w
     acquired: 'html',
     fallback: 'arxiv-abs-fallback'
   });
-  const doiPdfOpen = await openWebArticle(library, '10.1000/pdf-land', readLocal),
-    doiPdf = doiPdfOpen.doc,
-    crFallback = (await openWebArticle(library, '10.1000/paywall', readLocal)).doc;
+  const doiPdfOpen = await openWebArticle(library, '10.1000/pdf-land', readLocal);
+  const doiPdf = doiPdfOpen.doc;
+  const crFallback = (await openWebArticle(library, '10.1000/paywall', readLocal)).doc;
   assert.equal(doiPdf.kind, 'pdf');
   assert.equal(doiPdf.paperTitle, 'Landing Title');
   assert.equal(doiPdf.authors, 'Ada, Lovelace');
@@ -559,7 +638,12 @@ test('classifyAcademicInput, first-run sample detection, and bilingual intake fe
   assert.equal(intakePreviewText('doi', undefined, false), 'PDF · HTML fallback');
   assert.equal(
     formatIntakeToast(
-      { inputKind: 'arxiv-id', preferred: 'html', acquired: 'pdf', fallback: 'arxiv-html-unavailable' },
+      {
+        inputKind: 'arxiv-id',
+        preferred: 'html',
+        acquired: 'pdf',
+        fallback: 'arxiv-html-unavailable'
+      },
       false
     ),
     'arXiv ID · HTML unavailable → PDF'
@@ -573,7 +657,10 @@ test('classifyAcademicInput, first-run sample detection, and bilingual intake fe
     'Direct PDF · Imported PDF'
   );
   assert.equal(
-    formatIntakeToast({ inputKind: 'doi', preferred: 'pdf', acquired: 'html', fallback: 'doi-pdf-unavailable' }, true),
+    formatIntakeToast(
+      { inputKind: 'doi', preferred: 'pdf', acquired: 'html', fallback: 'doi-pdf-unavailable' },
+      true
+    ),
     'DOI · PDF 不可用 → 已回退 HTML'
   );
   assert.equal(formatIntakeToast({ inputKind: 'web-url', acquired: 'html' }, false), '');

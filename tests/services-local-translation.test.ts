@@ -17,7 +17,11 @@ import {
   resetLocalTranslationState,
   translateLocally
 } from '../src/server/local-translation.js';
-import { normalizeModelTerms, protectedTerms, resolveHeading } from '../src/server/local-translation-terms.js';
+import {
+  normalizeModelTerms,
+  protectedTerms,
+  resolveHeading
+} from '../src/server/local-translation-terms.js';
 import { createServices } from '../src/server/services.js';
 import {
   activeLocalDiagnostic,
@@ -144,8 +148,8 @@ test('old PDF clients only receive usable cache entries and can repair repeated 
 });
 
 test('reopening an old residual-learning title repairs only its malformed technical term', async t => {
-  const root = await temporary(t),
-    library = new Library(root);
+  const root = await temporary(t);
+  const library = new Library(root);
   const doc = await library.importPdf('Research', Buffer.from('%PDF-1.7\nlegacy scientific title'));
   const directory = path.join(root, 'translations', doc.id);
   await mkdir(directory, { recursive: true });
@@ -157,7 +161,8 @@ test('reopening an old residual-learning title repairs only its malformed techni
   };
   await writeFile(path.join(directory, '1.json'), JSON.stringify({ title: corrupt, ...valid }));
   assert.deepEqual(await library.translations(doc.id, 1), valid);
-  const corrected = '\u7528\u4e8e\u56fe\u50cf\u8bc6\u522b\u7684\u6df1\u5ea6\u6b8b\u5dee\u5b66\u4e60';
+  const corrected =
+    '\u7528\u4e8e\u56fe\u50cf\u8bc6\u522b\u7684\u6df1\u5ea6\u6b8b\u5dee\u5b66\u4e60';
   const all = [
     { id: 'title', text: title },
     { id: 'alternative', text: title },
@@ -177,12 +182,20 @@ test('an explicitly configured provider keeps its own errors and the reader reje
     root: await temporary(t),
     fetchImpl: async () =>
       Response.json({
-        choices: [{ message: { content: JSON.stringify({ translations: { prose: answer } }) }, finish_reason: 'stop' }]
+        choices: [
+          {
+            message: { content: JSON.stringify({ translations: { prose: answer } }) },
+            finish_reason: 'stop'
+          }
+        ]
       })
   });
   await act('settings.save', { baseUrl: 'http://127.0.0.1:8123/v1', model: 'fixture' });
   await assert.rejects(act('ai.blocks', { blocks }), { status: 502 });
-  const reference = await act('ai.blocks', { blocks: [{ id: 'prose', text: 'Kwon' }], targetLanguage: 'English' });
+  const reference = await act('ai.blocks', {
+    blocks: [{ id: 'prose', text: 'Kwon' }],
+    targetLanguage: 'English'
+  });
   assert.equal(reference.translations.prose, sentence);
   answer = '该模型在 ImageNet 上使用残余网络。';
   const technical = [{ id: 'prose', text: 'The model uses residual networks on ImageNet.' }];
@@ -192,7 +205,9 @@ test('an explicitly configured provider keeps its own errors and the reader reje
 });
 
 test('installed CPU model translates unseen prose without credentials or HTTP and keeps passage chat separate', async t => {
-  if (!localTranslationAvailable()) return t.skip('The optional verified local translation weights are not installed.');
+  if (!localTranslationAvailable()) {
+    return t.skip('The optional verified local translation weights are not installed.');
+  }
   let calls = 0;
   const act = createServices({
     root: await temporary(t),
@@ -210,39 +225,57 @@ test('installed CPU model translates unseen prose without credentials or HTTP an
   assert.match(result.translations.shelf, /\p{Script=Han}/u);
   assert.match(result.translations.shelf, /47/);
   assert.notEqual(result.translations.shelf, 'The library has 47 books on the blue shelf.');
-  await assert.rejects(act('ai', { mode: 'followup', text: 'Books', question: 'Where?' }), { status: 503 });
+  await assert.rejects(act('ai', { mode: 'followup', text: 'Books', question: 'Where?' }), {
+    status: 503
+  });
   await assert.rejects(act('ai.blocks', { blocks, targetLanguage: 'German' }), { status: 503 });
   assert.equal(calls, 0);
 });
 
 test('offline scientific passages keep identifiers, decimal values and technical terminology across sentences', async t => {
-  if (!localTranslationAvailable()) return t.skip('The optional local translation weights are not installed.');
+  if (!localTranslationAvailable()) {
+    return t.skip('The optional local translation weights are not installed.');
+  }
   const input = [
     {
       id: 'paragraph',
       text: 'The depth of representations is of central importance for many visual recognition tasks. Solely due to our extremely deep representations, we obtain a 28% relative improvement on the COCO object detection dataset. Deep residual nets are foundations of our submissions to ILSVRC & COCO 2015 competitions'
     },
     { id: 'heading', text: 'Deep Residual Learning for Speech Recognition' },
-    { id: 'heldout', text: 'Our residual learning method reduces errors on ImageNet and CIFAR-10 by 3.57%.' },
+    {
+      id: 'heldout',
+      text: 'Our residual learning method reduces errors on ImageNet and CIFAR-10 by 3.57%.'
+    },
     { id: 'email', text: '{janet, y-zheng}@example.edu' },
     { id: 'authors', text: 'Kaiming He Xiangyu Zhang Shaoqing Ren Jian Sun' },
     { id: 'replication', text: 'Replication' },
     { id: 'repro', text: 'A fixed pseudorandom seed makes a simulation reproducible.' }
   ];
   const result = await translateLocally(input);
-  assert.ok(result.paragraph.length < 200, 'The short abstract excerpt must not expand into a page of repeated text.');
-  for (const term of ['28%', 'COCO', 'ILSVRC', '残差网络']) assert.ok(result.paragraph.includes(term), term);
+  assert.ok(
+    result.paragraph.length < 200,
+    'The short abstract excerpt must not expand into a page of repeated text.'
+  );
+  for (const term of ['28%', 'COCO', 'ILSVRC', '残差网络']) {
+    assert.ok(result.paragraph.includes(term), term);
+  }
   assert.match(result.heading, /深度残差学习/);
-  for (const term of ['残差学习', 'ImageNet', 'CIFAR-10', '3.57%']) assert.ok(result.heldout.includes(term), term);
+  for (const term of ['残差学习', 'ImageNet', 'CIFAR-10', '3.57%']) {
+    assert.ok(result.heldout.includes(term), term);
+  }
   assert.equal(result.email, input[3].text);
   assert.equal(result.authors, input[4].text);
   assert.equal(result.replication, '复现');
-  for (const term of ['伪随机', '仿真', '可复现']) assert.ok(result.repro.includes(term), term);
+  for (const term of ['伪随机', '仿真', '可复现']) {
+    assert.ok(result.repro.includes(term), term);
+  }
   assert.equal(result.repro.includes('假冒'), false);
 });
 
 test('offline vision results preserve vector quantization and each named dataset task', async t => {
-  if (!localTranslationAvailable()) return t.skip('The optional local translation weights are not installed.');
+  if (!localTranslationAvailable()) {
+    return t.skip('The optional local translation weights are not installed.');
+  }
   const passages = [
     {
       id: 'vectors',
@@ -287,7 +320,10 @@ test('missing DSH authorization permits local Simplified Chinese translation for
   const installed = localTranslationAvailable();
   for (const documentKind of ['pdf', 'web', 'abstract'] as const) {
     if (installed) {
-      const result = await act('ai.blocks', { blocks: [{ id: 'f', text: 'The sky is blue today.' }], documentKind });
+      const result = await act('ai.blocks', {
+        blocks: [{ id: 'f', text: 'The sky is blue today.' }],
+        documentKind
+      });
       assert.equal(result.provider, 'local');
       assert.match(result.translations.f, /\p{Script=Han}/u);
     } else {
@@ -297,12 +333,18 @@ test('missing DSH authorization permits local Simplified Chinese translation for
       });
     }
   }
-  await assert.rejects(act('ai.blocks', { blocks, documentKind: 'web', targetLanguage: 'Japanese' }), {
+  await assert.rejects(
+    act('ai.blocks', { blocks, documentKind: 'web', targetLanguage: 'Japanese' }),
+    {
+      status: 503,
+      message: /authorization/
+    }
+  );
+  reason = 'INVALID_CREDENTIAL';
+  await assert.rejects(act('ai.blocks', { blocks, documentKind: 'web' }), {
     status: 503,
     message: /authorization/
   });
-  reason = 'INVALID_CREDENTIAL';
-  await assert.rejects(act('ai.blocks', { blocks, documentKind: 'web' }), { status: 503, message: /authorization/ });
 });
 
 test('offline academic headings and protected terms cover replication, reproducibility, and user glossary overrides', () => {
@@ -337,7 +379,9 @@ test('offline academic headings and protected terms cover replication, reproduci
   assert.equal(normalizeModelTerms('固定假冒种子可以模拟复制', terms).includes('假冒'), false);
   assert.equal(normalizeModelTerms('复制复制', protectedTerms('Replication')), '复现');
 
-  const user = parseGlossary('simulation = 模拟\npseudorandom = 伪随机值\nKV cache = 键值缓存\nPagedAttention');
+  const user = parseGlossary(
+    'simulation = 模拟\npseudorandom = 伪随机值\nKV cache = 键值缓存\nPagedAttention'
+  );
   const overridden = protectedTerms(source, user);
   assert.deepEqual(
     overridden.map(term => [source.slice(term.start, term.end), term.target]),
@@ -392,7 +436,10 @@ test('hasDecoderRepetition catches short 2-repeat stutters without flagging legi
   }
   assert.equal(hasDecoderRepetition('复制复制', '复制复制'), false);
   assert.ok(
-    translationQualityError('A fixed pseudorandom seed makes a simulation reproducible.', '固定假冒种子可以模拟复制')
+    translationQualityError(
+      'A fixed pseudorandom seed makes a simulation reproducible.',
+      '固定假冒种子可以模拟复制'
+    )
   );
   assert.equal(
     translationQualityError(
@@ -406,14 +453,20 @@ test('hasDecoderRepetition catches short 2-repeat stutters without flagging legi
 test('offline cache versioning and user glossary scoping invalidate stale pre-fix entries and stay consistent on reopen', async t => {
   const root = await temporary(t);
   const library = new Library(root);
-  const doc = await library.importPdf('Replication.pdf', Buffer.from('%PDF-1.7\nreplication cache test'));
+  const doc = await library.importPdf(
+    'Replication.pdf',
+    Buffer.from('%PDF-1.7\nreplication cache test')
+  );
   const dir = path.join(root, 'translations', doc.id);
   await mkdir(dir, { recursive: true });
   await writeFile(
     path.join(dir, '1.json'),
     JSON.stringify({ h1: '复制复制', p1: '固定假冒种子可以模拟复制', ok: '实验结果稳定。' })
   );
-  assert.deepEqual(await library.translations(doc.id, 1), { p1: '固定假冒种子可以模拟复制', ok: '实验结果稳定。' });
+  assert.deepEqual(await library.translations(doc.id, 1), {
+    p1: '固定假冒种子可以模拟复制',
+    ok: '实验结果稳定。'
+  });
   const repaired = await library.translate(
     doc.id,
     1,
@@ -430,7 +483,11 @@ test('offline cache versioning and user glossary scoping invalidate stale pre-fi
       return { h1: '复现', p1: '固定的伪随机种子使仿真可复现。' };
     }
   );
-  assert.deepEqual(repaired, { h1: '复现', p1: '固定的伪随机种子使仿真可复现。', ok: '实验结果稳定。' });
+  assert.deepEqual(repaired, {
+    h1: '复现',
+    p1: '固定的伪随机种子使仿真可复现。',
+    ok: '实验结果稳定。'
+  });
 
   const baseScope = localTranslationCacheScope('');
   const sameScope = localTranslationCacheScope('# comment\n\n');
@@ -463,24 +520,36 @@ test('offline cache versioning and user glossary scoping invalidate stale pre-fi
     undefined,
     g1
   );
-  assert.deepEqual(await new Library(root).translations(doc.id, 1, 'Simplified Chinese', baseScope), { h1: '复现' });
-  assert.deepEqual(await new Library(root).translations(doc.id, 1, 'Simplified Chinese', g1), { h1: '复现实验' });
+  assert.deepEqual(
+    await new Library(root).translations(doc.id, 1, 'Simplified Chinese', baseScope),
+    { h1: '复现' }
+  );
+  assert.deepEqual(await new Library(root).translations(doc.id, 1, 'Simplified Chinese', g1), {
+    h1: '复现实验'
+  });
   assert.deepEqual(await new Library(root).translations(doc.id, 1, 'Simplified Chinese', g2), {});
 
   const act = createServices({ root, library });
-  assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, { h1: '复现' });
+  assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, {
+    h1: '复现'
+  });
   await act('settings.save', { glossary: 'simulation = 模拟\nKV = 键值' });
-  assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, { h1: '复现实验' });
+  assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, {
+    h1: '复现实验'
+  });
   await act('settings.save', { glossary: 'simulation = 仿真实验' });
   assert.deepEqual((await act('translation.get', { docId: doc.id, page: 1 })).translations, {});
 });
 
 test('local translation diagnostics expose structured metadata and circuit-break repeated 503 storms until retry or online LLM switch', async t => {
-  const missingDir = path.join(await temporary(t), 'missing-weights'),
-    prevEnv = process.env.PAPER_READER_MT_MODEL_DIR;
+  const missingDir = path.join(await temporary(t), 'missing-weights');
+  const prevEnv = process.env.PAPER_READER_MT_MODEL_DIR;
   t.after(() => {
-    if (prevEnv === undefined) delete process.env.PAPER_READER_MT_MODEL_DIR;
-    else process.env.PAPER_READER_MT_MODEL_DIR = prevEnv;
+    if (prevEnv === undefined) {
+      delete process.env.PAPER_READER_MT_MODEL_DIR;
+    } else {
+      process.env.PAPER_READER_MT_MODEL_DIR = prevEnv;
+    }
     resetLocalTranslationState();
     clearLocalTranslationFailure();
   });
@@ -503,20 +572,40 @@ test('local translation diagnostics expose structured metadata and circuit-break
   const state = await createServices({ root: await temporary(t) })('state');
   assert.equal(state.settings.localTranslationAvailable, false);
   assert.deepEqual(state.settings.localTranslationDiagnostic, diag);
-  const base: Settings = { ...state.settings, localTranslationAvailable: true, localTranslationDiagnostic: undefined };
+  const base: Settings = {
+    ...state.settings,
+    localTranslationAvailable: true,
+    localTranslationDiagnostic: undefined
+  };
   assert.equal(activeLocalDiagnostic(base, 'Simplified Chinese'), undefined);
-  assert.equal(activeLocalDiagnostic(state.settings, 'Simplified Chinese')?.kind, 'missing_weights');
-  assert.equal(activeLocalDiagnostic(state.settings, 'Simplified Chinese', true)?.kind, 'missing_weights');
+  assert.equal(
+    activeLocalDiagnostic(state.settings, 'Simplified Chinese')?.kind,
+    'missing_weights'
+  );
+  assert.equal(
+    activeLocalDiagnostic(state.settings, 'Simplified Chinese', true)?.kind,
+    'missing_weights'
+  );
   assert.equal(activeLocalDiagnostic(state.settings, 'Japanese'), undefined);
   const recorded = recordLocalTranslationError(
-    new Error('The local translation model could not load. Verify the installed weights and CPU runtime.'),
+    new Error(
+      'The local translation model could not load. Verify the installed weights and CPU runtime.'
+    ),
     base,
     'Simplified Chinese'
   );
-  assert.deepEqual([recorded?.kind, recorded?.installCommand], ['load_failed', LOCAL_MODEL_INSTALL_COMMAND]);
+  assert.deepEqual(
+    [recorded?.kind, recorded?.installCommand],
+    ['load_failed', LOCAL_MODEL_INSTALL_COMMAND]
+  );
   assert.equal(activeLocalDiagnostic(base, 'Simplified Chinese')?.kind, 'load_failed');
   assert.equal(activeLocalDiagnostic(base, 'Simplified Chinese', true), undefined);
-  const online: Settings = { ...base, aiMode: 'api', baseUrl: 'http://127.0.0.1:8123/v1', model: 'online-llm' };
+  const online: Settings = {
+    ...base,
+    aiMode: 'api',
+    baseUrl: 'http://127.0.0.1:8123/v1',
+    model: 'online-llm'
+  };
   syncLocalTranslationSettings(online);
   assert.equal(activeLocalDiagnostic(online, 'Simplified Chinese'), undefined);
 });

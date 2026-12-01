@@ -23,8 +23,9 @@ function assertBalancedBraces(bibtex: string): void {
   let depth = 0;
   for (let i = 0; i < bibtex.length; i++) {
     const ch = bibtex[i];
-    if (ch === '{') depth++;
-    else if (ch === '}') {
+    if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
       depth--;
       assert.ok(depth >= 0, `Unbalanced closing brace at index ${i} in:\n${bibtex}`);
     }
@@ -40,8 +41,9 @@ function assertLatexBalancedBraces(bibtex: string): void {
       i++;
       continue;
     }
-    if (ch === '{') depth++;
-    else if (ch === '}') {
+    if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
       depth--;
       assert.ok(depth >= 0, `Unbalanced LaTeX closing brace at index ${i} in:\n${bibtex}`);
     }
@@ -65,7 +67,9 @@ test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered 
   assertBalancedBraces(bib);
   assert.ok(bib.startsWith('@inproceedings{kwon2023efficient,\n'), bib);
   assert.ok(
-    bib.includes('  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},')
+    bib.includes(
+      '  title = {Efficient Memory Management for Large Language Model Serving with PagedAttention},'
+    )
   );
   assert.ok(bib.includes(`  author = {${PAGED_ATTENTION_AUTHORS.join(' and ')}},`), bib);
   assert.equal(bib.includes('and others'), false);
@@ -80,7 +84,11 @@ test('bundled pagedattention exports complete BibTeX and RIS with all 9 ordered 
   const ris = formatRIS(meta);
   const lines = ris.split('\n');
   assert.equal(lines[0], 'TY  - CONF');
-  assert.ok(lines.includes('TI  - Efficient Memory Management for Large Language Model Serving with PagedAttention'));
+  assert.ok(
+    lines.includes(
+      'TI  - Efficient Memory Management for Large Language Model Serving with PagedAttention'
+    )
+  );
   assert.deepEqual(
     lines.filter(line => line.startsWith('AU  - ')),
     PAGED_ATTENTION_AUTHORS.map(a => `AU  - ${a}`)
@@ -129,7 +137,10 @@ test('hasIncompleteAuthors flags legacy shorthand records without fabricating au
   const orderedMeta = buildCitationMetadata(withAuthorList);
   assert.deepEqual(orderedMeta.authors, PAGED_ATTENTION_AUTHORS);
   assert.equal(orderedMeta.incompleteAuthors, undefined);
-  assert.equal(formatFullAuthors('Kwon et al.', PAGED_ATTENTION_AUTHORS), PAGED_ATTENTION_AUTHORS.join(', '));
+  assert.equal(
+    formatFullAuthors('Kwon et al.', PAGED_ATTENTION_AUTHORS),
+    PAGED_ATTENTION_AUTHORS.join(', ')
+  );
 
   const shorthandZotero: ZoteroItem = {
     key: 'Z1',
@@ -146,13 +157,22 @@ test('hasIncompleteAuthors flags legacy shorthand records without fabricating au
   const sanitized = sanitizeDocMeta({ authorList: ['Smith, Alice', 'Doe, Bob'] });
   assert.equal(sanitized.authors, 'Smith, Alice; Doe, Bob');
   assert.deepEqual(parseAuthors(sanitized.authors), ['Smith, Alice', 'Doe, Bob']);
-  assert.deepEqual(mergeMeta({ paperTitle: 'T' }, { authors: 'A; B', authorList: ['A', 'B'] }).authorList, ['A', 'B']);
-  assert.deepEqual(mergeMeta({ authors: 'C', authorList: ['C'] }, { authorList: ['A', 'B'] }).authorList, ['C']);
+  assert.deepEqual(
+    mergeMeta({ paperTitle: 'T' }, { authors: 'A; B', authorList: ['A', 'B'] }).authorList,
+    ['A', 'B']
+  );
+  assert.deepEqual(
+    mergeMeta({ authors: 'C', authorList: ['C'] }, { authorList: ['A', 'B'] }).authorList,
+    ['C']
+  );
   assert.equal(mergeMeta({ authors: 'C' }, { authorList: ['A', 'B'] }).authorList, undefined);
 
   assert.equal(formatCompactAuthors(sample.authors, sample.authorList), 'Woosuk Kwon et al.');
   assert.equal(formatCompactAuthors('Kwon, Woosuk'), 'Kwon, Woosuk');
-  assert.equal(formatCompactAuthors('Ada Lovelace and Charles Babbage'), 'Ada Lovelace, Charles Babbage');
+  assert.equal(
+    formatCompactAuthors('Ada Lovelace and Charles Babbage'),
+    'Ada Lovelace, Charles Babbage'
+  );
   assert.equal(formatCompactAuthors('Kwon et al.'), 'Kwon et al.');
 });
 
@@ -221,7 +241,7 @@ test('T2-F3-03: RIS normalizes CRLF/LF/CR multiline fields and prevents ER  - or
   const ris = formatRIS(meta);
   const lines = ris.split('\n');
   for (const line of lines) {
-    assert.match(line, /^[A-Z0-9]{2}  - /, `Invalid RIS line: ${JSON.stringify(line)}`);
+    assert.match(line, /^[A-Z0-9]{2} {2}- /, `Invalid RIS line: ${JSON.stringify(line)}`);
   }
   assert.equal(lines.filter(line => line.startsWith('TY  - ')).length, 1);
   assert.equal(lines.filter(line => line.startsWith('TI  - ')).length, 1);
@@ -229,7 +249,9 @@ test('T2-F3-03: RIS normalizes CRLF/LF/CR multiline fields and prevents ER  - or
   assert.equal(lines.filter(line => line === 'ER  - ').length, 1);
   assert.equal(lines.at(-1), 'ER  - ');
   assert.equal(ris.includes('\r'), false);
-  assert.ok(lines.some(line => line.startsWith('AB  - First paragraph.') && line.includes('Third line.')));
+  assert.ok(
+    lines.some(line => line.startsWith('AB  - First paragraph.') && line.includes('Third line.'))
+  );
 });
 
 test('T2-F3-04: extractArxivId parses all URL, DOI, old-style, and bare variants while rejecting non-arXiv inputs', () => {
@@ -246,7 +268,10 @@ test('T2-F3-04: extractArxivId parses all URL, DOI, old-style, and bare variants
 
   assert.equal(extractArxivId('https://example.org/abs/2309.06180'), undefined);
   assert.equal(extractArxivId('https://arxiv.org/search/?query=pagedattention'), undefined);
-  assert.equal(extractArxivId('https://dl.acm.org/doi/10.1145/3600006.3613165', '10.1145/3600006.3613165'), undefined);
+  assert.equal(
+    extractArxivId('https://dl.acm.org/doi/10.1145/3600006.3613165', '10.1145/3600006.3613165'),
+    undefined
+  );
   assert.equal(extractArxivId(undefined, undefined), undefined);
 });
 
@@ -256,12 +281,21 @@ test('T2-F3-05: parseAuthors handles et al., semicolons, Last/First, nobiliary p
   assert.deepEqual(parseAuthors('Smith, Alice; Doe, Bob'), ['Smith, Alice', 'Doe, Bob']);
   assert.deepEqual(parseAuthors('Alice Smith and Bob Jones'), ['Alice Smith', 'Bob Jones']);
   assert.deepEqual(parseAuthors('Smith, Alice and Doe, Bob'), ['Smith, Alice', 'Doe, Bob']);
-  assert.deepEqual(parseAuthors('Alice Smith, Bob Jones, and Carol Lee'), ['Alice Smith', 'Bob Jones', 'Carol Lee']);
+  assert.deepEqual(parseAuthors('Alice Smith, Bob Jones, and Carol Lee'), [
+    'Alice Smith',
+    'Bob Jones',
+    'Carol Lee'
+  ]);
   assert.deepEqual(parseAuthors('Smith, Alice'), ['Smith, Alice']);
   assert.deepEqual(parseAuthors('Smith, Alice M.'), ['Smith, Alice M.']);
   assert.deepEqual(parseAuthors('Smith, Alice, Jr.'), ['Smith, Alice, Jr.']);
-  assert.deepEqual(parseAuthors('van der Waals, Johannes Diderik'), ['van der Waals, Johannes Diderik']);
-  assert.deepEqual(parseAuthors('Julie Dahlquist, Rainford Knight'), ['Julie Dahlquist', 'Rainford Knight']);
+  assert.deepEqual(parseAuthors('van der Waals, Johannes Diderik'), [
+    'van der Waals, Johannes Diderik'
+  ]);
+  assert.deepEqual(parseAuthors('Julie Dahlquist, Rainford Knight'), [
+    'Julie Dahlquist',
+    'Rainford Knight'
+  ]);
   assert.deepEqual(parseAuthors('张三、李四、王五'), ['张三', '李四', '王五']);
   assert.deepEqual(parseAuthors('   '), []);
   assert.deepEqual(parseAuthors(undefined), []);
@@ -290,7 +324,12 @@ test('T2-F3-06: buildCiteKey folds diacritics and extended Latin and hashes pure
     authors: ['张三', '李四'],
     year: '2025'
   };
-  const cjkTwo: CitationMetadata = { id: 'doc-2', title: '分布式缓存调度算法', authors: ['王五'], year: '2025' };
+  const cjkTwo: CitationMetadata = {
+    id: 'doc-2',
+    title: '分布式缓存调度算法',
+    authors: ['王五'],
+    year: '2025'
+  };
   const keyOneA = buildCiteKey(cjkOne);
   const keyOneB = buildCiteKey(cjkOne);
   const keyTwo = buildCiteKey(cjkTwo);
@@ -418,7 +457,9 @@ test('T1-F3-06 & T2-F3-08: Zotero merge enriches sparse PDFs and preserves local
 });
 
 test('regression: capitalized nobiliary particles and institutional ampersands are preserved by parseAuthors', () => {
-  assert.deepEqual(parseAuthors('Van der Waals, Johannes Diderik'), ['Van der Waals, Johannes Diderik']);
+  assert.deepEqual(parseAuthors('Van der Waals, Johannes Diderik'), [
+    'Van der Waals, Johannes Diderik'
+  ]);
   assert.deepEqual(parseAuthors('De la Cruz, Maria Elena'), ['De la Cruz, Maria Elena']);
   assert.deepEqual(parseAuthors('Von Neumann, John Louis'), ['Von Neumann, John Louis']);
   assert.deepEqual(parseAuthors('AT&T Research'), ['AT&T Research']);
@@ -460,11 +501,20 @@ test('regression: extractArxivId rejects non-HTTP schemes and spoofed DOI domain
   assert.equal(extractArxivId('ftp://evil.com/10.48550/arXiv.2401.12345', undefined), undefined);
   assert.equal(extractArxivId(undefined, 'https://evil.com/10.48550/arXiv.2401.12345'), undefined);
   assert.equal(extractArxivId('https://evil.com/10.48550/arXiv.2401.12345', undefined), undefined);
-  assert.equal(extractArxivId('https://doi.org/https://doi.org/10.48550/arXiv.2401.12345', undefined), undefined);
+  assert.equal(
+    extractArxivId('https://doi.org/https://doi.org/10.48550/arXiv.2401.12345', undefined),
+    undefined
+  );
 
   assert.equal(extractArxivId('https://dx.doi.org/10.48550/arXiv.2401.12345'), '2401.12345');
-  assert.equal(extractArxivId(undefined, 'https://doi.org/10.48550/arXiv.2401.12345'), '2401.12345');
-  assert.equal(extractArxivId(undefined, 'https://dx.doi.org/10.48550/arXiv.2401.12345v2'), '2401.12345');
+  assert.equal(
+    extractArxivId(undefined, 'https://doi.org/10.48550/arXiv.2401.12345'),
+    '2401.12345'
+  );
+  assert.equal(
+    extractArxivId(undefined, 'https://dx.doi.org/10.48550/arXiv.2401.12345v2'),
+    '2401.12345'
+  );
   assert.equal(extractArxivId(undefined, 'doi:10.48550/arXiv.2401.12345'), '2401.12345');
   assert.equal(extractArxivId('doi:10.48550/arXiv.2401.12345'), '2401.12345');
   assert.equal(extractArxivId('10.48550/arXiv.2401.12345'), '2401.12345');
@@ -480,7 +530,7 @@ test('regression: control-character-only title falls back to Untitled and empty 
   };
   const bib = formatBibTeX(ctrlOnly);
   assertBalancedBraces(bib);
-  assert.match(bib, /^@misc\{ref[a-f0-9]{8},\n  title = \{Untitled\}\n\}$/);
+  assert.match(bib, /^@misc\{ref[a-f0-9]{8},\n {2}title = \{Untitled\}\n\}$/);
 
   const ris = formatRIS(ctrlOnly);
   assert.equal(ris, 'TY  - GEN\nTI  - Untitled\nER  - ');
@@ -490,19 +540,46 @@ test('regression: control-character-only title falls back to Untitled and empty 
 });
 
 test('regression: Object.prototype property names in zoteroType fall back safely to @misc and TY  - GEN', () => {
-  const protoNames = ['constructor', '__proto__', 'prototype', 'toString', 'valueOf', 'hasOwnProperty'];
+  const protoNames = [
+    'constructor',
+    '__proto__',
+    'prototype',
+    'toString',
+    'valueOf',
+    'hasOwnProperty'
+  ];
   for (const zoteroType of protoNames) {
-    const meta: CitationMetadata = { title: 'Test Paper', authors: ['Alice Smith'], year: '2025', zoteroType };
+    const meta: CitationMetadata = {
+      title: 'Test Paper',
+      authors: ['Alice Smith'],
+      year: '2025',
+      zoteroType
+    };
     const bib = formatBibTeX(meta);
     assertBalancedBraces(bib);
     assertLatexBalancedBraces(bib);
-    assert.match(bib, /^@[a-z]+\{[a-z0-9]+,\n/, `Unexpected BibTeX header for zoteroType=${zoteroType}:\n${bib}`);
-    assert.ok(bib.startsWith('@misc{'), `Expected @misc fallback for zoteroType=${zoteroType}, got:\n${bib}`);
+    assert.match(
+      bib,
+      /^@[a-z]+\{[a-z0-9]+,\n/,
+      `Unexpected BibTeX header for zoteroType=${zoteroType}:\n${bib}`
+    );
+    assert.ok(
+      bib.startsWith('@misc{'),
+      `Expected @misc fallback for zoteroType=${zoteroType}, got:\n${bib}`
+    );
 
     const ris = formatRIS(meta);
     const firstLine = ris.split('\n')[0];
-    assert.match(firstLine, /^TY  - [A-Z]{3,4}$/, `Unexpected RIS TY line for zoteroType=${zoteroType}: ${firstLine}`);
-    assert.equal(firstLine, 'TY  - GEN', `Expected TY  - GEN fallback for zoteroType=${zoteroType}, got: ${firstLine}`);
+    assert.match(
+      firstLine,
+      /^TY {2}- [A-Z]{3,4}$/,
+      `Unexpected RIS TY line for zoteroType=${zoteroType}: ${firstLine}`
+    );
+    assert.equal(
+      firstLine,
+      'TY  - GEN',
+      `Expected TY  - GEN fallback for zoteroType=${zoteroType}, got: ${firstLine}`
+    );
   }
 
   // End-to-end buildCitationMetadata path with untrusted Zotero itemType
@@ -550,21 +627,38 @@ test('parsePdfMetadata extracts PDF Info, XMP, D:YYYY dates, page-1 arXiv/DOI, a
     ['prism:publicationname', 'Nature'],
     ['xmp:createdate', '2025-01-05']
   ]);
-  assert.deepEqual(parsePdfMetadata({ Title: 'Untitled', Subject: 'arXiv:2501.00001' }, { get: k => xmp.get(k) }, ''), {
-    paperTitle: 'XMP Paper',
-    authors: 'Ada Lovelace; Charles Babbage',
-    venue: 'Nature',
-    year: '2025',
-    url: 'https://arxiv.org/abs/2501.00001'
-  });
-  const ph = parsePdfMetadata({ Title: 'Slide 1' }, null, 'Preprint arXiv:2403.09999v1 [cs.LG] 15 Mar 2024');
+  assert.deepEqual(
+    parsePdfMetadata(
+      { Title: 'Untitled', Subject: 'arXiv:2501.00001' },
+      { get: k => xmp.get(k) },
+      ''
+    ),
+    {
+      paperTitle: 'XMP Paper',
+      authors: 'Ada Lovelace; Charles Babbage',
+      venue: 'Nature',
+      year: '2025',
+      url: 'https://arxiv.org/abs/2501.00001'
+    }
+  );
+  const ph = parsePdfMetadata(
+    { Title: 'Slide 1' },
+    null,
+    'Preprint arXiv:2403.09999v1 [cs.LG] 15 Mar 2024'
+  );
   assert.equal(ph.paperTitle, undefined);
   assert.equal(ph.year, '2024');
   assert.equal(ph.url, 'https://arxiv.org/abs/2403.09999');
-  assert.deepEqual(parsePdfMetadata(null, null, 'doi:10.1145/\n3600006.3613165 arXiv:2309.\n06180'), {
-    doi: '10.1145/3600006.3613165',
-    url: 'https://arxiv.org/abs/2309.06180',
-    year: '2023'
-  });
-  assert.equal(parsePdfMetadata(null, null, 'arXiv:hep-th/9901001v1 [hep-th] 1 Jan 1999').year, '1999');
+  assert.deepEqual(
+    parsePdfMetadata(null, null, 'doi:10.1145/\n3600006.3613165 arXiv:2309.\n06180'),
+    {
+      doi: '10.1145/3600006.3613165',
+      url: 'https://arxiv.org/abs/2309.06180',
+      year: '2023'
+    }
+  );
+  assert.equal(
+    parsePdfMetadata(null, null, 'arXiv:hep-th/9901001v1 [hep-th] 1 Jan 1999').year,
+    '1999'
+  );
 });

@@ -23,7 +23,12 @@ export function formatDiagnosticsReport(summary: DiagnosticsSummary): string {
     `Documents: ${summary.docCount}`,
     `Recent errors (${summary.recentErrors.length}):`
   ];
-  if (!summary.recentErrors.length) lines.push('  (none)');
-  else for (const entry of summary.recentErrors) lines.push(`  [${entry.ts}] ${entry.source}: ${entry.summary}`);
+  if (!summary.recentErrors.length) {
+    lines.push('  (none)');
+  } else {
+    for (const entry of summary.recentErrors) {
+      lines.push(`  [${entry.ts}] ${entry.source}: ${entry.summary}`);
+    }
+  }
   return lines.join('\n');
 }

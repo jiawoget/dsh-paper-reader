@@ -1,0 +1,6 @@
+id: no-as-unknown-as
+language: TypeScript
+severity: error
+message: "Avoid double type assertion 'as unknown as T'; use a type guard or narrow interface."
+rule:
+  pattern: $EXPR as unknown as $TYPE

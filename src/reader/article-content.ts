@@ -37,7 +37,9 @@ export function articleContent(
                   ? 'aside'
                   : 'p'
   );
-  if (kind) element.dataset.kind = kind;
+  if (kind) {
+    element.dataset.kind = kind;
+  }
   if (kind === 'notes') {
     const noteLabel = researchText.speakerNotes();
     element.dataset.label = noteLabel;
@@ -49,7 +51,9 @@ export function articleContent(
     image.loading = 'lazy';
     image.decoding = 'async';
     const params = new URLSearchParams({ doc: actions.docId, anchor: actions.anchor });
-    if (actions.bookPage) params.set('page', String(actions.bookPage));
+    if (actions.bookPage) {
+      params.set('page', String(actions.bookPage));
+    }
     image.src = '/api/paper-reader/article-image?' + params;
     const url = articleUrl(actions.sourceUrl);
     image.addEventListener(
@@ -59,7 +63,9 @@ export function articleContent(
         fallback.textContent = label('View illustration on original webpage', '去原网页查看插图');
         if (url && fallback instanceof HTMLAnchorElement) {
           const id = format.ids?.[0];
-          if (id) url.hash = id;
+          if (id) {
+            url.hash = id;
+          }
           fallback.href = url.href;
           fallback.target = '_blank';
           fallback.rel = 'noopener noreferrer';
@@ -76,16 +82,21 @@ export function articleContent(
       const tr = body.insertRow();
       for (const [c, value] of row.entries()) {
         // Keep the separators in the text model so a cell selection can be reopened exactly.
-        tr.insertCell().textContent = value + (c + 1 < row.length ? '\t' : r + 1 < format.cells.length ? '\n' : '');
+        tr.insertCell().textContent =
+          value + (c + 1 < row.length ? '\t' : r + 1 < format.cells.length ? '\n' : '');
       }
     }
     element.append(table);
   } else {
     let start = 0;
     for (const span of format?.spans || []) {
-      if (span.start > start) element.append(text.slice(start, span.start));
+      if (span.start > start) {
+        element.append(text.slice(start, span.start));
+      }
       const content = text.slice(span.start, span.end);
-      const part = owner.createElement(span.kind === 'link' ? 'a' : span.kind === 'math' ? 'span' : span.kind);
+      const part = owner.createElement(
+        span.kind === 'link' ? 'a' : span.kind === 'math' ? 'span' : span.kind
+      );
       part.textContent = content;
       if (span.kind === 'math' && span.value) {
         try {
@@ -108,13 +119,19 @@ export function articleContent(
           part.textContent = content;
         }
       } else if (part instanceof HTMLAnchorElement && span.value) {
-        const url = span.value.startsWith('#') ? new URL(span.value, 'https://local.invalid/') : articleUrl(span.value);
-        if (url) actions.onLink(part, url);
+        const url = span.value.startsWith('#')
+          ? new URL(span.value, 'https://local.invalid/')
+          : articleUrl(span.value);
+        if (url) {
+          actions.onLink(part, url);
+        }
       }
       element.append(part);
       start = span.end;
     }
-    if (start < text.length) element.append(text.slice(start));
+    if (start < text.length) {
+      element.append(text.slice(start));
+    }
   }
   return element;
 }
@@ -137,28 +154,52 @@ function runsIn(content: HTMLElement): WordRun[] {
     if (length) {
       runs.push({ node, start, end: start + length });
       start += length;
-    } else for (const child of node.childNodes) walk(child);
+    } else {
+      for (const child of node.childNodes) {
+        walk(child);
+      }
+    }
   }
   walk(content);
   return runs;
 }
 function boundary(range: Range, run: WordRun, offset: number, edge: 'start' | 'end'): void {
   if (run.node instanceof Text) {
-    if (edge === 'start') range.setStart(run.node, offset - run.start);
-    else range.setEnd(run.node, offset - run.start);
-  } else if (edge === 'start') range.setStartBefore(run.node);
-  else range.setEndAfter(run.node);
+    if (edge === 'start') {
+      range.setStart(run.node, offset - run.start);
+    } else {
+      range.setEnd(run.node, offset - run.start);
+    }
+  } else if (edge === 'start') {
+    range.setStartBefore(run.node);
+  } else {
+    range.setEndAfter(run.node);
+  }
 }
 
-export function rangeInArticle(content: HTMLElement, text: string, quote: string, offset?: number): Range | null {
-  if (!quote) return null;
-  const start = offset !== undefined && offset >= 0 && text.startsWith(quote, offset) ? offset : text.indexOf(quote);
-  if (start < 0) return null;
+export function rangeInArticle(
+  content: HTMLElement,
+  text: string,
+  quote: string,
+  offset?: number
+): Range | null {
+  if (!quote) {
+    return null;
+  }
+  const start =
+    offset !== undefined && offset >= 0 && text.startsWith(quote, offset)
+      ? offset
+      : text.indexOf(quote);
+  if (start < 0) {
+    return null;
+  }
   const runs = runsIn(content);
   const end = start + quote.length;
-  const first = runs.find(run => run.end > start),
-    last = runs.find(run => run.end >= end);
-  if (!first || !last) return null;
+  const first = runs.find(run => run.end > start);
+  const last = runs.find(run => run.end >= end);
+  if (!first || !last) {
+    return null;
+  }
   const range = content.ownerDocument.createRange();
   boundary(range, first, start, 'start');
   boundary(range, last, end, 'end');
@@ -170,15 +211,22 @@ export function selectedArticleText(
   content: HTMLElement,
   text: string
 ): { range: Range; offset: number; text: string } | undefined {
-  if (!selection.intersectsNode(content)) return;
+  if (!selection.intersectsNode(content)) {
+    return;
+  }
   const matches = runsIn(content).filter(run => selection.intersectsNode(run.node));
-  const first = matches[0],
-    last = matches.at(-1);
-  if (!first || !last) return;
-  const start = first.node === selection.startContainer ? first.start + selection.startOffset : first.start;
+  const first = matches[0];
+  const last = matches.at(-1);
+  if (!first || !last) {
+    return;
+  }
+  const start =
+    first.node === selection.startContainer ? first.start + selection.startOffset : first.start;
   const end = last.node === selection.endContainer ? last.start + selection.endOffset : last.end;
   const value = text.slice(start, end);
-  if (!value.trim()) return;
+  if (!value.trim()) {
+    return;
+  }
   const range = content.ownerDocument.createRange();
   boundary(range, first, start, 'start');
   boundary(range, last, end, 'end');

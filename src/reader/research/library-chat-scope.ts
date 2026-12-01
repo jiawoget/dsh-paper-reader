@@ -26,43 +26,58 @@ interface ScopeSection {
 }
 
 export const SCOPE_OVERLAY_BP = 1220;
-const AUTO_COLLAPSE_DOCS = 30,
-  AUTO_COLLAPSE_GROUP = 25,
-  GROUP_PAGE_SIZE = 30,
-  SMART_SCOPE_CAP = 30;
+const AUTO_COLLAPSE_DOCS = 30;
+const AUTO_COLLAPSE_GROUP = 25;
+const GROUP_PAGE_SIZE = 30;
+const SMART_SCOPE_CAP = 30;
 const docTitle = (d: DocumentInfo) => d.paperTitle || d.title;
 const docSub = (d: DocumentInfo) =>
   [d.authors?.split(/[,;]/)[0]?.trim() || '', d.year || ''].filter(Boolean).join(' · ');
 
-function buildSections(docs: readonly DocumentInfo[], topics: readonly TopicRecord[]): ScopeSection[] {
+function buildSections(
+  docs: readonly DocumentInfo[],
+  topics: readonly TopicRecord[]
+): ScopeSection[] {
   const topicGroups: ScopeGroup[] = [];
   for (const tp of topics) {
     const key = (tp.tag || tp.name).toLocaleLowerCase();
-    if (!key) continue;
-    const list = docs.filter(d => (d.meta?.tags ?? []).some(tag => tag.toLocaleLowerCase() === key));
-    if (list.length) topicGroups.push({ id: `topic:${tp.id}`, label: tp.name, docs: list });
+    if (!key) {
+      continue;
+    }
+    const list = docs.filter(d =>
+      (d.meta?.tags ?? []).some(tag => tag.toLocaleLowerCase() === key)
+    );
+    if (list.length) {
+      topicGroups.push({ id: `topic:${tp.id}`, label: tp.name, docs: list });
+    }
   }
-  const byTag = new Map<string, DocumentInfo[]>(),
-    untagged: DocumentInfo[] = [];
+  const byTag = new Map<string, DocumentInfo[]>();
+  const untagged: DocumentInfo[] = [];
   for (const d of docs) {
     const tags = (d.meta?.tags ?? []).filter(tag => Boolean(tag) && !/^screen:/i.test(tag));
-    if (!tags.length) untagged.push(d);
-    else
+    if (!tags.length) {
+      untagged.push(d);
+    } else {
       for (const tag of tags) {
         const list = byTag.get(tag) ?? [];
         list.push(d);
         byTag.set(tag, list);
       }
+    }
   }
   const tagGroups: ScopeGroup[] = [...byTag.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([tag, list]) => ({ id: `tag:${tag}`, label: tag, docs: list }));
-  if (untagged.length) tagGroups.push({ id: 'tag:__untagged__', label: t('Untagged', '未分类'), docs: untagged });
+  if (untagged.length) {
+    tagGroups.push({ id: 'tag:__untagged__', label: t('Untagged', '未分类'), docs: untagged });
+  }
   const push = (arr: ScopeGroup[], id: string, label: string, list: DocumentInfo[]) => {
-    if (list.length) arr.push({ id, label, docs: list });
+    if (list.length) {
+      arr.push({ id, label, docs: list });
+    }
   };
-  const comp: ScopeGroup[] = [],
-    stat: ScopeGroup[] = [];
+  const comp: ScopeGroup[] = [];
+  const stat: ScopeGroup[] = [];
   push(
     comp,
     'kind:full',
@@ -137,9 +152,9 @@ export class LibraryChatScope {
       this.opts.onClose();
     };
     this.backdrop.addEventListener('click', close);
-    const head = el('div', 'lc-scope-head'),
-      titleWrap = el('div', 'lc-scope-title-wrap'),
-      closeBtn = el('button', 'icon-btn lc-scope-close');
+    const head = el('div', 'lc-scope-head');
+    const titleWrap = el('div', 'lc-scope-title-wrap');
+    const closeBtn = el('button', 'icon-btn lc-scope-close');
     titleWrap.append(el('h2', 'lc-scope-title', t('Paper Scope', '文献范围')), this.badge);
     closeBtn.type = 'button';
     closeBtn.ariaLabel = closeBtn.title = t('Close paper scope', '关闭文献范围');
@@ -148,16 +163,19 @@ export class LibraryChatScope {
     head.append(titleWrap, closeBtn);
     this.search.type = 'search';
     this.search.placeholder = t('Search papers…', '筛选文献…');
-    this.search.ariaLabel = t('Filter papers by title, author, or tag', '按标题、作者或标签筛选文献');
+    this.search.ariaLabel = t(
+      'Filter papers by title, author, or tag',
+      '按标题、作者或标签筛选文献'
+    );
     this.search.addEventListener('input', () => {
       this.filter = this.search.value;
       this.groupLimits.clear();
       this.syncSmartBar();
       this.render();
     });
-    const tools = el('div', 'lc-scope-tools'),
-      bulk = el('div', 'lc-scope-bulk'),
-      smart = el('div', 'lc-smart-bar');
+    const tools = el('div', 'lc-scope-tools');
+    const bulk = el('div', 'lc-scope-bulk');
+    const smart = el('div', 'lc-smart-bar');
     smart.setAttribute('role', 'group');
     smart.ariaLabel = researchText.lcSmartScope();
     const smartBtn = (key: string, label: string, run: () => void) => {
@@ -225,21 +243,37 @@ export class LibraryChatScope {
 
   setDocs(docs: DocumentInfo[], initTopic?: string, topics?: TopicRecord[]): void {
     this.docs = docs;
-    if (topics) this.topics = topics;
+    if (topics) {
+      this.topics = topics;
+    }
     const valid = new Set(docs.map(d => d.id));
     if (!this.initialized) {
       this.initialized = true;
       const scoped = initTopic ? docs.filter(d => d.meta?.tags?.includes(initTopic)) : [];
-      for (const d of scoped.length ? scoped : docs) this.selected.add(d.id);
-    } else for (const id of [...this.selected]) if (!valid.has(id)) this.selected.delete(id);
+      for (const d of scoped.length ? scoped : docs) {
+        this.selected.add(d.id);
+      }
+    } else {
+      for (const id of [...this.selected]) {
+        if (!valid.has(id)) {
+          this.selected.delete(id);
+        }
+      }
+    }
     if (!this.autoCollapsed && docs.length > AUTO_COLLAPSE_DOCS) {
       this.autoCollapsed = true;
       const sections = buildSections(docs, this.topics);
       this.collapsedSections.add('completeness');
       this.collapsedSections.add('status');
-      if (sections[0].groups.length > 0) this.collapsedSections.add('tags');
+      if (sections[0].groups.length > 0) {
+        this.collapsedSections.add('tags');
+      }
       for (const sec of sections) {
-        for (const group of sec.groups) if (group.docs.length > AUTO_COLLAPSE_GROUP) this.collapsedGroups.add(group.id);
+        for (const group of sec.groups) {
+          if (group.docs.length > AUTO_COLLAPSE_GROUP) {
+            this.collapsedGroups.add(group.id);
+          }
+        }
       }
     }
     this.syncSmartBar();
@@ -302,7 +336,9 @@ export class LibraryChatScope {
     toast(researchText.lcSmartSelected(ids.length));
   }
   private applySmartTopMatching(): void {
-    if (!this.filter.trim()) return;
+    if (!this.filter.trim()) {
+      return;
+    }
     this.applySmartIds(
       this.filteredDocs()
         .slice(0, SMART_SCOPE_CAP)
@@ -316,8 +352,11 @@ export class LibraryChatScope {
 
   private selectFiltered(on: boolean): void {
     for (const d of this.filteredDocs()) {
-      if (on) this.selected.add(d.id);
-      else this.selected.delete(d.id);
+      if (on) {
+        this.selected.add(d.id);
+      } else {
+        this.selected.delete(d.id);
+      }
     }
     this.syncChecks();
     this.opts.onChange();
@@ -332,7 +371,9 @@ export class LibraryChatScope {
     this.badge.textContent = `${this.selected.size} / ${this.docs.length}`;
     for (const [id, inputs] of this.docInputs) {
       const on = this.selected.has(id);
-      for (const input of inputs) input.checked = on;
+      for (const input of inputs) {
+        input.checked = on;
+      }
     }
     for (const g of this.groupRefs) {
       const sel = g.ids.filter(id => this.selected.has(id)).length;
@@ -361,19 +402,24 @@ export class LibraryChatScope {
       this.syncChecks();
       return;
     }
-    const searching = Boolean(this.filter.trim()),
-      activeSections = buildSections(matched, this.topics).filter(s => s.groups.length > 0);
+    const searching = Boolean(this.filter.trim());
+    const activeSections = buildSections(matched, this.topics).filter(s => s.groups.length > 0);
     const forceOpenSec =
-      searching && activeSections.every(s => this.collapsedSections.has(s.id)) ? (activeSections[0]?.id ?? '') : '';
+      searching && activeSections.every(s => this.collapsedSections.has(s.id))
+        ? (activeSections[0]?.id ?? '')
+        : '';
     const toggleSet = (set: Set<string>, id: string) => {
-      if (set.has(id)) set.delete(id);
-      else set.add(id);
+      if (set.has(id)) {
+        set.delete(id);
+      } else {
+        set.add(id);
+      }
       this.render();
     };
     for (const sec of activeSections) {
-      const box = el('section', 'lc-cat'),
-        collapsed = sec.id === forceOpenSec ? false : this.collapsedSections.has(sec.id),
-        toggle = el('button', 'lc-cat-toggle');
+      const box = el('section', 'lc-cat');
+      const collapsed = sec.id === forceOpenSec ? false : this.collapsedSections.has(sec.id);
+      const toggle = el('button', 'lc-cat-toggle');
       toggle.type = 'button';
       toggle.dataset.sectionId = sec.id;
       toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -381,28 +427,31 @@ export class LibraryChatScope {
       toggle.addEventListener('click', () => toggleSet(this.collapsedSections, sec.id));
       box.append(toggle);
       if (!collapsed) {
-        const list = el('div', 'lc-cat-groups'),
-          topId = matched[0]?.id;
+        const list = el('div', 'lc-cat-groups');
+        const topId = matched[0]?.id;
         const forceOpenGrp =
           searching && sec.groups.every(g => this.collapsedGroups.has(g.id))
             ? ((sec.groups.find(g => g.docs.some(d => d.id === topId)) ?? sec.groups[0])?.id ?? '')
             : '';
         for (const group of sec.groups) {
-          const gWrap = el('div', 'lc-group'),
-            gCollapsed = group.id === forceOpenGrp ? false : this.collapsedGroups.has(group.id),
-            gHead = el('div', 'lc-group-head');
-          const gLabel = el('label', 'lc-group-check'),
-            gCheck = el('input', 'lc-check'),
-            ids = group.docs.map(d => d.id),
-            gCount = el('span', 'lc-group-count'),
-            foldBtn = el('button', 'icon-btn lc-group-fold');
+          const gWrap = el('div', 'lc-group');
+          const gCollapsed = group.id === forceOpenGrp ? false : this.collapsedGroups.has(group.id);
+          const gHead = el('div', 'lc-group-head');
+          const gLabel = el('label', 'lc-group-check');
+          const gCheck = el('input', 'lc-check');
+          const ids = group.docs.map(d => d.id);
+          const gCount = el('span', 'lc-group-count');
+          const foldBtn = el('button', 'icon-btn lc-group-fold');
           gCheck.type = 'checkbox';
           gCheck.dataset.groupId = group.id;
           gCheck.addEventListener('change', () => {
             const allSel = ids.every(id => this.selected.has(id));
             for (const id of ids) {
-              if (allSel) this.selected.delete(id);
-              else this.selected.add(id);
+              if (allSel) {
+                this.selected.delete(id);
+              } else {
+                this.selected.add(id);
+              }
             }
             this.syncChecks();
             this.opts.onChange();
@@ -417,22 +466,25 @@ export class LibraryChatScope {
           gWrap.append(gHead);
           this.groupRefs.push({ ids, input: gCheck, count: gCount });
           if (!gCollapsed) {
-            const dList = el('div', 'lc-group-docs'),
-              limit = this.groupLimits.get(group.id) ?? GROUP_PAGE_SIZE,
-              visible = group.docs.slice(0, limit);
+            const dList = el('div', 'lc-group-docs');
+            const limit = this.groupLimits.get(group.id) ?? GROUP_PAGE_SIZE;
+            const visible = group.docs.slice(0, limit);
             for (const doc of visible) {
-              const title = docTitle(doc),
-                row = el('div', 'lc-doc-row'),
-                checkWrap = el('label', 'lc-doc-check-wrap'),
-                cb = el('input', 'lc-check');
-              const openBtn = el('button', 'lc-doc-open'),
-                meta = el('span', 'lc-doc-meta');
+              const title = docTitle(doc);
+              const row = el('div', 'lc-doc-row');
+              const checkWrap = el('label', 'lc-doc-check-wrap');
+              const cb = el('input', 'lc-check');
+              const openBtn = el('button', 'lc-doc-open');
+              const meta = el('span', 'lc-doc-meta');
               cb.type = 'checkbox';
               cb.dataset.docId = doc.id;
               cb.ariaLabel = `${researchText.selectPaper()}: ${title}`;
               cb.addEventListener('change', () => {
-                if (cb.checked) this.selected.add(doc.id);
-                else this.selected.delete(doc.id);
+                if (cb.checked) {
+                  this.selected.add(doc.id);
+                } else {
+                  this.selected.delete(doc.id);
+                }
                 this.syncChecks();
                 this.opts.onChange();
               });
@@ -441,13 +493,19 @@ export class LibraryChatScope {
               bucket.push(cb);
               this.docInputs.set(doc.id, bucket);
               const sub = docSub(doc);
-              if (sub) meta.append(el('span', 'lc-doc-sub', sub));
-              if (doc.kind === 'abstract') meta.append(el('span', 'abstract-badge lc-doc-abs', abstractOnlyLabel()));
+              if (sub) {
+                meta.append(el('span', 'lc-doc-sub', sub));
+              }
+              if (doc.kind === 'abstract') {
+                meta.append(el('span', 'abstract-badge lc-doc-abs', abstractOnlyLabel()));
+              }
               openBtn.type = 'button';
               openBtn.dataset.docId = doc.id;
               openBtn.title = researchText.openInReader();
               openBtn.append(el('span', 'lc-doc-title', title));
-              if (meta.childNodes.length) openBtn.append(meta);
+              if (meta.childNodes.length) {
+                openBtn.append(meta);
+              }
               openBtn.addEventListener('click', () => this.opts.onOpenDoc?.(doc.id));
               row.append(checkWrap, openBtn);
               dList.append(row);
@@ -455,10 +513,14 @@ export class LibraryChatScope {
             }
             const remaining = group.docs.length - visible.length;
             if (remaining > 0) {
-              const moreBtn = mkBtn('text-btn lc-group-more', researchText.lcShowMoreGroup(remaining), () => {
-                this.groupLimits.set(group.id, limit + GROUP_PAGE_SIZE);
-                this.render();
-              });
+              const moreBtn = mkBtn(
+                'text-btn lc-group-more',
+                researchText.lcShowMoreGroup(remaining),
+                () => {
+                  this.groupLimits.set(group.id, limit + GROUP_PAGE_SIZE);
+                  this.render();
+                }
+              );
               moreBtn.dataset.groupId = group.id;
               dList.append(moreBtn);
             }

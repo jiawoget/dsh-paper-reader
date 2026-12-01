@@ -19,7 +19,10 @@ export class ZoteroConnection {
     this.prefix =
       this.mode === 'desktop'
         ? '/users/0'
-        : '/' + (settings.zoteroLibraryType === 'group' ? 'groups' : 'users') + '/' + settings.zoteroLibraryId;
+        : '/' +
+          (settings.zoteroLibraryType === 'group' ? 'groups' : 'users') +
+          '/' +
+          settings.zoteroLibraryId;
   }
   private async identify(): Promise<string> {
     let response: Response;
@@ -28,24 +31,35 @@ export class ZoteroConnection {
     } catch {
       throw new ServiceError(503, 'Open Zotero on this computer, then test the connection again.');
     }
-    if (response.status === 403)
+    if (response.status === 403) {
       throw new ServiceError(
         403,
         'In Zotero, open Settings → Advanced and enable “Allow other applications on this computer to communicate with Zotero”.'
       );
-    if (!response.ok || response.headers.get('Zotero-API-Version') !== '3')
-      throw new ServiceError(503, 'Enable the local API in Zotero Settings → Advanced, then test again.');
+    }
+    if (!response.ok || response.headers.get('Zotero-API-Version') !== '3') {
+      throw new ServiceError(
+        503,
+        'Enable the local API in Zotero Settings → Advanced, then test again.'
+      );
+    }
     return response.headers.get('Zotero-Server-ID') ?? '';
   }
   private serverId(): Promise<string> {
     return (this.instance ??= this.identify());
   }
   requireFiling(): void {
-    if (this.mode === 'web' && !this.settings.zoteroApiKey)
-      throw new ServiceError(403, 'Add a Zotero API key with write access in Connection settings to file items.');
+    if (this.mode === 'web' && !this.settings.zoteroApiKey) {
+      throw new ServiceError(
+        403,
+        'Add a Zotero API key with write access in Connection settings to file items.'
+      );
+    }
   }
   async namespace(): Promise<string> {
-    return this.mode === 'web' ? this.prefix : 'desktop/' + ((await this.serverId()) || 'legacy') + this.prefix;
+    return this.mode === 'web'
+      ? this.prefix
+      : 'desktop/' + ((await this.serverId()) || 'legacy') + this.prefix;
   }
   private async authorize(serverId: string, headers: Headers): Promise<string> {
     const authHeaders = new Headers(headers);
@@ -63,22 +77,41 @@ export class ZoteroConnection {
       'Zotero desktop approval',
       120_000
     );
-    if (response.status === 403)
-      throw new ServiceError(403, 'Zotero declined the change. Choose Save again when you are ready to allow it.');
+    if (response.status === 403) {
+      throw new ServiceError(
+        403,
+        'Zotero declined the change. Choose Save again when you are ready to allow it.'
+      );
+    }
     const permission = await readJson(response, 'Zotero desktop');
-    if (!isObject(permission) || typeof permission.key !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(permission.key))
+    if (
+      !isObject(permission) ||
+      typeof permission.key !== 'string' ||
+      !/^[\x21-\x7e]{1,256}$/.test(permission.key)
+    ) {
       throw new ServiceError(502, 'Zotero did not return a local authorization.');
-    if (permission.remember === true) this.store.zoteroAuthorization(serverId, permission.key);
+    }
+    if (permission.remember === true) {
+      this.store.zoteroAuthorization(serverId, permission.key);
+    }
     return permission.key;
   }
   async request(endpoint: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     headers.set('Zotero-API-Version', '3');
     if (this.mode === 'web') {
-      if (!this.settings.zoteroLibraryId)
-        throw new ServiceError(503, 'Enter a Zotero library ID in Connections or choose the desktop app.');
-      if (init.method && init.method !== 'GET' && init.method !== 'HEAD') this.requireFiling();
-      if (this.settings.zoteroApiKey) headers.set('Zotero-API-Key', this.settings.zoteroApiKey);
+      if (!this.settings.zoteroLibraryId) {
+        throw new ServiceError(
+          503,
+          'Enter a Zotero library ID in Connections or choose the desktop app.'
+        );
+      }
+      if (init.method && init.method !== 'GET' && init.method !== 'HEAD') {
+        this.requireFiling();
+      }
+      if (this.settings.zoteroApiKey) {
+        headers.set('Zotero-API-Key', this.settings.zoteroApiKey);
+      }
       const response = await send(
         this.fetcher,
         webApi + this.prefix + endpoint,
@@ -86,25 +119,35 @@ export class ZoteroConnection {
         'Zotero',
         25_000
       );
-      if (!this.settings.zoteroApiKey && [401, 403].includes(response.status))
+      if (!this.settings.zoteroApiKey && [401, 403].includes(response.status)) {
         throw new ServiceError(
           403,
           'This library requires a Zotero API key with reading permission. Add it in Connection settings.'
         );
+      }
       return response;
     }
     const serverId = await this.serverId();
-    if (serverId) headers.set('Zotero-Server-ID', serverId);
+    if (serverId) {
+      headers.set('Zotero-Server-ID', serverId);
+    }
     const write = Boolean(init.method && init.method !== 'GET' && init.method !== 'HEAD');
     const issue = () =>
-      send(this.fetcher, desktopApi + this.prefix + endpoint, { ...init, headers }, 'Zotero desktop', 25_000);
+      send(
+        this.fetcher,
+        desktopApi + this.prefix + endpoint,
+        { ...init, headers },
+        'Zotero desktop',
+        25_000
+      );
     let remembered = '';
     if (write) {
-      if (!serverId)
+      if (!serverId) {
         throw new ServiceError(
           403,
           'This version of Zotero supports reading and linking. Use Zotero 10 or a web library connection to file items.'
         );
+      }
       remembered = this.store.zoteroAuthorization(serverId);
       headers.set('Zotero-API-Key', remembered || (await this.authorize(serverId, headers)));
     }
@@ -115,7 +158,10 @@ export class ZoteroConnection {
       response = await issue();
     }
     if (response.status === 412 && response.headers.get('Zotero-Server-ID') !== serverId) {
-      throw new ServiceError(409, 'The open Zotero library changed. Test the connection and find the item again.');
+      throw new ServiceError(
+        409,
+        'The open Zotero library changed. Test the connection and find the item again.'
+      );
     }
     return response;
   }
@@ -125,8 +171,13 @@ export class ZoteroConnection {
         this.mode === 'desktop'
           ? "SELECT substr(identity,10) AS docId FROM citations WHERE library LIKE 'desktop/%/users/0' AND identity LIKE 'document/%' ORDER BY rowid DESC"
           : "SELECT substr(identity,10) AS docId FROM citations WHERE library=? AND identity LIKE 'document/%' ORDER BY rowid DESC";
-      const rows = this.mode === 'desktop' ? db.prepare(sql).all() : db.prepare(sql).all(this.prefix);
-      return [...new Set(rows.map(row => (typeof row.docId === 'string' ? row.docId : '')).filter(Boolean))];
+      const rows =
+        this.mode === 'desktop' ? db.prepare(sql).all() : db.prepare(sql).all(this.prefix);
+      return [
+        ...new Set(
+          rows.map(row => (typeof row.docId === 'string' ? row.docId : '')).filter(Boolean)
+        )
+      ];
     });
   }
   async status(): Promise<ZoteroStatus> {
@@ -134,7 +185,9 @@ export class ZoteroConnection {
     try {
       const response = await this.request('/items/top?limit=1');
       const list = await readJson(response, mode === 'desktop' ? 'Zotero desktop' : 'Zotero');
-      if (!Array.isArray(list)) throw new ServiceError(502, 'Zotero returned an invalid library response.');
+      if (!Array.isArray(list)) {
+        throw new ServiceError(502, 'Zotero returned an invalid library response.');
+      }
       if (mode === 'desktop') {
         const id = await this.serverId();
         const access = id ? (this.store.zoteroAuthorization(id) ? 'write' : 'confirm') : 'read';
@@ -146,8 +199,14 @@ export class ZoteroConnection {
               : 'Desktop library connected · read and link items';
         return { mode, connected: true, access, detail };
       }
-      if (!this.settings.zoteroApiKey)
-        return { mode, connected: true, access: 'read', detail: 'Public web library connected · read and link items' };
+      if (!this.settings.zoteroApiKey) {
+        return {
+          mode,
+          connected: true,
+          access: 'read',
+          detail: 'Public web library connected · read and link items'
+        };
+      }
       const permissions = await this.webAccess();
       return {
         mode,
@@ -173,10 +232,20 @@ export class ZoteroConnection {
   private async webAccess(): Promise<'read' | 'write' | 'unknown'> {
     try {
       const headers = { 'Zotero-API-Version': '3', 'Zotero-API-Key': this.settings.zoteroApiKey };
-      const response = await send(this.fetcher, webApi + '/keys/current', { headers }, 'Zotero', 8000);
-      if (!response.ok) throw providerFailure('Zotero', response.status);
+      const response = await send(
+        this.fetcher,
+        webApi + '/keys/current',
+        { headers },
+        'Zotero',
+        8000
+      );
+      if (!response.ok) {
+        throw providerFailure('Zotero', response.status);
+      }
       const key = await readJson(response, 'Zotero');
-      if (!isObject(key) || !isObject(key.access)) return 'unknown';
+      if (!isObject(key) || !isObject(key.access)) {
+        return 'unknown';
+      }
       const groups = key.access.groups;
       const access =
         this.settings.zoteroLibraryType === 'user'

@@ -28,7 +28,8 @@ export interface ScreeningCriterion {
   required?: boolean;
 }
 export type QuoteStatus = 'located' | 'unlocated' | 'none';
-export type ExtractionCellState = 'not_run' | 'insufficient_source' | 'not_reported' | 'extracted' | 'failed';
+export type ExtractionCellState =
+  'not_run' | 'insufficient_source' | 'not_reported' | 'extracted' | 'failed';
 export type ExtractionCellStatus = 'done' | 'error' | 'not_reported' | 'insufficient_source';
 export interface ExtractionCell {
   tableId: string;
@@ -152,35 +153,67 @@ export interface ReviewExportResult {
   content: string;
 }
 
-const col = (id: string, name: string, prompt: string, type: ReviewColumnType = 'text'): ReviewColumn => ({
+const col = (
+  id: string,
+  name: string,
+  prompt: string,
+  type: ReviewColumnType = 'text'
+): ReviewColumn => ({
   id,
   name,
   prompt,
   type
 });
 const GENERAL_COLUMNS: readonly ReviewColumn[] = [
-  col('research_question', 'Research Question', 'Core research question, hypothesis, or problem addressed.'),
+  col(
+    'research_question',
+    'Research Question',
+    'Core research question, hypothesis, or problem addressed.'
+  ),
   col('method', 'Method', 'Methodology, experimental design, model, or analytical approach.'),
-  col('key_findings', 'Key Findings', 'Headline quantitative or qualitative findings and evidence.'),
+  col(
+    'key_findings',
+    'Key Findings',
+    'Headline quantitative or qualitative findings and evidence.'
+  ),
   col('limitations', 'Limitations', 'Stated limitations, failure modes, or scope boundaries.')
 ];
-export const REVIEW_PRESETS: Readonly<Record<ReviewPresetId, { name: string; columns: readonly ReviewColumn[] }>> = {
+export const REVIEW_PRESETS: Readonly<
+  Record<ReviewPresetId, { name: string; columns: readonly ReviewColumn[] }>
+> = {
   general: { name: 'General Research', columns: GENERAL_COLUMNS },
   cs_ai: {
     name: 'CS / AI Review',
     columns: [
       col('method', 'Method', 'Core algorithm, architecture, or system design proposed.'),
       col('datasets', 'Datasets', 'Benchmarks, datasets, or workloads evaluated.', 'list'),
-      col('key_metrics', 'Key Metrics', 'Primary quantitative evaluation metrics reported.', 'list'),
-      col('main_result', 'Main Result', 'Headline quantitative improvement or experimental finding.'),
+      col(
+        'key_metrics',
+        'Key Metrics',
+        'Primary quantitative evaluation metrics reported.',
+        'list'
+      ),
+      col(
+        'main_result',
+        'Main Result',
+        'Headline quantitative improvement or experimental finding.'
+      ),
       col('limitations', 'Limitations', 'Stated limitations, failure modes, or scope boundaries.')
     ]
   },
   pico: {
     name: 'Clinical PICO',
     columns: [
-      col('population', 'Population', 'Study participants, condition, sample size, and eligibility.'),
-      col('intervention', 'Intervention', 'Active drug, dosage, regimen, or clinical intervention.'),
+      col(
+        'population',
+        'Population',
+        'Study participants, condition, sample size, and eligibility.'
+      ),
+      col(
+        'intervention',
+        'Intervention',
+        'Active drug, dosage, regimen, or clinical intervention.'
+      ),
       col('comparator', 'Comparator', 'Control arm, placebo, or standard-of-care comparator.'),
       col('outcome', 'Outcome', 'Primary clinical outcome and effect size.'),
       col('study_design', 'Study Design', 'Trial design, blinding, randomization, and duration.')
@@ -191,7 +224,11 @@ export const REVIEW_PRESETS: Readonly<Record<ReviewPresetId, { name: string; col
 export const SUGGESTED_REVIEW_COLUMNS: readonly ReviewColumn[] = [
   col('sample_size', 'Sample Size', 'Total number of participants or evaluated samples.', 'number'),
   col('code_repo', 'Code / Repo', 'Public code repository or artifact availability.'),
-  col('primary_endpoint', 'Primary Endpoint', 'Pre-specified primary clinical or experimental endpoint.'),
+  col(
+    'primary_endpoint',
+    'Primary Endpoint',
+    'Pre-specified primary clinical or experimental endpoint.'
+  ),
   col('adverse_events', 'Adverse Events', 'Reported safety profile and major adverse events.')
 ];
 
@@ -210,12 +247,13 @@ const normCompact = (text: string): string =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '');
 const matchesQuote = (haystack: string, quote: string): boolean => {
-  const needle = normWords(quote),
-    compact = normCompact(quote);
+  const needle = normWords(quote);
+  const compact = normCompact(quote);
   return (
     quote.replace(/\s+/g, '').length >= 8 &&
     compact.length >= 8 &&
-    (normWords(haystack).includes(needle) || (compact.length >= 10 && normCompact(haystack).includes(compact)))
+    (normWords(haystack).includes(needle) ||
+      (compact.length >= 10 && normCompact(haystack).includes(compact)))
   );
 };
 export function verifyQuote(input: {
@@ -226,18 +264,31 @@ export function verifyQuote(input: {
   abstract?: string;
 }): { verified: boolean; page: number | null } {
   const quote = input.quote.trim();
-  if (input.sourceKind === 'abstract')
+  if (input.sourceKind === 'abstract') {
     return {
-      verified: Boolean(quote && matchesQuote(input.abstract || input.pages?.[0]?.text || '', quote)),
+      verified: Boolean(
+        quote && matchesQuote(input.abstract || input.pages?.[0]?.text || '', quote)
+      ),
       page: null
     };
-  const pages = input.pages ?? [],
-    pageMap = new Map(pages.map(p => [p.page, p.text]));
+  }
+  const pages = input.pages ?? [];
+  const pageMap = new Map(pages.map(p => [p.page, p.text]));
   const claimed =
-    typeof input.page === 'number' && Number.isSafeInteger(input.page) && pageMap.has(input.page) ? input.page : null;
-  if (!quote) return { verified: false, page: claimed };
-  if (claimed !== null && matchesQuote(pageMap.get(claimed) ?? '', quote)) return { verified: true, page: claimed };
-  for (const p of pages) if (matchesQuote(p.text, quote)) return { verified: true, page: p.page };
+    typeof input.page === 'number' && Number.isSafeInteger(input.page) && pageMap.has(input.page)
+      ? input.page
+      : null;
+  if (!quote) {
+    return { verified: false, page: claimed };
+  }
+  if (claimed !== null && matchesQuote(pageMap.get(claimed) ?? '', quote)) {
+    return { verified: true, page: claimed };
+  }
+  for (const p of pages) {
+    if (matchesQuote(p.text, quote)) {
+      return { verified: true, page: p.page };
+    }
+  }
   return { verified: false, page: claimed };
 }
 
@@ -251,17 +302,21 @@ export function computeScreeningStatus(
   strictCriterion: boolean,
   threshold: number
 ): ScreeningStatusResult {
-  const map = cells instanceof Map ? cells : new Map((cells as readonly ExtractionCell[]).map(c => [c.colId, c]));
+  const map =
+    cells instanceof Map
+      ? cells
+      : new Map((cells as readonly ExtractionCell[]).map(c => [c.colId, c]));
   const evaluated = criteria
     .map(c => asDecision(map.get(`screen:${c.id}`)?.value ?? ''))
     .filter((d): d is ReviewDecision => Boolean(d));
   const evaluatedCount = evaluated.length;
   const score = evaluatedCount
-    ? evaluated.reduce((s, d) => s + (d === 'yes' ? 1 : d === 'maybe' ? 0.5 : 0), 0) / evaluatedCount
+    ? evaluated.reduce((s, d) => s + (d === 'yes' ? 1 : d === 'maybe' ? 0.5 : 0), 0) /
+      evaluatedCount
     : 0;
-  const sum = map.get('__screen__'),
-    sumVal = sum ? asDecision(sum.value) : undefined;
-  if (sum?.manualOverride && sumVal)
+  const sum = map.get('__screen__');
+  const sumVal = sum ? asDecision(sum.value) : undefined;
+  if (sum?.manualOverride && sumVal) {
     return {
       status: sumVal,
       decision: sumVal,
@@ -270,8 +325,9 @@ export function computeScreeningStatus(
       included: sumVal === 'yes',
       evaluatedCount
     };
+  }
   if (!evaluatedCount) {
-    if (sumVal)
+    if (sumVal) {
       return {
         status: sumVal,
         decision: sumVal,
@@ -280,6 +336,7 @@ export function computeScreeningStatus(
         included: sumVal === 'yes',
         evaluatedCount: 0
       };
+    }
     return {
       status: 'unscreened',
       decision: null,
@@ -290,7 +347,9 @@ export function computeScreeningStatus(
     };
   }
   const t = Math.max(0.1, Math.min(1, Number.isFinite(threshold) ? threshold : 0.6));
-  const reqNo = criteria.some(c => c.required && asDecision(map.get(`screen:${c.id}`)?.value ?? '') === 'no');
+  const reqNo = criteria.some(
+    c => c.required && asDecision(map.get(`screen:${c.id}`)?.value ?? '') === 'no'
+  );
   const decision: ReviewDecision =
     (strictCriterion && evaluated.includes('no')) || reqNo || evaluated.every(d => d === 'no')
       ? 'no'
@@ -299,10 +358,19 @@ export function computeScreeningStatus(
         : evaluated.includes('maybe') && score >= t * 0.5
           ? 'maybe'
           : 'no';
-  return { status: decision, decision, score, manualOverride: false, included: decision === 'yes', evaluatedCount };
+  return {
+    status: decision,
+    decision,
+    score,
+    manualOverride: false,
+    included: decision === 'yes',
+    evaluatedCount
+  };
 }
 
-export function indexCellsByDoc(cells: readonly ExtractionCell[]): Map<string, Map<string, ExtractionCell>> {
+export function indexCellsByDoc(
+  cells: readonly ExtractionCell[]
+): Map<string, Map<string, ExtractionCell>> {
   const byDoc = new Map<string, Map<string, ExtractionCell>>();
   for (const c of cells) {
     const m = byDoc.get(c.docId) ?? new Map<string, ExtractionCell>();
@@ -316,44 +384,86 @@ const NOT_REPORTED_RE =
 const INSUFFICIENT_SRC_RE =
   /^(?:insufficient source|abstract only|not in abstract|not reported in abstract|full text required|信息不足|仅摘要|摘要未提及)\.?$/i;
 
-export function resolveQuoteStatus(cell?: Pick<ExtractionCell, 'quoteStatus' | 'verified' | 'quote'>): QuoteStatus {
-  if (!cell) return 'none';
-  if (cell.quoteStatus === 'located' || cell.quoteStatus === 'unlocated' || cell.quoteStatus === 'none')
+export function resolveQuoteStatus(
+  cell?: Pick<ExtractionCell, 'quoteStatus' | 'verified' | 'quote'>
+): QuoteStatus {
+  if (!cell) {
+    return 'none';
+  }
+  if (
+    cell.quoteStatus === 'located' ||
+    cell.quoteStatus === 'unlocated' ||
+    cell.quoteStatus === 'none'
+  ) {
     return cell.quoteStatus;
-  if (cell.verified) return 'located';
+  }
+  if (cell.verified) {
+    return 'located';
+  }
   return cell.quote?.trim() ? 'unlocated' : 'none';
 }
-export const isHumanVerified = (cell?: Pick<ExtractionCell, 'humanVerified'>): boolean => cell?.humanVerified === true;
-export function deriveExtractionStatus(value: string, sourceKind: 'pdf' | 'abstract'): ExtractionCellStatus {
+export const isHumanVerified = (cell?: Pick<ExtractionCell, 'humanVerified'>): boolean =>
+  cell?.humanVerified === true;
+export function deriveExtractionStatus(
+  value: string,
+  sourceKind: 'pdf' | 'abstract'
+): ExtractionCellStatus {
   const v = value.trim();
-  if (!v || INSUFFICIENT_SRC_RE.test(v) || NOT_REPORTED_RE.test(v))
+  if (!v || INSUFFICIENT_SRC_RE.test(v) || NOT_REPORTED_RE.test(v)) {
     return sourceKind === 'abstract' ? 'insufficient_source' : 'not_reported';
+  }
   return 'done';
 }
 export function resolveCellState(
   cell?: Pick<ExtractionCell, 'status' | 'value' | 'sourceKind' | 'cellState' | 'manualOverride'>,
   docKind?: DocumentInfo['kind']
 ): ExtractionCellState {
-  if (!cell) return 'not_run';
-  if (cell.status === 'error') return 'failed';
-  if (cell.status === 'insufficient_source') return 'insufficient_source';
-  if (cell.status === 'not_reported') return 'not_reported';
-  if (cell.cellState && cell.cellState !== 'not_run') return cell.cellState;
-  const v = cell.value.trim(),
-    isAbs = cell.sourceKind === 'abstract' || (!cell.sourceKind && docKind === 'abstract');
-  if (!cell.manualOverride && INSUFFICIENT_SRC_RE.test(v)) return isAbs ? 'insufficient_source' : 'not_reported';
-  if (!v) return isAbs ? 'insufficient_source' : 'not_reported';
-  if (!cell.manualOverride && NOT_REPORTED_RE.test(v)) return isAbs ? 'insufficient_source' : 'not_reported';
+  if (!cell) {
+    return 'not_run';
+  }
+  if (cell.status === 'error') {
+    return 'failed';
+  }
+  if (cell.status === 'insufficient_source') {
+    return 'insufficient_source';
+  }
+  if (cell.status === 'not_reported') {
+    return 'not_reported';
+  }
+  if (cell.cellState && cell.cellState !== 'not_run') {
+    return cell.cellState;
+  }
+  const v = cell.value.trim();
+  const isAbs = cell.sourceKind === 'abstract' || (!cell.sourceKind && docKind === 'abstract');
+  if (!cell.manualOverride && INSUFFICIENT_SRC_RE.test(v)) {
+    return isAbs ? 'insufficient_source' : 'not_reported';
+  }
+  if (!v) {
+    return isAbs ? 'insufficient_source' : 'not_reported';
+  }
+  if (!cell.manualOverride && NOT_REPORTED_RE.test(v)) {
+    return isAbs ? 'insufficient_source' : 'not_reported';
+  }
   return 'extracted';
 }
-function exportCellPair(cell: ExtractionCell | undefined, docKind: DocumentInfo['kind']): [string, string] {
+function exportCellPair(
+  cell: ExtractionCell | undefined,
+  docKind: DocumentInfo['kind']
+): [string, string] {
   const state = resolveCellState(cell, docKind);
-  if (state === 'not_run') return ['Not run', 'Not run'];
-  if (state === 'insufficient_source')
+  if (state === 'not_run') {
+    return ['Not run', 'Not run'];
+  }
+  if (state === 'insufficient_source') {
     return ['Insufficient source (abstract only)', 'Insufficient source (abstract only)'];
-  if (state === 'failed') return ['Failed', 'Failed'];
+  }
+  if (state === 'failed') {
+    return ['Failed', 'Failed'];
+  }
   const human = isHumanVerified(cell);
-  if (state === 'not_reported') return ['Not reported', human ? 'Human verified · Not reported' : 'Not reported'];
+  if (state === 'not_reported') {
+    return ['Not reported', human ? 'Human verified · Not reported' : 'Not reported'];
+  }
   const qs = resolveQuoteStatus(cell);
   const qPart =
     qs === 'located'
@@ -389,7 +499,9 @@ function buildExportRows(
     ],
     ...docs.map(doc => {
       const m = byDoc.get(doc.id) ?? new Map<string, ExtractionCell>();
-      const screen = computeScreeningStatus(table.criteria, m, table.strictCriterion, table.threshold).decision ?? '';
+      const screen =
+        computeScreeningStatus(table.criteria, m, table.strictCriterion, table.threshold)
+          .decision ?? '';
       return [
         doc.paperTitle || doc.title,
         doc.authors ?? '',
@@ -423,7 +535,11 @@ export function exportReviewMarkdown(
   docs: readonly DocumentInfo[],
   cells: readonly ExtractionCell[]
 ): string {
-  const [header, ...rows] = buildExportRows(table, docs, cells),
-    line = (cols: string[]) => '| ' + cols.map(mdCell).join(' | ') + ' |';
-  return [line(header), '| ' + header.map(() => '---').join(' | ') + ' |', ...rows.map(line)].join('\n') + '\n';
+  const [header, ...rows] = buildExportRows(table, docs, cells);
+  const line = (cols: string[]) => '| ' + cols.map(mdCell).join(' | ') + ' |';
+  return (
+    [line(header), '| ' + header.map(() => '---').join(' | ') + ' |', ...rows.map(line)].join(
+      '\n'
+    ) + '\n'
+  );
 }

@@ -16,10 +16,10 @@ function passageKey(url: URL): string {
 }
 
 function overlap(a: URL, b: URL): boolean {
-  const translatedA = readTranslatedLocator(a),
-    translatedB = readTranslatedLocator(b);
-  const rangeA = readSelectionRange(a),
-    rangeB = readSelectionRange(b);
+  const translatedA = readTranslatedLocator(a);
+  const translatedB = readTranslatedLocator(b);
+  const rangeA = readSelectionRange(a);
+  const rangeB = readSelectionRange(b);
   if (Boolean(translatedA) === Boolean(translatedB) && rangeA && rangeB) {
     const anchor = a.searchParams.get('anchor');
     return (
@@ -39,19 +39,27 @@ function overlap(a: URL, b: URL): boolean {
 }
 
 /** An annotation has one place in the view even if the same passage is cited several times. */
-export function positionHighlights(marks: readonly PaperAnnotation[], citations: NotebookCitation[], end: number) {
+export function positionHighlights(
+  marks: readonly PaperAnnotation[],
+  citations: NotebookCitation[],
+  end: number
+) {
   const byPassage = new Map<string, NotebookCitation[]>();
   for (const citation of citations.toSorted((a, b) => a.at - b.at)) {
     const key = passageKey(citation.url);
     const entries = byPassage.get(key);
-    if (entries) entries.push(citation);
-    else byPassage.set(key, [citation]);
+    if (entries) {
+      entries.push(citation);
+    } else {
+      byPassage.set(key, [citation]);
+    }
   }
   return marks.map(mark => {
     const url = new URL(mark.sourceUrl);
     const entries = byPassage.get(passageKey(url)) ?? [];
     const match =
-      entries.find(entry => entry.url.search === url.search) ?? entries.find(entry => overlap(entry.url, url));
+      entries.find(entry => entry.url.search === url.search) ??
+      entries.find(entry => overlap(entry.url, url));
     return { mark, at: match?.at ?? end, matched: !!match };
   });
 }
@@ -69,8 +77,8 @@ export class NotebookHighlight extends WidgetType {
     return this.mark.id === other.mark.id && this.mark.updatedAt === other.mark.updatedAt;
   }
   toDOM(): HTMLElement {
-    const mark = this.mark,
-      url = new URL(mark.sourceUrl);
+    const mark = this.mark;
+    const url = new URL(mark.sourceUrl);
     const group = el('div', 'notebook-highlight');
     group.dataset.annotationId = mark.id;
     group.dataset.color = mark.color;

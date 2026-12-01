@@ -71,7 +71,8 @@ const ZH_ENGLISH_ALLOWLIST = new Set([
   'discussion'
 ]);
 
-const BANNED_EN_RE = /\b(?:Annotations|Paper conversation|Paper discussion|Reading notebook|Notebook)\b/i;
+const BANNED_EN_RE =
+  /\b(?:Annotations|Paper conversation|Paper discussion|Reading notebook|Notebook)\b/i;
 const BANNED_ZH_RE = /(?:阅读笔记本|笔记本|批注索引|批注|Obsidian\s*仓库|已存入仓库|存入仓库)/;
 
 const BASE_EXCLUDED = [
@@ -110,8 +111,17 @@ export async function collectChromeStrings(
     const items: { text: string; source: string }[] = [];
     const seen = new Set<string>();
     for (const el of document.querySelectorAll<HTMLElement>('body *')) {
-      if (el.closest(sel)) continue;
-      if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'SVG' || el.closest('svg')) continue;
+      if (el.closest(sel)) {
+        continue;
+      }
+      if (
+        el.tagName === 'SCRIPT' ||
+        el.tagName === 'STYLE' ||
+        el.tagName === 'SVG' ||
+        el.closest('svg')
+      ) {
+        continue;
+      }
       const hidden = el.closest('[hidden]') && !el.closest('dialog[open]');
       const idTag = el.id
         ? '#' + el.id
@@ -125,12 +135,16 @@ export async function collectChromeStrings(
       ];
       if (!hidden) {
         for (const child of el.childNodes) {
-          if (child.nodeType === Node.TEXT_NODE) candidates.push([child.textContent, `${idTag}:text`]);
+          if (child.nodeType === Node.TEXT_NODE) {
+            candidates.push([child.textContent, `${idTag}:text`]);
+          }
         }
       }
       for (const [raw, source] of candidates) {
         const value = (raw ?? '').replace(/\s+/gu, ' ').trim();
-        if (!value) continue;
+        if (!value) {
+          continue;
+        }
         const key = source + '|' + value;
         if (!seen.has(key)) {
           seen.add(key);
@@ -147,7 +161,9 @@ export function assertNoZhEnglishLeaks(
   contextLabel: string,
   extraAllowlist: readonly string[] = []
 ): void {
-  const allow = extraAllowlist.length ? new Set([...ZH_ENGLISH_ALLOWLIST, ...extraAllowlist]) : ZH_ENGLISH_ALLOWLIST;
+  const allow = extraAllowlist.length
+    ? new Set([...ZH_ENGLISH_ALLOWLIST, ...extraAllowlist])
+    : ZH_ENGLISH_ALLOWLIST;
   const leaks: string[] = [];
   for (const item of items) {
     assert.equal(
@@ -155,13 +171,30 @@ export function assertNoZhEnglishLeaks(
       null,
       `[${contextLabel}] Banned ZH drift term in ${item.source}: ${JSON.stringify(item.text)}`
     );
-    const bad = (item.text.match(/[A-Za-z]{3,}/g) ?? []).filter(word => !allow.has(word.toLowerCase()));
-    if (bad.length) leaks.push(`${item.source}: "${item.text}" -> [${bad.join(', ')}]`);
+    const bad = (item.text.match(/[A-Za-z]{3,}/g) ?? []).filter(
+      word => !allow.has(word.toLowerCase())
+    );
+    if (bad.length) {
+      leaks.push(`${item.source}: "${item.text}" -> [${bad.join(', ')}]`);
+    }
   }
-  assert.deepEqual(leaks, [], `[${contextLabel}] Untranslated English leaks in zh-CN:\n${leaks.join('\n')}`);
+  assert.deepEqual(
+    leaks,
+    [],
+    `[${contextLabel}] Untranslated English leaks in zh-CN:\n${leaks.join('\n')}`
+  );
 }
 
-export function assertNoEnBannedTerms(items: { text: string; source: string }[], contextLabel: string): void {
-  const violations = items.filter(item => BANNED_EN_RE.test(item.text)).map(item => `${item.source}: "${item.text}"`);
-  assert.deepEqual(violations, [], `[${contextLabel}] Banned EN drift terms:\n${violations.join('\n')}`);
+export function assertNoEnBannedTerms(
+  items: { text: string; source: string }[],
+  contextLabel: string
+): void {
+  const violations = items
+    .filter(item => BANNED_EN_RE.test(item.text))
+    .map(item => `${item.source}: "${item.text}"`);
+  assert.deepEqual(
+    violations,
+    [],
+    `[${contextLabel}] Banned EN drift terms:\n${violations.join('\n')}`
+  );
 }

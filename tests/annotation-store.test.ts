@@ -79,7 +79,11 @@ test('paper-scoped highlights and margin pins survive reopening without touching
   const saved = (await act('annotation.save', mark)).annotation;
   const savedPin = (await act('annotation.save', pin)).annotation;
   assert.deepEqual(saved, { ...mark, createdAt: saved.createdAt, updatedAt: saved.createdAt });
-  assert.deepEqual(savedPin, { ...pin, createdAt: savedPin.createdAt, updatedAt: savedPin.createdAt });
+  assert.deepEqual(savedPin, {
+    ...pin,
+    createdAt: savedPin.createdAt,
+    updatedAt: savedPin.createdAt
+  });
   const reopen = createServices({ root });
   const all = (await reopen('annotation.list', paper)).annotations;
   assert.deepEqual(
@@ -92,10 +96,18 @@ test('paper-scoped highlights and margin pins survive reopening without touching
   assert.deepEqual(await reopen('annotation.list', { docId: 'other' }), { annotations: [] });
   await assert.rejects(reopen('annotation.save', { ...pin, docId: 'other' }), { status: 409 });
   assert.deepEqual(
-    await reopen('annotation.delete', { id: pin.id, docId: 'other', expectedUpdatedAt: savedPin.updatedAt }),
+    await reopen('annotation.delete', {
+      id: pin.id,
+      docId: 'other',
+      expectedUpdatedAt: savedPin.updatedAt
+    }),
     { deleted: false }
   );
-  await reopen('annotation.delete', { id: pin.id, docId: pin.docId, expectedUpdatedAt: savedPin.updatedAt });
+  await reopen('annotation.delete', {
+    id: pin.id,
+    docId: pin.docId,
+    expectedUpdatedAt: savedPin.updatedAt
+  });
   assert.equal(await readFile(initial.path, 'utf8'), initialFile);
   assert.deepEqual((await reopen('state')).notes, []);
   assert.equal((await reopen('notebook.get', paper)).revision, initial.revision);
@@ -114,21 +126,35 @@ test('retries return the committed annotation while stale edits and deletes pres
   const mark = { ...highlight, id: randomUUID() };
   const created = (await act('annotation.save', mark)).annotation;
   assert.deepEqual((await other('annotation.save', mark)).annotation, created);
-  const edit = { ...mark, color: 'green', text: '  My note\n', expectedUpdatedAt: created.updatedAt };
+  const edit = {
+    ...mark,
+    color: 'green',
+    text: '  My note\n',
+    expectedUpdatedAt: created.updatedAt
+  };
   const changed = (await other('annotation.save', edit)).annotation;
   assert.equal(changed.createdAt, created.createdAt);
   assert.notEqual(changed.updatedAt, created.updatedAt);
   assert.equal(changed.text, edit.text);
   assert.deepEqual((await act('annotation.save', edit)).annotation, changed);
   await assert.rejects(act('annotation.save', mark), { status: 409 });
-  await assert.rejects(act('annotation.save', { ...edit, text: 'concurrent edit' }), { status: 409 });
-  await assert.rejects(act('annotation.delete', { ...mark, expectedUpdatedAt: created.updatedAt }), { status: 409 });
+  await assert.rejects(act('annotation.save', { ...edit, text: 'concurrent edit' }), {
+    status: 409
+  });
+  await assert.rejects(
+    act('annotation.delete', { ...mark, expectedUpdatedAt: created.updatedAt }),
+    { status: 409 }
+  );
   assert.deepEqual((await act('annotation.list', paper)).annotations, [changed]);
   const remove = { id: mark.id, docId: paper.docId, expectedUpdatedAt: changed.updatedAt };
   assert.deepEqual(await act('annotation.delete', remove), { deleted: true });
   assert.deepEqual(await other('annotation.delete', remove), { deleted: false });
-  await assert.rejects(other('annotation.save', { ...mark, expectedUpdatedAt: changed.updatedAt }), { status: 409 });
-  const restored = (await act('annotation.save', { ...mark, color: 'green', text: edit.text })).annotation;
+  await assert.rejects(
+    other('annotation.save', { ...mark, expectedUpdatedAt: changed.updatedAt }),
+    { status: 409 }
+  );
+  const restored = (await act('annotation.save', { ...mark, color: 'green', text: edit.text }))
+    .annotation;
   assert.equal(restored.id, created.id);
   assert.notEqual(restored.updatedAt, changed.updatedAt);
   await assert.rejects(other('annotation.delete', remove), { status: 409 });
@@ -147,8 +173,9 @@ test('invalid pin positions, kinds, colors and creation IDs cannot enter the ann
     { id: 'invalid' },
     { page: 0 },
     { sourceUrl: 'javascript:void(0)' }
-  ])
+  ]) {
     await assert.rejects(act('annotation.save', { ...mark, ...changes }), { status: 400 });
+  }
   assert.deepEqual(await act('annotation.list', paper), { annotations: [] });
 });
 
@@ -179,43 +206,70 @@ test('multi-color highlights persist and annotation-colors filters and formats E
     })
   ).annotation;
   const listed = (await act('annotation.list', paper)).annotations;
-  assert.deepEqual(new Set(listed.filter(a => a.kind === 'highlight').map(a => a.color)), new Set(ANNOTATION_COLORS));
-  const translatedOf = (n: PaperAnnotation) => (n.color === 'green' ? '逻辑块方法' : n.quote);
-  assert.equal(filterAnnotations(listed, { kind: 'all', color: 'all', query: '' }, translatedOf).length, 4);
   assert.deepEqual(
-    filterAnnotations(listed, { kind: 'all', color: 'purple', query: '' }, translatedOf).map(a => a.id),
+    new Set(listed.filter(a => a.kind === 'highlight').map(a => a.color)),
+    new Set(ANNOTATION_COLORS)
+  );
+  const translatedOf = (n: PaperAnnotation) => (n.color === 'green' ? '逻辑块方法' : n.quote);
+  assert.equal(
+    filterAnnotations(listed, { kind: 'all', color: 'all', query: '' }, translatedOf).length,
+    4
+  );
+  assert.deepEqual(
+    filterAnnotations(listed, { kind: 'all', color: 'purple', query: '' }, translatedOf).map(
+      a => a.id
+    ),
     [saved[2].id]
   );
   assert.deepEqual(
-    filterAnnotations(listed, { kind: 'pin', color: 'green', query: '' }, translatedOf).map(a => a.id),
+    filterAnnotations(listed, { kind: 'pin', color: 'green', query: '' }, translatedOf).map(
+      a => a.id
+    ),
     [pin.id]
   );
   assert.deepEqual(
-    filterAnnotations(listed, { kind: 'all', color: 'all', query: '  逻辑块方法 ' }, translatedOf).map(a => a.id),
+    filterAnnotations(
+      listed,
+      { kind: 'all', color: 'all', query: '  逻辑块方法 ' },
+      translatedOf
+    ).map(a => a.id),
     [saved[1].id]
   );
   assert.deepEqual(
-    filterAnnotations(listed, { kind: 'all', color: 'all', query: 'figure 6' }, translatedOf).map(a => a.id),
+    filterAnnotations(listed, { kind: 'all', color: 'all', query: 'figure 6' }, translatedOf).map(
+      a => a.id
+    ),
     [pin.id]
   );
-  assert.deepEqual(filterAnnotations(listed, { kind: 'all', color: 'all', query: 'unmatched' }, translatedOf), []);
+  assert.deepEqual(
+    filterAnnotations(listed, { kind: 'all', color: 'all', query: 'unmatched' }, translatedOf),
+    []
+  );
   assert.equal(hasActiveMarksFilter({ kind: 'pin', color: 'green', query: '' }), false);
   assert.equal(hasActiveMarksFilter({ kind: 'pin', color: 'green', query: 'margin' }), true);
   assert.equal(hasActiveMarksFilter({ kind: 'highlight', color: 'green', query: '' }), true);
 
   const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   try {
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'en-US' } });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { language: 'en-US' }
+    });
     assert.equal(colorMeaning('yellow'), 'Key point');
     assert.equal(highlightName('green'), 'Green highlight');
     assert.equal(highlightColorLabel('purple'), 'Purple · Question');
     assert.equal(highlightDotAriaLabel('green'), 'Green highlight · Method');
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-CN' } });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { language: 'zh-CN' }
+    });
     assert.equal(colorMeaning('yellow'), '要点');
     assert.equal(highlightName('green'), '绿色高亮');
     assert.equal(highlightColorLabel('purple'), '紫色 · 疑问');
     assert.equal(highlightDotAriaLabel('green'), '绿色高亮 · 方法');
   } finally {
-    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+    if (prevNav) {
+      Object.defineProperty(globalThis, 'navigator', prevNav);
+    }
   }
 });

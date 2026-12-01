@@ -14,37 +14,54 @@ interface StreamSlot {
   cancel(): void;
 }
 
-export function createChatLog(css: string, ariaLabel: string, onJumpPage?: (page: number) => void): HTMLDivElement {
+export function createChatLog(
+  css: string,
+  ariaLabel: string,
+  onJumpPage?: (page: number) => void
+): HTMLDivElement {
   const log = el('div', css);
   log.setAttribute('role', 'log');
   log.ariaLabel = ariaLabel;
   log.setAttribute('aria-live', 'polite');
   log.tabIndex = 0;
-  if (onJumpPage)
+  if (onJumpPage) {
     log.addEventListener('click', event => {
       const chip =
-        event.target instanceof Element ? event.target.closest<HTMLButtonElement>('.page-cite-chip[data-page]') : null;
+        event.target instanceof Element
+          ? event.target.closest<HTMLButtonElement>('.page-cite-chip[data-page]')
+          : null;
       const page = Number(chip?.dataset.page);
-      if (chip && Number.isInteger(page) && page >= 1) onJumpPage(page);
+      if (chip && Number.isInteger(page) && page >= 1) {
+        onJumpPage(page);
+      }
     });
+  }
   return log;
 }
 
-export function createStreamSlot(log: HTMLElement, maxPage?: () => number, intervalMs = 80): StreamSlot {
-  let target: HTMLElement | undefined,
-    latest = '',
-    rendered = '',
-    lastRender = -intervalMs;
-  let timer: ReturnType<typeof setTimeout> | undefined,
-    raf = 0;
+export function createStreamSlot(
+  log: HTMLElement,
+  maxPage?: () => number,
+  intervalMs = 80
+): StreamSlot {
+  let target: HTMLElement | undefined;
+  let latest = '';
+  let rendered = '';
+  let lastRender = -intervalMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let raf = 0;
   const paint = () => {
     raf = 0;
-    if (!target || latest === rendered) return;
+    if (!target || latest === rendered) {
+      return;
+    }
     const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 32;
     target.innerHTML = answerMarkdown(latest, maxPage?.() ?? 0);
     rendered = latest;
     lastRender = performance.now();
-    if (atBottom) log.scrollTop = log.scrollHeight;
+    if (atBottom) {
+      log.scrollTop = log.scrollHeight;
+    }
   };
   const stop = () => {
     if (timer !== undefined) {
@@ -59,27 +76,34 @@ export function createStreamSlot(log: HTMLElement, maxPage?: () => number, inter
   return {
     mount(opts) {
       stop();
-      const row = el('div', opts.rowClass + ' is-streaming'),
-        body = el('div', 'chat-stream-body');
+      const row = el('div', opts.rowClass + ' is-streaming');
+      const body = el('div', 'chat-stream-body');
       body.dir = 'auto';
       target = body;
       latest = rendered = opts.streamText || '';
       lastRender = -intervalMs;
-      if (opts.streamText) body.innerHTML = answerMarkdown(opts.streamText, maxPage?.() ?? 0);
-      else body.append(el('p', 'chat-stream-wait', opts.waitingText));
+      if (opts.streamText) {
+        body.innerHTML = answerMarkdown(opts.streamText, maxPage?.() ?? 0);
+      } else {
+        body.append(el('p', 'chat-stream-wait', opts.waitingText));
+      }
       row.append(el('span', opts.speakerClass, opts.speakerText), body);
       return row;
     },
     push(text) {
       latest = text;
-      if (!target || raf || timer !== undefined) return;
+      if (!target || raf || timer !== undefined) {
+        return;
+      }
       const wait = intervalMs - (performance.now() - lastRender);
-      if (wait <= 0) raf = requestAnimationFrame(paint);
-      else
+      if (wait <= 0) {
+        raf = requestAnimationFrame(paint);
+      } else {
         timer = setTimeout(() => {
           timer = undefined;
           raf = requestAnimationFrame(paint);
         }, wait);
+      }
     },
     finish() {
       stop();
@@ -101,26 +125,37 @@ export function settleStreamFailure(opts: {
   onError: () => void;
 }): void {
   if (opts.aborted) {
-    if (opts.streamText?.trim()) opts.onStopped(opts.streamText);
-    else opts.restoreDraft();
+    if (opts.streamText?.trim()) {
+      opts.onStopped(opts.streamText);
+    } else {
+      opts.restoreDraft();
+    }
   } else {
-    if (!opts.streamText?.trim()) opts.restoreDraft();
+    if (!opts.streamText?.trim()) {
+      opts.restoreDraft();
+    }
     opts.onError();
   }
 }
 
-export function bindChatComposer(textarea: HTMLTextAreaElement, form: HTMLFormElement, canSubmit: () => boolean): void {
+export function bindChatComposer(
+  textarea: HTMLTextAreaElement,
+  form: HTMLFormElement,
+  canSubmit: () => boolean
+): void {
   textarea.onkeydown = event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
-      if (canSubmit()) form.requestSubmit();
+      if (canSubmit()) {
+        form.requestSubmit();
+      }
     }
   };
 }
 
 export function createSendStopPair(onStop: () => void) {
-  const send = el('button', 'btn primary', label('Send', '发送')),
-    stop = el('button', 'btn chat-stop', label('Stop', '停止'));
+  const send = el('button', 'btn primary', label('Send', '发送'));
+  const stop = el('button', 'btn chat-stop', label('Stop', '停止'));
   send.type = 'submit';
   stop.type = 'button';
   stop.hidden = true;
@@ -149,11 +184,17 @@ export function renderChatNotice(
   node.replaceChildren();
   const showError = Boolean(opts.error);
   node.hidden = !showError && !opts.disconnected;
-  if (node.hidden) return;
+  if (node.hidden) {
+    return;
+  }
   node.setAttribute('role', showError ? 'alert' : 'status');
   node.append(el('span', '', showError ? opts.error! : opts.disconnectedText));
-  if (showError && opts.onRetry) node.append(button(label('Retry', '重试'), opts.onRetry, 'text-btn'));
-  if (opts.onConnect) node.append(button(label('Connections', '连接设置'), opts.onConnect, 'text-btn'));
+  if (showError && opts.onRetry) {
+    node.append(button(label('Retry', '重试'), opts.onRetry, 'text-btn'));
+  }
+  if (opts.onConnect) {
+    node.append(button(label('Connections', '连接设置'), opts.onConnect, 'text-btn'));
+  }
 }
 
 export function copyAnswerButton(text: string): HTMLButtonElement {
@@ -173,10 +214,14 @@ export function copyAnswerButton(text: string): HTMLButtonElement {
 function chatAnswerTools(opts: { text: string; onDelete?: () => unknown }): HTMLElement {
   const tools = el('div', 'chat-answer-tools');
   tools.addEventListener('mousedown', event => {
-    if (event.target instanceof Element && event.target.closest('button')) event.preventDefault();
+    if (event.target instanceof Element && event.target.closest('button')) {
+      event.preventDefault();
+    }
   });
   tools.append(copyAnswerButton(opts.text));
-  if (opts.onDelete) tools.append(button(label('Delete', '删除'), opts.onDelete, 'text-btn chat-delete-btn'));
+  if (opts.onDelete) {
+    tools.append(button(label('Delete', '删除'), opts.onDelete, 'text-btn chat-delete-btn'));
+  }
   return tools;
 }
 
@@ -189,16 +234,24 @@ export function renderQuestionRow(opts: {
   quote?: string;
   source?: HTMLElement;
 }): HTMLDivElement {
-  const row = el('div', opts.rowClass),
-    speaker = el('span', opts.speakerClass, label('You', '我'));
+  const row = el('div', opts.rowClass);
+  const speaker = el('span', opts.speakerClass, label('You', '我'));
   if (opts.headerClass) {
     const header = el('div', opts.headerClass);
     header.append(speaker);
-    if (opts.source) header.append(opts.source);
+    if (opts.source) {
+      header.append(opts.source);
+    }
     row.append(header);
-  } else row.append(speaker);
-  if (opts.quote) row.append(el('blockquote', opts.quoteClass, opts.quote));
-  if (!opts.headerClass && opts.source) row.append(opts.source);
+  } else {
+    row.append(speaker);
+  }
+  if (opts.quote) {
+    row.append(el('blockquote', opts.quoteClass, opts.quote));
+  }
+  if (!opts.headerClass && opts.source) {
+    row.append(opts.source);
+  }
   const body = el('p', '', opts.text);
   body.dir = 'auto';
   row.append(body);
@@ -219,17 +272,25 @@ export function renderAnswerRow(opts: {
   actions: HTMLElement[];
   onDelete?: () => unknown;
 }): HTMLDivElement {
-  const row = el('div', opts.rowClass),
-    body = el('div', opts.bodyClass),
-    actions = el('div', opts.actionsClass);
+  const row = el('div', opts.rowClass);
+  const body = el('div', opts.bodyClass);
+  const actions = el('div', opts.actionsClass);
   body.dir = 'auto';
   body.tabIndex = -1;
-  for (const [k, v] of Object.entries(opts.dataset)) if (v !== undefined) body.dataset[k] = v;
+  for (const [k, v] of Object.entries(opts.dataset)) {
+    if (v !== undefined) {
+      body.dataset[k] = v;
+    }
+  }
   body.innerHTML = answerMarkdown(opts.content, opts.maxPage);
   row.append(el('span', opts.speakerClass, opts.speakerText));
-  if (opts.quote) row.append(el('blockquote', opts.quote.css, opts.quote.text));
+  if (opts.quote) {
+    row.append(el('blockquote', opts.quote.css, opts.quote.text));
+  }
   row.append(body);
-  if (opts.beforeActions) row.append(opts.beforeActions);
+  if (opts.beforeActions) {
+    row.append(opts.beforeActions);
+  }
   actions.append(...opts.actions, chatAnswerTools({ text: opts.content, onDelete: opts.onDelete }));
   row.append(actions);
   return row;
@@ -244,9 +305,9 @@ export function renderStoppedReply(opts: {
   onRetry: () => unknown;
   onDelete: () => unknown;
 }): HTMLElement {
-  const row = el('div', opts.rowClass + ' is-stopped'),
-    body = el('div', 'chat-stopped-body'),
-    bar = el('div', 'chat-stopped-bar');
+  const row = el('div', opts.rowClass + ' is-stopped');
+  const body = el('div', 'chat-stopped-body');
+  const bar = el('div', 'chat-stopped-bar');
   body.dir = 'auto';
   body.innerHTML = answerMarkdown(opts.answer, opts.maxPage);
   bar.setAttribute('role', 'status');
@@ -261,9 +322,9 @@ export function renderStoppedReply(opts: {
 
 export function createClearChatControl(onClear: () => Promise<void>) {
   const root = el('div', 'chat-clear-group');
-  let confirming = false,
-    busy = false,
-    visible = false;
+  let confirming = false;
+  let busy = false;
+  let visible = false;
   const syncView = () => {
     root.hidden = !visible;
     clearBtn.hidden = confirming;
@@ -310,7 +371,9 @@ export function createClearChatControl(onClear: () => Promise<void>) {
     sync(show: boolean, pending = false) {
       visible = show;
       busy = pending;
-      if (!show) confirming = false;
+      if (!show) {
+        confirming = false;
+      }
       syncView();
     },
     reset() {

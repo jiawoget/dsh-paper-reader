@@ -8,8 +8,10 @@ function passageGutters() {
   const viewport = window.visualViewport;
   const left = Math.max(paper.left, viewport?.offsetLeft ?? 0) + inset;
   const top = Math.max(paper.top, viewport?.offsetTop ?? 0) + inset;
-  const right = Math.min(paper.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth)) - inset;
-  const bottom = Math.min(paper.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight)) - inset;
+  const right =
+    Math.min(paper.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth)) - inset;
+  const bottom =
+    Math.min(paper.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight)) - inset;
   const original = byId('original').getBoundingClientRect();
   const gutterLeft = original.left - left - inset;
   const gutterRight = right - original.right - inset;
@@ -39,7 +41,8 @@ export function positionPassageCard(card: HTMLElement, selection: DOMRect): void
   card.dataset.gutter = useLeft ? 'left' : 'right';
   if (useLeft) {
     card.style.left = 'auto';
-    card.style.right = Math.max(inset, document.documentElement.clientWidth - (original.left - inset)) + 'px';
+    card.style.right =
+      Math.max(inset, document.documentElement.clientWidth - (original.left - inset)) + 'px';
   } else {
     card.style.right = 'auto';
     card.style.left = original.right + inset + 'px';

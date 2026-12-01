@@ -44,9 +44,15 @@ test('matchGlossary normalizes NFKC overrides and PDF ligatures', () => {
 
 test('matchGlossary enforces ASCII boundaries while matching punctuation, CJK, and line wraps', () => {
   const entries = parseGlossary(
-    ['AI = 人工智能', 'KV-cache = 键值缓存', 'C++', 'O(n^2)', '[CLS]', 'block table = 块表', '注意力 = Attention'].join(
-      '\n'
-    )
+    [
+      'AI = 人工智能',
+      'KV-cache = 键值缓存',
+      'C++',
+      'O(n^2)',
+      '[CLS]',
+      'block table = 块表',
+      '注意力 = Attention'
+    ].join('\n')
   );
   assert.deepEqual(matchGlossary('Please wait for every detail before proceeding.', entries), []);
   assert.deepEqual(

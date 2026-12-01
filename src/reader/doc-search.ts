@@ -27,9 +27,13 @@ interface DocSearchHost {
 const EMPTY: SearchResult = { query: '', matches: [], groups: [] };
 
 function textNodes(root: Element): Text[] {
-  const nodes: Text[] = [],
-    walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n instanceof Text && n.data) nodes.push(n);
+  const nodes: Text[] = [];
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n instanceof Text && n.data) {
+      nodes.push(n);
+    }
+  }
   return nodes;
 }
 function scanBlocks(
@@ -40,18 +44,29 @@ function scanBlocks(
 ): Map<string, Range[][]> {
   const byBlock = new Map<string, Range[][]>();
   for (const node of elements) {
-    const id = node.dataset[attr],
-      hits = id ? findQuotes(textNodes(node), query) : [];
-    if (!id || !hits.length) continue;
+    const id = node.dataset[attr];
+    const hits = id ? findQuotes(textNodes(node), query) : [];
+    if (!id || !hits.length) {
+      continue;
+    }
     byBlock.set(id, hits);
-    for (const hit of hits) out.push(...hit);
+    for (const hit of hits) {
+      out.push(...hit);
+    }
   }
   return byBlock;
 }
-function control(css: string, glyph: Glyph, onClick: () => void, caption?: string): HTMLButtonElement {
+function control(
+  css: string,
+  glyph: Glyph,
+  onClick: () => void,
+  caption?: string
+): HTMLButtonElement {
   const btn = el('button', 'icon-btn ' + css);
   btn.type = 'button';
-  if (caption) btn.ariaLabel = btn.title = caption;
+  if (caption) {
+    btn.ariaLabel = btn.title = caption;
+  }
   btn.append(icon(glyph, 15));
   btn.addEventListener('click', onClick);
   return btn;
@@ -124,7 +139,12 @@ export class DocSearch {
       },
       label('Next match', '下一个匹配')
     );
-    const closeBtn = control('doc-search-close', 'close', () => this.close(true), label('Close search', '关闭搜索'));
+    const closeBtn = control(
+      'doc-search-close',
+      'close',
+      () => this.close(true),
+      label('Close search', '关闭搜索')
+    );
     const bar = el('div', 'doc-search-bar');
     bar.append(this.input, this.countEl, this.listBtn, this.prevBtn, this.nextBtn, closeBtn);
     this.root.append(bar, this.coverageEl, this.resultsEl);
@@ -144,7 +164,9 @@ export class DocSearch {
       }, 120);
     });
     this.root.addEventListener('keydown', event => {
-      if (event.isComposing || event.keyCode === 229) return;
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -156,8 +178,8 @@ export class DocSearch {
         void this.flushAndStep(event.shiftKey ? -1 : 1);
       }
     });
-    const sync = () => this.syncGeometry(),
-      ro = new ResizeObserver(sync);
+    const sync = () => this.syncGeometry();
+    const ro = new ResizeObserver(sync);
     ro.observe(this.workspace);
     ro.observe(byId('paperScroll'));
     window.addEventListener('resize', sync);
@@ -170,21 +192,30 @@ export class DocSearch {
   open(): void {
     const wasHidden = this.root.hidden;
     if (wasHidden) {
-      this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+      this.returnFocus =
+        document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
       this.root.hidden = false;
       this.syncGeometry();
-      const sel = window.getSelection(),
-        node = sel && !sel.isCollapsed ? sel.anchorNode : null;
+      const sel = window.getSelection();
+      const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
       const picked =
-        node && (byId('original').contains(node) || byId('translated').contains(node)) ? sel!.toString().trim() : '';
-      if (picked && picked.length <= 80 && !/[\r\n]/.test(picked)) this.input.value = picked;
+        node && (byId('original').contains(node) || byId('translated').contains(node))
+          ? sel!.toString().trim()
+          : '';
+      if (picked && picked.length <= 80 && !/[\r\n]/.test(picked)) {
+        this.input.value = picked;
+      }
     }
     this.input.focus({ preventScroll: true });
     this.input.select();
-    if (wasHidden && this.input.value.trim()) void this.runSearch(true);
+    if (wasHidden && this.input.value.trim()) {
+      void this.runSearch(true);
+    }
   }
   close(restore = true): void {
-    if (this.root.hidden) return;
+    if (this.root.hidden) {
+      return;
+    }
     clearTimeout(this.debounceTimer);
     this.debounceTimer = undefined;
     this.searchEpoch++;
@@ -194,10 +225,11 @@ export class DocSearch {
     this.clearHighlights();
     const target = this.returnFocus;
     this.returnFocus = undefined;
-    if (restore)
+    if (restore) {
       (target?.isConnected && !target.closest('[hidden]') ? target : byId('paperScroll')).focus({
         preventScroll: true
       });
+    }
   }
   reset(): void {
     this.close(false);
@@ -208,11 +240,15 @@ export class DocSearch {
     const sameBook = Boolean(doc.book && doc.id === this.doc.id);
     this.doc = doc;
     this.pdf = pdf;
-    if (sameBook) return;
+    if (sameBook) {
+      return;
+    }
     this.bookPages.clear();
     this.jumpEpoch++;
     this.clearState();
-    if (!this.root.hidden && this.input.value.trim()) void this.runSearch(true);
+    if (!this.root.hidden && this.input.value.trim()) {
+      void this.runSearch(true);
+    }
   }
   recordTranslations(docId: string, page: number, map: Record<string, string>): void {
     const view = this.host.view();
@@ -222,19 +258,23 @@ export class DocSearch {
         : Object.entries(map)
             .map(([id, text]) => ({ id, text: text.trim() }))
             .filter(b => b.text);
-    if (!blocks.length) return;
+    if (!blocks.length) {
+      return;
+    }
     this.cacheFor(docId).set(page, blocks);
-    if (!this.root.hidden && this.input.value.trim() && docId === this.doc.id) void this.runSearch(false, true);
+    if (!this.root.hidden && this.input.value.trim() && docId === this.doc.id) {
+      void this.runSearch(false, true);
+    }
   }
   syncPage(): void {
-    const view = this.host.view(),
-      lang = this.host.targetLanguage();
+    const view = this.host.view();
+    const lang = this.host.targetLanguage();
     let changed = Boolean(this.searchLang && this.searchLang !== lang);
     if (view?.blocks.length) {
-      const translated = extractTranslatedBlocks(view.blocks),
-        cache = this.cacheFor(this.doc.id),
-        page = this.host.page(),
-        prev = cache.get(page);
+      const translated = extractTranslatedBlocks(view.blocks);
+      const cache = this.cacheFor(this.doc.id);
+      const page = this.host.page();
+      const prev = cache.get(page);
       if (translated.length) {
         if (
           !prev ||
@@ -250,8 +290,11 @@ export class DocSearch {
       }
     }
     if (!this.root.hidden && this.input.value.trim()) {
-      if (changed) void this.runSearch(false, true);
-      else this.paintPage();
+      if (changed) {
+        void this.runSearch(false, true);
+      } else {
+        this.paintPage();
+      }
     }
   }
   paintPage(): Range | undefined {
@@ -261,14 +304,14 @@ export class DocSearch {
       this.renderCoverage();
       return undefined;
     }
-    const allRanges: Range[] = [],
-      orig = byId('original'),
-      trans = byId('translated');
-    let sourceHits: Range[][] = [],
-      sourceByBlock = new Map<string, Range[][]>(),
-      transByBlock = new Map<string, Range[][]>();
-    const readText = orig.querySelector<HTMLElement>('.pdf-reading-text:not([hidden])'),
-      native = !readText ? orig.querySelector<HTMLElement>('.pdf-native-text') : null;
+    const allRanges: Range[] = [];
+    const orig = byId('original');
+    const trans = byId('translated');
+    let sourceHits: Range[][] = [];
+    let sourceByBlock = new Map<string, Range[][]>();
+    let transByBlock = new Map<string, Range[][]>();
+    const readText = orig.querySelector<HTMLElement>('.pdf-reading-text:not([hidden])');
+    const native = !readText ? orig.querySelector<HTMLElement>('.pdf-native-text') : null;
     if (readText || native) {
       const nodes = readText
         ? [...readText.querySelectorAll('.reading-passage > :is(p, h2)')].flatMap(textNodes)
@@ -276,20 +319,28 @@ export class DocSearch {
             .map(s => s.firstChild)
             .filter((n): n is Text => n instanceof Text && Boolean(n.data));
       sourceHits = findQuotes(nodes, query);
-      for (const hit of sourceHits) allRanges.push(...hit);
+      for (const hit of sourceHits) {
+        allRanges.push(...hit);
+      }
     } else {
       sourceByBlock = scanBlocks(
-        orig.querySelectorAll<HTMLElement>('.web-reading-sheet .web-reading-row[data-anchor]:not([data-kind="image"])'),
+        orig.querySelectorAll<HTMLElement>(
+          '.web-reading-sheet .web-reading-row[data-anchor]:not([data-kind="image"])'
+        ),
         'anchor',
         query,
         allRanges
       );
-      for (const hits of sourceByBlock.values()) sourceHits.push(...hits);
+      for (const hits of sourceByBlock.values()) {
+        sourceHits.push(...hits);
+      }
     }
     if (this.host.isBilingual() || trans.offsetWidth > 0) {
       transByBlock = trans.querySelector('.pdf-sheet')
         ? scanBlocks(
-            trans.querySelectorAll<HTMLElement>('.pdf-translated-text[data-block-id]:not([hidden])'),
+            trans.querySelectorAll<HTMLElement>(
+              '.pdf-translated-text[data-block-id]:not([hidden])'
+            ),
             'blockId',
             query,
             allRanges
@@ -335,23 +386,38 @@ export class DocSearch {
   }
   private async flushAndStep(delta: 1 | -1): Promise<void> {
     const query = this.input.value.trim();
-    if (!query) return;
+    if (!query) {
+      return;
+    }
     if (this.debounceTimer || this.result.query !== query || this.searching) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = undefined;
       await this.runSearch(false);
-      if (this.root.hidden || this.input.value.trim() !== query || this.result.query !== query) return;
+      if (this.root.hidden || this.input.value.trim() !== query || this.result.query !== query) {
+        return;
+      }
     }
     const total = this.result.matches.length;
-    if (!total) return;
-    const onPage = this.active < 0 ? this.result.matches.findIndex(m => m.page === this.host.page()) : -1;
+    if (!total) {
+      return;
+    }
+    const onPage =
+      this.active < 0 ? this.result.matches.findIndex(m => m.page === this.host.page()) : -1;
     await this.jumpTo(
-      this.active < 0 ? (onPage >= 0 ? onPage : delta > 0 ? 0 : total - 1) : (this.active + delta + total) % total
+      this.active < 0
+        ? onPage >= 0
+          ? onPage
+          : delta > 0
+            ? 0
+            : total - 1
+        : (this.active + delta + total) % total
     );
   }
   private loadBookPages(docId: string): Promise<PaperPage[]> {
     const cached = this.bookPages.get(docId);
-    if (cached) return cached;
+    if (cached) {
+      return cached;
+    }
     const job = api('book.pages', { docId })
       .then(res => res.pages)
       .catch(error => {
@@ -362,20 +428,30 @@ export class DocSearch {
     return job;
   }
   private async runSearch(autoSelect: boolean, preserveActive = false): Promise<void> {
-    const query = this.input.value.trim(),
-      epoch = ++this.searchEpoch;
-    if (!query) return;
-    const translated = this.host.view()?.blocks ? extractTranslatedBlocks(this.host.view()!.blocks) : [];
+    const query = this.input.value.trim();
+    const epoch = ++this.searchEpoch;
+    if (!query) {
+      return;
+    }
+    const translated = this.host.view()?.blocks
+      ? extractTranslatedBlocks(this.host.view()!.blocks)
+      : [];
     this.searchLang = this.host.targetLanguage();
-    if (translated.length) this.cacheFor(this.doc.id).set(this.host.page(), translated);
+    if (translated.length) {
+      this.cacheFor(this.doc.id).set(this.host.page(), translated);
+    }
     const prev = preserveActive && this.active >= 0 ? this.result.matches[this.active] : undefined;
-    let pdfPages, bookPages;
+    let pdfPages;
+    let bookPages;
     if (this.pdf || this.doc.book) {
       this.searching = true;
       this.renderState();
       try {
-        if (this.pdf) pdfPages = await readPaper(this.doc, this.pdf);
-        else bookPages = await this.loadBookPages(this.doc.id);
+        if (this.pdf) {
+          pdfPages = await readPaper(this.doc, this.pdf);
+        } else {
+          bookPages = await this.loadBookPages(this.doc.id);
+        }
       } catch {
         if (epoch === this.searchEpoch) {
           this.searching = false;
@@ -383,20 +459,30 @@ export class DocSearch {
         }
         return;
       }
-      if (epoch !== this.searchEpoch || this.root.hidden) return;
+      if (epoch !== this.searchEpoch || this.root.hidden) {
+        return;
+      }
       this.searching = false;
     }
-    this.result = searchDocument(buildSearchSources(this.doc, pdfPages, this.cacheFor(this.doc.id), bookPages), query);
-    if (!preserveActive) this.pendingReveal = false;
+    this.result = searchDocument(
+      buildSearchSources(this.doc, pdfPages, this.cacheFor(this.doc.id), bookPages),
+      query
+    );
+    if (!preserveActive) {
+      this.pendingReveal = false;
+    }
     if (!this.result.matches.length) {
       this.active = -1;
       this.autoExpanded = false;
-    } else if (prev)
+    } else if (prev) {
       this.active = this.result.matches.findIndex(
         m =>
-          m.page === prev.page && m.side === prev.side && m.blockId === prev.blockId && m.occurrence === prev.occurrence
+          m.page === prev.page &&
+          m.side === prev.side &&
+          m.blockId === prev.blockId &&
+          m.occurrence === prev.occurrence
       );
-    else if (autoSelect) {
+    } else if (autoSelect) {
       const onPage = this.result.matches.findIndex(m => m.page === this.host.page());
       const hit = onPage >= 0 ? this.result.matches[onPage] : undefined;
       const hiddenSide = hit
@@ -406,11 +492,15 @@ export class DocSearch {
         : false;
       this.active = onPage;
       this.autoExpanded = onPage < 0 || hiddenSide;
-    } else this.active = -1;
+    } else {
+      this.active = -1;
+    }
     this.renderState();
-    const active = this.pendingReveal && this.active >= 0 ? this.result.matches[this.active] : undefined;
-    if (active?.page === this.host.page() && active.side === 'translation' && active.blockId)
+    const active =
+      this.pendingReveal && this.active >= 0 ? this.result.matches[this.active] : undefined;
+    if (active?.page === this.host.page() && active.side === 'translation' && active.blockId) {
       this.host.focusBlock(active.blockId);
+    }
     const current = this.paintPage();
     if ((autoSelect || this.pendingReveal) && current) {
       this.pendingReveal = false;
@@ -419,22 +509,38 @@ export class DocSearch {
   }
   private async jumpTo(index: number): Promise<void> {
     const match = this.result.matches[index];
-    if (!match) return;
+    if (!match) {
+      return;
+    }
     const epoch = ++this.jumpEpoch;
     this.active = index;
     this.pendingReveal = false;
-    if (this.autoExpanded && !this.userToggledList) this.autoExpanded = false;
+    if (this.autoExpanded && !this.userToggledList) {
+      this.autoExpanded = false;
+    }
     this.renderState();
-    if (match.side === 'translation' && !this.host.isBilingual()) this.host.showTranslation();
-    else if (match.side === 'source' && byId('original').offsetWidth === 0) this.host.showSource();
+    if (match.side === 'translation' && !this.host.isBilingual()) {
+      this.host.showTranslation();
+    } else if (match.side === 'source' && byId('original').offsetWidth === 0) {
+      this.host.showSource();
+    }
     if (match.page !== this.host.page()) {
       await this.host.navigateToPage(match.page);
-      if (epoch !== this.jumpEpoch || this.root.hidden) return;
-    } else this.host.pushHistory();
-    if (match.side === 'translation' && match.blockId) this.host.focusBlock(match.blockId);
+      if (epoch !== this.jumpEpoch || this.root.hidden) {
+        return;
+      }
+    } else {
+      this.host.pushHistory();
+    }
+    if (match.side === 'translation' && match.blockId) {
+      this.host.focusBlock(match.blockId);
+    }
     const current = this.paintPage();
-    if (current) this.revealRange(current);
-    else if (match.side === 'translation') this.pendingReveal = true;
+    if (current) {
+      this.revealRange(current);
+    } else if (match.side === 'translation') {
+      this.pendingReveal = true;
+    }
   }
   private applyHighlights(allRanges: Range[], currentRanges: Range[]): void {
     this.fallbackLayer?.remove();
@@ -444,8 +550,9 @@ export class DocSearch {
         ['paper-find-matches', allRanges, 1],
         ['paper-find-current', currentRanges, 2]
       ] as const) {
-        if (!ranges.length) CSS.highlights.delete(name);
-        else {
+        if (!ranges.length) {
+          CSS.highlights.delete(name);
+        } else {
           const h = new Highlight(...ranges);
           h.priority = priority;
           CSS.highlights.set(name, h);
@@ -454,18 +561,25 @@ export class DocSearch {
       return;
     }
     const pages = document.querySelector<HTMLElement>('.pages');
-    if (!pages || !allRanges.length) return;
-    const base = pages.getBoundingClientRect(),
-      layer = el('div', 'doc-search-fallback');
+    if (!pages || !allRanges.length) {
+      return;
+    }
+    const base = pages.getBoundingClientRect();
+    const layer = el('div', 'doc-search-fallback');
     layer.setAttribute('aria-hidden', 'true');
     for (const [ranges, current] of [
       [allRanges, false],
       [currentRanges, true]
     ] as const) {
-      for (const range of ranges)
+      for (const range of ranges) {
         for (const r of range.getClientRects()) {
-          if (r.width <= 0.4 || r.height <= 0.4) continue;
-          const mark = el('div', current ? 'doc-search-fallback-mark is-current' : 'doc-search-fallback-mark');
+          if (r.width <= 0.4 || r.height <= 0.4) {
+            continue;
+          }
+          const mark = el(
+            'div',
+            current ? 'doc-search-fallback-mark is-current' : 'doc-search-fallback-mark'
+          );
           Object.assign(mark.style, {
             left: r.left - base.left + 'px',
             top: r.top - base.top + 'px',
@@ -474,6 +588,7 @@ export class DocSearch {
           });
           layer.append(mark);
         }
+      }
     }
     pages.append(layer);
     this.fallbackLayer = layer;
@@ -491,41 +606,58 @@ export class DocSearch {
     }
   }
   private revealRange(range: Range): void {
-    const anchor = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+    const anchor =
+      range.startContainer instanceof Element
+        ? range.startContainer
+        : range.startContainer.parentElement;
     const innerBox = anchor?.closest<HTMLElement>('.pdf-translated-text.needs-scroll');
     if (innerBox) {
-      const box = innerBox.getBoundingClientRect(),
-        line = range.getClientRects()[0] ?? range.getBoundingClientRect();
-      if (box.height && (line.top < box.top || line.bottom > box.bottom))
-        innerBox.scrollTop += ((line.top - box.top - box.height * 0.3) * innerBox.offsetHeight) / box.height;
+      const box = innerBox.getBoundingClientRect();
+      const line = range.getClientRects()[0] ?? range.getBoundingClientRect();
+      if (box.height && (line.top < box.top || line.bottom > box.bottom)) {
+        innerBox.scrollTop +=
+          ((line.top - box.top - box.height * 0.3) * innerBox.offsetHeight) / box.height;
+      }
     }
     const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
-    if (!rect.width && !rect.height) return;
-    const translated = byId('translated'),
-      scroller =
-        anchor && translated.contains(anchor) && translated.scrollHeight > translated.clientHeight + 2
-          ? translated
-          : byId('paperScroll');
-    const sRect = scroller.getBoundingClientRect(),
-      barRect = this.root.hidden ? undefined : this.root.getBoundingClientRect();
-    const topSafe = barRect && barRect.bottom > sRect.top ? Math.max(64, barRect.bottom - sRect.top + 16) : 64;
-    if (rect.top < sRect.top + topSafe || rect.bottom > sRect.bottom - 24)
+    if (!rect.width && !rect.height) {
+      return;
+    }
+    const translated = byId('translated');
+    const scroller =
+      anchor && translated.contains(anchor) && translated.scrollHeight > translated.clientHeight + 2
+        ? translated
+        : byId('paperScroll');
+    const sRect = scroller.getBoundingClientRect();
+    const barRect = this.root.hidden ? undefined : this.root.getBoundingClientRect();
+    const topSafe =
+      barRect && barRect.bottom > sRect.top ? Math.max(64, barRect.bottom - sRect.top + 16) : 64;
+    if (rect.top < sRect.top + topSafe || rect.bottom > sRect.bottom - 24) {
       scroller.scrollTo({
         top: Math.max(
           0,
-          scroller.scrollTop + (rect.top - sRect.top) - Math.max(topSafe, (sRect.height - rect.height) * 0.38)
+          scroller.scrollTop +
+            (rect.top - sRect.top) -
+            Math.max(topSafe, (sRect.height - rect.height) * 0.38)
         ),
         behavior: 'instant'
       });
-    if (rect.left < sRect.left + 16 || rect.right > sRect.right - 16)
+    }
+    if (rect.left < sRect.left + 16 || rect.right > sRect.right - 16) {
       scroller.scrollTo({
-        left: Math.max(0, scroller.scrollLeft + (rect.left - sRect.left) - (sRect.width - rect.width) * 0.4),
+        left: Math.max(
+          0,
+          scroller.scrollLeft + (rect.left - sRect.left) - (sRect.width - rect.width) * 0.4
+        ),
         behavior: 'instant'
       });
+    }
   }
   private isListExpanded(): boolean {
     return Boolean(
-      this.input.value.trim() && !this.searching && (this.userToggledList ? this.listOpen : this.autoExpanded)
+      this.input.value.trim() &&
+      !this.searching &&
+      (this.userToggledList ? this.listOpen : this.autoExpanded)
     );
   }
   private renderCoverage(): void {
@@ -546,9 +678,9 @@ export class DocSearch {
     this.coverageEl.dataset.emptyPartial = String(Boolean(coverage?.emptyPartial));
   }
   private renderState(): void {
-    const query = this.input.value.trim(),
-      total = this.result.matches.length,
-      expanded = this.isListExpanded();
+    const query = this.input.value.trim();
+    const total = this.result.matches.length;
+    const expanded = this.isListExpanded();
     this.countEl.textContent = !query
       ? ''
       : this.searching
@@ -567,7 +699,9 @@ export class DocSearch {
       : label('Show all matches', '展开匹配列表');
     this.resultsEl.hidden = !expanded;
     this.resultsEl.replaceChildren();
-    if (!expanded) return;
+    if (!expanded) {
+      return;
+    }
     if (!total) {
       this.resultsEl.append(el('p', 'doc-search-empty', label('No matches', '无匹配结果')));
       return;
@@ -589,8 +723,12 @@ export class DocSearch {
       for (const { index, match } of group.matches) {
         const hit = el('button', 'doc-search-hit');
         hit.type = 'button';
-        if (index === this.active) hit.setAttribute('aria-current', 'true');
-        if (match.side === 'translation') hit.append(el('span', 'doc-search-badge', label('Translated text', '译文')));
+        if (index === this.active) {
+          hit.setAttribute('aria-current', 'true');
+        }
+        if (match.side === 'translation') {
+          hit.append(el('span', 'doc-search-badge', label('Translated text', '译文')));
+        }
         const snippet = el('span', 'doc-search-snippet');
         snippet.append(
           document.createTextNode(match.snippet.slice(0, match.matchStart)),
@@ -609,16 +747,30 @@ export class DocSearch {
       ?.scrollIntoView({ block: 'nearest' });
   }
   private syncGeometry(): void {
-    if (this.root.hidden) return;
-    const ws = this.workspace.getBoundingClientRect(),
-      paper = byId('paperScroll').getBoundingClientRect();
-    this.root.style.setProperty('--search-top', Math.max(8, Math.round(paper.top - ws.top + 8)) + 'px');
-    this.root.style.setProperty('--search-end', Math.max(8, Math.round(ws.right - paper.right + 16)) + 'px');
-    this.root.style.setProperty('--search-max-h', Math.max(120, Math.round(paper.height - 24)) + 'px');
-    if (this.fallbackLayer && !this.repaintFrame)
+    if (this.root.hidden) {
+      return;
+    }
+    const ws = this.workspace.getBoundingClientRect();
+    const paper = byId('paperScroll').getBoundingClientRect();
+    this.root.style.setProperty(
+      '--search-top',
+      Math.max(8, Math.round(paper.top - ws.top + 8)) + 'px'
+    );
+    this.root.style.setProperty(
+      '--search-end',
+      Math.max(8, Math.round(ws.right - paper.right + 16)) + 'px'
+    );
+    this.root.style.setProperty(
+      '--search-max-h',
+      Math.max(120, Math.round(paper.height - 24)) + 'px'
+    );
+    if (this.fallbackLayer && !this.repaintFrame) {
       this.repaintFrame = requestAnimationFrame(() => {
         this.repaintFrame = 0;
-        if (!this.root.hidden && this.fallbackLayer) this.paintPage();
+        if (!this.root.hidden && this.fallbackLayer) {
+          this.paintPage();
+        }
       });
+    }
   }
 }

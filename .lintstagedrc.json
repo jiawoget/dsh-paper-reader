@@ -1,0 +1,5 @@
+{
+  "{src,tests,scripts}/**/*.ts": ["eslint --fix", "prettier --write"],
+  "{public,extension}/**/*.css": ["stylelint --fix --ignore-disables", "prettier --write"],
+  "{public,extension}/**/*.{html,js,json}": ["prettier --write"]
+}

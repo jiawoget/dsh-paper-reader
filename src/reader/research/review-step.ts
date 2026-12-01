@@ -27,7 +27,9 @@ export function readReviewStep(
   tableId: string,
   storage: ReviewStepStorage | null = defaultStorage()
 ): ReviewTriageStep | undefined {
-  if (!tableId || !storage) return undefined;
+  if (!tableId || !storage) {
+    return undefined;
+  }
   try {
     return normalizeReviewStep(storage.getItem(reviewStepStorageKey(tableId)));
   } catch {
@@ -40,7 +42,9 @@ export function writeReviewStep(
   step: ReviewTriageStep,
   storage: ReviewStepStorage | null = defaultStorage()
 ): boolean {
-  if (!tableId || !storage) return false;
+  if (!tableId || !storage) {
+    return false;
+  }
   try {
     storage.setItem(reviewStepStorageKey(tableId), step);
     return true;
@@ -55,17 +59,27 @@ export function resolveReviewEntryStep(
   opts: { fallbackStep?: ReviewTriageStep; storage?: ReviewStepStorage | null } = {}
 ): ReviewTriageStep {
   const explicit = normalizeReviewStep(openCtx?.initialStep);
-  if (explicit) return explicit;
-  if (openCtx?.docId) return 'extraction';
-  if (openCtx?.docIds?.length) return 'screening';
-  return readReviewStep(tableId, opts.storage) ?? normalizeReviewStep(opts.fallbackStep) ?? 'screening';
+  if (explicit) {
+    return explicit;
+  }
+  if (openCtx?.docId) {
+    return 'extraction';
+  }
+  if (openCtx?.docIds?.length) {
+    return 'screening';
+  }
+  return (
+    readReviewStep(tableId, opts.storage) ?? normalizeReviewStep(opts.fallbackStep) ?? 'screening'
+  );
 }
 
 export class ReviewStepMemory {
   private readonly mem = new Map<string, ReviewTriageStep>();
   constructor(private readonly storage?: ReviewStepStorage | null) {}
   save(tableId: string, step: ReviewTriageStep): void {
-    if (!tableId) return;
+    if (!tableId) {
+      return;
+    }
     this.mem.set(tableId, step);
     writeReviewStep(tableId, step, this.storage);
   }
@@ -75,8 +89,9 @@ export class ReviewStepMemory {
       fallbackStep: memStep,
       storage: memStep ? null : this.storage
     });
-    if (normalizeReviewStep(openCtx?.initialStep) || openCtx?.docId || openCtx?.docIds?.length)
+    if (normalizeReviewStep(openCtx?.initialStep) || openCtx?.docId || openCtx?.docIds?.length) {
       this.save(tableId, next);
+    }
     return next;
   }
   resolveRestored(raw: unknown, tableId?: string): ReviewTriageStep {

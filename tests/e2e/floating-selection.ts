@@ -9,7 +9,9 @@ import { withHost } from './host.js';
 
 // Pass the original ResNet PDF and optionally a cached page-two translation.
 const [paper, cachedPage] = process.argv.slice(2);
-if (!paper) throw Error('Pass Deep Residual Learning for Image Recognition.pdf.');
+if (!paper) {
+  throw Error('Pass Deep Residual Learning for Image Recognition.pdf.');
+}
 const bytes = await readFile(paper);
 const docId = 'pdf-' + createHash('sha256').update(bytes).digest('hex');
 const original = (id: string) => '#original .pdf-native-text [data-block-id="' + id + '"]';
@@ -17,11 +19,19 @@ const translated = (id: string) => '#translated .pdf-translated-text[data-block-
 
 async function afterLayout(page: Page): Promise<void> {
   await page.evaluate(
-    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    () =>
+      new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
   );
 }
 
-async function dragText(page: Page, start: Locator, end: Locator, endOffset: number): Promise<void> {
+async function dragText(
+  page: Page,
+  start: Locator,
+  end: Locator,
+  endOffset: number
+): Promise<void> {
   const point = (node: Element, offset: number) => {
     const text = node.firstChild as Text;
     const range = document.createRange();
@@ -30,8 +40,8 @@ async function dragText(page: Page, start: Locator, end: Locator, endOffset: num
     const rect = range.getClientRects()[0];
     return { x: offset ? rect.right - 0.1 : rect.left + 0.1, y: rect.top + rect.height / 2 };
   };
-  const first = await start.evaluate(point, 0),
-    last = await end.evaluate(point, endOffset);
+  const first = await start.evaluate(point, 0);
+  const last = await end.evaluate(point, endOffset);
   await page.mouse.move(first.x, first.y);
   await page.mouse.down();
   await page.mouse.move(last.x, last.y, { steps: 15 });
@@ -39,7 +49,12 @@ async function dragText(page: Page, start: Locator, end: Locator, endOffset: num
   await afterLayout(page);
 }
 
-async function covered(page: Page, selector: string | Locator, pane: string, offset = 0): Promise<boolean> {
+async function covered(
+  page: Page,
+  selector: string | Locator,
+  pane: string,
+  offset = 0
+): Promise<boolean> {
   const target = typeof selector === 'string' ? page.locator(selector) : selector;
   return target.first().evaluate(
     (node, options) => {
@@ -48,8 +63,8 @@ async function covered(page: Page, selector: string | Locator, pane: string, off
       glyph.setStart(text, options.offset);
       glyph.setEnd(text, options.offset + 1);
       const r = glyph.getBoundingClientRect();
-      const x = r.left + r.width / 2,
-        y = r.top + r.height / 2;
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
       return [...document.querySelectorAll(options.pane + ' .pdf-quote-mark')].some(mark => {
         const box = mark.getBoundingClientRect();
         return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
@@ -67,17 +82,22 @@ async function checkChatDock(card: Locator, compact: boolean): Promise<void> {
     const workspace = document.querySelector('.workspace')!.getBoundingClientRect();
     const chat = node.querySelector('.selection-chat')!;
     const conversation = chat.getBoundingClientRect();
-    const inPaper = document.elementFromPoint(paper.left + 18, paper.top + paper.height / 2)?.closest('#paperScroll');
+    const inPaper = document
+      .elementFromPoint(paper.left + 18, paper.top + paper.height / 2)
+      ?.closest('#paperScroll');
     return {
       fullWidth: Math.abs(dock.width - workspace.width) < 2,
       belowPaper: Math.abs(dock.top - paper.bottom) < 2 && dock.bottom <= workspace.bottom,
       paperReachable: Boolean(inPaper),
-      contained: getComputedStyle(chat).overflowY === 'auto' && conversation.bottom <= dock.bottom + 1,
+      contained:
+        getComputedStyle(chat).overflowY === 'auto' && conversation.bottom <= dock.bottom + 1,
       besidePaper: dock.left >= paper.right - 1 || dock.right <= paper.left + 1
     };
   });
   assert.ok(
-    layout.paperReachable && layout.contained && (compact ? layout.fullWidth && layout.belowPaper : layout.besidePaper),
+    layout.paperReachable &&
+      layout.contained &&
+      (compact ? layout.fullWidth && layout.belowPaper : layout.besidePaper),
     'The standalone discussion must leave the paper reachable, beside it on desktop and below it on a phone: ' +
       JSON.stringify(layout)
   );
@@ -97,7 +117,9 @@ await withHost(async host => {
     reader.on('pageerror', error => errors.push(error.message));
     await reader.goto(host.authenticatedUrl);
     const response = await ctx.request.post(
-      host.origin + '/api/paper-reader/import-pdf?title=' + encodeURIComponent(path.basename(paper)),
+      host.origin +
+        '/api/paper-reader/import-pdf?title=' +
+        encodeURIComponent(path.basename(paper)),
       {
         headers: { 'Content-Type': 'application/pdf' },
         data: bytes
@@ -107,7 +129,8 @@ await withHost(async host => {
     // Exercise the legacy paragraph-only cache deterministically, including when no model is installed.
     const cache = path.join(host.scratch, 'reader', 'translations', docId);
     await mkdir(cache, { recursive: true });
-    const translationFile = cachedPage || new URL('../fixtures/resnet-selection-page-2.zh-CN.json', import.meta.url);
+    const translationFile =
+      cachedPage || new URL('../fixtures/resnet-selection-page-2.zh-CN.json', import.meta.url);
     await copyFile(translationFile, path.join(cache, '2.json'));
     await reader.goto(host.origin + '/api/paper-reader/app/index.html?doc=' + docId + '&page=2');
     await reader.locator('#loading').waitFor({ state: 'hidden' });
@@ -149,7 +172,11 @@ await withHost(async host => {
     await afterLayout(reader);
     await pickPassage();
     await card.getByRole('heading', { name: 'Selected passage' }).waitFor();
-    assert.ok(await card.locator('.selection-excerpt').evaluate(el => el.getBoundingClientRect().height <= 26));
+    assert.ok(
+      await card
+        .locator('.selection-excerpt')
+        .evaluate(el => el.getBoundingClientRect().height <= 26)
+    );
     assert.ok(await card.getByRole('button', { name: 'Highlight', exact: true }).isVisible());
     assert.ok(await card.getByRole('button', { name: 'Ask AI', exact: true }).isVisible());
     assert.ok(await card.getByRole('button', { name: 'Write note', exact: true }).isVisible());
@@ -163,9 +190,12 @@ await withHost(async host => {
       'The paired Chinese text lines must be highlighted.'
     );
     const thirdChinese = await reader.locator(translated('p2-b3')).evaluate(p => {
-      const sentences = Array.from(new Intl.Segmenter('zh', { granularity: 'sentence' }).segment(p.textContent!));
-      if (sentences.length !== 6)
+      const sentences = Array.from(
+        new Intl.Segmenter('zh', { granularity: 'sentence' }).segment(p.textContent!)
+      );
+      if (sentences.length !== 6) {
         throw Error('This regression uses the verified six-sentence ResNet page-two translation.');
+      }
       return sentences[2].index;
     });
     assert.equal(
@@ -182,8 +212,13 @@ await withHost(async host => {
 
     const excerpt = card.locator('.selection-excerpt');
     const collapsed = (await excerpt.boundingBox())!.height;
-    const line = await excerpt.locator('blockquote').evaluate(node => parseFloat(getComputedStyle(node).lineHeight));
-    assert.ok(collapsed <= Math.max(line, 24) + 2, 'The complete collapsed quotation control must fit on one line.');
+    const line = await excerpt
+      .locator('blockquote')
+      .evaluate(node => parseFloat(getComputedStyle(node).lineHeight));
+    assert.ok(
+      collapsed <= Math.max(line, 24) + 2,
+      'The complete collapsed quotation control must fit on one line.'
+    );
     await card.getByRole('button', { name: 'Show full passage' }).click();
     assert.ok((await excerpt.boundingBox())!.height >= collapsed * 2);
     await card.getByRole('button', { name: 'Show less' }).click();
@@ -196,7 +231,12 @@ await withHost(async host => {
     });
 
     await card.getByRole('button', { name: 'Ask AI', exact: true }).click();
-    assert.ok(await card.locator('.selection-chat').getByRole('button', { name: 'Explain', exact: true }).isVisible());
+    assert.ok(
+      await card
+        .locator('.selection-chat')
+        .getByRole('button', { name: 'Explain', exact: true })
+        .isVisible()
+    );
     const composer = card.getByLabel('Message about this selection');
     const draft = 'What does the residual formulation change?';
     await composer.fill(draft);
@@ -210,8 +250,17 @@ await withHost(async host => {
     assert.equal(await card.getAttribute('data-workspace'), 'note');
     assert.ok(await composer.isHidden(), 'The note and question share the same workspace.');
     await card.getByRole('button', { name: 'Ask AI', exact: true }).click();
-    assert.ok(await card.locator('.selection-chat').getByRole('button', { name: 'Explain', exact: true }).isVisible());
-    assert.equal(await composer.inputValue(), draft, 'Switching to the note must preserve the question draft.');
+    assert.ok(
+      await card
+        .locator('.selection-chat')
+        .getByRole('button', { name: 'Explain', exact: true })
+        .isVisible()
+    );
+    assert.equal(
+      await composer.inputValue(),
+      draft,
+      'Switching to the note must preserve the question draft.'
+    );
     await reader.evaluate(() => window.getSelection()?.removeAllRanges());
     assert.ok(
       (await covered(reader, original('p2-b3'), '#original')) &&
@@ -230,8 +279,12 @@ await withHost(async host => {
       last.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
     }, translated('p2-b4'));
     await card.waitFor();
-    for (const id of ['p2-b3', 'p2-b4'])
-      assert.ok(await covered(reader, original(id), '#original'), 'The original counterpart must include ' + id);
+    for (const id of ['p2-b3', 'p2-b4']) {
+      assert.ok(
+        await covered(reader, original(id), '#original'),
+        'The original counterpart must include ' + id
+      );
+    }
     assert.equal(await covered(reader, translated('p2-b3'), '#translated', 0), false);
     assert.ok(await covered(reader, translated('p2-b3'), '#translated', 6));
     assert.ok(await covered(reader, translated('p2-b4'), '#translated', 7));
@@ -263,12 +316,18 @@ await withHost(async host => {
     await card.getByRole('button', { name: 'Save note', exact: true }).click();
     await card.getByText(body, { exact: true }).waitFor();
     const bookResponse = await ctx.request.post(host.origin + '/api/paper-reader/action', {
-      data: { op: 'notebook.get', payload: { docId, title: path.basename(paper), sourceUrl: reader.url() } }
+      data: {
+        op: 'notebook.get',
+        payload: { docId, title: path.basename(paper), sourceUrl: reader.url() }
+      }
     });
     assert.equal(bookResponse.status(), 200);
     const book = (await bookResponse.json()) as NotebookSnapshot;
     const note = book.notes.find(saved => saved.text === body);
-    assert.ok(note && book.markdown.includes(note.sourceUrl), 'The Markdown source must retain the saved occurrence.');
+    assert.ok(
+      note && book.markdown.includes(note.sourceUrl),
+      'The Markdown source must retain the saved occurrence.'
+    );
     await cardMoreAction(card, 'Locate');
     await reader.goto(note.sourceUrl);
     await reader.reload();

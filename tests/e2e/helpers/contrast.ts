@@ -42,26 +42,38 @@ export interface ShadowCardMetrics extends ColorMetrics {
 }
 
 export function parseCssColor(raw: string): Rgba {
-  if (!raw || raw === 'transparent') return [0, 0, 0, 0];
+  if (!raw || raw === 'transparent') {
+    return [0, 0, 0, 0];
+  }
   const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)/.exec(raw);
-  if (srgb)
+  if (srgb) {
     return [
       Number(srgb[1]) * 255,
       Number(srgb[2]) * 255,
       Number(srgb[3]) * 255,
       srgb[4] !== undefined ? Number(srgb[4]) : 1
     ];
-  const rgba = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+%?))?\s*\)/.exec(raw);
-  if (!rgba) return [0, 0, 0, 1];
-  const a = rgba[4] === undefined ? 1 : rgba[4].endsWith('%') ? parseFloat(rgba[4]) / 100 : Number(rgba[4]);
+  }
+  const rgba = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+%?))?\s*\)/.exec(
+    raw
+  );
+  if (!rgba) {
+    return [0, 0, 0, 1];
+  }
+  const a =
+    rgba[4] === undefined ? 1 : rgba[4].endsWith('%') ? parseFloat(rgba[4]) / 100 : Number(rgba[4]);
   return [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), a];
 }
 
 export function composite(top: Rgba, bottom: Rgba): Rgba {
-  const a = top[3],
-    outA = a + bottom[3] * (1 - a);
-  if (outA <= 0) return [0, 0, 0, 0];
-  return [0, 1, 2].map(i => (top[i] * a + bottom[i] * bottom[3] * (1 - a)) / outA).concat(outA) as Rgba;
+  const a = top[3];
+  const outA = a + bottom[3] * (1 - a);
+  if (outA <= 0) {
+    return [0, 0, 0, 0];
+  }
+  return [0, 1, 2]
+    .map(i => (top[i] * a + bottom[i] * bottom[3] * (1 - a)) / outA)
+    .concat(outA) as Rgba;
 }
 
 export function relLum(rgb: Rgba): number {
@@ -80,7 +92,9 @@ function resolveBg(layers: string[], darkRoot: boolean, darkBase: Rgba = [19, 22
   let acc: Rgba = darkRoot ? darkBase : [255, 255, 255, 1];
   for (let i = layers.length - 1; i >= 0; i--) {
     const layer = parseCssColor(layers[i]);
-    if (layer[3] > 0) acc = composite(layer, acc);
+    if (layer[3] > 0) {
+      acc = composite(layer, acc);
+    }
   }
   return acc;
 }
@@ -89,8 +103,8 @@ export function computeElementMetrics(sample: RawElementSample, darkBase?: Rgba)
   const bg = resolveBg(sample.layers, sample.darkRoot, darkBase);
   const fgRaw = parseCssColor(sample.fg);
   const fg = fgRaw[3] < 1 ? composite(fgRaw, bg) : fgRaw;
-  const fgLum = relLum(fg),
-    bgLum = relLum(bg);
+  const fgLum = relLum(fg);
+  const bgLum = relLum(bg);
   return {
     fg: sample.fg,
     bg: `rgb(${Math.round(bg[0])}, ${Math.round(bg[1])}, ${Math.round(bg[2])})`,
@@ -108,7 +122,10 @@ export function computeBorderMetrics(sample: RawBorderSample, darkBase?: Rgba): 
   const borderRaw = parseCssColor(sample.borderTopColor);
   const onBg = borderRaw[3] < 1 ? composite(borderRaw, bg) : borderRaw;
   const onParent = borderRaw[3] < 1 ? composite(borderRaw, parentBg) : borderRaw;
-  const ratio = Math.min(contrastRatio(relLum(onBg), relLum(bg)), contrastRatio(relLum(onParent), relLum(parentBg)));
+  const ratio = Math.min(
+    contrastRatio(relLum(onBg), relLum(bg)),
+    contrastRatio(relLum(onParent), relLum(parentBg))
+  );
   return {
     fg: sample.borderTopColor,
     bg: `rgb(${Math.round(bg[0])}, ${Math.round(bg[1])}, ${Math.round(bg[2])})`,
@@ -121,12 +138,17 @@ export function computeBorderMetrics(sample: RawBorderSample, darkBase?: Rgba): 
   };
 }
 
-export async function measureLocator(locator: Locator, fgProp = 'color', pseudo?: string): Promise<ColorMetrics> {
+export async function measureLocator(
+  locator: Locator,
+  fgProp = 'color',
+  pseudo?: string
+): Promise<ColorMetrics> {
   const sample = await locator.evaluate(
     (el, arg) => {
       const layers: string[] = [];
-      for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement)
+      for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
         layers.push(getComputedStyle(cur).backgroundColor);
+      }
       const style = getComputedStyle(el, arg.pseudo || null);
       const darkRoot =
         document.documentElement.dataset.theme === 'dark' ||
@@ -160,11 +182,16 @@ export async function assertContrast(
   return m;
 }
 
-export async function assertBorderContrast(locator: Locator, name: string, minRatio = 3.0): Promise<BorderMetrics> {
+export async function assertBorderContrast(
+  locator: Locator,
+  name: string,
+  minRatio = 3.0
+): Promise<BorderMetrics> {
   const sample = await locator.evaluate(el => {
     const layers: string[] = [];
-    for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement)
+    for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
       layers.push(getComputedStyle(cur).backgroundColor);
+    }
     const parentLayers = el.parentElement ? layers.slice(1) : layers;
     const style = getComputedStyle(el);
     const darkRoot =
@@ -205,7 +232,11 @@ export async function assertBorderContrastBothThemes(
   }
 }
 
-export async function assertDarkSurface(locator: Locator, name: string, maxBgLum = 0.08): Promise<ColorMetrics> {
+export async function assertDarkSurface(
+  locator: Locator,
+  name: string,
+  maxBgLum = 0.08
+): Promise<ColorMetrics> {
   const m = await measureLocator(locator);
   assert.ok(
     m.bgLum <= maxBgLum,
@@ -228,18 +259,27 @@ export async function assertDarkAndContrast(
   return m;
 }
 
-export async function inspectShadowCardMetrics(page: Page, selector = '.card'): Promise<ShadowCardMetrics | null> {
+export async function inspectShadowCardMetrics(
+  page: Page,
+  selector = '.card'
+): Promise<ShadowCardMetrics | null> {
   type RawShadow = RawBorderSample &
-    Pick<ShadowCardMetrics, 'boxShadow' | 'lang' | 'ariaLabel' | 'closeAria' | 'translate' | 'note' | 'hint'>;
+    Pick<
+      ShadowCardMetrics,
+      'boxShadow' | 'lang' | 'ariaLabel' | 'closeAria' | 'translate' | 'note' | 'hint'
+    >;
   const raw = await inCardShadow<RawShadow>(
     page,
     function (this: ShadowRoot, query: string) {
-      const el = this.querySelector<HTMLElement>(query),
-        cardEl = this.querySelector<HTMLElement>('.card');
-      if (!el) return null;
+      const el = this.querySelector<HTMLElement>(query);
+      const cardEl = this.querySelector<HTMLElement>('.card');
+      if (!el) {
+        return null;
+      }
       const layers: string[] = [];
-      for (let c: Element | null = el; c?.nodeType === 1; c = c.parentElement)
+      for (let c: Element | null = el; c?.nodeType === 1; c = c.parentElement) {
         layers.push(getComputedStyle(c).backgroundColor);
+      }
       const style = getComputedStyle(el);
       return {
         fg: style.color,
@@ -261,7 +301,9 @@ export async function inspectShadowCardMetrics(page: Page, selector = '.card'): 
     }.toString(),
     [selector]
   );
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   const darkBase: Rgba = [29, 32, 43, 1];
   return {
     ...computeElementMetrics(raw, darkBase),

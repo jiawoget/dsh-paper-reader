@@ -14,7 +14,9 @@ import type { renderArticle } from '../src/reader/article-view.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const executablePath = findBrowserExecutable();
-const skip = executablePath ? false : 'Set PAPER_READER_TEST_BROWSER to run the Chromium integration tests.';
+const skip = executablePath
+  ? false
+  : 'Set PAPER_READER_TEST_BROWSER to run the Chromium integration tests.';
 
 test(
   'web source and translated selections keep matching paragraph IDs after translation and restoration',
@@ -33,7 +35,9 @@ test(
       route.fulfill({ contentType: 'text/javascript', body: result.outputFiles[0].text })
     );
     const css = await readFile(path.join(root, 'public/article-view.css'), 'utf8');
-    await page.route('http://localhost/article.css', route => route.fulfill({ contentType: 'text/css', body: css }));
+    await page.route('http://localhost/article.css', route =>
+      route.fulfill({ contentType: 'text/css', body: css })
+    );
     await page.route('http://localhost/snapshot', route =>
       route.fulfill({
         contentType: 'text/html',
@@ -51,7 +55,11 @@ test(
           id: 'web-1',
           kind: 'web',
           title: 'Repository note',
-          paragraphs: ['First.', 'A repeated word.', 'A long paragraph. '.repeat(210) + 'Final location.']
+          paragraphs: [
+            'First.',
+            'A repeated word.',
+            'A long paragraph. '.repeat(210) + 'Final location.'
+          ]
         },
         sourceEl: document.querySelector('#src')!,
         translationEl: document.querySelector('#tr')!,
@@ -70,9 +78,14 @@ test(
       'Web article type did not scale to 150%'
     );
     assert.equal(await translation.innerText(), 'Awaiting translation');
-    assert.equal(await page.evaluate(() => (window as ArticleWindow).model!.locate('p-2', 'word')), true);
+    assert.equal(
+      await page.evaluate(() => (window as ArticleWindow).model!.locate('p-2', 'word')),
+      true
+    );
     assert.equal(await page.evaluate(() => (window as ArticleWindow).model!.locate('p-99')), false);
-    await page.evaluate(() => (window as ArticleWindow).model!.setTranslations?.({ 'p-2': 'A translated phrase.' }));
+    await page.evaluate(() =>
+      (window as ArticleWindow).model!.setTranslations?.({ 'p-2': 'A translated phrase.' })
+    );
     assert.equal(await translation.innerText(), 'A translated phrase.');
     for (const [target, side] of [
       [source, 'source'],
@@ -85,10 +98,18 @@ test(
         return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
       });
       await page.mouse.dblclick(point.x, point.y);
-      await page.waitForFunction(side => (window as ArticleWindow).hit?.side === side, side, { timeout: 2500 });
+      await page.waitForFunction(side => (window as ArticleWindow).hit?.side === side, side, {
+        timeout: 2500
+      });
       const hit = await page.evaluate(() => {
         const hit = (window as ArticleWindow).hit!;
-        return { id: hit.id, page: hit.page, width: hit.rect.width, context: hit.context, text: hit.text };
+        return {
+          id: hit.id,
+          page: hit.page,
+          width: hit.rect.width,
+          context: hit.context,
+          text: hit.text
+        };
       });
       assert.deepEqual([hit.id, hit.page, hit.context], ['p-2', 1, 'A repeated word.']);
       assert.ok(hit.text && hit.width > 0);
@@ -136,7 +157,9 @@ test(
     );
     const richSelection = await page.evaluate(async () => {
       const moduleUrl = '/article.mjs';
-      const { renderArticle: render }: { renderArticle: typeof renderArticle } = await import(moduleUrl);
+      const { renderArticle: render }: { renderArticle: typeof renderArticle } = await import(
+        moduleUrl
+      );
       const state = window as ArticleWindow;
       state.model!.dispose?.();
       state.model = render({
@@ -166,7 +189,11 @@ test(
       window.getSelection()!.setBaseAndExtent(paragraph.firstChild!, 2, end, 6);
       paragraph.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
       await new Promise(requestAnimationFrame);
-      const selection = { text: state.hit!.text, offset: state.hit!.sourceOffset, anchor: state.hit!.id };
+      const selection = {
+        text: state.hit!.text,
+        offset: state.hit!.sourceOffset,
+        anchor: state.hit!.id
+      };
       const restored = state.model!.locate('p-1', 'len(s)');
       return {
         selection,
@@ -194,8 +221,9 @@ test(
     );
     await publisher.addScriptTag({ content: captureScript.outputFiles[0].text });
     const codePick = await publisher.evaluate(() => {
-      const capture = (window as typeof window & { WebCapture: typeof import('../src/extension/web-page.js') })
-        .WebCapture;
+      const capture = (
+        window as typeof window & { WebCapture: typeof import('../src/extension/web-page.js') }
+      ).WebCapture;
       const code = document.querySelectorAll('code')[1].firstChild!;
       getSelection()!.setBaseAndExtent(code, 0, code, 3);
       return { selected: capture.snapshot(capture.currentPick()), entire: capture.snapshot(null) };
@@ -213,8 +241,9 @@ test(
     await zhPage.setContent('<article><h1>示例</h1><p>第一段。</p><p>第二段。</p></article>');
     await zhPage.addScriptTag({ content: captureScript.outputFiles[0].text });
     const zhPick = await zhPage.evaluate(() => {
-      const capture = (window as typeof window & { WebCapture: typeof import('../src/extension/web-page.js') })
-        .WebCapture;
+      const capture = (
+        window as typeof window & { WebCapture: typeof import('../src/extension/web-page.js') }
+      ).WebCapture;
       const para = document.querySelectorAll('p')[1].firstChild!;
       getSelection()!.setBaseAndExtent(para, 0, para, 3);
       return { selected: capture.snapshot(capture.currentPick()), entire: capture.snapshot(null) };
@@ -236,7 +265,9 @@ test(
     const extension = path.join(work, 'extension');
     await cp(path.join(root, 'extension'), extension, { recursive: true });
     await build({
-      entryPoints: ['popup', 'background', 'content'].map(name => path.join(root, 'src/extension', name + '.ts')),
+      entryPoints: ['popup', 'background', 'content'].map(name =>
+        path.join(root, 'src/extension', name + '.ts')
+      ),
       bundle: true,
       outdir: extension,
       format: 'iife',
@@ -253,7 +284,9 @@ test(
     const server = createServer(async (req, res) => {
       if (req.method === 'POST') {
         const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        for await (const chunk of req) {
+          chunks.push(Buffer.from(chunk));
+        }
         const operation: Operation = JSON.parse(Buffer.concat(chunks).toString());
         res.setHeader('content-type', 'application/json');
         if (req.headers.origin !== origin || !req.headers.cookie?.includes('test-signin=active')) {
@@ -267,13 +300,20 @@ test(
           res.end('{"error":"Configure a model first."}');
         } else if (operation.op === 'ai' && providerDenied) {
           res.writeHead(403);
-          res.end('{"error":"Model service denied access. Check the API key and its permissions."}');
-        } else if (operation.op === 'ai') res.end('{"text":"A sample definition."}');
-        else if (operation.op === 'web.import')
+          res.end(
+            '{"error":"Model service denied access. Check the API key and its permissions."}'
+          );
+        } else if (operation.op === 'ai') {
+          res.end('{"text":"A sample definition."}');
+        } else if (operation.op === 'web.import') {
           res.end(JSON.stringify({ doc: { id: 'web-53', ...operation.payload } }));
-        else if (operation.op === 'web.open')
-          res.end(JSON.stringify({ doc: { id: 'pdf-99', kind: 'pdf', title: 'Direct.pdf' }, page: 1 }));
-        else res.end('{}');
+        } else if (operation.op === 'web.open') {
+          res.end(
+            JSON.stringify({ doc: { id: 'pdf-99', kind: 'pdf', title: 'Direct.pdf' }, page: 1 })
+          );
+        } else {
+          res.end('{}');
+        }
         return;
       }
       if (req.url === '/paper.pdf') {
@@ -330,7 +370,8 @@ test(
       await until(
         () =>
           popup.evaluate(
-            () => /address was saved|地址已保存/.test(document.querySelector('#message')!.textContent!),
+            () =>
+              /address was saved|地址已保存/.test(document.querySelector('#message')!.textContent!),
             null
           ),
         'The popup did not save the port'
@@ -338,12 +379,18 @@ test(
       await popup.click('#toggle');
       await popup.detach();
       await page.locator('#term').dblclick();
-      await until(async () => (await cardElement(page, 'h2'))?.text === 'homograph', 'No card at the selected word');
+      await until(
+        async () => (await cardElement(page, 'h2'))?.text === 'homograph',
+        'No card at the selected word'
+      );
       assert.equal(records.length, 0);
       const card = await page.locator('[data-dsh-paper-reader]').boundingBox();
       const selected = await page.locator('#term').boundingBox();
       assert.ok(
-        card && selected && Math.abs(card.x - selected.x) < 15 && Math.abs(card.y - selected.y - selected.height) < 20,
+        card &&
+          selected &&
+          Math.abs(card.x - selected.x) < 15 &&
+          Math.abs(card.y - selected.y - selected.height) < 20,
         JSON.stringify({ card, selected, viewport: page.viewportSize() })
       );
       await clickCard(page, '[data-do="translate"]');
@@ -360,7 +407,10 @@ test(
       );
       providerDenied = false;
       await clickCard(page, '[data-do="translate"]');
-      await until(() => records.some(call => call.op === 'history.add'), 'Lookup history was not saved');
+      await until(
+        () => records.some(call => call.op === 'history.add'),
+        'Lookup history was not saved'
+      );
       assert.equal(
         records.some(call => call.op === 'web.import'),
         false
@@ -382,17 +432,25 @@ test(
         'The homograph changes in context.'
       ]);
       const word = records.find(call => call.op === 'vocab.save')!.payload;
-      assert.deepEqual([word.docId, word.anchor, word.text, word.sourceUrl], ['web-53', 'p-3', 'homograph', sourceUrl]);
+      assert.deepEqual(
+        [word.docId, word.anchor, word.text, word.sourceUrl],
+        ['web-53', 'p-3', 'homograph', sourceUrl]
+      );
       await clickCard(page, '[data-do="note"]');
       await clickCard(page, 'textarea');
       await page.keyboard.insertText('Contrast the two readings.');
       await clickCard(page, '[data-do="submit"]');
       await until(() => records.some(call => call.op === 'note.save'), 'Missing note');
       const note = records.find(call => call.op === 'note.save')!.payload;
-      assert.deepEqual([note.anchor, note.text, note.quote], ['p-3', 'Contrast the two readings.', 'homograph']);
+      assert.deepEqual(
+        [note.anchor, note.text, note.quote],
+        ['p-3', 'Contrast the two readings.', 'homograph']
+      );
       const opened = context.waitForEvent('page');
       await clickCard(page, '[data-do="open"]');
-      await (await opened).waitForURL(origin + '/api/paper-reader/app/index.html?doc=web-53&page=1&anchor=p-3');
+      await (
+        await opened
+      ).waitForURL(origin + '/api/paper-reader/app/index.html?doc=web-53&page=1&anchor=p-3');
       assert.equal(records.filter(call => call.op === 'web.import').length, 1);
       await page.bringToFront();
       const sentence = page.locator('article p').nth(1);
@@ -407,7 +465,10 @@ test(
       await page.mouse.move(bounds.right - 0.1, lineY, { steps: 12 });
       await page.mouse.up();
       const phrase = 'The homograph changes in context.';
-      await until(async () => (await cardElement(page, 'h2'))?.text === phrase, 'No card for the selected sentence');
+      await until(
+        async () => (await cardElement(page, 'h2'))?.text === phrase,
+        'No card for the selected sentence'
+      );
       await context.clearCookies({ name: 'test-signin' });
       await clickCard(page, '[data-do="explain"]');
       await until(
@@ -434,7 +495,10 @@ test(
       await until(
         () =>
           silentPopup.evaluate(
-            () => /Saved to library|已保存到文库/.test(document.querySelector('#message')!.textContent!),
+            () =>
+              /Saved to library|已保存到文库/.test(
+                document.querySelector('#message')!.textContent!
+              ),
             null
           ),
         'Silent save did not report success'
@@ -442,11 +506,11 @@ test(
       assert.equal(context.pages().length, pagesBefore);
       assert.equal(await readBadge(silentPopup), '✓');
       await silentPopup.detach();
-      const pdfTab = await context.newPage(),
-        pdfUrl = 'http://reader-fixture.test:' + address.port + '/paper.pdf';
+      const pdfTab = await context.newPage();
+      const pdfUrl = 'http://reader-fixture.test:' + address.port + '/paper.pdf';
       await pdfTab.goto(pdfUrl);
-      const pdfSavePopup = await openToolbar(pdfTab, id),
-        pagesBeforePdfSave = context.pages().length;
+      const pdfSavePopup = await openToolbar(pdfTab, id);
+      const pagesBeforePdfSave = context.pages().length;
       await pdfSavePopup.click('#save');
       await until(
         () => records.some(call => call.op === 'web.open' && call.payload.url === pdfUrl),
@@ -455,7 +519,10 @@ test(
       await until(
         () =>
           pdfSavePopup.evaluate(
-            () => /Saved to library|已保存到文库/.test(document.querySelector('#message')!.textContent!),
+            () =>
+              /Saved to library|已保存到文库/.test(
+                document.querySelector('#message')!.textContent!
+              ),
             null
           ),
         'Direct PDF silent save status missing'
@@ -463,10 +530,12 @@ test(
       assert.equal(context.pages().length, pagesBeforePdfSave);
       assert.equal(await readBadge(pdfSavePopup), '✓');
       await pdfSavePopup.detach();
-      const pdfReadPopup = await openToolbar(pdfTab, id),
-        pdfOpened = context.waitForEvent('page');
+      const pdfReadPopup = await openToolbar(pdfTab, id);
+      const pdfOpened = context.waitForEvent('page');
       await pdfReadPopup.click('#read');
-      await (await pdfOpened).waitForURL(origin + '/api/paper-reader/app/index.html?doc=pdf-99&page=1');
+      await (
+        await pdfOpened
+      ).waitForURL(origin + '/api/paper-reader/app/index.html?doc=pdf-99&page=1');
       await pdfReadPopup.detach();
     } finally {
       await context.close();
@@ -483,13 +552,15 @@ test(
     const extension = path.join(work, 'extension');
     await cp(path.join(root, 'extension'), extension, { recursive: true });
     await build({
-      entryPoints: ['popup', 'background', 'content'].map(name => path.join(root, 'src/extension', name + '.ts')),
+      entryPoints: ['popup', 'background', 'content'].map(name =>
+        path.join(root, 'src/extension', name + '.ts')
+      ),
       bundle: true,
       outdir: extension,
       format: 'iife',
       target: 'chrome120'
     });
-    const server = createServer((req, res) => {
+    const server = createServer((_req, res) => {
       res.setHeader('content-type', 'text/html; charset=utf-8');
       res.end(
         '<title>IME fixture</title><article><h1>IME test</h1><p>Select <b id="term">homograph</b> for IME check.</p></article>'
@@ -523,14 +594,21 @@ test(
       await popup.detach();
 
       await page.locator('#term').dblclick();
-      await until(async () => (await cardElement(page, 'h2'))?.text === 'homograph', 'No card at the selected word');
+      await until(
+        async () => (await cardElement(page, 'h2'))?.text === 'homograph',
+        'No card at the selected word'
+      );
       await clickCard(page, '[data-do="followup"]');
       await clickCard(page, 'textarea');
       assert.equal(await page.locator('[data-dsh-paper-reader]').count(), 1);
 
       const pageCdp = await context.newCDPSession(page);
       try {
-        await pageCdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
+        await pageCdp.send('Input.imeSetComposition', {
+          text: 'nihao',
+          selectionStart: 5,
+          selectionEnd: 5
+        });
         await pageCdp.send('Input.dispatchKeyEvent', {
           type: 'rawKeyDown',
           key: 'Escape',
@@ -538,7 +616,11 @@ test(
           windowsVirtualKeyCode: 27,
           nativeVirtualKeyCode: 27
         });
-        await pageCdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+        await pageCdp.send('Input.imeSetComposition', {
+          text: '',
+          selectionStart: 0,
+          selectionEnd: 0
+        });
         await pageCdp.send('Input.dispatchKeyEvent', {
           type: 'keyUp',
           key: 'Escape',

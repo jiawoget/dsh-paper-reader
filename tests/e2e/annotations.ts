@@ -3,7 +3,11 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { assertContrast } from './helpers/contrast.js';
-import { assertMobilePanelTargets, blockClipboard, restoreClipboard } from './helpers/dom-probes.js';
+import {
+  assertMobilePanelTargets,
+  blockClipboard,
+  restoreClipboard
+} from './helpers/dom-probes.js';
 import { readDownload, selectBlockTables } from './helpers/reader.js';
 import { withHost } from './host.js';
 import type { NotebookSnapshot, Operations } from '../../src/shared/types.js';
@@ -11,9 +15,12 @@ import type { NotebookSnapshot, Operations } from '../../src/shared/types.js';
 await withHost(async ({ origin, authenticatedUrl, executable }) => {
   const browser = await chromium.launch({ executablePath: executable });
   try {
-    const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
-    const page = await ctx.newPage(),
-      errors: string[] = [];
+    const ctx = await browser.newContext({
+      locale: 'en-US',
+      viewport: { width: 1440, height: 900 }
+    });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     const appUrl = origin + '/api/paper-reader/app/index.html?doc=pagedattention&page=6';
     await page.goto(authenticatedUrl);
@@ -26,18 +33,32 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
       await page.waitForURL(url => url.searchParams.get('page') === String(n));
       await loaded(page);
     };
-    const action = async <K extends keyof Operations>(op: K, payload: Operations[K][0]): Promise<Operations[K][1]> => {
-      const res = await page.request.post(origin + '/api/paper-reader/action', { data: { op, payload } });
+    const action = async <K extends keyof Operations>(
+      op: K,
+      payload: Operations[K][0]
+    ): Promise<Operations[K][1]> => {
+      const res = await page.request.post(origin + '/api/paper-reader/action', {
+        data: { op, payload }
+      });
       assert.ok(res.ok(), op + ' ' + res.status());
       return res.json();
     };
-    const marks = async () => (await action('annotation.list', { docId: 'pagedattention' })).annotations;
+    const marks = async () =>
+      (await action('annotation.list', { docId: 'pagedattention' })).annotations;
     const book = (): Promise<NotebookSnapshot> =>
-      action('notebook.get', { docId: 'pagedattention', title: 'PagedAttention.pdf', sourceUrl: appUrl });
+      action('notebook.get', {
+        docId: 'pagedattention',
+        title: 'PagedAttention.pdf',
+        sourceUrl: appUrl
+      });
     const screenshots = process.env.PAPER_READER_ANNOTATION_ARTIFACTS;
-    if (screenshots) await mkdir(screenshots, { recursive: true });
+    if (screenshots) {
+      await mkdir(screenshots, { recursive: true });
+    }
     const capture = async (name: string) => {
-      if (screenshots) await page.screenshot({ path: path.join(screenshots, name + '.png') });
+      if (screenshots) {
+        await page.screenshot({ path: path.join(screenshots, name + '.png') });
+      }
     };
     await loaded(page);
     const initialBook = await book();
@@ -78,7 +99,9 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await page.locator('#card .highlight-dot[data-color="green"]').click();
     await selectPhrase('block-tables', /KV block manager/i);
     await page.locator('#card .highlight-dot[data-color="purple"]').click();
-    await page.waitForFunction(() => document.querySelectorAll('#original .annotation-highlight').length >= 3);
+    await page.waitForFunction(
+      () => document.querySelectorAll('#original .annotation-highlight').length >= 3
+    );
     const createdColors = new Set((await marks()).map(m => m.color));
     assert.deepEqual(
       createdColors,
@@ -86,9 +109,9 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
       '1-click color dots must persist yellow, green, and purple highlights.'
     );
 
-    const reader = page.locator('#reader'),
-      rail = page.locator('#rail'),
-      marksTab = page.locator('#annotationsTab');
+    const reader = page.locator('#reader');
+    const rail = page.locator('#rail');
+    const marksTab = page.locator('#annotationsTab');
     await page.locator('#mobileRail').click();
     await marksTab.click();
     assert.equal(await rail.locator('.annotation-entry').count(), 3);
@@ -109,7 +132,11 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     assert.equal(await rail.locator('.annotation-entry').count(), 3);
     await page.locator('#notesTab').click();
     const presentation = rail.getByRole('combobox', { name: 'Highlight display' });
-    assert.equal(await presentation.count(), 1, 'Readers can choose how highlights appear in their notebook.');
+    assert.equal(
+      await presentation.count(),
+      1,
+      'Readers can choose how highlights appear in their notebook.'
+    );
     assert.equal(await presentation.inputValue(), 'inline');
     const inline = rail.locator('.notebook-highlight');
     await inline.getByText(/the mapping between logical/i).waitFor();
@@ -128,7 +155,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await page.locator('#notebookPose').selectOption('left');
     assert.equal(await reader.getAttribute('data-notebook-pose'), 'left');
     await rail.getByRole('button', { name: 'Save', exact: true }).click();
-    await rail.locator('.annotation-workspace').getByRole('heading', { name: 'Marks', exact: true }).waitFor();
+    await rail
+      .locator('.annotation-workspace')
+      .getByRole('heading', { name: 'Marks', exact: true })
+      .waitFor();
     assert.equal((await marks())[0].color, 'green');
     await capture('Docked notebook');
     await rail.locator('.annotation-entry').first().click();
@@ -149,7 +179,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     assert.equal(await comment.inputValue(), 'Trace the mapping before comparing throughput.');
     await rail.getByRole('button', { name: 'Keep my draft' }).click();
     await rail.getByRole('button', { name: 'Save', exact: true }).click();
-    await rail.locator('.annotation-workspace').getByRole('heading', { name: 'Marks', exact: true }).waitFor();
+    await rail
+      .locator('.annotation-workspace')
+      .getByRole('heading', { name: 'Marks', exact: true })
+      .waitFor();
     await page.locator('#closeRail').click();
 
     async function pin(text: string, figure: string) {
@@ -198,11 +231,11 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await marksTab.click();
     await cite('Figure 8:');
     const links = rail.locator('.notebook-passage-link');
-    const firstLink = links.filter({ hasText: 'p. 6' }).first(),
-      secondLink = links.filter({ hasText: 'p. 7' }).first();
+    const firstLink = links.filter({ hasText: 'p. 6' }).first();
+    const secondLink = links.filter({ hasText: 'p. 7' }).first();
     await secondLink.waitFor();
-    const firstHref = (await firstLink.getAttribute('href'))!,
-      secondHref = (await secondLink.getAttribute('href'))!;
+    const firstHref = (await firstLink.getAttribute('href'))!;
+    const secondHref = (await secondLink.getAttribute('href'))!;
     assert.match(new URL(firstHref).searchParams.get('anchor')!, /^point-/);
     await firstLink.click();
     await page.waitForURL(url => url.searchParams.get('page') === '6');
@@ -211,11 +244,17 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await page.locator('#zoom').selectOption('1.5');
     const savedPin = (await marks()).find(n => n.kind === 'pin' && n.page === 6)!;
     const sheet = page.locator('#original .pdf-sheet');
-    const paperBounds = (await sheet.boundingBox())!,
-      pinBounds = (await sheet.locator('.annotation-pin').first().boundingBox())!;
-    assert.ok(Math.abs(pinBounds.x + pinBounds.width / 2 - paperBounds.x - paperBounds.width * savedPin.point!.x) < 2);
+    const paperBounds = (await sheet.boundingBox())!;
+    const pinBounds = (await sheet.locator('.annotation-pin').first().boundingBox())!;
     assert.ok(
-      Math.abs(pinBounds.y + pinBounds.height / 2 - paperBounds.y - paperBounds.height * savedPin.point!.y) < 2
+      Math.abs(
+        pinBounds.x + pinBounds.width / 2 - paperBounds.x - paperBounds.width * savedPin.point!.x
+      ) < 2
+    );
+    assert.ok(
+      Math.abs(
+        pinBounds.y + pinBounds.height / 2 - paperBounds.y - paperBounds.height * savedPin.point!.y
+      ) < 2
     );
     await secondLink.click();
     await page.waitForURL(url => url.searchParams.get('page') === '7');
@@ -232,7 +271,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
       removeBtn.boundingBox()
     ]);
     assert.ok(
-      rowBoxes[0] && rowBoxes[1] && Math.abs(rowBoxes[0].y - rowBoxes[1].y) < 12 && rowBoxes[1].x > rowBoxes[0].x,
+      rowBoxes[0] &&
+        rowBoxes[1] &&
+        Math.abs(rowBoxes[0].y - rowBoxes[1].y) < 12 &&
+        rowBoxes[1].x > rowBoxes[0].x,
       'Remove button must align on the same row to the right of Save/Cite in Notes.'
     );
     await assertContrast(removeBtn, '.annotation-remove (light)', 4.5);
@@ -247,18 +289,27 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     });
     await removeBtn.click();
     await rail
-      .getByText('Remove this mark and its comment? Citations in your notes will still open its source.', {
-        exact: true
-      })
+      .getByText(
+        'Remove this mark and its comment? Citations in your notes will still open its source.',
+        {
+          exact: true
+        }
+      )
       .waitFor();
     await rail.getByRole('button', { name: 'Remove mark', exact: true }).click();
     await firstEntry.waitFor({ state: 'detached' });
-    await page.locator('#toast').filter({ hasText: 'Mark and comment removed.' }).waitFor({ state: 'visible' });
+    await page
+      .locator('#toast')
+      .filter({ hasText: 'Mark and comment removed.' })
+      .waitFor({ state: 'visible' });
     assert.equal((await marks()).length, 4);
     const revisit = await ctx.newPage();
     await revisit.goto(firstHref);
     await loaded(revisit);
-    assert.equal(new URL(revisit.url()).searchParams.get('anchor'), new URL(firstHref).searchParams.get('anchor'));
+    assert.equal(
+      new URL(revisit.url()).searchParams.get('anchor'),
+      new URL(firstHref).searchParams.get('anchor')
+    );
     await revisit.locator('#original .annotation-location').waitFor();
     await revisit.close();
     await page.locator('#toast').getByText('Undo', { exact: true }).click();
@@ -270,23 +321,43 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await hlEntry.click();
     await rail.locator('.annotation-editor-actions .annotation-remove').click();
     await rail
-      .getByText('Remove this mark and its comment? Citations in your notes will still open its source.', {
-        exact: true
-      })
+      .getByText(
+        'Remove this mark and its comment? Citations in your notes will still open its source.',
+        {
+          exact: true
+        }
+      )
       .waitFor();
     await rail.getByRole('button', { name: 'Remove mark', exact: true }).click();
     await hlEntry.waitFor({ state: 'detached' });
-    await page.locator('#toast').filter({ hasText: 'Mark and comment removed.' }).waitFor({ state: 'visible' });
+    await page
+      .locator('#toast')
+      .filter({ hasText: 'Mark and comment removed.' })
+      .waitFor({ state: 'visible' });
     await page.locator('#toast').getByText('Undo', { exact: true }).click();
     await hlEntry.waitFor({ state: 'visible' });
-    const restoredHl = (await marks()).find(m => m.kind === 'highlight' && m.text === highlightComment);
-    assert.ok(restoredHl && restoredHl.color === 'green' && restoredHl.quote.includes('mapping between logical'));
-    assert.equal(await rail.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(), false);
+    const restoredHl = (await marks()).find(
+      m => m.kind === 'highlight' && m.text === highlightComment
+    );
+    assert.ok(
+      restoredHl &&
+        restoredHl.color === 'green' &&
+        restoredHl.quote.includes('mapping between logical')
+    );
+    assert.equal(
+      await rail.getByRole('button', { name: 'Export to Obsidian', exact: true }).isVisible(),
+      false
+    );
     const packTip = rail.locator('.reading-pack-info');
     await packTip.waitFor({ state: 'visible' });
-    assert.match((await packTip.getAttribute('data-tip')) ?? '', /Standalone Markdown.*Obsidian vault/i);
     assert.match(
-      (await rail.getByRole('button', { name: 'Copy Markdown', exact: true }).getAttribute('title')) ?? '',
+      (await packTip.getAttribute('data-tip')) ?? '',
+      /Standalone Markdown.*Obsidian vault/i
+    );
+    assert.match(
+      (await rail
+        .getByRole('button', { name: 'Copy Markdown', exact: true })
+        .getAttribute('title')) ?? '',
       /Standalone Markdown/i
     );
     await packTip.click();
@@ -298,7 +369,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     const copiedPack = async (tab: '#notesTab' | '#annotationsTab') => {
       await page.locator(tab).click();
       await rail.getByRole('button', { name: 'Copy Markdown', exact: true }).click();
-      await page.locator('#toast').getByText('Markdown copied to clipboard.', { exact: true }).waitFor();
+      await page
+        .locator('#toast')
+        .getByText('Markdown copied to clipboard.', { exact: true })
+        .waitFor();
       return page.evaluate(() => navigator.clipboard.readText());
     };
     const fromMarks = await copiedPack('#annotationsTab');
@@ -338,8 +412,8 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     const afterDelete = await copiedPack('#annotationsTab');
     assert.ok(!afterDelete.includes(first) && afterDelete.includes('Figure 8: trace the write'));
     await page.locator('#library').click();
-    const lib = page.getByRole('dialog'),
-      bibFirst = '@article{b1, title={Receipt Alpha Paper}, year={2024}, doi={10.1000/rcpt.1}}';
+    const lib = page.getByRole('dialog');
+    const bibFirst = '@article{b1, title={Receipt Alpha Paper}, year={2024}, doi={10.1000/rcpt.1}}';
     await lib.waitFor({ state: 'visible' });
     await lib.locator('.library-bulk-summary').click();
     const pickBib = async (name: string) => {
@@ -356,7 +430,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
       .waitFor({ state: 'visible' });
     let failOnce = true;
     await page.route('**/api/paper-reader/action', async route => {
-      if ((route.request().postDataJSON() as { op?: string })?.op === 'library.importRefs' && failOnce) {
+      if (
+        (route.request().postDataJSON() as { op?: string })?.op === 'library.importRefs' &&
+        failOnce
+      ) {
         failOnce = false;
         const data = (await (await route.fetch()).json()) as {
           created: number;
@@ -405,7 +482,10 @@ await withHost(async ({ origin, authenticatedUrl, executable }) => {
     await rail.getByRole('textbox', { name: 'Comment' }).waitFor();
     assert.equal(await reader.getAttribute('data-notebook-pose'), 'sheet');
     await capture('Mobile page note');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      true
+    );
     assert.deepEqual(errors, []);
     console.log(
       'Passed: mark-only indexing, color, float/dock, persistent PDF pins, citations across pages, deletion/undo, original-page links, bilingual and mobile sheet.'

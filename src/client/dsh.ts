@@ -19,7 +19,10 @@ interface ClientPlugin {
   apply(ctx: ClientHost): void;
 }
 interface BrowserLoader {
-  load(descriptor: { id: string; factory: (require: (name: 'react') => ReactRuntime) => ClientPlugin }): void;
+  load(descriptor: {
+    id: string;
+    factory: (require: (name: 'react') => ReactRuntime) => ClientPlugin;
+  }): void;
 }
 declare global {
   interface Window {
@@ -69,7 +72,10 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: panel }, Reader));
         ctx.slots.inject('sidebar.panellist', () =>
-          ctx.slots.register({ name: 'sidebar.panellist', id: panel, order: -22, label: () => 'Paper Reader' }, Book)
+          ctx.slots.register(
+            { name: 'sidebar.panellist', id: panel, order: -22, label: () => 'Paper Reader' },
+            Book
+          )
         );
       }
     };

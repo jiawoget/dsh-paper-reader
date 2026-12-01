@@ -1,4 +1,8 @@
-import type { GraphEdgeDirection, GraphEdgeProvider, GraphEdgeRelationType } from '../../shared/research-types.js';
+import type {
+  GraphEdgeDirection,
+  GraphEdgeProvider,
+  GraphEdgeRelationType
+} from '../../shared/research-types.js';
 import type { GraphEdge, GraphNode } from '../../shared/types.js';
 import { el, readerLabel as t } from '../ui.js';
 import { infoTip, researchIcon } from './icons.js';
@@ -37,18 +41,26 @@ const RELATION_RANK: Record<GraphEdgeRelationType, number> = {
   external_rec: 3
 };
 
-export const graphEdgeKey = (edge: Pick<GraphEdge, 'source' | 'target' | 'kind' | 'relationType'>): string =>
+export const graphEdgeKey = (
+  edge: Pick<GraphEdge, 'source' | 'target' | 'kind' | 'relationType'>
+): string =>
   `${edge.source}->${edge.target}:${edge.relationType ?? (edge.kind === 'cites' ? 'direct_citation' : 'external_rec')}`;
 
-export function resolveEdgeMeta(edge: GraphEdge, nodeById?: ReadonlyMap<string, GraphNode>): ResolvedEdgeMeta {
+export function resolveEdgeMeta(
+  edge: GraphEdge,
+  nodeById?: ReadonlyMap<string, GraphNode>
+): ResolvedEdgeMeta {
   const relationType: GraphEdgeRelationType =
     edge.relationType ?? (edge.kind === 'cites' ? 'direct_citation' : 'external_rec');
   const direction: GraphEdgeDirection =
     edge.direction ?? (relationType === 'direct_citation' ? 'source_cites_target' : 'undirected');
-  const provider: GraphEdgeProvider = edge.provider ?? nodeById?.get(edge.source)?.source ?? 'openalex';
+  const provider: GraphEdgeProvider =
+    edge.provider ?? nodeById?.get(edge.source)?.source ?? 'openalex';
   const sharedPapers = edge.sharedPapers?.length ? [...new Set(edge.sharedPapers)].sort() : [];
   const sharedCount =
-    typeof edge.sharedCount === 'number' && Number.isFinite(edge.sharedCount) ? edge.sharedCount : sharedPapers.length;
+    typeof edge.sharedCount === 'number' && Number.isFinite(edge.sharedCount)
+      ? edge.sharedCount
+      : sharedPapers.length;
   const seedIds = edge.seedIds?.length ? [...new Set(edge.seedIds)].sort() : [];
   const reason =
     edge.reason ||
@@ -61,7 +73,16 @@ export function resolveEdgeMeta(edge: GraphEdge, nodeById?: ReadonlyMap<string, 
           : provider === 's2'
             ? 'Semantic Scholar similar recommendations'
             : 'OpenAlex related works');
-  return { key: graphEdgeKey(edge), relationType, direction, provider, sharedCount, sharedPapers, seedIds, reason };
+  return {
+    key: graphEdgeKey(edge),
+    relationType,
+    direction,
+    provider,
+    sharedCount,
+    sharedPapers,
+    seedIds,
+    reason
+  };
 }
 
 export const formatEdgeRelationLabel = (rel: GraphEdgeRelationType): string =>
@@ -86,7 +107,9 @@ export const formatEdgeProviderLabel = (p: GraphEdgeProvider): string =>
 
 function shortPaperRef(id: string, nodeById?: ReadonlyMap<string, GraphNode>): string {
   const node = nodeById?.get(id);
-  if (!node) return id;
+  if (!node) {
+    return id;
+  }
   const author = (node.firstAuthor || node.authors[0] || '').replace(/\s+et\s+al\.?$/i, '').trim();
   const surname = author
     ? author.includes(',')
@@ -126,11 +149,22 @@ const fmtResolvedList = (
   return resolved.length ? fmtIdList(resolved, nodeById, cap, Math.max(total, ids.length)) : '';
 };
 
-export function formatEdgeBasis(meta: ResolvedEdgeMeta, nodeById?: ReadonlyMap<string, GraphNode>): string {
-  if (meta.relationType === 'direct_citation') return researchText.edgeBasisDirect();
-  if (meta.relationType === 'co_citation') return researchText.edgeBasisCoCited(meta.sharedCount);
-  if (meta.relationType === 'bib_coupling') return researchText.edgeBasisBibCoupling(meta.sharedCount);
-  if (meta.seedIds.length) return researchText.edgeBasisSeeds(fmtIdList(meta.seedIds, nodeById, 3));
+export function formatEdgeBasis(
+  meta: ResolvedEdgeMeta,
+  nodeById?: ReadonlyMap<string, GraphNode>
+): string {
+  if (meta.relationType === 'direct_citation') {
+    return researchText.edgeBasisDirect();
+  }
+  if (meta.relationType === 'co_citation') {
+    return researchText.edgeBasisCoCited(meta.sharedCount);
+  }
+  if (meta.relationType === 'bib_coupling') {
+    return researchText.edgeBasisBibCoupling(meta.sharedCount);
+  }
+  if (meta.seedIds.length) {
+    return researchText.edgeBasisSeeds(fmtIdList(meta.seedIds, nodeById, 3));
+  }
   return meta.provider === 's2' ? researchText.edgeBasisS2() : researchText.edgeBasisOaRelated();
 }
 
@@ -152,8 +186,8 @@ export class CitationEdgePanel {
   constructor(private readonly callbacks: EdgePanelCallbacks) {
     this.root.hidden = true;
     this.root.setAttribute('aria-label', researchText.edgesHeading());
-    const head = el('div', 'cm-edge-head'),
-      titleWrap = el('div', 'cm-edge-title-wrap');
+    const head = el('div', 'cm-edge-head');
+    const titleWrap = el('div', 'cm-edge-title-wrap');
     titleWrap.append(
       el('h2', 'cm-edge-title', researchText.edgesHeading()),
       this.countEl,
@@ -187,9 +221,13 @@ export class CitationEdgePanel {
     this.relationFilter = 'all';
     this.nodeFilterId = null;
     this.hoveredNodeId = null;
-    if (this.selectedKey && !this.entries.some(e => e.meta.key === this.selectedKey)) this.selectedKey = null;
+    if (this.selectedKey && !this.entries.some(e => e.meta.key === this.selectedKey)) {
+      this.selectedKey = null;
+    }
     this.render();
-    if (!this.root.hidden) this.callbacks.onSelectEdge(this.selectedKey);
+    if (!this.root.hidden) {
+      this.callbacks.onSelectEdge(this.selectedKey);
+    }
   }
 
   setOpen(open: boolean): void {
@@ -211,13 +249,18 @@ export class CitationEdgePanel {
     let firstMatch: HTMLButtonElement | undefined;
     for (const { edge, meta } of this.entries) {
       const btn = this.rowByKey.get(meta.key);
-      if (!btn) continue;
+      if (!btn) {
+        continue;
+      }
       const hit = Boolean(nodeId && (edge.source === nodeId || edge.target === nodeId));
       btn.classList.toggle('is-incident', hit);
-      if (hit && !firstMatch) firstMatch = btn;
+      if (hit && !firstMatch) {
+        firstMatch = btn;
+      }
     }
-    if (firstMatch && !this.root.hidden && !this.listEl.contains(document.activeElement))
+    if (firstMatch && !this.root.hidden && !this.listEl.contains(document.activeElement)) {
       firstMatch.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   setNodeFilter(nodeId: string | null): void {
@@ -233,30 +276,43 @@ export class CitationEdgePanel {
       return;
     }
     const entry = this.entries.find(e => e.meta.key === edgeKey);
-    if (!entry) return;
+    if (!entry) {
+      return;
+    }
     let needsRender = false;
     if (this.relationFilter !== 'all' && entry.meta.relationType !== this.relationFilter) {
       this.relationFilter = 'all';
       needsRender = true;
     }
-    if (this.nodeFilterId && entry.edge.source !== this.nodeFilterId && entry.edge.target !== this.nodeFilterId) {
+    if (
+      this.nodeFilterId &&
+      entry.edge.source !== this.nodeFilterId &&
+      entry.edge.target !== this.nodeFilterId
+    ) {
       this.nodeFilterId = null;
       needsRender = true;
     }
     this.selectedKey = edgeKey;
     this.callbacks.onSelectEdge(edgeKey);
-    if (needsRender) this.render();
-    else this.syncSelectionDom();
+    if (needsRender) {
+      this.render();
+    } else {
+      this.syncSelectionDom();
+    }
     const btn = this.rowByKey.get(edgeKey);
     if (btn) {
       btn.scrollIntoView({ block: 'nearest' });
-      if (focusRow && !this.root.hidden) btn.focus({ preventScroll: true });
+      if (focusRow && !this.root.hidden) {
+        btn.focus({ preventScroll: true });
+      }
     }
   }
 
   private nodeScopedEntries(): EdgeEntry[] {
     return this.nodeFilterId
-      ? this.entries.filter(({ edge }) => edge.source === this.nodeFilterId || edge.target === this.nodeFilterId)
+      ? this.entries.filter(
+          ({ edge }) => edge.source === this.nodeFilterId || edge.target === this.nodeFilterId
+        )
       : this.entries;
   }
 
@@ -268,7 +324,9 @@ export class CitationEdgePanel {
 
   private handleListKeydown(e: KeyboardEvent): void {
     const items = [...this.listEl.querySelectorAll<HTMLButtonElement>('.cm-edge-item')];
-    if (!items.length) return;
+    if (!items.length) {
+      return;
+    }
     const cur = items.findIndex(b => b === document.activeElement);
     const next =
       e.key === 'ArrowDown'
@@ -290,17 +348,25 @@ export class CitationEdgePanel {
       this.callbacks.onClose(true);
       return;
     }
-    if (next < 0) return;
+    if (next < 0) {
+      return;
+    }
     e.preventDefault();
     const target = items[next];
-    if (target.dataset.edgeKey) this.selectEdgeByKey(target.dataset.edgeKey, false);
+    if (target.dataset.edgeKey) {
+      this.selectEdgeByKey(target.dataset.edgeKey, false);
+    }
     target.focus();
   }
 
   private render(): void {
     const scope = this.nodeScopedEntries();
-    if (this.relationFilter !== 'all' && !scope.some(e => e.meta.relationType === this.relationFilter))
+    if (
+      this.relationFilter !== 'all' &&
+      !scope.some(e => e.meta.relationType === this.relationFilter)
+    ) {
       this.relationFilter = 'all';
+    }
     const visible = this.visibleEntries();
     if (this.selectedKey && !visible.some(e => e.meta.key === this.selectedKey)) {
       this.selectedKey = null;
@@ -315,7 +381,9 @@ export class CitationEdgePanel {
       this.renderDetail();
       return;
     }
-    const activeKey = visible.some(e => e.meta.key === this.selectedKey) ? this.selectedKey : visible[0].meta.key;
+    const activeKey = visible.some(e => e.meta.key === this.selectedKey)
+      ? this.selectedKey
+      : visible[0].meta.key;
     for (const { edge, meta } of visible) {
       const btn = el('button', 'cm-edge-item');
       btn.type = 'button';
@@ -324,11 +392,17 @@ export class CitationEdgePanel {
       btn.dataset.relation = meta.relationType;
       btn.tabIndex = meta.key === activeKey ? 0 : -1;
       btn.setAttribute('aria-selected', String(meta.key === this.selectedKey));
-      if (meta.key === this.selectedKey) btn.classList.add('is-selected');
-      if (this.hoveredNodeId && (edge.source === this.hoveredNodeId || edge.target === this.hoveredNodeId))
+      if (meta.key === this.selectedKey) {
+        btn.classList.add('is-selected');
+      }
+      if (
+        this.hoveredNodeId &&
+        (edge.source === this.hoveredNodeId || edge.target === this.hoveredNodeId)
+      ) {
         btn.classList.add('is-incident');
-      const top = el('span', 'cm-edge-top'),
-        badge = el('span', 'cm-edge-badge', formatEdgeRelationLabel(meta.relationType));
+      }
+      const top = el('span', 'cm-edge-top');
+      const badge = el('span', 'cm-edge-badge', formatEdgeRelationLabel(meta.relationType));
       badge.dataset.relation = meta.relationType;
       top.append(badge, el('span', 'cm-edge-provider', formatEdgeProviderLabel(meta.provider)));
       const arrow = meta.direction === 'source_cites_target' ? ' → ' : ' ↔ ';
@@ -356,7 +430,9 @@ export class CitationEdgePanel {
     this.filtersEl.replaceChildren();
     this.nodeFilterEl.replaceChildren();
     const counts = new Map<GraphEdgeRelationType, number>();
-    for (const { meta } of scope) counts.set(meta.relationType, (counts.get(meta.relationType) ?? 0) + 1);
+    for (const { meta } of scope) {
+      counts.set(meta.relationType, (counts.get(meta.relationType) ?? 0) + 1);
+    }
     const present = RELATION_ORDER.filter(r => (counts.get(r) ?? 0) > 0);
     this.filtersEl.hidden = present.length < 2;
     if (!this.filtersEl.hidden) {
@@ -384,7 +460,11 @@ export class CitationEdgePanel {
       clearBtn.ariaLabel = researchText.edgesClearNodeFilter();
       clearBtn.append(researchIcon('close', 16));
       this.nodeFilterEl.append(
-        el('span', 'cm-edge-node-label', researchText.edgesFilterNode(shortPaperRef(fNode.id, this.nodeById))),
+        el(
+          'span',
+          'cm-edge-node-label',
+          researchText.edgesFilterNode(shortPaperRef(fNode.id, this.nodeById))
+        ),
         mkBtn('text-btn cm-edge-node-inspect', researchText.edgeInspectPaper(), () =>
           this.callbacks.onInspectNode(fNode.id)
         ),
@@ -394,10 +474,10 @@ export class CitationEdgePanel {
   }
 
   private syncSelectionDom(): void {
-    const visible = this.visibleEntries(),
-      activeKey = visible.some(e => e.meta.key === this.selectedKey)
-        ? this.selectedKey
-        : (visible[0]?.meta.key ?? null);
+    const visible = this.visibleEntries();
+    const activeKey = visible.some(e => e.meta.key === this.selectedKey)
+      ? this.selectedKey
+      : (visible[0]?.meta.key ?? null);
     for (const [key, btn] of this.rowByKey) {
       const sel = key === this.selectedKey;
       btn.classList.toggle('is-selected', sel);
@@ -409,14 +489,16 @@ export class CitationEdgePanel {
 
   private renderDetail(): void {
     this.detailEl.replaceChildren();
-    const entry = this.selectedKey ? this.entries.find(e => e.meta.key === this.selectedKey) : undefined;
+    const entry = this.selectedKey
+      ? this.entries.find(e => e.meta.key === this.selectedKey)
+      : undefined;
     if (!entry) {
       this.detailEl.hidden = true;
       return;
     }
     this.detailEl.hidden = false;
-    const { edge, meta } = entry,
-      badge = el('span', 'cm-edge-badge', formatEdgeRelationLabel(meta.relationType));
+    const { edge, meta } = entry;
+    const badge = el('span', 'cm-edge-badge', formatEdgeRelationLabel(meta.relationType));
     badge.dataset.relation = meta.relationType;
     const metaRow = el('div', 'cm-edge-detail-meta');
     metaRow.append(
@@ -424,7 +506,9 @@ export class CitationEdgePanel {
       el(
         'span',
         'cm-edge-detail-dir',
-        meta.direction === 'source_cites_target' ? researchText.edgeDirDirect() : researchText.edgeDirUndirected()
+        meta.direction === 'source_cites_target'
+          ? researchText.edgeDirDirect()
+          : researchText.edgeDirUndirected()
       ),
       el('span', 'cm-edge-provider', formatEdgeProviderLabel(meta.provider))
     );
@@ -435,14 +519,19 @@ export class CitationEdgePanel {
         : meta.relationType === 'co_citation' && resolvedShared
           ? researchText.edgeCoCitersDetail(meta.sharedCount, resolvedShared)
           : meta.relationType === 'external_rec' && meta.seedIds.length
-            ? researchText.edgeSeedsDetail(meta.seedIds.length, fmtIdList(meta.seedIds, this.nodeById))
+            ? researchText.edgeSeedsDetail(
+                meta.seedIds.length,
+                fmtIdList(meta.seedIds, this.nodeById)
+              )
             : formatEdgeBasis(meta, this.nodeById);
     const endpoints = el('div', 'cm-edge-endpoints');
     for (const [role, node] of [
       ['src', this.nodeById.get(edge.source)],
       ['tgt', this.nodeById.get(edge.target)]
     ] as const) {
-      if (!node) continue;
+      if (!node) {
+        continue;
+      }
       const row = el('div', 'cm-edge-endpoint');
       const tag = el(
         'span',
@@ -464,7 +553,9 @@ export class CitationEdgePanel {
       openBtn.dataset.nodeId = node.id;
       row.append(tag, openBtn);
       if (node.inLibrary && node.docId) {
-        const readBtn = mkBtn('btn cm-edge-read-btn', researchText.open(), () => this.callbacks.onOpenDoc(node.docId!));
+        const readBtn = mkBtn('btn cm-edge-read-btn', researchText.open(), () =>
+          this.callbacks.onOpenDoc(node.docId!)
+        );
         readBtn.ariaLabel = `${researchText.openInReader()}: ${node.title}`;
         row.append(readBtn);
       }

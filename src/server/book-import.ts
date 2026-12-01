@@ -32,38 +32,57 @@ async function writeLocalMedia(
   layout: ArticleLayout,
   media?: ReadonlyMap<string, LocalMediaAsset>
 ): Promise<void> {
-  if (!media?.size) return;
+  if (!media?.size) {
+    return;
+  }
   let madeDir = false;
   for (const [anchor, block] of Object.entries(layout)) {
     const asset = block.kind === 'image' && block.image ? media.get(block.image.url) : undefined;
-    if (!asset) continue;
+    if (!asset) {
+      continue;
+    }
     if (!madeDir) {
       await mkdir(dir, { recursive: true });
       madeDir = true;
     }
-    await writeOnce(path.join(dir, anchor), Buffer.concat([Buffer.from(asset.mime + '\n', 'ascii'), asset.bytes]));
+    await writeOnce(
+      path.join(dir, anchor),
+      Buffer.concat([Buffer.from(asset.mime + '\n', 'ascii'), asset.bytes])
+    );
   }
 }
 
 function checkPreShardLayout(raw: unknown, count: number): ArticleLayout {
-  if (!isRecord(raw)) fail('Invalid article layout.');
+  if (!isRecord(raw)) {
+    fail('Invalid article layout.');
+  }
   for (const [key, value] of Object.entries(raw)) {
     if (
       !/^p-[1-9]\d{0,4}$/.test(key) ||
       Number(key.slice(2)) > count ||
       !isRecord(value) ||
       typeof value.kind !== 'string'
-    )
+    ) {
       fail('Invalid article block.');
-    if (value.ids !== undefined && (!Array.isArray(value.ids) || !value.ids.every(id => typeof id === 'string')))
+    }
+    if (
+      value.ids !== undefined &&
+      (!Array.isArray(value.ids) || !value.ids.every(id => typeof id === 'string'))
+    ) {
       fail('Invalid article anchors.');
+    }
   }
   return raw as ArticleLayout;
 }
 
-export async function importShardedBook(library: LibraryPort, input: ShardedBookInput): Promise<OpenDocument> {
+export async function importShardedBook(
+  library: LibraryPort,
+  input: ShardedBookInput
+): Promise<OpenDocument> {
   const { sharded } = input;
-  if (!sharded.sections.length || !bookSlug(sharded.slug)) fail('Invalid sharded book contents.');
+  if (!sharded.sections.length || !bookSlug(sharded.slug)) {
+    fail('Invalid sharded book contents.');
+  }
   const cleanTitle = cleanDocTitle(input.title);
   const parsedUrl = input.url ? articleUrl(input.url) : undefined;
   const safeUrl = parsedUrl ? parsedUrl.origin + parsedUrl.pathname + parsedUrl.search : undefined;
@@ -77,12 +96,14 @@ export async function importShardedBook(library: LibraryPort, input: ShardedBook
       ...(mediaKeys ? [mediaKeys] : [])
     ]);
   const id = 'book-' + hash(identity);
-  const documentsDir = path.join(library.root, 'documents'),
-    sectionsDir = path.join(documentsDir, 'book-sections', id);
+  const documentsDir = path.join(library.root, 'documents');
+  const sectionsDir = path.join(documentsDir, 'book-sections', id);
   await mkdir(sectionsDir, { recursive: true });
 
   const prepared = sharded.sections.map(section => {
-    if (!bookSlug(section.slug) || !section.paragraphs.length) fail('Invalid sharded book section.');
+    if (!bookSlug(section.slug) || !section.paragraphs.length) {
+      fail('Invalid sharded book section.');
+    }
     return {
       slug: section.slug,
       paragraphs: section.paragraphs,
@@ -123,11 +144,16 @@ export async function importShardedBook(library: LibraryPort, input: ShardedBook
   const fragment = input.fragment;
   const page =
     sharded.target?.page ??
-    (fragment && Object.hasOwn(sharded.anchorPages, fragment) ? sharded.anchorPages[fragment] : defaultPage);
+    (fragment && Object.hasOwn(sharded.anchorPages, fragment)
+      ? sharded.anchorPages[fragment]
+      : defaultPage);
   const loaded = await library.bookSection(id, page);
   const anchor =
     sharded.target?.anchor ??
-    (fragment && Object.entries(loaded.articleLayout ?? {}).find(([, block]) => block.ids?.includes(fragment))?.[0]);
+    (fragment &&
+      Object.entries(loaded.articleLayout ?? {}).find(([, block]) =>
+        block.ids?.includes(fragment)
+      )?.[0]);
   return { doc: loaded, page, ...(anchor ? { anchor } : {}) };
 }
 
@@ -138,15 +164,25 @@ export async function importShardedWebArticle(
   paragraphs: string[]
 ): Promise<OpenDocument> {
   let chars = 0;
-  for (const p of paragraphs) chars += p.length;
-  if (!paragraphs.length || chars > MAX_SHARDED_CHARS) fail('The article is empty or too long.');
+  for (const p of paragraphs) {
+    chars += p.length;
+  }
+  if (!paragraphs.length || chars > MAX_SHARDED_CHARS) {
+    fail('The article is empty or too long.');
+  }
   const articleLayout =
-    input.articleLayout === undefined ? undefined : checkPreShardLayout(input.articleLayout, paragraphs.length);
+    input.articleLayout === undefined
+      ? undefined
+      : checkPreShardLayout(input.articleLayout, paragraphs.length);
   let targetIndex: number | undefined;
   if (input.anchor !== undefined) {
-    if (typeof input.anchor !== 'string' || !/^p-[1-9]\d{0,4}$/.test(input.anchor)) fail('Invalid article anchor.');
+    if (typeof input.anchor !== 'string' || !/^p-[1-9]\d{0,4}$/.test(input.anchor)) {
+      fail('Invalid article anchor.');
+    }
     const idx = Number(input.anchor.slice(2)) - 1;
-    if (idx >= paragraphs.length) fail('Invalid article anchor.');
+    if (idx >= paragraphs.length) {
+      fail('Invalid article anchor.');
+    }
     targetIndex = idx;
   }
   let fragment = url.hash.slice(1);
@@ -154,7 +190,10 @@ export async function importShardedWebArticle(
     fragment = decodeURIComponent(fragment);
   } catch {}
   const baseHref = url.origin + url.pathname + url.search;
-  const title = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 250) : url.hostname;
+  const title =
+    typeof input.title === 'string' && input.title.trim()
+      ? input.title.trim().slice(0, 250)
+      : url.hostname;
   const sharded = shardArticle(
     { url: baseHref, title, paragraphs, ...(articleLayout ? { articleLayout } : {}) },
     targetIndex === undefined ? undefined : { targetIndex }
@@ -174,8 +213,12 @@ export async function importLocalArticle(
   media?: ReadonlyMap<string, LocalMediaAsset>
 ): Promise<OpenDocument> {
   let chars = 0;
-  for (const p of article.paragraphs) chars += p.length;
-  if (!article.paragraphs.length || chars > MAX_SHARDED_CHARS) fail('The document is empty or too long.');
+  for (const p of article.paragraphs) {
+    chars += p.length;
+  }
+  if (!article.paragraphs.length || chars > MAX_SHARDED_CHARS) {
+    fail('The document is empty or too long.');
+  }
   const cleanTitle = cleanDocTitle(article.title);
   const meta = sanitizeDocMeta({ ...article });
   if (shouldShardArticle(article)) {
@@ -188,7 +231,10 @@ export async function importLocalArticle(
   }
   const mediaKeys = media?.size ? [...media.keys()].sort() : undefined;
   const id =
-    'web-' + hash(JSON.stringify(['local', cleanTitle, article.paragraphs, ...(mediaKeys ? [mediaKeys] : [])]));
+    'web-' +
+    hash(
+      JSON.stringify(['local', cleanTitle, article.paragraphs, ...(mediaKeys ? [mediaKeys] : [])])
+    );
   const documentsDir = path.join(library.root, 'documents');
   await mkdir(documentsDir, { recursive: true });
   if (article.articleLayout) {

@@ -203,24 +203,24 @@ npm run format:check
 npm run typecheck
 npm run build
 npm run check
+npm run metrics
 npm run dev
 npm start
 npm test
 npm run test:coverage
 npm run check:ux-smoke
 npm run test:e2e
-npx tsx scripts/verify-research-ground-truth.ts
 ```
 
-- `npm run format` / `npm run format:check` formats and verifies TypeScript files under `src/`, `tests/`, and `scripts/` with Prettier (`printWidth: 120`).
+- `npm run format` / `npm run format:check` formats and verifies `src/`, `public/`, `extension/`, `tests/`, and `scripts/` with Prettier (`printWidth: 100`).
 - `npm run build` runs `npm run typecheck` and bundles all server, web, client, and extension targets into `dist/`. `npm run dev` watches source and asset files.
-- `npm run check` runs `scripts/check-hygiene.ts` to verify file-size ceilings and ratchets, stylesheet line length and selector overlap, dead exports, and cross-file duplication.
-- `npm run check:ux-smoke` runs deterministic desktop (`1024–1440px`) and mobile (`390×844`) Light/Dark geometry, touch-target, and overflow checks.
+- `npm run check` runs the 4-layer static quality gate: ESLint + SonarJS (`lint:ts`), Stylelint (`lint:css`), `ast-grep` policy scan (`lint:ast`), `dependency-cruiser` architecture/cycle rules (`lint:deps`), Knip dead-code check (`lint:dead`), and `jscpd` token-based clone detection (`lint:dup`).
+- `npm run metrics` reports 4D anti-gaming metrics (Prettier LoC, AST statements, AST non-trivia nodes, and gzipped `dist/` bundle sizes) compared against `.ci/metrics-baseline.json`.
+- `npm run check:ux-smoke` runs deterministic desktop (`1024–1440px`) and mobile (`390×844`) Light/Dark geometry, touch-target, and overflow checks across `ink` and `classic` skins.
 - `npm start` launches local DSH Web with `paper-reader.patch.yml` on `http://127.0.0.1:29812`.
 - `npm test` runs the `node:test` unit and integration suites under `tests/*.test.ts`.
 - `npm run test:coverage` runs the same suite with Node's built-in V8 coverage report over `src/**`.
 - `npm run test:e2e` runs the Playwright suites in 4-way parallel inside isolated Chrome profiles against ephemeral DSH hosts (`--port 0` and temporary `DSH_HOME`).
-- `npx tsx scripts/verify-research-ground-truth.ts` runs live CS/AI (`PagedAttention`) and Medicine (`10.1056/NEJMoa2032183`) verification against public academic APIs, DSH models, and the isolated DSH host tool smoke (`--only=1|2|3a|3b|4|5|6|7`).
 
 To run a single default E2E suite, invoke scripts from `package.json` such as `npm run test:browser`, `npm run test:extension`, `npm run test:integrations`, `npm run test:target-language`, `npm run test:citation-export`, `npm run test:dark-theme-a11y`, or `npm run test:shortcuts-i18n`.
 

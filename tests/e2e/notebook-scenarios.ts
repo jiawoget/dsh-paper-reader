@@ -18,7 +18,11 @@ const desktop = { width: 1440, height: 900 };
 const phone = { width: 390, height: 844 };
 
 function readerUrl(host: HostFixture, doc = pdfId, page = 6): string {
-  return host.origin + '/api/paper-reader/app/index.html?' + new URLSearchParams({ doc, page: String(page) });
+  return (
+    host.origin +
+    '/api/paper-reader/app/index.html?' +
+    new URLSearchParams({ doc, page: String(page) })
+  );
 }
 
 async function action<K extends keyof Operations>(
@@ -27,13 +31,25 @@ async function action<K extends keyof Operations>(
   op: K,
   payload: Operations[K][0]
 ): Promise<Operations[K][1]> {
-  const reply = await page.request.post(host.origin + '/api/paper-reader/action', { data: { op, payload } });
+  const reply = await page.request.post(host.origin + '/api/paper-reader/action', {
+    data: { op, payload }
+  });
   assert.ok(reply.ok(), op + ' returned HTTP ' + reply.status());
   return reply.json();
 }
 
-function snapshot(page: Page, host: HostFixture, doc = pdfId, title = 'PagedAttention.pdf', number = 6) {
-  return action(page, host, 'notebook.get', { docId: doc, title, sourceUrl: readerUrl(host, doc, number) });
+function snapshot(
+  page: Page,
+  host: HostFixture,
+  doc = pdfId,
+  title = 'PagedAttention.pdf',
+  number = 6
+) {
+  return action(page, host, 'notebook.get', {
+    docId: doc,
+    title,
+    sourceUrl: readerUrl(host, doc, number)
+  });
 }
 
 async function open(page: Page, host: HostFixture, doc = pdfId, number = 6): Promise<void> {
@@ -54,31 +70,47 @@ function translatedRun(page: Page) {
 }
 
 function figureCaption(page: Page) {
-  return page.locator('#original .pdf-native-text [data-block-id="figure-6"]').filter({ hasText: figureQuote }).first();
+  return page
+    .locator('#original .pdf-native-text [data-block-id="figure-6"]')
+    .filter({ hasText: figureQuote })
+    .first();
 }
 
-async function selectPhrase(page: Page, run: Locator, phrase: string, touch = false): Promise<void> {
+async function selectPhrase(
+  page: Page,
+  run: Locator,
+  phrase: string,
+  touch = false
+): Promise<void> {
   await run.scrollIntoViewIfNeeded();
   const points = await run.evaluate(
     (element, { phrase, touch }) => {
       const node = element.firstChild;
-      if (!(node instanceof Text)) throw Error('The selection fixture must be in a text node.');
+      if (!(node instanceof Text)) {
+        throw Error('The selection fixture must be in a text node.');
+      }
       const at = node.data.indexOf(phrase);
-      if (at < 0) throw Error('The selection fixture is missing: ' + phrase);
+      if (at < 0) {
+        throw Error('The selection fixture is missing: ' + phrase);
+      }
       if (touch) {
         // Playwright cannot move Chrome's native selection handles. Supply their
         // resulting DOM range and exercise the reader's touch-selection listener.
-        element.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+        element.dispatchEvent(
+          new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })
+        );
         document.getSelection()!.setBaseAndExtent(node, at, node, at + phrase.length);
-        element.dispatchEvent(new PointerEvent('pointercancel', { pointerType: 'touch', bubbles: true }));
+        element.dispatchEvent(
+          new PointerEvent('pointercancel', { pointerType: 'touch', bubbles: true })
+        );
         return;
       }
       const span = document.createRange();
       span.setStart(node, at);
       span.setEnd(node, at + phrase.length);
       const rects = [...span.getClientRects()].filter(rect => rect.width && rect.height);
-      const start = rects[0],
-        end = rects.at(-1)!;
+      const start = rects[0];
+      const end = rects.at(-1)!;
       return {
         start: { x: start.left + 0.2, y: start.top + start.height / 2 },
         end: { x: end.right - 0.2, y: end.top + end.height / 2 }
@@ -107,10 +139,18 @@ async function pose(page: Page, position: 'left' | 'right' | 'float' | 'sheet'):
   const rail = await box(page.locator('#rail'));
   const workspace = await box(page.locator('.workspace'));
   const reader = await box(page.locator('#reader'));
-  if (position === 'left')
-    assert.ok(rail.x + rail.width <= workspace.x + 1, 'The notebook must be to the left of the reading pane.');
-  if (position === 'right')
-    assert.ok(workspace.x + workspace.width <= rail.x + 1, 'The notebook must be to the right of the reading pane.');
+  if (position === 'left') {
+    assert.ok(
+      rail.x + rail.width <= workspace.x + 1,
+      'The notebook must be to the left of the reading pane.'
+    );
+  }
+  if (position === 'right') {
+    assert.ok(
+      workspace.x + workspace.width <= rail.x + 1,
+      'The notebook must be to the right of the reading pane.'
+    );
+  }
   if (position === 'float' || position === 'sheet') {
     assert.ok(
       rail.x >= reader.x - 1 &&
@@ -124,7 +164,9 @@ async function pose(page: Page, position: 'left' | 'right' | 'float' | 'sheet'):
       'The notebook must overlay the reading area.'
     );
   }
-  if (position === 'sheet') assert.ok(Math.abs(rail.y + rail.height - reader.y - reader.height) <= 2);
+  if (position === 'sheet') {
+    assert.ok(Math.abs(rail.y + rail.height - reader.y - reader.height) <= 2);
+  }
 }
 
 async function pageJump(page: Page, number: number): Promise<void> {
@@ -145,7 +187,13 @@ async function hasVisibleSourceMark(page: Page, side = 'original'): Promise<void
     const paper = document.getElementById('paperScroll')!.getBoundingClientRect();
     return [...document.getElementById(side)!.querySelectorAll('.pdf-quote-mark')].some(mark => {
       const { top, bottom, left, right, width } = mark.getBoundingClientRect();
-      return width > 0 && top < paper.bottom && bottom > paper.top && left < paper.right && right > paper.left;
+      return (
+        width > 0 &&
+        top < paper.bottom &&
+        bottom > paper.top &&
+        left < paper.right &&
+        right > paper.left
+      );
     });
   }, side);
 }
@@ -156,9 +204,17 @@ await withHost(async host => {
   const directory = path.join(host.artifacts, 'reviews', 'notebook-scenarios');
   const failures: string[] = [];
   await mkdir(directory, { recursive: true });
-  const capture = (page: Page, name: string) => page.screenshot({ path: path.join(directory, name + '.png') });
-  const scenario = async (name: string, test: (page: Page) => Promise<void>, mobile = false, locale = 'en-US') => {
-    if (process.argv[2] && process.argv[2] !== name) return;
+  const capture = (page: Page, name: string) =>
+    page.screenshot({ path: path.join(directory, name + '.png') });
+  const scenario = async (
+    name: string,
+    test: (page: Page) => Promise<void>,
+    mobile = false,
+    locale = 'en-US'
+  ) => {
+    if (process.argv[2] && process.argv[2] !== name) {
+      return;
+    }
     const context = await browser.newContext({
       locale,
       viewport: mobile ? phone : desktop,
@@ -200,7 +256,10 @@ await withHost(async host => {
       const more = await openCardMore(card, { key: 'Enter' });
       const openComparison = more.getByRole('button', { name: 'Open bilingual view', exact: true });
       await openComparison.waitFor();
-      assert.equal(await more.getByRole('button', { name: 'See full translation', exact: true }).count(), 0);
+      assert.equal(
+        await more.getByRole('button', { name: 'See full translation', exact: true }).count(),
+        0
+      );
       await capture(page, '01-pdf-original-selection');
       await openComparison.press('Enter');
       assert.equal(await bilingual.getAttribute('aria-pressed'), 'true');
@@ -209,7 +268,10 @@ await withHost(async host => {
         'passage',
         'Opening bilingual view must respect the selected translation scope.'
       );
-      assert.ok(await focused(bilingual), 'Language switching should identify the newly active reading control.');
+      assert.ok(
+        await focused(bilingual),
+        'Language switching should identify the newly active reading control.'
+      );
       await hasVisibleSourceMark(page, 'translated');
       assert.equal(await card.locator('.selection-language').isVisible(), false);
       await scope.selectOption('column');
@@ -235,10 +297,11 @@ await withHost(async host => {
       await cardMoreAction(card, 'Insert passage link', { key: 'Enter' });
       await rail.getByRole('tab', { name: 'Notes', exact: true, selected: true }).waitFor();
       const link = rail.getByRole('link').filter({ hasText: figureQuote });
-      const citation = await box(link),
-        writingArea = await box(rail.locator('.cm-scroller'));
+      const citation = await box(link);
+      const writingArea = await box(rail.locator('.cm-scroller'));
       assert.ok(
-        citation.y >= writingArea.y - 1 && citation.y + citation.height <= writingArea.y + writingArea.height + 1,
+        citation.y >= writingArea.y - 1 &&
+          citation.y + citation.height <= writingArea.y + writingArea.height + 1,
         'The inserted passage link should be visible in the notebook.'
       );
       assert.ok(await focused(rail.getByRole('textbox', { name: 'Notes Markdown', exact: true })));
@@ -247,7 +310,9 @@ await withHost(async host => {
       assert.ok((await snapshot(page, host)).markdown.includes(figureQuote));
       await link.click();
       await page.waitForURL(
-        url => url.searchParams.get('anchor') === 'figure-6' && url.searchParams.get('quote') === figureQuote
+        url =>
+          url.searchParams.get('anchor') === 'figure-6' &&
+          url.searchParams.get('quote') === figureQuote
       );
       await hasVisibleSourceMark(page);
       await page.locator('#closeRail').click();
@@ -259,8 +324,13 @@ await withHost(async host => {
       const use = block.getByRole('button', { name: /Use passage/ });
       await text.waitFor();
       assert.equal(await textToggle.innerText(), 'View PDF page');
-      for (let i = 0; i < 10 && !(await focused(use)); i++) await page.keyboard.press('Tab');
-      assert.ok(await focused(use), 'The reflowed passage must be reachable through the regular Tab order.');
+      for (let i = 0; i < 10 && !(await focused(use)); i++) {
+        await page.keyboard.press('Tab');
+      }
+      assert.ok(
+        await focused(use),
+        'The reflowed passage must be reachable through the regular Tab order.'
+      );
       await page.keyboard.press('Enter');
       await card.getByRole('heading', { name: 'Passage translation', exact: true }).waitFor();
       assert.ok(await card.evaluate(el => el.contains(document.activeElement)));
@@ -299,31 +369,43 @@ await withHost(async host => {
       await page.reload();
       await page.locator('#loading').waitFor({ state: 'hidden' });
       await selectPhrase(page, sourceRun(page), sourceQuote);
-      await page.locator('#card').getByRole('button', { name: 'Ask AI', exact: true }).press('Enter');
-      await page.locator('#card .selection-chat').getByRole('button', { name: 'Explain', exact: true }).press('Enter');
+      await page
+        .locator('#card')
+        .getByRole('button', { name: 'Ask AI', exact: true })
+        .press('Enter');
+      await page
+        .locator('#card .selection-chat')
+        .getByRole('button', { name: 'Explain', exact: true })
+        .press('Enter');
       const chat = page.locator('#card .selection-chat');
       await chat.locator('.selection-answer').getByText(model.answer, { exact: true }).waitFor();
       assert.equal(model.completed(), 1, 'Explain should submit exactly one question.');
-      const dock = page.locator('#selectionDock'),
-        paper = page.locator('#paperScroll');
+      const dock = page.locator('#selectionDock');
+      const paper = page.locator('#paperScroll');
       const position = chat.getByRole('combobox', { name: 'Discussion position', exact: true });
       assert.equal(await position.inputValue(), 'right');
-      const right = await box(dock),
-        readingOnLeft = await box(paper);
+      const right = await box(dock);
+      const readingOnLeft = await box(paper);
       assert.ok(readingOnLeft.x + readingOnLeft.width <= right.x + 1);
       await capture(page, '10-discussion-docked-right');
-      const draft = chat.getByRole('textbox', { name: 'Message about this selection', exact: true });
+      const draft = chat.getByRole('textbox', {
+        name: 'Message about this selection',
+        exact: true
+      });
       const followup = 'How does changing the mapping affect available KV space?';
       await draft.fill(followup);
       await position.selectOption('left');
-      const left = await box(dock),
-        readingOnRight = await box(paper);
-      assert.ok(left.x + left.width <= readingOnRight.x + 1, 'The discussion should move to the left of the paper.');
+      const left = await box(dock);
+      const readingOnRight = await box(paper);
+      assert.ok(
+        left.x + left.width <= readingOnRight.x + 1,
+        'The discussion should move to the left of the paper.'
+      );
       assert.equal(await draft.inputValue(), followup);
       await capture(page, '11-discussion-docked-left');
       await position.selectOption('float');
-      const floating = await box(dock),
-        underlay = await box(paper);
+      const floating = await box(dock);
+      const underlay = await box(paper);
       assert.ok(
         floating.x < underlay.x + underlay.width &&
           floating.x + floating.width > underlay.x &&
@@ -331,8 +413,13 @@ await withHost(async host => {
           floating.y + floating.height > underlay.y,
         'The detached discussion should overlay the paper.'
       );
-      await chat.getByRole('heading', { name: 'Reading discussion', exact: true }).press('ArrowLeft');
-      assert.ok((await box(dock)).x < floating.x, 'The floating discussion should move with the keyboard.');
+      await chat
+        .getByRole('heading', { name: 'Reading discussion', exact: true })
+        .press('ArrowLeft');
+      assert.ok(
+        (await box(dock)).x < floating.x,
+        'The floating discussion should move with the keyboard.'
+      );
       assert.equal(await draft.inputValue(), followup);
       await capture(page, '12-discussion-floating');
 
@@ -345,15 +432,23 @@ await withHost(async host => {
         'float',
         'The two sidebars must share the selected desktop position.'
       );
-      assert.equal(await position.isVisible(), false, 'The notebook already provides the shared position control.');
-      const below = await box(dock),
-        paperAbove = await box(paper);
+      assert.equal(
+        await position.isVisible(),
+        false,
+        'The notebook already provides the shared position control.'
+      );
+      const below = await box(dock);
+      const paperAbove = await box(paper);
       assert.ok(
         below.y >= paperAbove.y + paperAbove.height - 2 && paperAbove.height > 90,
         'A passage discussion should keep the paper reachable when the notebook is open.'
       );
       assert.equal(await draft.inputValue(), followup);
-      await page.locator('#rail .notebook-passage-link').filter({ hasText: sourceQuote }).last().click();
+      await page
+        .locator('#rail .notebook-passage-link')
+        .filter({ hasText: sourceQuote })
+        .last()
+        .click();
       await page.getByRole('button', { name: 'Back to discussion', exact: true }).waitFor();
       await hasVisibleSourceMark(page);
       await page.getByRole('button', { name: 'Back to discussion', exact: true }).press('Enter');
@@ -374,8 +469,8 @@ await withHost(async host => {
 
     await scenario('notebook', async page => {
       await open(page, host);
-      const card = page.locator('#card'),
-        rail = page.locator('#rail');
+      const card = page.locator('#card');
+      const rail = page.locator('#rail');
       const position = page.getByRole('combobox', { name: 'Notes position', exact: true });
       const display = page.getByRole('combobox', { name: 'Highlight display', exact: true });
       const notes = rail.getByRole('tab', { name: 'Notes', exact: true });
@@ -384,11 +479,15 @@ await withHost(async host => {
       await selectPhrase(page, sourceRun(page), sourceQuote);
       await card.getByRole('button', { name: 'Highlight', exact: true }).click();
       await page.locator('#original .annotation-highlight').first().waitFor({ state: 'attached' });
-      const saved = (await action(page, host, 'annotation.list', { docId: pdfId })).annotations.find(
-        mark => mark.quote === sourceQuote
-      );
+      const saved = (
+        await action(page, host, 'annotation.list', { docId: pdfId })
+      ).annotations.find(mark => mark.quote === sourceQuote);
       assert.ok(saved);
-      assert.equal((await snapshot(page, host)).markdown, initial.markdown, 'Highlighting must leave Markdown intact.');
+      assert.equal(
+        (await snapshot(page, host)).markdown,
+        initial.markdown,
+        'Highlighting must leave Markdown intact.'
+      );
 
       await selectPhrase(page, sourceRun(page), sourceQuote);
       await card.getByRole('button', { name: 'Write note', exact: true }).click();
@@ -434,7 +533,10 @@ await withHost(async host => {
       const handle = page.locator('#notebookHandle');
       const resting = await box(rail);
       await handle.press('ArrowLeft');
-      assert.ok((await box(rail)).x < resting.x, 'The floating notebook should move with the keyboard.');
+      assert.ok(
+        (await box(rail)).x < resting.x,
+        'The floating notebook should move with the keyboard.'
+      );
       const grip = await box(handle);
       await page.mouse.move(grip.x + 9, grip.y + grip.height / 2);
       await page.mouse.down();
@@ -456,7 +558,9 @@ await withHost(async host => {
       await page.reload();
       await page.locator('#loading').waitFor({ state: 'hidden' });
       await pose(page, 'float');
-      assert.ok(Math.abs((await box(rail)).x - moved.x) <= 2 && Math.abs((await box(rail)).y - moved.y) <= 2);
+      assert.ok(
+        Math.abs((await box(rail)).x - moved.x) <= 2 && Math.abs((await box(rail)).y - moved.y) <= 2
+      );
       await rail.getByRole('tab', { name: 'Marks', selected: true, exact: true }).waitFor();
       await notes.click();
       assert.equal(await display.inputValue(), 'separate');
@@ -467,9 +571,15 @@ await withHost(async host => {
       await pose(page, 'right');
       const width = (await box(rail)).width;
       await page.getByRole('separator', { name: 'Resize notes', exact: true }).press('ArrowLeft');
-      assert.ok((await box(rail)).width > width, 'The right sidebar should resize from the keyboard.');
+      assert.ok(
+        (await box(rail)).width > width,
+        'The right sidebar should resize from the keyboard.'
+      );
       await comment.press('Control+Enter');
-      await rail.locator('.annotation-workspace').getByRole('heading', { name: 'Marks', exact: true }).waitFor();
+      await rail
+        .locator('.annotation-workspace')
+        .getByRole('heading', { name: 'Marks', exact: true })
+        .waitFor();
       await notes.click();
       await display.selectOption('inline');
       await highlight.getByText(markComment, { exact: true }).waitFor();
@@ -477,7 +587,9 @@ await withHost(async host => {
       await note.waitFor();
       const adjacent = await rail.locator('.cm-content').evaluate(
         (content, { id, text }) => {
-          const entries = [...content.querySelectorAll('.cm-line[data-note-id], .notebook-highlight')];
+          const entries = [
+            ...content.querySelectorAll('.cm-line[data-note-id], .notebook-highlight')
+          ];
           const mark = entries.findIndex(entry => entry.getAttribute('data-annotation-id') === id);
           const note = entries.findIndex(
             entry => entry.classList.contains('cm-line') && entry.textContent?.includes(text)
@@ -486,7 +598,10 @@ await withHost(async host => {
         },
         { id: saved.id, text: matchedNote }
       );
-      assert.ok(adjacent, 'The matching note and highlight should be adjacent in the rich notebook.');
+      assert.ok(
+        adjacent,
+        'The matching note and highlight should be adjacent in the rich notebook.'
+      );
       const markdownMode = rail.getByRole('button', { name: 'Markdown', exact: true });
       await markdownMode.click();
       assert.equal(await highlight.isVisible(), false);
@@ -496,7 +611,10 @@ await withHost(async host => {
       assert.equal(await comment.inputValue(), markComment);
       await rail.getByRole('button', { name: 'Close mark', exact: true }).press('Enter');
       await edit.waitFor();
-      assert.ok(await focused(edit), 'Closing inline editing should return focus to its highlight.');
+      assert.ok(
+        await focused(edit),
+        'Closing inline editing should return focus to its highlight.'
+      );
       assert.deepEqual(
         await snapshot(page, host),
         baseline,
@@ -512,7 +630,8 @@ await withHost(async host => {
       const source = highlight.getByRole('button', { name: 'View source · p. 6', exact: true });
       await source.click();
       await page.waitForURL(
-        url => url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === 'block-tables'
+        url =>
+          url.searchParams.get('page') === '6' && url.searchParams.get('anchor') === 'block-tables'
       );
       await hasVisibleSourceMark(page);
       assert.equal(new URL(page.url()).searchParams.get('quote'), sourceQuote);
@@ -522,7 +641,10 @@ await withHost(async host => {
       await pose(page, 'left');
       assert.equal(await page.locator('#original').isVisible(), true);
       assert.equal(await page.locator('#translated').isVisible(), true);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        true
+      );
       await page.setViewportSize(phone);
       await pose(page, 'sheet');
       assert.equal(await position.isVisible(), false);
@@ -539,8 +661,9 @@ await withHost(async host => {
             location.origin !== origin ||
             !location.pathname.endsWith('/paper-reader/app/index.html') ||
             localStorage.getItem('reader.desk.layout')
-          )
+          ) {
             return;
+          }
           localStorage.setItem(
             'reader.desk.layout',
             JSON.stringify({
@@ -564,22 +687,35 @@ await withHost(async host => {
         const card = page.locator('#card');
         await selectPhrase(page, figureCaption(page), figureQuote);
         await card.getByRole('button', { name: '高亮', exact: true }).click();
-        await page.locator('#original .annotation-highlight').first().waitFor({ state: 'attached' });
+        await page
+          .locator('#original .annotation-highlight')
+          .first()
+          .waitFor({ state: 'attached' });
         await page.locator('#mobileRail').click();
         await page.locator('#notesTab').click();
         await page.locator('#highlightDisplay').selectOption('inline');
-        const highlight = page.locator('#rail .cm-content .notebook-highlight').filter({ hasText: figureQuote });
+        const highlight = page
+          .locator('#rail .cm-content .notebook-highlight')
+          .filter({ hasText: figureQuote });
         await highlight.scrollIntoViewIfNeeded();
         await pose(page, 'left');
         await capture(page, '15-中文左侧内联笔记');
 
         await page.locator('#closeRail').click();
         await selectPhrase(page, sourceRun(page), sourceQuote);
-        await (await openCardMore(card)).getByRole('button', { name: '打开双语对照', exact: true }).waitFor();
+        await (
+          await openCardMore(card)
+        )
+          .getByRole('button', { name: '打开双语对照', exact: true })
+          .waitFor();
         await page.keyboard.press('Escape');
         await page.setViewportSize(phone);
         await cardMoreAction(card, '查看译文');
-        await (await openCardMore(card)).getByRole('button', { name: '查看原文', exact: true }).waitFor();
+        await (
+          await openCardMore(card)
+        )
+          .getByRole('button', { name: '查看原文', exact: true })
+          .waitFor();
         await page.keyboard.press('Escape');
         await capture(page, '14-chinese-reading-controls');
       },
@@ -591,8 +727,8 @@ await withHost(async host => {
       'compact-reader',
       async page => {
         await open(page, host);
-        const card = page.locator('#card'),
-          rail = page.locator('#rail');
+        const card = page.locator('#card');
+        const rail = page.locator('#rail');
         const original = page.getByRole('button', { name: 'Original', exact: true });
         const translation = page.getByRole('button', { name: 'Translation', exact: true });
         await selectPhrase(page, sourceRun(page), sourceQuote, true);
@@ -619,14 +755,14 @@ await withHost(async host => {
         await hasVisibleSourceMark(page);
         assert.ok(
           await sourceRun(page).evaluate((run, quote) => {
-            const text = run.firstChild as Text,
-              start = text.data.indexOf(quote);
+            const text = run.firstChild as Text;
+            const start = text.data.indexOf(quote);
             const range = document.createRange();
             range.setStart(text, start);
             range.setEnd(text, start + quote.length);
             const phrase = range.getBoundingClientRect();
-            const x = phrase.left + phrase.width / 2,
-              y = phrase.top + phrase.height / 2;
+            const x = phrase.left + phrase.width / 2;
+            const y = phrase.top + phrase.height / 2;
             return [...document.querySelectorAll('#original .pdf-quote-mark')].some(node => {
               const mark = node.getBoundingClientRect();
               return x >= mark.left && x <= mark.right && y >= mark.top && y <= mark.bottom;
@@ -645,11 +781,17 @@ await withHost(async host => {
         await toggle.tap();
         await pose(page, 'sheet');
         assert.equal(await rail.getAttribute('aria-modal'), 'true');
-        assert.equal(await page.locator('.workspace').evaluate(node => (node as HTMLElement).inert), true);
+        assert.equal(
+          await page.locator('.workspace').evaluate(node => (node as HTMLElement).inert),
+          true
+        );
         assert.equal(await page.locator('#notebookPose').isVisible(), false);
         assert.ok(await focused(page.locator('#closeRail')));
         await page.keyboard.press('Shift+Tab');
-        assert.ok(await rail.evaluate(node => node.contains(document.activeElement)), 'The dialog must trap focus.');
+        assert.ok(
+          await rail.evaluate(node => node.contains(document.activeElement)),
+          'The dialog must trap focus.'
+        );
         await capture(page, '08-phone-notebook-sheet');
         await page.keyboard.press('Escape');
         assert.ok(await focused(toggle), 'Closing the sheet must restore focus to its opener.');
@@ -670,7 +812,10 @@ await withHost(async host => {
         await rail.locator('.source-chip[data-note-id=' + JSON.stringify(note.id) + ']').tap();
         await hasVisibleSourceMark(page, 'translated');
         assert.equal(await rail.isVisible(), false);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+          true
+        );
         await page.setViewportSize({ width: 667, height: 375 });
         await translation.waitFor();
         await toggle.tap();
@@ -684,7 +829,9 @@ await withHost(async host => {
         const savedAnnotations = await annotations();
         await page.locator('#more').tap();
         await page.getByRole('button', { name: 'Pin on PDF', exact: true }).tap();
-        await page.getByRole('button', { name: 'Cancel placement', exact: true, pressed: true }).waitFor();
+        await page
+          .getByRole('button', { name: 'Cancel placement', exact: true, pressed: true })
+          .waitFor();
         const placement = page.locator('#original .pdf-sheet .annotation-placement');
         await placement.waitFor();
         assert.equal(await original.getAttribute('aria-pressed'), 'true');
@@ -734,8 +881,8 @@ await withHost(async host => {
         await page.goto(readerUrl(host, doc.id, 1));
         const source = page.locator('#original .web-reading-row[data-anchor="p-1"] p');
         const target = page.locator('#translated .web-reading-row[data-anchor="p-1"] p');
-        const card = page.locator('#card'),
-          rail = page.locator('#rail');
+        const card = page.locator('#card');
+        const rail = page.locator('#rail');
         await source.waitFor();
         assert.equal(await page.locator('#readText').isVisible(), false);
         await selectPhrase(page, source, text);
@@ -745,18 +892,24 @@ await withHost(async host => {
         await card.getByRole('button', { name: 'Close selection', exact: true }).click();
         await selectPhrase(page, target, zh);
         await card.getByRole('button', { name: 'Highlight', exact: true }).click();
-        await page.locator('#translated .annotation-highlight').first().waitFor({ state: 'attached' });
+        await page
+          .locator('#translated .annotation-highlight')
+          .first()
+          .waitFor({ state: 'attached' });
         await page.locator('#mobileRail').click();
         const highlight = rail.locator('.notebook-highlight').filter({ hasText: zh });
         await highlight.waitFor();
         await capture(page, '09-web-bilingual-inline-highlight');
-        await page.getByRole('combobox', { name: 'Highlight display', exact: true }).selectOption('separate');
+        await page
+          .getByRole('combobox', { name: 'Highlight display', exact: true })
+          .selectOption('separate');
         assert.equal(await highlight.isVisible(), false);
         await rail.getByRole('tab', { name: 'Marks', exact: true }).click();
         await rail.locator('.annotation-entry').filter({ hasText: zh }).click();
         await rail.getByRole('button', { name: /Article.*Paragraph 1/ }).click();
         await page.waitForURL(
-          url => url.searchParams.get('anchor') === 'p-1' && url.searchParams.get('targetQuote') === zh
+          url =>
+            url.searchParams.get('anchor') === 'p-1' && url.searchParams.get('targetQuote') === zh
         );
         assert.equal(await webModel.completed(), 1);
       } finally {

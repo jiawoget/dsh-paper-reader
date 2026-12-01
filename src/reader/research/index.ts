@@ -6,7 +6,9 @@ import { createLibraryChatView } from './library-chat-view.js';
 import { createReviewTableView } from './review-table-view.js';
 import type { ResearchViewModule } from './state.js';
 
-export function registerResearchViews(workspace: { registerView(view: ResearchViewModule): void }): void {
+export function registerResearchViews(workspace: {
+  registerView(view: ResearchViewModule): void;
+}): void {
   workspace.registerView(createDeepSearchView());
   workspace.registerView(createCitationMapView());
   workspace.registerView(createCitationsView());

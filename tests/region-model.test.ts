@@ -22,7 +22,11 @@ const request = {
   regionText: 'Right-hand column',
   image
 };
-const settings = { ...initialSettings, baseUrl: 'http://127.0.0.1:49125/v1', model: 'custom-reader' };
+const settings = {
+  ...initialSettings,
+  baseUrl: 'http://127.0.0.1:49125/v1',
+  model: 'custom-reader'
+};
 const completed = (answer: string) =>
   Response.json({ choices: [{ message: { content: answer }, finish_reason: 'stop' }] });
 
@@ -51,7 +55,13 @@ test('compatible endpoints receive the cropped pixels on every turn and the read
     side: 'source'
   };
   const thread = 'selection-' + 'a'.repeat(64);
-  const record = { docId: source.docId, source, thread, requestId: randomUUID(), question: request.question };
+  const record = {
+    docId: source.docId,
+    source,
+    thread,
+    requestId: randomUUID(),
+    question: request.question
+  };
   assert.deepEqual(await act('ai', { ...request, record }), { text: 'Blue.' });
   const history = [
     { role: 'user', content: request.question },
@@ -105,7 +115,11 @@ test('a plain passage keeps the existing text payload and still requires a selec
     return completed('Ordinary answer');
   });
   assert.deepEqual(
-    await model.passage(settings, { mode: 'explain', text: 'Residual learning', context: 'Original context' }),
+    await model.passage(settings, {
+      mode: 'explain',
+      text: 'Residual learning',
+      context: 'Original context'
+    }),
     { text: 'Ordinary answer' }
   );
   assert.deepEqual(JSON.parse(JSON.parse(body).messages[1].content), {
@@ -123,7 +137,9 @@ test('malformed, oversized or missing crops are rejected before provider access'
   });
   const corrupt = Buffer.from(png, 'base64');
   corrupt[corrupt.indexOf('IDAT') + 5] ^= 255;
-  const tooWide = await sharp({ create: { width: 1601, height: 1, channels: 3, background: 'white' } })
+  const tooWide = await sharp({
+    create: { width: 1601, height: 1, channels: 3, background: 'white' }
+  })
     .png()
     .toBuffer();
   for (const [candidate, status] of [
@@ -152,7 +168,11 @@ test('the mounted DSH image decoder enforces host limits before the configured e
         async validateImage(input: { data: Uint8Array; mediaType: string }) {
           assert.equal(input.mediaType, 'image/png');
           assert.deepEqual(Buffer.from(input.data), Buffer.from(png, 'base64'));
-          if (!allowed) throw Object.assign(Error('Private host diagnostic'), { code: 'IMAGE_TOO_MANY_PIXELS' });
+          if (!allowed) {
+            throw Object.assign(Error('Private host diagnostic'), {
+              code: 'IMAGE_TOO_MANY_PIXELS'
+            });
+          }
         }
       }
     },
@@ -181,12 +201,19 @@ test('explicit image rejection retries only with the text inside the crop and la
     const calls: string[] = [];
     const model = new ReaderModel({}, async (_url, init) => {
       calls.push(String(init?.body));
-      if (calls.length % 2) return Response.json({ error: { message: explanation } }, { status: 422 });
+      if (calls.length % 2) {
+        return Response.json({ error: { message: explanation } }, { status: 422 });
+      }
       return completed('The right-hand column.');
     });
     const history = [{ role: 'assistant', content: 'Earlier answer.' }];
     for (const question of [request.question, 'Which column?']) {
-      const { text } = await model.passage(settings, { ...request, question, history, targetLanguage: 'English' });
+      const { text } = await model.passage(settings, {
+        ...request,
+        question,
+        history,
+        targetLanguage: 'English'
+      });
       assert.match(text, /only.*text.*selected area/i);
       assert.match(text, /The right-hand column/);
       const fallback = JSON.parse(calls.at(-1)!).messages[1].content;
@@ -231,13 +258,19 @@ test('provider, network and image encoding failures do not silently turn into te
     [400, 'Cannot process image 0: download failed. PRIVATE', 502],
     [400, 'This model does not support images larger than 512 pixels. PRIVATE', 502],
     [400, 'The model only supports text output. PRIVATE', 502],
-    [400, "Invalid type for 'messages[1].content[1].image_url.url': expected a string. PRIVATE", 502],
+    [
+      400,
+      "Invalid type for 'messages[1].content[1].image_url.url': expected a string. PRIVATE",
+      502
+    ],
     [0, 'network failure PRIVATE', 502]
   ] as const) {
     let calls = 0;
     const model = new ReaderModel({}, async () => {
       calls++;
-      if (!providerStatus) throw Error(explanation);
+      if (!providerStatus) {
+        throw Error(explanation);
+      }
       return Response.json({ error: { message: explanation } }, { status: providerStatus });
     });
     await assert.rejects(model.passage(settings, request), (e: unknown) => {
@@ -276,7 +309,9 @@ test('DSH text-only catalog entries skip attachment storage and use only in-crop
     assert.match(text, /仅.*框内.*文字/);
     assert.match(text, /右列/);
   }
-  await assert.rejects(model.passage(initialSettings, { ...request, regionText: '' }), { status: 422 });
+  await assert.rejects(model.passage(initialSettings, { ...request, regionText: '' }), {
+    status: 422
+  });
   assert.equal(saves, 0);
   assert.equal(streams.length, 2);
   for (const stream of streams) {
@@ -289,7 +324,13 @@ test('DSH vision uses the host image attachment containing the crop and never em
   let savedBytes: Uint8Array | undefined;
   let streamed = '';
   const selection = { provider: 'dsh', model: 'vision', reasoningEffort: 'detailed' };
-  const ref = { attachmentId: 'sha256:' + 'e'.repeat(64), mediaType: 'image/png', bytes: 93, width: 2, height: 1 };
+  const ref = {
+    attachmentId: 'sha256:' + 'e'.repeat(64),
+    mediaType: 'image/png',
+    bytes: 93,
+    width: 2,
+    height: 1
+  };
   const model = new ReaderModel(
     {
       attachments: {
@@ -318,16 +359,19 @@ test('DSH vision uses the host image attachment containing the crop and never em
             }
           };
         },
-        async *stream() {
+        stream() {
           assert.fail('Images must use the prepared host call.');
         }
       }
     },
     fetch
   );
-  assert.deepEqual(await model.passage(initialSettings, { ...request, questionModel: selection, regionText: '' }), {
-    text: 'Blue.'
-  });
+  assert.deepEqual(
+    await model.passage(initialSettings, { ...request, questionModel: selection, regionText: '' }),
+    {
+      text: 'Blue.'
+    }
+  );
   assert.ok(savedBytes);
   assert.deepEqual(Buffer.from(savedBytes), Buffer.from(png, 'base64'));
   const packet = JSON.parse(streamed);
@@ -347,7 +391,9 @@ test('oversized region replies are refused before they can enter reading history
 });
 
 test('an endpoint echoing the screenshot is rejected before the conversation can store or render it', async () => {
-  const model = new ReaderModel({}, async () => completed('Here is the figure: ![](' + image + ')'));
+  const model = new ReaderModel({}, async () =>
+    completed('Here is the figure: ![](' + image + ')')
+  );
   await assert.rejects(model.passage(settings, request), (error: unknown) => {
     assert.ok(error instanceof ServiceError && error.status === 502);
     assert.doesNotMatch(error.message, /iVBORw0|data:image/);
@@ -378,7 +424,10 @@ test('a question about saved notes sends the notes with their own crop or passag
   const model = new ReaderModel({}, async (_url, init) => {
     calls.push(String(init?.body));
     return calls.length === 1
-      ? Response.json({ error: { message: 'This model does not support image input.' } }, { status: 422 })
+      ? Response.json(
+          { error: { message: 'This model does not support image input.' } },
+          { status: 422 }
+        )
       : completed('The requested explanation is in German.');
   });
   const result = await model.passage(settings, {
@@ -398,11 +447,12 @@ test('a question about saved notes sends the notes with their own crop or passag
     assert.equal(data.regionText, comparison.regionText);
     assert.equal(data.question, '根据我的这里的笔记和截图，看一看你需要做什么，用一句话回答');
     assert.ok(!envelope.messages[0].content.includes(current[0]));
-    if (index === 0)
+    if (index === 0) {
       assert.deepEqual(
         content.slice(1).map((part: { image_url: { url: string } }) => part.image_url.url),
         [image, secondImage]
       );
+    }
   }
   assert.match(result.text, /notes/i);
 });
@@ -411,8 +461,12 @@ test('a text-only model can identify what the reader wrote beside an image with 
   const bodies: string[] = [];
   const model = new ReaderModel({}, async (_url, init) => {
     bodies.push(String(init?.body));
-    if (bodies.length === 1)
-      return Response.json({ error: { message: 'This model does not support image input.' } }, { status: 422 });
+    if (bodies.length === 1) {
+      return Response.json(
+        { error: { message: 'This model does not support image input.' } },
+        { status: 422 }
+      );
+    }
     return completed('You asked for a German explanation.');
   });
   const result = await model.passage(settings, {
@@ -470,11 +524,17 @@ test('compatible vision receives both labeled figures in reading order and only 
   const prompt = parts.find(part => part.type === 'text').text;
   assert.doesNotMatch(prompt, /iVBORw0|Unrelated text outside the crop/);
   const data = JSON.parse(prompt);
-  assert.deepEqual(data.previousMaterial, [{ label: 'Figure 6', text: figure6.text, imageNumber: 1 }, passage]);
+  assert.deepEqual(data.previousMaterial, [
+    { label: 'Figure 6', text: figure6.text, imageNumber: 1 },
+    passage
+  ]);
   assert.equal(data.currentLabel, 'Figure 7');
   assert.equal(data.imageNumber, 2);
   assert.equal(data.regionText, comparison.regionText);
-  const log = await createServices({ root })('chat.history', { docId: source.docId, thread: record.thread });
+  const log = await createServices({ root })('chat.history', {
+    docId: source.docId,
+    thread: record.thread
+  });
   assert.equal(log.exchanges[0]?.source?.anchor, 'figure-7');
   assert.doesNotMatch(JSON.stringify(log), /data:image|iVBORw0|previousMaterial/);
 });
@@ -518,14 +578,17 @@ test('DSH receives each distinct crop as an attachment in the same order as the 
   );
   assert.doesNotMatch(sent, /iVBORw0|Unrelated text outside the crop/);
   const data = JSON.parse(parts.find(part => part.type === 'text').text);
-  assert.deepEqual(data.previousMaterial, [{ label: 'Figure 6', text: figure6.text, imageNumber: 1 }, passage]);
+  assert.deepEqual(data.previousMaterial, [
+    { label: 'Figure 6', text: figure6.text, imageNumber: 1 },
+    passage
+  ]);
   assert.equal(data.currentLabel, 'Figure 7');
   assert.equal(data.imageNumber, 2);
 });
 
 test('an earlier screenshot stays attached when the current selection is a passage, and its raw PNG cannot enter an answer', async () => {
-  let sent = '',
-    answer = 'The paragraph explains the earlier figure.';
+  let sent = '';
+  let answer = 'The paragraph explains the earlier figure.';
   const model = new ReaderModel({}, async (_url, init) => {
     sent = String(init?.body);
     return completed(answer);
@@ -548,7 +611,9 @@ test('an earlier screenshot stays attached when the current selection is a passa
   assert.equal(data.text, passage.text);
   assert.equal(data.context, input.context);
   assert.equal(data.imageNumber, undefined);
-  assert.deepEqual(data.previousMaterial, [{ label: 'Figure 6', text: figure6.text, imageNumber: 1 }]);
+  assert.deepEqual(data.previousMaterial, [
+    { label: 'Figure 6', text: figure6.text, imageNumber: 1 }
+  ]);
   answer = png;
   await assert.rejects(model.passage(settings, input), { status: 502 });
 });
@@ -581,8 +646,12 @@ for (const provider of ['compatible', 'DSH'] as const) {
         provider === 'compatible'
           ? new ReaderModel({}, async (_url, init) => {
               const content = JSON.parse(String(init?.body)).messages[1].content;
-              if (Array.isArray(content))
-                return Response.json({ error: { code: 'unsupported_image_input' } }, { status: 400 });
+              if (Array.isArray(content)) {
+                return Response.json(
+                  { error: { code: 'unsupported_image_input' } },
+                  { status: 400 }
+                );
+              }
               fallbacks.push(content);
               return completed('Two block tables.');
             })
@@ -610,7 +679,10 @@ for (const provider of ['compatible', 'DSH'] as const) {
       assert.equal(data.regionText, comparison.regionText);
       assert.equal(data.currentLabel, 'Figure 7');
       await assert.rejects(
-        model.passage(config, { ...comparison, previousMaterial: [{ ...figure6, text: '' }, passage] }),
+        model.passage(config, {
+          ...comparison,
+          previousMaterial: [{ ...figure6, text: '' }, passage]
+        }),
         (error: unknown) => {
           assert.ok(error instanceof ServiceError && error.status === 422);
           assert.match(error.message, /vision/i);
@@ -658,7 +730,10 @@ test('invalid or excessive earlier evidence fails before provider access without
       413
     ]
   ] as const) {
-    await assert.rejects(model.passage(settings, { ...comparison, previousMaterial, image: currentImage }), { status });
+    await assert.rejects(
+      model.passage(settings, { ...comparison, previousMaterial, image: currentImage }),
+      { status }
+    );
   }
   assert.equal(calls, 0);
 });

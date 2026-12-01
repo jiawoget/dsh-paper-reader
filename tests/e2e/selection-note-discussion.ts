@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, type Browser, type Locator, type Page, type Request, type Route } from 'playwright-core';
+import {
+  chromium,
+  type Browser,
+  type Locator,
+  type Page,
+  type Request,
+  type Route
+} from 'playwright-core';
 import sharp from 'sharp';
 import { startChatModelFixture } from './helpers/fixtures.js';
 import { samplePdfCanvas } from './helpers/reader.js';
@@ -65,11 +72,18 @@ async function standaloneUrl(browser: Browser, host: HostFixture) {
 }
 
 async function tapOrClick(control: Locator, mobile: boolean) {
-  if (mobile) await control.tap();
-  else await control.click();
+  if (mobile) {
+    await control.tap();
+  } else {
+    await control.click();
+  }
 }
 
-async function connect(page: Page, model: Awaited<ReturnType<typeof requestRecorder>>, mobile: boolean) {
+async function connect(
+  page: Page,
+  model: Awaited<ReturnType<typeof requestRecorder>>,
+  mobile: boolean
+) {
   await tapOrClick(page.getByRole('button', { name: '更多操作' }), mobile);
   await tapOrClick(page.getByRole('button', { name: '连接设置', exact: true }), mobile);
   const dialog = page.getByRole('dialog');
@@ -89,7 +103,11 @@ const decodingLines = [
   'requests and the latest tokens for generation phase requests)',
   'computation, vLLM uses the PagedAttention kernel to access'
 ] as const;
-async function captureArea(page: Page, lines: readonly [string, string], mobile: boolean): Promise<Capture> {
+async function captureArea(
+  page: Page,
+  lines: readonly [string, string],
+  mobile: boolean
+): Promise<Capture> {
   await tapOrClick(page.getByRole('button', { name: '截图问 AI', exact: true }), mobile);
   await page.locator('.pdf-capture-surface').waitFor();
   const layer = page.locator('#original .pdf-native-text');
@@ -97,16 +115,16 @@ async function captureArea(page: Page, lines: readonly [string, string], mobile:
   const bottom = layer.getByText(lines[1], { exact: true });
   await top.scrollIntoViewIfNeeded();
   await bottom.scrollIntoViewIfNeeded();
-  const first = await top.boundingBox(),
-    last = await bottom.boundingBox();
+  const first = await top.boundingBox();
+  const last = await bottom.boundingBox();
   assert.ok(first && last);
   const start = { x: Math.floor(Math.min(first.x, last.x) - 2), y: Math.floor(first.y - 2) };
   const end = {
     x: Math.ceil(Math.max(first.x + first.width, last.x + last.width) + 2),
     y: Math.ceil(last.y + last.height + 2)
   };
-  const width = end.x - start.x,
-    height = end.y - start.y;
+  const width = end.x - start.x;
+  const height = end.y - start.y;
   assert.ok(
     width > 30 &&
       height > 12 &&
@@ -123,7 +141,10 @@ async function captureArea(page: Page, lines: readonly [string, string], mobile:
 }
 
 function pngBytes(image: string) {
-  assert.ok(image?.startsWith('data:image/png;base64,'), 'Selected PDF pixels must arrive as a PNG attachment.');
+  assert.ok(
+    image?.startsWith('data:image/png;base64,'),
+    'Selected PDF pixels must arrive as a PNG attachment.'
+  );
   const png = Buffer.from(image.slice('data:image/png;base64,'.length), 'base64');
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   return png;
@@ -131,18 +152,26 @@ function pngBytes(image: string) {
 
 async function checkPixels(url: string, capture: Capture) {
   const png = pngBytes(url);
-  const width = png.readUInt32BE(16),
-    height = png.readUInt32BE(20);
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
   assert.ok(Math.abs(width / height / (capture.width / capture.height) - 1) < 0.06);
   // The on-screen page and attachment rasterize the same type at different resolutions.
   const sample = (image: Buffer) =>
-    sharp(image).flatten({ background: '#fff' }).resize(64, 32, { fit: 'fill' }).greyscale().blur(0.7).raw().toBuffer();
+    sharp(image)
+      .flatten({ background: '#fff' })
+      .resize(64, 32, { fit: 'fill' })
+      .greyscale()
+      .blur(0.7)
+      .raw()
+      .toBuffer();
   const [actual, reference] = await Promise.all([sample(png), sample(pngBytes(capture.raster))]);
   assert.ok(
     actual.some(value => value < 200) && reference.some(value => value < 200),
     'Both the drawn area and attachment should contain PDF ink.'
   );
-  const error = actual.reduce((sum, value, index) => sum + Math.abs(value - reference[index]), 0) / actual.length;
+  const error =
+    actual.reduce((sum, value, index) => sum + Math.abs(value - reference[index]), 0) /
+    actual.length;
   const blank = reference.reduce((sum, value) => sum + 255 - value, 0) / reference.length;
   assert.ok(
     error < blank * 0.65,
@@ -203,11 +232,20 @@ async function readReply(
   return call;
 }
 
-function ask(page: Page, recorder: Awaited<ReturnType<typeof requestRecorder>>, question: string, mobile: boolean) {
+function ask(
+  page: Page,
+  recorder: Awaited<ReturnType<typeof requestRecorder>>,
+  question: string,
+  mobile: boolean
+) {
   return readReply(page, recorder, question, () => send(page, question, mobile));
 }
 
-async function sendWhileSaving<T>(page: Page, sendQuestion: (release: () => void) => Promise<T>, failSave = false) {
+async function sendWhileSaving<T>(
+  page: Page,
+  sendQuestion: (release: () => void) => Promise<T>,
+  failSave = false
+) {
   const action = '**/api/paper-reader/action';
   const release = Promise.withResolvers<void>();
   const isNoteSave = (request: Request) =>
@@ -217,7 +255,12 @@ async function sendWhileSaving<T>(page: Page, sendQuestion: (release: () => void
   const delay = async (route: Route) => {
     if (isNoteSave(route.request())) {
       await release.promise;
-      if (failSave) return route.fulfill({ status: 503, json: { error: 'Test note save temporarily unavailable.' } });
+      if (failSave) {
+        return route.fulfill({
+          status: 503,
+          json: { error: 'Test note save temporarily unavailable.' }
+        });
+      }
     }
     await route.continue();
   };
@@ -227,7 +270,10 @@ async function sendWhileSaving<T>(page: Page, sendQuestion: (release: () => void
       page.waitForRequest(isNoteSave),
       notes(page).getByRole('button', { name: '保存笔记', exact: true }).click()
     ]);
-    assert.equal(await notes(page).getByRole('button', { name: '保存中…', exact: true }).isDisabled(), true);
+    assert.equal(
+      await notes(page).getByRole('button', { name: '保存中…', exact: true }).isDisabled(),
+      true
+    );
     return await sendQuestion(release.resolve);
   } finally {
     release.resolve();
@@ -267,18 +313,22 @@ async function reopenFirstCapture(page: Page, mobile: boolean) {
   await tapOrClick(page.getByRole('button', { name: '全文问答', exact: true }), mobile);
   const turn = page.locator('.paper-chat-question').filter({ hasText: firstQuestion });
   await tapOrClick(turn.locator('.source-chip'), mobile);
-  await tapOrClick(page.locator('#original').getByRole('button', { name: '继续问这张截图', exact: true }), mobile);
+  await tapOrClick(
+    page.locator('#original').getByRole('button', { name: '继续问这张截图', exact: true }),
+    mobile
+  );
   await discussion(page).getByText(firstQuestion, { exact: true }).waitFor();
   await discussion(page).getByText(nextQuestion, { exact: true }).waitFor();
 }
 
-for (const mobile of devices)
+for (const mobile of devices) {
   await withHost(async host => {
     const model = await requestRecorder();
     const browser = await chromium.launch({ executablePath: host.executable });
     const device = mobile ? 'phone' : 'desktop';
     const evidence =
-      process.env.PAPER_READER_NOTE_ARTIFACTS ?? path.join(host.artifacts, 'reviews', 'selection-note-discussion');
+      process.env.PAPER_READER_NOTE_ARTIFACTS ??
+      path.join(host.artifacts, 'reviews', 'selection-note-discussion');
     await mkdir(evidence, { recursive: true });
     const prefix = path.join(evidence, (baseline ? 'old-' : 'new-') + device);
     const pixelErrors: Record<string, number> = {};
@@ -312,28 +362,41 @@ for (const mobile of devices)
       await saveNote(page, note, mobile);
       assert.equal(model.calls.length, 0, 'Saving a note does not contact the model.');
       const first = await ask(page, model, firstQuestion, mobile);
-      const photo = () => page.screenshot({ path: prefix + '.png', animations: 'disabled', scale: 'css' });
-      if (mobile) await photo();
+      const photo = () =>
+        page.screenshot({ path: prefix + '.png', animations: 'disabled', scale: 'css' });
+      if (mobile) {
+        await photo();
+      }
       const next = await ask(page, model, nextQuestion, mobile);
       assert.equal(first.images.length, 1);
-      assert.match(first.input.regionText ?? '', /Each block table entry records the corresponding physical blocks/);
+      assert.match(
+        first.input.regionText ?? '',
+        /Each block table entry records the corresponding physical blocks/
+      );
       pixelErrors.first = await checkPixels(first.images[0], capture);
-      assert.deepEqual(next.images, first.images, 'Both prompts should receive the same screenshot.');
+      assert.deepEqual(
+        next.images,
+        first.images,
+        'Both prompts should receive the same screenshot.'
+      );
       const preview = discussion(page).getByRole('img', { name: '框选的 PDF 区域' });
       assert.equal(await preview.getAttribute('src'), first.images[0]);
       assert.deepEqual(next.input.history, [
         { role: 'user', content: firstQuestion },
         { role: 'assistant', content: receipt }
       ]);
-      if (!mobile) await photo();
+      if (!mobile) {
+        await photo();
+      }
       checkNotes(first, [note]);
       checkNotes(next, [note]);
 
       await tapOrClick(notes(page).getByRole('button', { name: '再记一条', exact: true }), mobile);
       await noteEditor(page).fill(extraNote);
       checkNotes(await ask(page, model, '这个框里说块表记录了什么？', mobile), [note]);
-      if (mobile) await saveNote(page, extraNote, mobile);
-      else {
+      if (mobile) {
+        await saveNote(page, extraNote, mobile);
+      } else {
         const question = '现在连刚保存的笔记一起看。';
         const beforeFailure = model.calls.length;
         const problem = discussion(page)
@@ -354,11 +417,23 @@ for (const mobile of devices)
           beforeFailure,
           'A failed save should stop the pending question before it reaches the model.'
         );
-        assert.equal(await noteEditor(page).inputValue(), extraNote, 'A failed save should preserve the note draft.');
-        assert.equal(await composer(page).inputValue(), question, 'A failed save should preserve the unsent question.');
+        assert.equal(
+          await noteEditor(page).inputValue(),
+          extraNote,
+          'A failed save should preserve the note draft.'
+        );
+        assert.equal(
+          await composer(page).inputValue(),
+          question,
+          'A failed save should preserve the unsent question.'
+        );
         await retry.click();
         await problem.waitFor();
-        assert.equal(model.calls.length, beforeFailure, 'Retry should still wait for a successful save.');
+        assert.equal(
+          model.calls.length,
+          beforeFailure,
+          'Retry should still wait for a successful save.'
+        );
         const saved = await sendWhileSaving(page, release =>
           readReply(page, model, question, async () => {
             await retry.click();
@@ -367,11 +442,20 @@ for (const mobile of devices)
         );
         checkNotes(saved, [note, extraNote]);
       }
-      await tapOrClick(savedNote(page, note).getByRole('button', { name: '编辑', exact: true }), mobile);
+      await tapOrClick(
+        savedNote(page, note).getByRole('button', { name: '编辑', exact: true }),
+        mobile
+      );
       await saveNote(page, revisedNote, mobile);
-      checkNotes(await ask(page, model, '请按这里最新保存的笔记回答。', mobile), [revisedNote, extraNote]);
+      checkNotes(await ask(page, model, '请按这里最新保存的笔记回答。', mobile), [
+        revisedNote,
+        extraNote
+      ]);
 
-      await tapOrClick(discussion(page).getByRole('button', { name: '收起讨论', exact: true }), mobile);
+      await tapOrClick(
+        discussion(page).getByRole('button', { name: '收起讨论', exact: true }),
+        mobile
+      );
       const otherCapture = await captureArea(page, decodingLines, mobile);
       await tapOrClick(
         page.locator('.pdf-capture-actions').getByRole('button', { name: '记笔记', exact: true }),
@@ -380,7 +464,11 @@ for (const mobile of devices)
       await saveNote(page, otherNote, mobile);
       const other = await ask(page, model, '让我看看这个框的笔记和正文。', mobile);
       checkNotes(other, [otherNote]);
-      assert.deepEqual(other.input.history, [], 'A separate screenshot on the same page must have its own discussion.');
+      assert.deepEqual(
+        other.input.history,
+        [],
+        'A separate screenshot on the same page must have its own discussion.'
+      );
       assert.equal(other.images.length, 1);
       assert.notEqual(other.images[0], first.images[0]);
       pixelErrors.other = await checkPixels(other.images[0], otherCapture);
@@ -404,13 +492,17 @@ for (const mobile of devices)
         assert.ok(noteId);
         await page.locator('#mobileRail').click();
         const notebook = page.getByLabel('阅读笔记', { exact: true });
-        const linkedNote = notebook.locator('.notebook-source[data-note-id=' + JSON.stringify(noteId) + ']');
+        const linkedNote = notebook.locator(
+          '.notebook-source[data-note-id=' + JSON.stringify(noteId) + ']'
+        );
         await linkedNote.getByRole('button', { name: '删除关联笔记', exact: true }).click();
         await notebook.getByRole('button', { name: '保存', exact: true }).click();
         await notebook.getByText('已保存到本机', { exact: true }).waitFor();
         await page.locator('#closeRail').click();
         await savedNote(page, extraNote).waitFor({ state: 'hidden' });
-        checkNotes(await ask(page, model, '删除一条后，这个框还剩哪些笔记？', mobile), [revisedNote]);
+        checkNotes(await ask(page, model, '删除一条后，这个框还剩哪些笔记？', mobile), [
+          revisedNote
+        ]);
 
         await page.getByRole('button', { name: '读正文', exact: true }).click();
         await page
@@ -434,12 +526,14 @@ for (const mobile of devices)
           (mobile ? '.' : ', send during successful and failed saves, and note deletion.')
       );
     } finally {
-      if (model.calls.length)
+      if (model.calls.length) {
         await writeFile(
           prefix + '-requests.json',
           JSON.stringify({ pixelErrors, calls: model.calls.map(summarize) }, null, 2) + '\n'
         );
+      }
       await browser.close();
       await model.close();
     }
   });
+}

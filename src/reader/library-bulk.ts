@@ -31,14 +31,22 @@ export class LibraryBulkController {
   private tagMode: 'add' | 'remove' = 'add';
 
   constructor(private readonly cb: BulkCallbacks) {
-    this.selVisBtn = button(researchText.triageSelectVisible(), () => this.toggleVisible(), 'text-btn library-sel-vis');
+    this.selVisBtn = button(
+      researchText.triageSelectVisible(),
+      () => this.toggleVisible(),
+      'text-btn library-sel-vis'
+    );
     this.stripEl.append(this.countEl, this.selVisBtn);
     this.stripEl.hidden = true;
     this.bulkEl.hidden = true;
     this.bulkEl.setAttribute('role', 'region');
     this.bulkEl.ariaLabel = researchText.libraryBulkBar();
     this.pagerEl.append(
-      button(researchText.triageShowMore(LIBRARY_PAGE_SIZE), () => this.cb.onShowMore(), 'btn library-show-more')
+      button(
+        researchText.triageShowMore(LIBRARY_PAGE_SIZE),
+        () => this.cb.onShowMore(),
+        'btn library-show-more'
+      )
     );
     this.pagerEl.hidden = true;
   }
@@ -51,7 +59,9 @@ export class LibraryBulkController {
   }
   remove(docId: string): void {
     this.selected.delete(docId);
-    if (this.lastClickedId === docId) this.lastClickedId = null;
+    if (this.lastClickedId === docId) {
+      this.lastClickedId = null;
+    }
     this.confirmingDelete = false;
     this.sync();
   }
@@ -70,20 +80,30 @@ export class LibraryBulkController {
     totalCount: number,
     hasMore: boolean
   ): void {
-    for (const id of [...this.selected]) if (!validIds.has(id)) this.selected.delete(id);
-    if (this.lastClickedId && !validIds.has(this.lastClickedId)) this.lastClickedId = null;
+    for (const id of [...this.selected]) {
+      if (!validIds.has(id)) {
+        this.selected.delete(id);
+      }
+    }
+    if (this.lastClickedId && !validIds.has(this.lastClickedId)) {
+      this.lastClickedId = null;
+    }
     this.visibleIds = visibleIds;
     this.filteredIds = filteredIds;
     this.stripEl.hidden = totalCount === 0;
-    this.countEl.textContent = researchText.triageShowing(visibleIds.length, filteredIds.length, totalCount);
+    this.countEl.textContent = researchText.triageShowing(
+      visibleIds.length,
+      filteredIds.length,
+      totalCount
+    );
     this.selVisBtn.disabled = visibleIds.length === 0 || this.busy;
     this.pagerEl.hidden = !hasMore;
     this.sync();
   }
 
   makeCheckbox(docId: string): HTMLLabelElement {
-    const wrap = el('label', 'library-check-wrap'),
-      input = el('input', 'library-check');
+    const wrap = el('label', 'library-check-wrap');
+    const input = el('input', 'library-check');
     input.type = 'checkbox';
     input.dataset.docId = docId;
     input.checked = this.selected.has(docId);
@@ -93,9 +113,9 @@ export class LibraryBulkController {
       const checked = input.checked;
       this.confirmingDelete = false;
       if (event.shiftKey && this.lastClickedId && this.lastClickedId !== docId) {
-        let order = this.visibleIds,
-          a = order.indexOf(this.lastClickedId),
-          b = order.indexOf(docId);
+        let order = this.visibleIds;
+        let a = order.indexOf(this.lastClickedId);
+        let b = order.indexOf(docId);
         if (a < 0 || b < 0) {
           order = this.filteredIds;
           a = order.indexOf(this.lastClickedId);
@@ -103,13 +123,22 @@ export class LibraryBulkController {
         }
         if (a >= 0 && b >= 0) {
           for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
-            if (checked) this.selected.add(order[i]);
-            else this.selected.delete(order[i]);
+            if (checked) {
+              this.selected.add(order[i]);
+            } else {
+              this.selected.delete(order[i]);
+            }
           }
-        } else if (checked) this.selected.add(docId);
-        else this.selected.delete(docId);
-      } else if (checked) this.selected.add(docId);
-      else this.selected.delete(docId);
+        } else if (checked) {
+          this.selected.add(docId);
+        } else {
+          this.selected.delete(docId);
+        }
+      } else if (checked) {
+        this.selected.add(docId);
+      } else {
+        this.selected.delete(docId);
+      }
       this.lastClickedId = docId;
       this.sync();
     });
@@ -118,18 +147,25 @@ export class LibraryBulkController {
   }
 
   private toggleVisible(): void {
-    if (!this.visibleIds.length || this.busy) return;
+    if (!this.visibleIds.length || this.busy) {
+      return;
+    }
     const allSelected = this.visibleIds.every(id => this.selected.has(id));
     for (const id of this.visibleIds) {
-      if (allSelected) this.selected.delete(id);
-      else this.selected.add(id);
+      if (allSelected) {
+        this.selected.delete(id);
+      } else {
+        this.selected.add(id);
+      }
     }
     this.confirmingDelete = false;
     this.sync();
   }
 
   private async runBusy(work: () => Promise<void>): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) {
+      return;
+    }
     this.busy = true;
     this.sync();
     try {
@@ -144,11 +180,14 @@ export class LibraryBulkController {
 
   private sync(): void {
     if (this.listHost) {
-      for (const cb of this.listHost.querySelectorAll<HTMLInputElement>('.library-check[data-doc-id]'))
+      for (const cb of this.listHost.querySelectorAll<HTMLInputElement>(
+        '.library-check[data-doc-id]'
+      )) {
         cb.checked = this.selected.has(cb.dataset.docId!);
+      }
     }
-    const ids = [...this.selected],
-      n = ids.length;
+    const ids = [...this.selected];
+    const n = ids.length;
     this.cb.onSelectionChange?.(ids);
     this.selVisBtn.disabled = this.visibleIds.length === 0 || this.busy;
     this.bulkEl.hidden = n === 0;
@@ -181,12 +220,13 @@ export class LibraryBulkController {
       return;
     }
     if (this.tagOpen) {
-      const prevTag = this.bulkEl.querySelector<HTMLInputElement>('.library-bulk-tag-in')?.value ?? '';
-      const panel = el('div', 'library-bulk-tag-panel'),
-        form = el('form', 'library-bulk-tag-form'),
-        modes = el('div', 'library-bulk-tag-modes'),
-        input = el('input', 'search library-bulk-tag-in'),
-        chips = el('div', 'library-bulk-tag-chips');
+      const prevTag =
+        this.bulkEl.querySelector<HTMLInputElement>('.library-bulk-tag-in')?.value ?? '';
+      const panel = el('div', 'library-bulk-tag-panel');
+      const form = el('form', 'library-bulk-tag-form');
+      const modes = el('div', 'library-bulk-tag-modes');
+      const input = el('input', 'search library-bulk-tag-in');
+      const chips = el('div', 'library-bulk-tag-chips');
       modes.setAttribute('role', 'group');
       modes.ariaLabel = researchText.tagsHeading();
       for (const [m, lbl] of [
@@ -213,7 +253,11 @@ export class LibraryBulkController {
       input.required = true;
       input.value = prevTag;
       input.ariaLabel = input.placeholder = researchText.libraryTagInput();
-      const applyBtn = el('button', 'btn primary library-bulk-tag-apply', researchText.libraryApplyTag());
+      const applyBtn = el(
+        'button',
+        'btn primary library-bulk-tag-apply',
+        researchText.libraryApplyTag()
+      );
       applyBtn.type = 'submit';
       applyBtn.disabled = this.busy;
       const cancelBtn = button(
@@ -229,21 +273,29 @@ export class LibraryBulkController {
         this.tagMode === 'add' ? this.cb.onAddTag(ids, tag) : this.cb.onRemoveTag(ids, tag);
       const renderChips = () => {
         chips.replaceChildren();
-        const selStats = this.cb.getSelectedTagCounts(ids),
-          selMap = new Map(selStats.map(s => [s.tag.toLocaleLowerCase(), s.count]));
-        const { items } = filterTagStats(this.tagMode === 'add' ? this.cb.getTagStats() : selStats, input.value, 16);
+        const selStats = this.cb.getSelectedTagCounts(ids);
+        const selMap = new Map(selStats.map(s => [s.tag.toLocaleLowerCase(), s.count]));
+        const { items } = filterTagStats(
+          this.tagMode === 'add' ? this.cb.getTagStats() : selStats,
+          input.value,
+          16
+        );
         if (!items.length) {
-          if (this.tagMode === 'remove' && !selStats.length)
+          if (this.tagMode === 'remove' && !selStats.length) {
             chips.append(el('span', 'tp-hint', researchText.libraryBulkNoTags()));
+          }
           return;
         }
         for (const stat of items) {
-          const allHave = this.tagMode === 'add' && (selMap.get(stat.tag.toLocaleLowerCase()) ?? 0) === n,
-            chip = el('button', 'library-bulk-chip');
+          const allHave =
+            this.tagMode === 'add' && (selMap.get(stat.tag.toLocaleLowerCase()) ?? 0) === n;
+          const chip = el('button', 'library-bulk-chip');
           chip.type = 'button';
           chip.dataset.tag = stat.tag;
           chip.disabled = this.busy;
-          if (this.tagMode === 'add') chip.setAttribute('aria-pressed', String(allHave));
+          if (this.tagMode === 'add') {
+            chip.setAttribute('aria-pressed', String(allHave));
+          }
           chip.append(
             el('span', '', allHave ? `✓ ${stat.tag}` : stat.tag),
             ...(stat.count > 0 ? [el('span', 'tp-opt-cnt', String(stat.count))] : [])
@@ -296,7 +348,11 @@ export class LibraryBulkController {
       },
       'btn library-delete-confirm library-bulk-del-btn'
     );
-    const clearBtn = button(researchText.triageClearSel(), () => this.clear(), 'text-btn library-bulk-clear');
+    const clearBtn = button(
+      researchText.triageClearSel(),
+      () => this.clear(),
+      'text-btn library-bulk-clear'
+    );
     tagBtn.disabled = reviewBtn.disabled = delBtn.disabled = clearBtn.disabled = this.busy;
     this.bulkEl.replaceChildren(count, tagBtn, reviewBtn, delBtn, clearBtn);
   }

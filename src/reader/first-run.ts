@@ -24,23 +24,44 @@ const KIND_LABELS: Record<IntakeInputKind, readonly [string, string]> = {
 const FALLBACK_LABELS: Record<IntakeFallbackReason, readonly [string, string]> = {
   'arxiv-html-unavailable': ['HTML unavailable → PDF', 'HTML 不可用 → 已回退 PDF'],
   'arxiv-pdf-unavailable': ['PDF unavailable → abstract HTML', 'PDF 不可用 → 已回退摘要 HTML'],
-  'arxiv-abs-fallback': ['HTML/PDF unavailable → abstract HTML', 'HTML/PDF 不可用 → 已回退摘要 HTML'],
+  'arxiv-abs-fallback': [
+    'HTML/PDF unavailable → abstract HTML',
+    'HTML/PDF 不可用 → 已回退摘要 HTML'
+  ],
   'doi-pdf-unavailable': ['PDF unavailable → HTML', 'PDF 不可用 → 已回退 HTML']
 };
 
-export const intakeKindLabel = (kind: IntakeInputKind, zh = isZhLocale()): string => KIND_LABELS[kind][zh ? 1 : 0];
+export const intakeKindLabel = (kind: IntakeInputKind, zh = isZhLocale()): string =>
+  KIND_LABELS[kind][zh ? 1 : 0];
 
-export function intakePreviewText(kind: IntakeInputKind, preferred?: IntakeCarrier, zh = isZhLocale()): string {
-  if (kind === 'doi') return zh ? '优先 PDF · 不可用时回退 HTML' : 'PDF · HTML fallback';
-  if (kind === 'pdf-url') return 'PDF';
-  if (kind === 'web-url') return '';
+export function intakePreviewText(
+  kind: IntakeInputKind,
+  preferred?: IntakeCarrier,
+  zh = isZhLocale()
+): string {
+  if (kind === 'doi') {
+    return zh ? '优先 PDF · 不可用时回退 HTML' : 'PDF · HTML fallback';
+  }
+  if (kind === 'pdf-url') {
+    return 'PDF';
+  }
+  if (kind === 'web-url') {
+    return '';
+  }
   return preferred === 'pdf' ? 'PDF' : zh ? '偏好 HTML · 不可用时回退 PDF' : 'HTML · PDF fallback';
 }
 
 export function formatIntakeToast(intake: IntakeMetadata | undefined, zh = isZhLocale()): string {
-  if (!intake || (intake.inputKind === 'web-url' && intake.acquired === 'html' && !intake.fallback)) return '';
+  if (
+    !intake ||
+    (intake.inputKind === 'web-url' && intake.acquired === 'html' && !intake.fallback)
+  ) {
+    return '';
+  }
   const kind = intakeKindLabel(intake.inputKind, zh);
-  if (intake.fallback) return `${kind} · ${FALLBACK_LABELS[intake.fallback][zh ? 1 : 0]}`;
+  if (intake.fallback) {
+    return `${kind} · ${FALLBACK_LABELS[intake.fallback][zh ? 1 : 0]}`;
+  }
   const carrier = intake.acquired.toUpperCase();
   return zh ? `${kind} · 已导入 ${carrier}` : `${kind} · Imported ${carrier}`;
 }
@@ -65,7 +86,9 @@ export function mountFirstRunBanner(onImportFiles: (files: readonly File[]) => P
   cta.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
     const files = Array.from(fileInput.files ?? []);
-    if (!files.length) return;
+    if (!files.length) {
+      return;
+    }
     cta.disabled = true;
     void onImportFiles(files)
       .catch(error => toast(message(error)))

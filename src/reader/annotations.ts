@@ -30,16 +30,19 @@ type Point = NonNullable<PaperAnnotation['point']>;
 const storageKey = (docId: string) => 'reader.annotation-drafts.' + docId;
 export function readPagePoint(anchor: string): Point | undefined {
   const match = /^point-(\d{1,7})-(\d{1,7})$/u.exec(anchor);
-  if (match && +match[1] <= 1e6 && +match[2] <= 1e6) return { x: +match[1] / 1e6, y: +match[2] / 1e6 };
+  if (match && +match[1] <= 1e6 && +match[2] <= 1e6) {
+    return { x: +match[1] / 1e6, y: +match[2] / 1e6 };
+  }
+  return undefined;
 }
 export function visibleQuote(note: PaperAnnotation): string {
   const url = URL.parse(note.sourceUrl);
   return (url && readTranslatedLocator(url)?.text) || note.quote;
 }
 function figureAtPoint(sheet: HTMLElement, point: Point): HTMLElement | undefined {
-  const box = sheet.getBoundingClientRect(),
-    x = box.left + point.x * box.width,
-    y = box.top + point.y * box.height;
+  const box = sheet.getBoundingClientRect();
+  const x = box.left + point.x * box.width;
+  const y = box.top + point.y * box.height;
   return Array.from(sheet.querySelectorAll<HTMLElement>('.pdf-figure')).find(figure => {
     const area = figure.getBoundingClientRect();
     return x >= area.left && x <= area.right && y >= area.top && y <= area.bottom;
@@ -118,8 +121,9 @@ export class AnnotationWorkspace {
           node instanceof Node &&
           !this.popover.contains(node) &&
           !this.lastTrigger?.contains(node)
-        )
+        ) {
           this.closeEditor(false);
+        }
       },
       true
     );
@@ -128,14 +132,23 @@ export class AnnotationWorkspace {
     new ResizeObserver(() => this.position()).observe(byId('original'));
     window.addEventListener('resize', () =>
       requestAnimationFrame(() => {
-        if (!this.popover.hidden && byId('reader').dataset.notebookPose === 'sheet' && this.editor) this.dockEditor();
-        else this.position();
+        if (
+          !this.popover.hidden &&
+          byId('reader').dataset.notebookPose === 'sheet' &&
+          this.editor
+        ) {
+          this.dockEditor();
+        } else {
+          this.position();
+        }
       })
     );
   }
   switchDocument(id: string, book?: BookInfo): void {
     this.book = book;
-    if (this.docId === id) return;
+    if (this.docId === id) {
+      return;
+    }
     this.closeEditor(false);
     this.docId = id;
     this.records.clear();
@@ -146,7 +159,7 @@ export class AnnotationWorkspace {
     this.revision++;
     try {
       const data: unknown = JSON.parse(sessionStorage.getItem(storageKey(id)) || '[]');
-      if (Array.isArray(data))
+      if (Array.isArray(data)) {
         for (const item of data) {
           if (
             item &&
@@ -156,9 +169,11 @@ export class AnnotationWorkspace {
             typeof item.sourceUrl === 'string' &&
             ANNOTATION_COLORS.includes(item.color) &&
             (item.kind === 'highlight' || (item.kind === 'pin' && readPagePoint(item.anchor)))
-          )
+          ) {
             this.drafts.set(item.id, item);
+          }
         }
+      }
     } catch {
       /* Keep the notebook available if browser storage has been cleared. */
     }
@@ -166,14 +181,19 @@ export class AnnotationWorkspace {
   }
   accept(items: PaperAnnotation[] | undefined, error = ''): void {
     this.problem = error;
-    if (items) this.records = new Map(items.map(item => [item.id, item]));
+    if (items) {
+      this.records = new Map(items.map(item => [item.id, item]));
+    }
     this.renderIndex();
     this.controls.repaintPage();
   }
   private remember(): void {
     try {
-      if (this.drafts.size) sessionStorage.setItem(storageKey(this.docId), JSON.stringify([...this.drafts.values()]));
-      else sessionStorage.removeItem(storageKey(this.docId));
+      if (this.drafts.size) {
+        sessionStorage.setItem(storageKey(this.docId), JSON.stringify([...this.drafts.values()]));
+      } else {
+        sessionStorage.removeItem(storageKey(this.docId));
+      }
     } catch {
       /* The live editor still owns its draft. */
     }
@@ -187,14 +207,21 @@ export class AnnotationWorkspace {
   savedHighlights(): PaperAnnotation[] {
     return Array.from(this.records.values())
       .filter(item => item.kind === 'highlight')
-      .sort((a, b) => a.page - b.page || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+      .sort(
+        (a, b) =>
+          a.page - b.page || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+      );
   }
   pinAt(page: number, anchor: string): PaperAnnotation | undefined {
     return this.onPage(page).find(item => item.kind === 'pin' && item.anchor === anchor);
   }
   attach(parent: HTMLElement, footer?: HTMLElement): void {
-    if (this.root.parentElement !== parent) parent.replaceChildren(this.root);
-    if (footer && footer.parentElement !== this.index) this.index.append(footer);
+    if (this.root.parentElement !== parent) {
+      parent.replaceChildren(this.root);
+    }
+    if (footer && footer.parentElement !== this.index) {
+      this.index.append(footer);
+    }
   }
   showList(): void {
     this.closeEditor(false);
@@ -206,11 +233,12 @@ export class AnnotationWorkspace {
       : undefined;
     this.filters.sync(this.filterState);
     this.indexProblem.hidden = !this.problem;
-    if (this.problem)
+    if (this.problem) {
       this.indexProblem.replaceChildren(
         this.problem + ' ',
         button(label('Retry', '重试'), () => this.controls.refresh(), 'text-btn')
       );
+    }
     const all = this.all();
     const items = filterAnnotations(all, this.filterState, visibleQuote);
     const nodes: HTMLElement[] = [];
@@ -235,11 +263,17 @@ export class AnnotationWorkspace {
           ? label('Page note', '页边笔记')
           : highlightName(note.color) + ' · ' + colorMeaning(note.color)
       );
-      if (note.kind === 'pin' && note.label !== 'Page note' && note.label !== '页边笔记')
+      if (note.kind === 'pin' && note.label !== 'Page note' && note.label !== '页边笔记') {
         type.append(' · ' + note.label);
-      if (this.drafts.has(note.id)) type.append(label(' · Draft', ' · 草稿'));
-      if (note.kind === 'highlight') type.dataset.color = note.color;
-      const fallbackLabel = note.label === 'Page note' ? label('Page note', '页边笔记') : note.label;
+      }
+      if (this.drafts.has(note.id)) {
+        type.append(label(' · Draft', ' · 草稿'));
+      }
+      if (note.kind === 'highlight') {
+        type.dataset.color = note.color;
+      }
+      const fallbackLabel =
+        note.label === 'Page note' ? label('Page note', '页边笔记') : note.label;
       const excerpt = el('strong', '', note.text.trim() || visibleQuote(note) || fallbackLabel);
       excerpt.dir = 'auto';
       row.append(type, excerpt);
@@ -250,7 +284,7 @@ export class AnnotationWorkspace {
       }
       nodes.push(row);
     }
-    if (!items.length)
+    if (!items.length) {
       nodes.push(
         buildEmptyMarksNotice(all.length > 0, this.filterState, () => {
           this.filterState = { kind: 'all', color: 'all', query: '' };
@@ -258,13 +292,19 @@ export class AnnotationWorkspace {
           this.renderIndex();
         })
       );
+    }
     this.list.replaceChildren(...nodes);
-    if (focusedId)
-      this.list.querySelector<HTMLElement>('[data-id="' + CSS.escape(focusedId) + '"]')?.focus({ preventScroll: true });
+    if (focusedId) {
+      this.list
+        .querySelector<HTMLElement>('[data-id="' + CSS.escape(focusedId) + '"]')
+        ?.focus({ preventScroll: true });
+    }
   }
   highlight(source: SourceRecord, quote: string, color: AnnotationColor = 'yellow'): Promise<void> {
     const run = this.highlightQueue.then(async () => {
-      if (this.docId !== source.docId) return;
+      if (this.docId !== source.docId) {
+        return;
+      }
       const existing = this.all().find(
         n => n.kind === 'highlight' && n.sourceUrl === source.sourceUrl && n.quote === quote
       );
@@ -289,9 +329,12 @@ export class AnnotationWorkspace {
       this.revision++;
       try {
         const saved = await this.write(note);
-        if (this.docId !== saved.docId) return;
-        if (existing) toast(label('Highlight color updated.', '已更新高亮颜色。'));
-        else
+        if (this.docId !== saved.docId) {
+          return;
+        }
+        if (existing) {
+          toast(label('Highlight color updated.', '已更新高亮颜色。'));
+        } else {
           toast(label('Highlight saved.', '已保存高亮。'), {
             label: undoLabel(),
             run: () => {
@@ -299,6 +342,7 @@ export class AnnotationWorkspace {
               return this.remove(cur, Boolean(cur.text.trim()));
             }
           });
+        }
       } catch (error) {
         if (this.docId === note.docId) {
           this.renderIndex();
@@ -341,11 +385,16 @@ export class AnnotationWorkspace {
   }
   open(id: string, trigger?: HTMLElement, rail = false): void {
     const note = this.drafts.get(id) ?? this.records.get(id);
-    if (!note) return;
+    if (!note) {
+      return;
+    }
     this.closeEditor(false);
     this.lastTrigger = trigger;
-    this.inRail = rail || note.kind === 'highlight' || byId('reader').dataset.notebookPose === 'sheet';
-    if (this.inRail) this.controls.showIndex();
+    this.inRail =
+      rail || note.kind === 'highlight' || byId('reader').dataset.notebookPose === 'sheet';
+    if (this.inRail) {
+      this.controls.showIndex();
+    }
     const editor = this.buildEditor({ ...note });
     this.editor = editor;
     if (this.inRail) {
@@ -359,13 +408,17 @@ export class AnnotationWorkspace {
   }
   openInline(id: string, trigger: HTMLElement, back: () => void): void {
     this.open(id, trigger, true);
-    if (this.editor?.note.id === id) this.returnFromInline = back;
+    if (this.editor?.note.id === id) {
+      this.returnFromInline = back;
+    }
   }
   private dockEditor(): void {
     const e = this.editor;
-    if (!e) return;
-    const start = e.text.selectionStart,
-      end = e.text.selectionEnd;
+    if (!e) {
+      return;
+    }
+    const start = e.text.selectionStart;
+    const end = e.text.selectionEnd;
     this.inRail = true;
     this.controls.showIndex();
     this.popover.hidden = true;
@@ -375,7 +428,9 @@ export class AnnotationWorkspace {
     e.text.setSelectionRange(start, end);
   }
   private position(): void {
-    if (this.popover.hidden || !this.editor) return;
+    if (this.popover.hidden || !this.editor) {
+      return;
+    }
     const paper = byId('paperScroll').getBoundingClientRect();
     const trigger = this.controls.trigger(this.editor.note.id) ?? this.lastTrigger;
     const target = trigger?.isConnected ? trigger.getBoundingClientRect() : undefined;
@@ -384,34 +439,46 @@ export class AnnotationWorkspace {
       return;
     }
     this.popover.style.maxHeight = Math.max(60, paper.height - 8) + 'px';
-    const width = this.popover.offsetWidth,
-      height = this.popover.offsetHeight;
+    const width = this.popover.offsetWidth;
+    const height = this.popover.offsetHeight;
     let left =
-      target && target.right + width + 10 <= paper.right ? target.right + 8 : (target?.left ?? paper.right) - width - 8;
+      target && target.right + width + 10 <= paper.right
+        ? target.right + 8
+        : (target?.left ?? paper.right) - width - 8;
     let top = target?.top ?? paper.top + 12;
     const sheet = trigger?.closest<HTMLElement>('.pdf-sheet');
     if (sheet && target) {
       const bounds = sheet.getBoundingClientRect();
-      const leftGutter = bounds.left - paper.left >= width + 14,
-        rightGutter = paper.right - bounds.right >= width + 14;
-      if (leftGutter && (!rightGutter || target.left < (bounds.left + bounds.right) / 2))
+      const leftGutter = bounds.left - paper.left >= width + 14;
+      const rightGutter = paper.right - bounds.right >= width + 14;
+      if (leftGutter && (!rightGutter || target.left < (bounds.left + bounds.right) / 2)) {
         left = bounds.left - width - 8;
-      else if (rightGutter) left = bounds.right + 8;
-      else if (this.editor.note.point) {
+      } else if (rightGutter) {
+        left = bounds.right + 8;
+      } else if (this.editor.note.point) {
         const figure = figureAtPoint(sheet, this.editor.note.point)?.getBoundingClientRect();
-        if (figure && figure.bottom + height + 8 <= paper.bottom) top = figure.bottom + 8;
-        else if (figure && figure.top - height - 8 >= paper.top) top = figure.top - height - 8;
+        if (figure && figure.bottom + height + 8 <= paper.bottom) {
+          top = figure.bottom + 8;
+        } else if (figure && figure.top - height - 8 >= paper.top) {
+          top = figure.top - height - 8;
+        }
       }
     }
-    this.popover.style.left = Math.max(paper.left + 5, Math.min(paper.right - width - 5, left)) + 'px';
-    this.popover.style.top = Math.max(paper.top + 4, Math.min(paper.bottom - height - 4, top)) + 'px';
+    this.popover.style.left =
+      Math.max(paper.left + 5, Math.min(paper.right - width - 5, left)) + 'px';
+    this.popover.style.top =
+      Math.max(paper.top + 4, Math.min(paper.bottom - height - 4, top)) + 'px';
   }
   closePageEditor(): void {
-    if (!this.popover.hidden) this.closeEditor(false);
+    if (!this.popover.hidden) {
+      this.closeEditor(false);
+    }
   }
   private closeEditor(focus: boolean): void {
     const e = this.editor;
-    if (!e) return;
+    if (!e) {
+      return;
+    }
     const back = this.returnFromInline;
     this.returnFromInline = undefined;
     this.editor = undefined;
@@ -419,8 +486,9 @@ export class AnnotationWorkspace {
     this.popover.replaceChildren();
     this.root.replaceChildren(this.index);
     this.renderIndex();
-    if (focus && back) back();
-    else if (focus) {
+    if (focus && back) {
+      back();
+    } else if (focus) {
       const trigger = this.inRail
         ? this.index.querySelector<HTMLElement>('[data-id="' + CSS.escape(e.note.id) + '"]')
         : this.controls.trigger(e.note.id);
@@ -431,8 +499,8 @@ export class AnnotationWorkspace {
     this.lastTrigger = undefined;
   }
   private buildEditor(note: PaperAnnotation): Editor {
-    const root = el('section', 'annotation-editor'),
-      header = el('header', 'annotation-heading');
+    const root = el('section', 'annotation-editor');
+    const header = el('header', 'annotation-heading');
     const kind = note.kind === 'pin' ? 'Page note' : 'Highlight';
     const close = button('', () => this.closeEditor(true), 'icon-btn', 'close');
     close.ariaLabel = close.title = label('Close mark', '关闭标记');
@@ -464,7 +532,12 @@ export class AnnotationWorkspace {
     root.append(field);
     const problem = el('div', 'annotation-error');
     problem.setAttribute('role', 'alert');
-    const save = button(label('Save', '保存'), () => this.saveEditor(editor), 'btn primary', 'check');
+    const save = button(
+      label('Save', '保存'),
+      () => this.saveEditor(editor),
+      'btn primary',
+      'check'
+    );
     const editor: Editor = { note, root, text, problem, save, saving: false };
     const remember = () => {
       this.drafts.set(note.id, { ...note });
@@ -480,7 +553,7 @@ export class AnnotationWorkspace {
         save.click();
       }
     };
-    if (note.kind === 'highlight')
+    if (note.kind === 'highlight') {
       root.append(
         buildColorPalette(note.color, color => {
           note.color = color;
@@ -488,14 +561,20 @@ export class AnnotationWorkspace {
           this.controls.repaintPage();
         })
       );
+    }
     const end = el('div', 'annotation-editor-actions');
     const cite = button(
       label('Cite in Notes', '引用到笔记'),
       async () => {
         const saved = await this.saveEditor(editor, false);
-        if (!saved || this.editor !== editor) return;
+        if (!saved || this.editor !== editor) {
+          return;
+        }
         this.closeEditor(false);
-        await this.controls.cite(saved, visibleQuote(saved) || saved.text || label('Page note', '页边笔记'));
+        await this.controls.cite(
+          saved,
+          visibleQuote(saved) || saved.text || label('Page note', '页边笔记')
+        );
       },
       'btn',
       'arrow'
@@ -527,29 +606,47 @@ export class AnnotationWorkspace {
     root.append(problem, end);
     if (!this.inRail) {
       const extras = el('div', 'annotation-extras');
-      extras.append(button(label('Open in Marks', '在标记中打开'), () => this.dockEditor(), 'text-btn', 'book'));
+      extras.append(
+        button(label('Open in Marks', '在标记中打开'), () => this.dockEditor(), 'text-btn', 'book')
+      );
       root.append(extras);
     }
     return editor;
   }
   private showProblem(reason: string): void {
-    if (this.editor) this.editor.problem.textContent = reason;
+    if (this.editor) {
+      this.editor.problem.textContent = reason;
+    }
   }
   private async write(note: PaperAnnotation): Promise<PaperAnnotation> {
     const { createdAt: _, updatedAt, ...input } = note;
-    const { annotation } = await api('annotation.save', { ...input, expectedUpdatedAt: updatedAt || undefined });
+    const { annotation } = await api('annotation.save', {
+      ...input,
+      expectedUpdatedAt: updatedAt || undefined
+    });
     const reconcile = (drafts: Map<string, PaperAnnotation>) => {
       const draft = drafts.get(note.id);
-      if (!draft || draft.updatedAt !== updatedAt) return;
-      if (draft.text === note.text && draft.color === note.color) drafts.delete(note.id);
-      else drafts.set(note.id, { ...draft, createdAt: annotation.createdAt, updatedAt: annotation.updatedAt });
+      if (!draft || draft.updatedAt !== updatedAt) {
+        return;
+      }
+      if (draft.text === note.text && draft.color === note.color) {
+        drafts.delete(note.id);
+      } else {
+        drafts.set(note.id, {
+          ...draft,
+          createdAt: annotation.createdAt,
+          updatedAt: annotation.updatedAt
+        });
+      }
     };
     if (this.docId === note.docId) {
       this.revision++;
       this.records.set(note.id, annotation);
       reconcile(this.drafts);
       const active = this.editor?.note;
-      if (active?.id === note.id && active.updatedAt === updatedAt) active.updatedAt = annotation.updatedAt;
+      if (active?.id === note.id && active.updatedAt === updatedAt) {
+        active.updatedAt = annotation.updatedAt;
+      }
       this.remember();
       this.renderIndex();
       this.controls.repaintPage();
@@ -559,8 +656,11 @@ export class AnnotationWorkspace {
         const items: PaperAnnotation[] = JSON.parse(sessionStorage.getItem(key) || '[]');
         const drafts = new Map(items.map(draft => [draft.id, draft]));
         reconcile(drafts);
-        if (drafts.size) sessionStorage.setItem(key, JSON.stringify([...drafts.values()]));
-        else sessionStorage.removeItem(key);
+        if (drafts.size) {
+          sessionStorage.setItem(key, JSON.stringify([...drafts.values()]));
+        } else {
+          sessionStorage.removeItem(key);
+        }
       } catch {
         /* A draft retained by the browser can be reconciled when reopened. */
       }
@@ -568,7 +668,9 @@ export class AnnotationWorkspace {
     return annotation;
   }
   private async saveEditor(e: Editor, close = true): Promise<PaperAnnotation | undefined> {
-    if (e.saving) return;
+    if (e.saving) {
+      return;
+    }
     e.saving = true;
     e.root.inert = true;
     try {
@@ -576,12 +678,18 @@ export class AnnotationWorkspace {
       if (e === this.editor) {
         e.note.updatedAt = saved.updatedAt;
         e.note.createdAt = saved.createdAt;
-        if (close) this.closeEditor(true);
+        if (close) {
+          this.closeEditor(true);
+        }
       }
-      if (close) toast(label('Mark saved.', '标记已保存。'));
+      if (close) {
+        toast(label('Mark saved.', '标记已保存。'));
+      }
       return saved;
     } catch (error) {
-      if (this.editor !== e) return;
+      if (this.editor !== e) {
+        return;
+      }
       e.problem.textContent = message(error) + label(' Your draft is kept.', ' 你的草稿已保留。');
       try {
         await this.controls.refresh();
@@ -608,7 +716,10 @@ export class AnnotationWorkspace {
               e.note.updatedAt = latest.updatedAt;
               this.drafts.set(e.note.id, { ...e.note });
               this.remember();
-              e.problem.textContent = label('Review your draft and save again.', '请核对草稿后重新保存。');
+              e.problem.textContent = label(
+                'Review your draft and save again.',
+                '请核对草稿后重新保存。'
+              );
             },
             'text-btn'
           )
@@ -621,7 +732,10 @@ export class AnnotationWorkspace {
               e.note.updatedAt = '';
               this.drafts.set(e.note.id, { ...e.note });
               this.remember();
-              e.problem.textContent = label('Save to restore this mark.', '点击保存即可恢复此标记。');
+              e.problem.textContent = label(
+                'Save to restore this mark.',
+                '点击保存即可恢复此标记。'
+              );
             },
             'text-btn'
           )
@@ -631,20 +745,33 @@ export class AnnotationWorkspace {
       e.saving = false;
       e.root.inert = false;
     }
+    return undefined;
   }
   private async remove(note: PaperAnnotation, undo: boolean): Promise<void> {
-    const snapshot: PaperAnnotation = { ...note, ...(note.point ? { point: { ...note.point } } : {}) };
-    if (snapshot.updatedAt)
-      await api('annotation.delete', { docId: snapshot.docId, id: snapshot.id, expectedUpdatedAt: snapshot.updatedAt });
-    if (this.docId !== snapshot.docId) return;
+    const snapshot: PaperAnnotation = {
+      ...note,
+      ...(note.point ? { point: { ...note.point } } : {})
+    };
+    if (snapshot.updatedAt) {
+      await api('annotation.delete', {
+        docId: snapshot.docId,
+        id: snapshot.id,
+        expectedUpdatedAt: snapshot.updatedAt
+      });
+    }
+    if (this.docId !== snapshot.docId) {
+      return;
+    }
     this.revision++;
     this.drafts.delete(snapshot.id);
     this.records.delete(snapshot.id);
     this.remember();
-    if (this.editor?.note.id === snapshot.id) this.closeEditor(!!this.returnFromInline);
+    if (this.editor?.note.id === snapshot.id) {
+      this.closeEditor(!!this.returnFromInline);
+    }
     this.renderIndex();
     this.controls.repaintPage();
-    if (undo)
+    if (undo) {
       toast(
         snapshot.text.trim()
           ? label('Mark and comment removed.', '已移除标记及备注。')
@@ -657,5 +784,6 @@ export class AnnotationWorkspace {
           }
         }
       );
+    }
   }
 }

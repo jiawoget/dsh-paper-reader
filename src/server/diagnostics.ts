@@ -20,9 +20,13 @@ const recentEntries: DiagnosticEntry[] = [];
 let cachedVersion: string | undefined;
 
 function readPackageVersion(): string {
-  if (cachedVersion !== undefined) return cachedVersion;
+  if (cachedVersion !== undefined) {
+    return cachedVersion;
+  }
   try {
-    const parsed: unknown = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    const parsed: unknown = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+    );
     if (isObject(parsed) && typeof parsed.version === 'string' && parsed.version.trim()) {
       cachedVersion = parsed.version.trim();
       return cachedVersion;
@@ -53,11 +57,19 @@ export function sanitizeDiagnosticText(raw: string): string {
 }
 
 export function diagnosticSummary(error: unknown): string {
-  if (!isObject(error)) return sanitizeDiagnosticText(String(error));
+  if (!isObject(error)) {
+    return sanitizeDiagnosticText(String(error));
+  }
   const parts: string[] = [];
-  if (typeof error.code === 'string' && error.code) parts.push(`code=${sanitizeDiagnosticText(error.code)}`);
-  if (typeof error.errcode === 'number') parts.push(`errcode=${error.errcode}`);
-  if (typeof error.message === 'string' && error.message) parts.push(sanitizeDiagnosticText(error.message));
+  if (typeof error.code === 'string' && error.code) {
+    parts.push(`code=${sanitizeDiagnosticText(error.code)}`);
+  }
+  if (typeof error.errcode === 'number') {
+    parts.push(`errcode=${error.errcode}`);
+  }
+  if (typeof error.message === 'string' && error.message) {
+    parts.push(sanitizeDiagnosticText(error.message));
+  }
   return (parts.join(' ') || 'unknown error').slice(0, 200);
 }
 

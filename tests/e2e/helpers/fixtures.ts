@@ -81,7 +81,10 @@ export function snapshotDocSqliteCounts(
   }
 }
 
-export async function startCompositePublisher(openStaxOrigin: string, articles: Map<string, string>) {
+export async function startCompositePublisher(
+  openStaxOrigin: string,
+  articles: Map<string, string>
+) {
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const html = articles.get(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
     if (html) {
@@ -89,12 +92,18 @@ export async function startCompositePublisher(openStaxOrigin: string, articles: 
       return;
     }
     const target = new URL(req.url ?? '/', openStaxOrigin);
-    const proxy = httpRequest(target, { method: req.method, headers: { ...req.headers, host: target.host } }, up => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
-      up.pipe(res);
-    });
+    const proxy = httpRequest(
+      target,
+      { method: req.method, headers: { ...req.headers, host: target.host } },
+      up => {
+        res.writeHead(up.statusCode ?? 502, up.headers);
+        up.pipe(res);
+      }
+    );
     proxy.on('error', () => {
-      if (!res.headersSent) res.writeHead(502).end();
+      if (!res.headersSent) {
+        res.writeHead(502).end();
+      }
     });
     req.pipe(proxy);
   });
@@ -109,9 +118,9 @@ export async function startRichZoteroFixture(options?: {
   collectionName?: string;
   includePartial?: boolean;
 }) {
-  const credential = randomUUID(),
-    libraryId = options?.libraryId ?? '884442',
-    collectionKey = 'CITECL42';
+  const credential = randomUUID();
+  const libraryId = options?.libraryId ?? '884442';
+  const collectionKey = 'CITECL42';
   const richItem = {
     key: 'RICHZT42',
     version: 3,
@@ -143,14 +152,20 @@ export async function startRichZoteroFixture(options?: {
   const items = options?.includePartial ? [richItem, partialItem] : [richItem];
   const byKey = new Map(items.map(item => [item.key, item]));
   const server = await startJsonFixture((req, url) => {
-    if (req.headers['zotero-api-key'] !== credential || req.headers['zotero-api-version'] !== '3')
+    if (req.headers['zotero-api-key'] !== credential || req.headers['zotero-api-version'] !== '3') {
       return { status: 403 };
+    }
     const base = '/groups/' + libraryId;
     if (url.pathname === base + '/collections') {
       return {
         status: 200,
         headers: { 'Total-Results': '1' },
-        value: [{ key: collectionKey, data: { name: options?.collectionName ?? 'Test Refs', parentCollection: false } }]
+        value: [
+          {
+            key: collectionKey,
+            data: { name: options?.collectionName ?? 'Test Refs', parentCollection: false }
+          }
+        ]
       };
     }
     if (url.pathname === base + '/items/top') {
@@ -159,12 +174,14 @@ export async function startRichZoteroFixture(options?: {
       return { status: 200, value: matched.length ? matched : items };
     }
     const itemMatch = new RegExp(`^${base}/items/([A-Z0-9]+)$`).exec(url.pathname);
-    return itemMatch && byKey.has(itemMatch[1]) ? { status: 200, value: byKey.get(itemMatch[1]) } : { status: 404 };
+    return itemMatch && byKey.has(itemMatch[1])
+      ? { status: 200, value: byKey.get(itemMatch[1]) }
+      : { status: 404 };
   });
   return { ...server, credential, libraryId, richItem, partialItem };
 }
 
-export interface LlmCall {
+interface LlmCall {
   mode: 'blocks' | 'passage' | 'vision' | 'paper-chat';
   target: string;
   hasValidPng: boolean;
@@ -191,13 +208,13 @@ function sendCompletion(res: ServerResponse, content: string): void {
 }
 
 export async function startVersatileLlmFixture(model = 'e2e-llm-fixture') {
-  const key = randomUUID(),
-    calls: LlmCall[] = [];
-  let failNextWith502 = 0,
-    holdNext = false,
-    abortedCount = 0;
-  let heldArrived: (() => void) | null = null,
-    releaseHold: (() => void) | null = null;
+  const key = randomUUID();
+  const calls: LlmCall[] = [];
+  let failNextWith502 = 0;
+  let holdNext = false;
+  let abortedCount = 0;
+  let heldArrived: (() => void) | null = null;
+  let releaseHold: (() => void) | null = null;
   const server = createServer(async (req, res) => {
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') {
       res.writeHead(404).end();
@@ -208,7 +225,9 @@ export async function startVersatileLlmFixture(model = 'e2e-llm-fixture') {
       return;
     }
     const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(Buffer.from(c));
+    for await (const c of req) {
+      chunks.push(Buffer.from(c));
+    }
     let body: unknown;
     try {
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -231,7 +250,8 @@ export async function startVersatileLlmFixture(model = 'e2e-llm-fixture') {
     const system = String(messages.find(m => m.role === 'system')?.content ?? '');
     const lastUser = messages.filter(m => m.role === 'user').at(-1)?.content;
     const imgPart = Array.isArray(lastUser)
-      ? (lastUser.find(p => isRecord(p) && p.type === 'image_url') as { image_url?: { url?: string } } | undefined)
+      ? (lastUser.find(p => isRecord(p) && p.type === 'image_url') as
+          { image_url?: { url?: string } } | undefined)
       : undefined;
     const dataUrl = imgPart?.image_url?.url ?? '';
     const hasValidPng =
@@ -252,12 +272,16 @@ export async function startVersatileLlmFixture(model = 'e2e-llm-fixture') {
           resolve();
         };
         res.once('close', () => {
-          if (!res.writableEnded) abortedCount++;
+          if (!res.writableEnded) {
+            abortedCount++;
+          }
           clearTimeout(timer);
           resolve();
         });
       });
-      if (!req.destroyed && !res.writableEnded) sendCompletion(res, 'Released held reply.');
+      if (!req.destroyed && !res.writableEnded) {
+        sendCompletion(res, 'Released held reply.');
+      }
       return;
     }
     const blockMatch = /Translate each passage in full into ([^.]+)\./.exec(system);
@@ -269,19 +293,35 @@ export async function startVersatileLlmFixture(model = 'e2e-llm-fixture') {
       };
       const translations = Object.fromEntries(
         parsed.blocks.map(block => {
-          if (target === 'Simplified Chinese') return [block.id, '简体中文译文：分页注意力按需映射逻辑块与物理块。'];
-          if (target === 'English') return [block.id, block.text];
+          if (target === 'Simplified Chinese') {
+            return [block.id, '简体中文译文：分页注意力按需映射逻辑块与物理块。'];
+          }
+          if (target === 'English') {
+            return [block.id, block.text];
+          }
           const prefix = DEFAULT_PREFIXES[target] ?? `[${target}] `;
-          return [block.id, prefix + (block.text.length > 84 ? block.text.slice(0, 68) : block.text)];
+          return [
+            block.id,
+            prefix + (block.text.length > 84 ? block.text.slice(0, 68) : block.text)
+          ];
         })
       );
       sendCompletion(res, JSON.stringify({ translations }));
       return;
     }
     const translateMatch = /Translate into ([^.]+)\./.exec(system);
-    const target = (translateMatch?.[1] ?? /Use ([^.]+) by default/.exec(system)?.[1] ?? 'English').trim();
+    const target = (
+      translateMatch?.[1] ??
+      /Use ([^.]+) by default/.exec(system)?.[1] ??
+      'English'
+    ).trim();
     const isPaperChat = !translateMatch && /full paper|entire paper|document/i.test(system);
-    calls.push({ mode: hasValidPng ? 'vision' : isPaperChat ? 'paper-chat' : 'passage', target, hasValidPng, system });
+    calls.push({
+      mode: hasValidPng ? 'vision' : isPaperChat ? 'paper-chat' : 'passage',
+      target,
+      hasValidPng,
+      system
+    });
     const content =
       hasValidPng && target === 'German'
         ? 'Deutsche Antwort: Die Abbildung zeigt die Blockzuordnung.'
@@ -323,8 +363,17 @@ export async function startVersatileLlmFixture(model = 'e2e-llm-fixture') {
 
 type ChatPart = { type: string; text?: string; image_url?: { url: string } };
 type ChatEnv = { model: string; messages: { role: string; content: string | ChatPart[] }[] };
-type ChatReq = { model: string; system: string; userText: string; images: string[]; allImages: string[] };
-type ChatHandler<T> = (req: ChatReq, record: (call: T) => void) => { status: number } | { content: string };
+type ChatReq = {
+  model: string;
+  system: string;
+  userText: string;
+  images: string[];
+  allImages: string[];
+};
+type ChatHandler<T> = (
+  req: ChatReq,
+  record: (call: T) => void
+) => { status: number } | { content: string };
 
 async function startCompletionServer(
   onBody: (req: IncomingMessage, env: ChatEnv) => { status: number } | { content: string },
@@ -335,13 +384,20 @@ async function startCompletionServer(
       req.method !== 'POST' ||
       req.url !== '/v1/chat/completions' ||
       req.headers.authorization !== 'Bearer ' + opts?.key;
-    if (opts?.key && authFail) return void res.writeHead(403).end();
+    if (opts?.key && authFail) {
+      return void res.writeHead(403).end();
+    }
     try {
       const chunks: Buffer[] = [];
-      for await (const c of req) chunks.push(Buffer.from(c));
+      for await (const c of req) {
+        chunks.push(Buffer.from(c));
+      }
       const out = onBody(req, JSON.parse(Buffer.concat(chunks).toString('utf8')) as ChatEnv);
-      if ('status' in out) res.writeHead(out.status).end();
-      else sendCompletion(res, out.content);
+      if ('status' in out) {
+        res.writeHead(out.status).end();
+      } else {
+        sendCompletion(res, out.content);
+      }
     } catch (e) {
       opts?.onError?.(e);
       res.writeHead(opts?.errorStatus ?? 400).end();
@@ -353,15 +409,26 @@ async function startCompletionServer(
   return { url: `http://127.0.0.1:${addr.port}/v1`, close: () => closeServer(server) };
 }
 
-export async function startBlockTranslationFixture(model: string, translate: (t: string) => string, strict = false) {
-  const requests: { id: string; text: string }[][] = [],
-    errors: string[] = [];
+export async function startBlockTranslationFixture(
+  model: string,
+  translate: (t: string) => string,
+  strict = false
+) {
+  const requests: { id: string; text: string }[][] = [];
+  const errors: string[] = [];
   const srv = await startCompletionServer(
     (req, body) => {
-      if (strict) assert.deepEqual([req.method, req.url, body.model], ['POST', '/v1/chat/completions', model]);
+      if (strict) {
+        assert.deepEqual(
+          [req.method, req.url, body.model],
+          ['POST', '/v1/chat/completions', model]
+        );
+      }
       const raw = body.messages.find(e => e.role === 'user')!.content as string;
       const { blocks } = JSON.parse(raw) as { blocks: { id: string; text: string }[] };
-      if (strict) assert.ok(Array.isArray(blocks) && blocks.length > 0);
+      if (strict) {
+        assert.ok(Array.isArray(blocks) && blocks.length > 0);
+      }
       requests.push(blocks);
       const translations = Object.fromEntries(blocks.map(b => [b.id, translate(b.text)]));
       return { content: JSON.stringify({ translations }) };
@@ -371,9 +438,13 @@ export async function startBlockTranslationFixture(model: string, translate: (t:
   return { model, requests, errors, ...srv };
 }
 
-export async function startChatModelFixture<TCall>(model: string, handle: ChatHandler<TCall>, errorStatus = 400) {
-  const key = randomUUID(),
-    calls: TCall[] = [];
+export async function startChatModelFixture<TCall>(
+  model: string,
+  handle: ChatHandler<TCall>,
+  errorStatus = 400
+) {
+  const key = randomUUID();
+  const calls: TCall[] = [];
   const imgs = (c: string | ChatPart[]) =>
     typeof c === 'string' ? [] : c.flatMap(p => (p.image_url ? [p.image_url.url] : []));
   const srv = await startCompletionServer(

@@ -1,5 +1,10 @@
 import type { DocumentInfo, ZoteroItem } from './core-types.js';
-import { hasIncompleteAuthors, normalizeInlineText, parseAuthors, resolveAuthors } from './citation-authors.js';
+import {
+  hasIncompleteAuthors,
+  normalizeInlineText,
+  parseAuthors,
+  resolveAuthors
+} from './citation-authors.js';
 
 export { hasIncompleteAuthors, parseAuthors };
 
@@ -122,14 +127,18 @@ const ZOTERO_RIS_TYPES: Record<string, string> = {
 };
 
 function nonEmpty(value?: string | null): string | undefined {
-  if (typeof value !== 'string') return undefined;
+  if (typeof value !== 'string') {
+    return undefined;
+  }
   const trimmed = value.trim();
   return trimmed && normalizeInlineText(trimmed) ? trimmed : undefined;
 }
 
 function cleanDoi(value?: string | null): string | undefined {
   const raw = nonEmpty(value);
-  if (!raw) return undefined;
+  if (!raw) {
+    return undefined;
+  }
   const stripped = raw
     .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
     .replace(/^doi:\s*/i, '')
@@ -139,7 +148,9 @@ function cleanDoi(value?: string | null): string | undefined {
 
 function stripPdfExtension(value?: string | null): string | undefined {
   const raw = nonEmpty(value);
-  if (!raw) return undefined;
+  if (!raw) {
+    return undefined;
+  }
   const stripped = raw.replace(/\.pdf$/i, '').trim();
   return stripped || raw;
 }
@@ -185,27 +196,37 @@ export function extractArxivId(url?: string, doi?: string): string | undefined {
     if (parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
       if (/(?:^|\.)arxiv\.org$/i.test(parsed.hostname)) {
         const match = ARXIV_PATH_RE.exec(parsed.pathname);
-        if (match) return match[1].toLowerCase();
+        if (match) {
+          return match[1].toLowerCase();
+        }
       }
       if (/^(?:dx\.)?doi\.org$/i.test(parsed.hostname)) {
         const doiPath = parsed.pathname.slice(1);
         if (doiPath.startsWith('10.')) {
           const match = ARXIV_DOI_RE.exec(doiPath);
-          if (match) return match[1].toLowerCase();
+          if (match) {
+            return match[1].toLowerCase();
+          }
         }
       }
     } else if (!parsed || parsed.protocol === 'arxiv:' || parsed.protocol === 'doi:') {
       const bare = ARXIV_BARE_RE.exec(rawUrl);
-      if (bare) return bare[1].toLowerCase();
+      if (bare) {
+        return bare[1].toLowerCase();
+      }
       const doiInUrl = ARXIV_DOI_RE.exec(rawUrl);
-      if (doiInUrl) return doiInUrl[1].toLowerCase();
+      if (doiInUrl) {
+        return doiInUrl[1].toLowerCase();
+      }
     }
   }
 
   const rawDoi = nonEmpty(doi);
   if (rawDoi) {
     const match = ARXIV_DOI_RE.exec(rawDoi);
-    if (match) return match[1].toLowerCase();
+    if (match) {
+      return match[1].toLowerCase();
+    }
   }
   return undefined;
 }
@@ -213,21 +234,34 @@ export function extractArxivId(url?: string, doi?: string): string | undefined {
 export function extractYear(date?: string, venue?: string, createdAt?: string): string | undefined {
   for (const candidate of [date, venue, createdAt]) {
     const text = nonEmpty(candidate);
-    if (!text) continue;
+    if (!text) {
+      continue;
+    }
     const match = YEAR_RE.exec(text);
-    if (match) return match[1];
+    if (match) {
+      return match[1];
+    }
   }
   return undefined;
 }
 
-export function buildCitationMetadata(doc: DocumentInfo, zotero?: ZoteroItem | null): CitationMetadata {
+export function buildCitationMetadata(
+  doc: DocumentInfo,
+  zotero?: ZoteroItem | null
+): CitationMetadata {
   const isBook = Boolean(doc.book);
-  const title = nonEmpty(zotero?.title) ?? nonEmpty(doc.paperTitle) ?? stripPdfExtension(doc.title) ?? 'Untitled';
+  const title =
+    nonEmpty(zotero?.title) ??
+    nonEmpty(doc.paperTitle) ??
+    stripPdfExtension(doc.title) ??
+    'Untitled';
   const localAuthors = resolveAuthors(doc.authors, doc.authorList);
   const zoteroAuthors = parseAuthors(zotero?.creator);
   const authors =
     zoteroAuthors.length &&
-    (!localAuthors.length || !hasIncompleteAuthors(zoteroAuthors) || hasIncompleteAuthors(localAuthors))
+    (!localAuthors.length ||
+      !hasIncompleteAuthors(zoteroAuthors) ||
+      hasIncompleteAuthors(localAuthors))
       ? zoteroAuthors
       : localAuthors;
   const incompleteAuthors = hasIncompleteAuthors(authors);
@@ -281,21 +315,31 @@ export function buildCiteKey(meta: CitationMetadata): string {
     return `${authorPart}${yearPart}${titlePart}`;
   }
 
-  const seed = [meta.id ?? '', meta.title ?? '', (meta.authors ?? []).join(';'), yearPart].join('|');
+  const seed = [meta.id ?? '', meta.title ?? '', (meta.authors ?? []).join(';'), yearPart].join(
+    '|'
+  );
   return `ref${yearPart}${fnv1aHex(seed)}`;
 }
 
 function resolveBibTeXType(meta: CitationMetadata): string {
   const zoteroKey = nonEmpty(meta.zoteroType)?.toLowerCase();
-  if (zoteroKey && Object.hasOwn(ZOTERO_BIBTEX_TYPES, zoteroKey)) return ZOTERO_BIBTEX_TYPES[zoteroKey];
-  if (meta.kind === 'book') return 'book';
+  if (zoteroKey && Object.hasOwn(ZOTERO_BIBTEX_TYPES, zoteroKey)) {
+    return ZOTERO_BIBTEX_TYPES[zoteroKey];
+  }
+  if (meta.kind === 'book') {
+    return 'book';
+  }
   const venue = nonEmpty(meta.venue);
-  if (venue) return CONFERENCE_VENUE_RE.test(venue) ? 'inproceedings' : 'article';
+  if (venue) {
+    return CONFERENCE_VENUE_RE.test(venue) ? 'inproceedings' : 'article';
+  }
   return 'misc';
 }
 
 function formatBibTeXAuthors(authors?: string[]): string | undefined {
-  if (!authors?.length) return undefined;
+  if (!authors?.length) {
+    return undefined;
+  }
   const formatted = authors
     .map(author => normalizeInlineText(author ?? ''))
     .filter(Boolean)
@@ -317,7 +361,9 @@ export function formatBibTeX(meta: CitationMetadata): string {
   const fields: [string, string][] = [['title', title]];
 
   const author = formatBibTeXAuthors(meta.authors);
-  if (author) fields.push(['author', author]);
+  if (author) {
+    fields.push(['author', author]);
+  }
 
   const venue = meta.venue ? escapeBibTeX(meta.venue) : '';
   if (venue) {
@@ -335,21 +381,29 @@ export function formatBibTeX(meta: CitationMetadata): string {
   }
 
   const publisher = meta.publisher ? escapeBibTeX(meta.publisher) : '';
-  if (publisher) fields.push(['publisher', publisher]);
+  if (publisher) {
+    fields.push(['publisher', publisher]);
+  }
 
   const year = extractYear(meta.year);
-  if (year) fields.push(['year', year]);
+  if (year) {
+    fields.push(['year', year]);
+  }
 
   const doi = cleanDoi(meta.doi);
   if (doi) {
     const safeDoi = sanitizeBibTeXIdentifier(doi);
-    if (safeDoi) fields.push(['doi', safeDoi]);
+    if (safeDoi) {
+      fields.push(['doi', safeDoi]);
+    }
   }
 
   const url = nonEmpty(meta.url);
   if (url) {
     const safeUrl = sanitizeBibTeXUrl(url);
-    if (safeUrl) fields.push(['url', safeUrl]);
+    if (safeUrl) {
+      fields.push(['url', safeUrl]);
+    }
   }
 
   const arxivId = nonEmpty(meta.arxivId) ?? extractArxivId(meta.url, meta.doi);
@@ -362,7 +416,9 @@ export function formatBibTeX(meta: CitationMetadata): string {
   }
 
   const abstract = meta.abstract ? escapeBibTeX(meta.abstract) : '';
-  if (abstract) fields.push(['abstract', abstract]);
+  if (abstract) {
+    fields.push(['abstract', abstract]);
+  }
 
   const body = fields.map(([name, value]) => `  ${name} = {${value}}`).join(',\n');
   return `@${type}{${key},\n${body}\n}`;
@@ -370,60 +426,87 @@ export function formatBibTeX(meta: CitationMetadata): string {
 
 function resolveRISType(meta: CitationMetadata): string {
   const zoteroKey = nonEmpty(meta.zoteroType)?.toLowerCase();
-  if (zoteroKey && Object.hasOwn(ZOTERO_RIS_TYPES, zoteroKey)) return ZOTERO_RIS_TYPES[zoteroKey];
-  if (meta.kind === 'book') return 'BOOK';
+  if (zoteroKey && Object.hasOwn(ZOTERO_RIS_TYPES, zoteroKey)) {
+    return ZOTERO_RIS_TYPES[zoteroKey];
+  }
+  if (meta.kind === 'book') {
+    return 'BOOK';
+  }
   const venue = nonEmpty(meta.venue);
-  if (venue) return CONFERENCE_VENUE_RE.test(venue) ? 'CONF' : 'JOUR';
-  if (meta.kind === 'web' && nonEmpty(meta.url)) return 'ELEC';
+  if (venue) {
+    return CONFERENCE_VENUE_RE.test(venue) ? 'CONF' : 'JOUR';
+  }
+  if (meta.kind === 'web' && nonEmpty(meta.url)) {
+    return 'ELEC';
+  }
   return 'GEN';
 }
 
 export function formatRIS(meta: CitationMetadata): string {
   const type = resolveRISType(meta);
-  const lines: string[] = [`TY  - ${type}`, `TI  - ${normalizeInlineText(meta.title ?? '') || 'Untitled'}`];
+  const lines: string[] = [
+    `TY  - ${type}`,
+    `TI  - ${normalizeInlineText(meta.title ?? '') || 'Untitled'}`
+  ];
 
   for (const author of meta.authors ?? []) {
     const value = normalizeInlineText(author);
-    if (value) lines.push(`AU  - ${value}`);
+    if (value) {
+      lines.push(`AU  - ${value}`);
+    }
   }
 
   const year = extractYear(meta.year);
-  if (year) lines.push(`PY  - ${year}`);
+  if (year) {
+    lines.push(`PY  - ${year}`);
+  }
 
   const venue = nonEmpty(meta.venue);
   if (venue) {
     const cleanVenue = normalizeInlineText(venue);
-    if (cleanVenue) lines.push(`${type === 'JOUR' ? 'JO' : 'T2'}  - ${cleanVenue}`);
+    if (cleanVenue) {
+      lines.push(`${type === 'JOUR' ? 'JO' : 'T2'}  - ${cleanVenue}`);
+    }
   }
 
   const publisher = nonEmpty(meta.publisher);
   if (publisher) {
     const cleanPublisher = normalizeInlineText(publisher);
-    if (cleanPublisher) lines.push(`PB  - ${cleanPublisher}`);
+    if (cleanPublisher) {
+      lines.push(`PB  - ${cleanPublisher}`);
+    }
   }
 
   const doi = cleanDoi(meta.doi);
   if (doi) {
     const cleanDoiValue = normalizeInlineText(doi);
-    if (cleanDoiValue) lines.push(`DO  - ${cleanDoiValue}`);
+    if (cleanDoiValue) {
+      lines.push(`DO  - ${cleanDoiValue}`);
+    }
   }
 
   const url = nonEmpty(meta.url);
   if (url) {
     const cleanUrl = normalizeInlineText(url);
-    if (cleanUrl) lines.push(`UR  - ${cleanUrl}`);
+    if (cleanUrl) {
+      lines.push(`UR  - ${cleanUrl}`);
+    }
   }
 
   const arxivId = nonEmpty(meta.arxivId) ?? extractArxivId(meta.url, meta.doi);
   if (arxivId) {
     const cleanArxiv = normalizeInlineText(arxivId);
-    if (cleanArxiv) lines.push(`N1  - arXiv:${cleanArxiv}`);
+    if (cleanArxiv) {
+      lines.push(`N1  - arXiv:${cleanArxiv}`);
+    }
   }
 
   const abstract = nonEmpty(meta.abstract);
   if (abstract) {
     const cleanAbstract = normalizeInlineText(abstract);
-    if (cleanAbstract) lines.push(`AB  - ${cleanAbstract}`);
+    if (cleanAbstract) {
+      lines.push(`AB  - ${cleanAbstract}`);
+    }
   }
 
   lines.push('ER  - ');

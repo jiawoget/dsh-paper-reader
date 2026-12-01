@@ -4,8 +4,19 @@ import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
 import type { JournalNote, NotebookSnapshot, SourceRecord } from '../shared/types.js';
 import type { PaperAnnotation } from '../shared/annotations.js';
-import { editedMarkdown, foldedHeader, foldedSources, markdownColors, refreshSources } from './notebook-editor.js';
-import { markdownPassageLabel, notebookBodyEnd, passageDefinitions, passageLinks } from './passage-links.js';
+import {
+  editedMarkdown,
+  foldedHeader,
+  foldedSources,
+  markdownColors,
+  refreshSources
+} from './notebook-editor.js';
+import {
+  markdownPassageLabel,
+  notebookBodyEnd,
+  passageDefinitions,
+  passageLinks
+} from './passage-links.js';
 import {
   clearStoredNotebookDrafts,
   notebookChapter,
@@ -14,7 +25,17 @@ import {
   readStoredNotebookDraft,
   type NotebookDraftHost
 } from './notebook-drafts.js';
-import { api, button, el, icon, message, readerLabel as label, sourceUrl, toast, type ReaderPort } from './ui.js';
+import {
+  api,
+  button,
+  el,
+  icon,
+  message,
+  readerLabel as label,
+  sourceUrl,
+  toast,
+  type ReaderPort
+} from './ui.js';
 
 type MakeChip = (app: ReaderPort, note: JournalNote, quote?: string) => HTMLAnchorElement;
 interface Draft {
@@ -45,8 +66,11 @@ const draftKey = notebookDraftKey;
 const currentChapter = notebookChapter;
 
 function paragraphGap(left: string, right: string): string {
-  if (!left || !right) return '';
-  const breaks = (left.match(/\n{1,2}$/u)?.[0].length ?? 0) + (right.match(/^\n{1,2}/u)?.[0].length ?? 0);
+  if (!left || !right) {
+    return '';
+  }
+  const breaks =
+    (left.match(/\n{1,2}$/u)?.[0].length ?? 0) + (right.match(/^\n{1,2}/u)?.[0].length ?? 0);
   return '\n'.repeat(Math.max(0, 2 - breaks));
 }
 
@@ -88,7 +112,9 @@ class NotebookEditor {
   private readonly selection = new Compartment();
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly onMotionChange = () => {
-    if (this.disposed) return;
+    if (this.disposed) {
+      return;
+    }
     this.view.dispatch({ effects: this.selection.reconfigure(this.selectionExtension()) });
     this.syncCursorAnimation();
   };
@@ -125,9 +151,15 @@ class NotebookEditor {
     this.docId = book.docId;
     this.chapterId = book.chapterId;
     this.page = app.page;
-    this.draftId = this.chapterId ? this.docId + '/' + encodeURIComponent(this.chapterId) : this.docId;
+    this.draftId = this.chapterId
+      ? this.docId + '/' + encodeURIComponent(this.chapterId)
+      : this.docId;
     this.title = app.doc.title;
-    this.draft = remembered(this.draftId) ?? { revision: book.revision, original: book.markdown, text: book.markdown };
+    this.draft = remembered(this.draftId) ?? {
+      revision: book.revision,
+      original: book.markdown,
+      text: book.markdown
+    };
     if (this.draft.text === book.markdown || this.draft.original === book.markdown) {
       this.draft = { ...this.draft, revision: book.revision, original: book.markdown };
     }
@@ -137,15 +169,19 @@ class NotebookEditor {
     const bold = button('B', () => wrapSelection(this.view, '**'), 'notebook-format notebook-bold');
     bold.setAttribute('aria-label', label('Bold', '加粗'));
     bold.title = label('Bold (Ctrl+B)', '加粗 (Ctrl+B)');
-    const italic = button('I', () => wrapSelection(this.view, '*'), 'notebook-format notebook-italic');
+    const italic = button(
+      'I',
+      () => wrapSelection(this.view, '*'),
+      'notebook-format notebook-italic'
+    );
     italic.setAttribute('aria-label', label('Italic', '斜体'));
     italic.title = label('Italic (Ctrl+I)', '斜体 (Ctrl+I)');
     this.toggle = button(
       'Markdown',
       () => {
         this.sourceMode = !this.sourceMode;
-        const state = this.view.state,
-          head = state.selection.main.head;
+        const state = this.view.state;
+        const head = state.selection.main.head;
         const cursor = this.visibleCursor(state.doc.toString(), head);
         this.view.dispatch({
           effects: this.mode.reconfigure(this.displayMode()),
@@ -172,34 +208,49 @@ class NotebookEditor {
     this.fileLink.ariaLabel = this.fileLink.title = label('Open in Obsidian', '在 Obsidian 中打开');
     this.fileLink.append(icon('popout', 13));
     this.fileLink.onclick = event => {
-      if (!this.book.uri || !this.book.desktopOpenAvailable) return;
+      if (!this.book.uri || !this.book.desktopOpenAvailable) {
+        return;
+      }
       event.preventDefault();
-      void api('notebook.open', { docId: this.docId, page: this.page, expectedUri: this.book.uri }).catch(error =>
-        toast(message(error))
-      );
+      void api('notebook.open', {
+        docId: this.docId,
+        page: this.page,
+        expectedUri: this.book.uri
+      }).catch(error => toast(message(error)));
     };
     location.append(this.locationButton, this.fileLink);
     footer.append(location, this.status);
     if (book.chapterTitle) {
       const chapter = el('header', 'notebook-chapter');
-      chapter.append(el('span', '', label('Chapter notes', '章节笔记')), el('strong', '', book.chapterTitle));
+      chapter.append(
+        el('span', '', label('Chapter notes', '章节笔记')),
+        el('strong', '', book.chapterTitle)
+      );
       this.root.append(chapter);
     }
     this.root.append(tools, this.issue, mount, this.guide, footer);
-    this.guide.append(el('summary', '', label('Reading guide', '阅读提示')), el('div', 'notebook-guide-content'));
+    this.guide.append(
+      el('summary', '', label('Reading guide', '阅读提示')),
+      el('div', 'notebook-guide-content')
+    );
     this.guide.ontoggle = () => {
-      if (this.guide.open && this.root.isConnected) this.renderGuide?.(this.guide.lastElementChild as HTMLElement);
+      if (this.guide.open && this.root.isConnected) {
+        this.renderGuide?.(this.guide.lastElementChild as HTMLElement);
+      }
     };
     this.view = new EditorView({ state: this.state(this.draft.text), parent: mount });
     this.syncCursorAnimation();
     this.reducedMotion.addEventListener('change', this.onMotionChange);
     this.poll = setInterval(() => {
-      if (this.book.path && this.root.isConnected && !document.hidden && !this.saving)
+      if (this.book.path && this.root.isConnected && !document.hidden && !this.saving) {
         void this.app.refresh().catch(() => undefined);
+      }
     }, 5000);
     window.addEventListener('pagehide', this.rememberOnExit);
     this.updateControls();
-    if (this.dirty) this.schedule();
+    if (this.dirty) {
+      this.schedule();
+    }
   }
 
   private get dirty(): boolean {
@@ -212,7 +263,10 @@ class NotebookEditor {
     return !this.disposed && this.belongsTo(this.app.doc.id, currentChapter(this.app));
   }
   private get conflict(): boolean {
-    return this.book.localConflict !== undefined || (this.dirty && this.draft.revision !== this.book.revision);
+    return (
+      this.book.localConflict !== undefined ||
+      (this.dirty && this.draft.revision !== this.book.revision)
+    );
   }
 
   private displayMode() {
@@ -235,11 +289,15 @@ class NotebookEditor {
 
   private syncCursorAnimation(): void {
     const layer = this.view.scrollDOM.querySelector<HTMLElement>('.cm-cursorLayer');
-    if (layer) layer.style.animationName = this.reducedMotion.matches ? 'none' : '';
+    if (layer) {
+      layer.style.animationName = this.reducedMotion.matches ? 'none' : '';
+    }
   }
 
   private visibleCursor(text: string, cursor: number): number {
-    if (this.sourceMode || !this.book.chapterTitle) return cursor;
+    if (this.sourceMode || !this.book.chapterTitle) {
+      return cursor;
+    }
     const header = foldedHeader(text, this.book.chapterTitle);
     return header?.from === 0 ? Math.max(cursor, header.to) : cursor;
   }
@@ -281,8 +339,12 @@ class NotebookEditor {
           ...defaultKeymap
         ]),
         EditorView.updateListener.of(update => {
-          if (this.reducedMotion.matches && update.selectionSet) this.syncCursorAnimation();
-          if (!update.docChanged) return;
+          if (this.reducedMotion.matches && update.selectionSet) {
+            this.syncCursorAnimation();
+          }
+          if (!update.docChanged) {
+            return;
+          }
           for (const range of this.excerpts) {
             range.from = update.changes.mapPos(range.from, 1);
             range.to = update.changes.mapPos(range.to, -1);
@@ -298,8 +360,8 @@ class NotebookEditor {
   }
 
   insertPassage(source: SourceRecord, selected: string): void {
-    const state = this.view.state,
-      markdown = state.doc.toString();
+    const state = this.view.state;
+    const markdown = state.doc.toString();
     const definitions = passageDefinitions(markdown);
     const existing = definitions.find(definition => definition.url.href === source.sourceUrl);
     let id = existing?.id;
@@ -321,8 +383,11 @@ class NotebookEditor {
       const before = from === last || to === last ? insertion : markdown;
       const gap = before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
       const definition = gap + '[' + id + ']: <' + source.sourceUrl + '>\n';
-      if (to === last) changes[0].insert += definition;
-      else changes.push({ from: last, to: last, insert: definition });
+      if (to === last) {
+        changes[0].insert += definition;
+      } else {
+        changes.push({ from: last, to: last, insert: definition });
+      }
     }
     this.view.dispatch({
       changes,
@@ -335,38 +400,56 @@ class NotebookEditor {
   }
 
   savedAnswer(id: string, answer: string, originalUrl?: string): NotebookInsertion | undefined {
-    const text = this.view.state.doc.toString(),
-      prefix = quotedAnswer(answer);
-    if (!text.includes(prefix)) return;
+    const text = this.view.state.doc.toString();
+    const prefix = quotedAnswer(answer);
+    if (!text.includes(prefix)) {
+      return;
+    }
     const original = originalUrl && URL.parse(originalUrl);
     for (const link of passageLinks(text, [])) {
-      const storedId = link.url.searchParams.get('reply') || link.url.searchParams.get('discussion');
+      const storedId =
+        link.url.searchParams.get('reply') || link.url.searchParams.get('discussion');
       const same = storedId
         ? storedId === id
-        : original && link.url.pathname === original.pathname && link.url.search === original.search;
-      let from = link.from - prefix.length,
-        to = link.to;
-      if (!same || from < 0 || !text.startsWith(prefix, from)) continue;
+        : original &&
+          link.url.pathname === original.pathname &&
+          link.url.search === original.search;
+      let from = link.from - prefix.length;
+      let to = link.to;
+      if (!same || from < 0 || !text.startsWith(prefix, from)) {
+        continue;
+      }
       if (
         from &&
-        (text[from - 1] !== '\n' || text.slice(text.lastIndexOf('\n', from - 2) + 1, from - 1).startsWith('>'))
-      )
+        (text[from - 1] !== '\n' ||
+          text.slice(text.lastIndexOf('\n', from - 2) + 1, from - 1).startsWith('>'))
+      ) {
         continue;
+      }
       // Undo can survive reload without guessing which of the surrounding blank lines the reader wrote.
       const breaks = /^([0-2])([0-2])$/u.exec(link.url.searchParams.get('noteBreaks') ?? '');
       if (breaks) {
-        const before = Number(breaks[1]),
-          after = Number(breaks[2]);
-        if (text.slice(from - before, from) === '\n'.repeat(before)) from -= before;
-        if (text.slice(to, to + after) === '\n'.repeat(after)) to += after;
+        const before = Number(breaks[1]);
+        const after = Number(breaks[2]);
+        if (text.slice(from - before, from) === '\n'.repeat(before)) {
+          from -= before;
+        }
+        if (text.slice(to, to + after) === '\n'.repeat(after)) {
+          to += after;
+        }
       }
       return this.trackAnswer({ from, to, text: text.slice(from, to) });
     }
+    return undefined;
   }
 
-  insertAnswer(source: Pick<SourceRecord, 'docId' | 'sourceUrl'>, citation: string, answer: string): NotebookInsertion {
-    const url = new URL(source.sourceUrl),
-      page = Number(url.searchParams.get('page'));
+  insertAnswer(
+    source: Pick<SourceRecord, 'docId' | 'sourceUrl'>,
+    citation: string,
+    answer: string
+  ): NotebookInsertion {
+    const url = new URL(source.sourceUrl);
+    const page = Number(url.searchParams.get('page'));
     const sourceChapter = this.app.doc.book?.sections[page - 1]?.chapterId;
     if (
       source.docId !== this.docId ||
@@ -377,19 +460,22 @@ class NotebookEditor {
     ) {
       throw Error(
         this.app.notebookError ||
-          label('Open Notes and review the current notes before inserting.', '请先打开「笔记」并核对当前内容后再插入。')
+          label(
+            'Open Notes and review the current notes before inserting.',
+            '请先打开「笔记」并核对当前内容后再插入。'
+          )
       );
     }
-    const state = this.view.state,
-      markdown = state.doc.toString();
+    const state = this.view.state;
+    const markdown = state.doc.toString();
     const definitions = passageDefinitions(markdown);
     const end = notebookBodyEnd(markdown, definitions);
     const at = this.hasCaret ? state.selection.main.head : end;
-    const left = markdown.slice(0, at),
-      right = markdown.slice(at);
+    const left = markdown.slice(0, at);
+    const right = markdown.slice(at);
     const quote = quotedAnswer(answer);
-    const before = paragraphGap(left, quote),
-      after = paragraphGap(')', right);
+    const before = paragraphGap(left, quote);
+    const after = paragraphGap(')', right);
     url.searchParams.set('noteBreaks', String(before.length) + String(after.length));
     const link = '[' + citation + '](<' + url.href + '>)';
     const inserted = before + quote + link + after;
@@ -400,8 +486,14 @@ class NotebookEditor {
       annotations: isolateHistory.of('full'),
       userEvent: 'input.paste'
     });
-    if (this.view.state.sliceDoc(range.from, range.to) !== inserted)
-      throw Error(label('Choose a writing position in Notes and try again.', '请在「笔记」中选择插入位置后重试。'));
+    if (this.view.state.sliceDoc(range.from, range.to) !== inserted) {
+      throw Error(
+        label(
+          'Choose a writing position in Notes and try again.',
+          '请在「笔记」中选择插入位置后重试。'
+        )
+      );
+    }
     return this.trackAnswer(range);
   }
 
@@ -416,7 +508,10 @@ class NotebookEditor {
         if (!removed) {
           if (!current() || this.view.state.sliceDoc(range.from, range.to) !== range.text) {
             throw Error(
-              label('This excerpt was edited. Open Notes to review it.', '该摘录已被修改，请打开「笔记」查看。')
+              label(
+                'This excerpt was edited. Open Notes to review it.',
+                '该摘录已被修改，请打开「笔记」查看。'
+              )
             );
           }
           this.removeExcerpt(range);
@@ -425,9 +520,15 @@ class NotebookEditor {
         await this.flush();
       },
       reveal: () => {
-        if (!this.current) throw Error(label('Reopen Notes to view the excerpt.', '请重新打开「笔记」以查看此摘录。'));
+        if (!this.current) {
+          throw Error(
+            label('Reopen Notes to view the excerpt.', '请重新打开「笔记」以查看此摘录。')
+          );
+        }
         this.app.showNotebook();
-        if (!current()) return;
+        if (!current()) {
+          return;
+        }
         const start = Math.min(range.to, range.from + range.text.indexOf('>'));
         this.view.dispatch({ effects: EditorView.scrollIntoView(start, { y: 'center' }) });
         this.view.scrollDOM.tabIndex = -1;
@@ -464,9 +565,15 @@ class NotebookEditor {
   }
 
   async flush(): Promise<void> {
-    if (this.activeWrite) await this.activeWrite;
-    if (!this.current) throw Error(label('Reopen Notes to save your edits.', '请重新打开「笔记」以保存修改。'));
-    if (this.dirty) await this.save();
+    if (this.activeWrite) {
+      await this.activeWrite;
+    }
+    if (!this.current) {
+      throw Error(label('Reopen Notes to save your edits.', '请重新打开「笔记」以保存修改。'));
+    }
+    if (this.dirty) {
+      await this.save();
+    }
     if (this.app.notebookError || this.conflict || this.failure) {
       throw Error(
         this.app.notebookError ||
@@ -477,11 +584,17 @@ class NotebookEditor {
   }
 
   private remember(): void {
-    if (this.dirty) pendingDrafts.set(this.draftId, this.draft);
-    else pendingDrafts.delete(this.draftId);
+    if (this.dirty) {
+      pendingDrafts.set(this.draftId, this.draft);
+    } else {
+      pendingDrafts.delete(this.draftId);
+    }
     try {
-      if (this.dirty) sessionStorage.setItem(draftKey(this.draftId), JSON.stringify(this.draft));
-      else sessionStorage.removeItem(draftKey(this.draftId));
+      if (this.dirty) {
+        sessionStorage.setItem(draftKey(this.draftId), JSON.stringify(this.draft));
+      } else {
+        sessionStorage.removeItem(draftKey(this.draftId));
+      }
     } catch {
       /* Large drafts stay in memory until the file is saved. */
     }
@@ -489,7 +602,14 @@ class NotebookEditor {
 
   private schedule(): void {
     clearTimeout(this.timer);
-    if (this.dirty && !this.conflict && !this.failure && !this.app.notebookError && !this.saving && !this.disposed) {
+    if (
+      this.dirty &&
+      !this.conflict &&
+      !this.failure &&
+      !this.app.notebookError &&
+      !this.saving &&
+      !this.disposed
+    ) {
       this.timer = setTimeout(() => void this.save(), 1100);
     }
   }
@@ -502,8 +622,12 @@ class NotebookEditor {
 
   async saveBeforeLeaving(): Promise<void> {
     clearTimeout(this.timer);
-    if (this.activeWrite) await this.activeWrite;
-    if (this.dirty && !this.conflict && !this.app.notebookError) await this.save();
+    if (this.activeWrite) {
+      await this.activeWrite;
+    }
+    if (this.dirty && !this.conflict && !this.app.notebookError) {
+      await this.save();
+    }
     this.remember();
   }
 
@@ -515,8 +639,9 @@ class NotebookEditor {
       this.disposed ||
       (!this.dirty && this.book.localConflict === undefined) ||
       (this.conflict && this.reviewed !== this.book.revision)
-    )
+    ) {
       return;
+    }
     this.saving = true;
     this.failure = '';
     this.updateControls();
@@ -542,7 +667,9 @@ class NotebookEditor {
     } finally {
       this.saving = false;
     }
-    if (!this.current) return;
+    if (!this.current) {
+      return;
+    }
     await this.app.refresh().catch(error => {
       this.failure ||= message(error);
     });
@@ -551,22 +678,28 @@ class NotebookEditor {
   }
 
   private loadFile(text: string): void {
-    const previous = this.view.state.doc.toString(),
-      next = text.replace(/\r\n?/gu, '\n');
-    let start = 0,
-      oldEnd = previous.length,
-      newEnd = next.length;
-    while (start < oldEnd && start < newEnd && previous[start] === next[start]) start++;
+    const previous = this.view.state.doc.toString();
+    const next = text.replace(/\r\n?/gu, '\n');
+    let start = 0;
+    let oldEnd = previous.length;
+    let newEnd = next.length;
+    while (start < oldEnd && start < newEnd && previous[start] === next[start]) {
+      start++;
+    }
     while (oldEnd > start && newEnd > start && previous[oldEnd - 1] === next[newEnd - 1]) {
       oldEnd--;
       newEnd--;
     }
     for (const range of this.excerpts) {
-      if (range.to <= start) continue;
+      if (range.to <= start) {
+        continue;
+      }
       if (range.from >= oldEnd) {
         range.from += newEnd - oldEnd;
         range.to += newEnd - oldEnd;
-      } else this.excerpts.delete(range);
+      } else {
+        this.excerpts.delete(range);
+      }
     }
     const previousCursor = this.view.state.selection.main.head;
     const cursor =
@@ -582,14 +715,17 @@ class NotebookEditor {
   }
 
   sync(book: NotebookSnapshot): void {
-    if (!this.saving && book.revision === this.book.revision) this.book = book;
-    else if (!this.saving) {
+    if (!this.saving && book.revision === this.book.revision) {
+      this.book = book;
+    } else if (!this.saving) {
       this.book = book;
       this.reviewed = '';
       if (!this.dirty || this.draft.text === book.markdown) {
         const changed = this.draft.text !== book.markdown;
         this.draft = { revision: book.revision, original: book.markdown, text: book.markdown };
-        if (changed) this.loadFile(book.markdown);
+        if (changed) {
+          this.loadFile(book.markdown);
+        }
         this.failure = '';
       } else if (book.markdown === this.draft.original) {
         this.draft.revision = book.revision;
@@ -604,10 +740,13 @@ class NotebookEditor {
     if (
       items.length === this.highlights.length &&
       items.every(
-        (item, index) => item.id === this.highlights[index].id && item.updatedAt === this.highlights[index].updatedAt
+        (item, index) =>
+          item.id === this.highlights[index].id &&
+          item.updatedAt === this.highlights[index].updatedAt
       )
-    )
+    ) {
       return;
+    }
     this.highlights = items;
     this.view.dispatch({ effects: refreshSources.of() });
   }
@@ -619,7 +758,9 @@ class NotebookEditor {
       parent.replaceChildren(this.root);
       this.view.requestMeasure();
     }
-    if (packBar && packBar.parentElement !== this.root) this.guide.after(packBar);
+    if (packBar && packBar.parentElement !== this.root) {
+      this.guide.after(packBar);
+    }
     this.renderGuide = guide
       ? node => {
           node.replaceChildren();
@@ -627,7 +768,9 @@ class NotebookEditor {
         }
       : undefined;
     this.guide.hidden = !guide;
-    if (this.guide.open) this.renderGuide?.(this.guide.lastElementChild as HTMLElement);
+    if (this.guide.open) {
+      this.renderGuide?.(this.guide.lastElementChild as HTMLElement);
+    }
     this.view.dispatch({ effects: refreshSources.of() });
     this.updateControls();
   }
@@ -647,10 +790,15 @@ class NotebookEditor {
         : label('Connect these notes to an Obsidian vault', '将笔记连接到 Obsidian 笔记库'));
     this.locationButton.setAttribute('aria-label', location);
     this.fileLink.hidden = !this.chapterId || !this.book.uri || Boolean(this.app.notebookError);
-    if (!this.fileLink.hidden && this.book.uri) this.fileLink.href = this.book.uri;
-    else this.fileLink.removeAttribute('href');
+    if (!this.fileLink.hidden && this.book.uri) {
+      this.fileLink.href = this.book.uri;
+    } else {
+      this.fileLink.removeAttribute('href');
+    }
     this.saveButton.textContent =
-      conflict && this.reviewed ? label('Save merged draft', '保存合并的草稿') : label('Save', '保存');
+      conflict && this.reviewed
+        ? label('Save merged draft', '保存合并的草稿')
+        : label('Save', '保存');
     this.saveButton.disabled =
       this.saving ||
       !!this.app.notebookError ||
@@ -680,7 +828,9 @@ class NotebookEditor {
       conflict && this.book.revision,
       this.reviewed
     ]);
-    if (this.issue.dataset.key === issueKey) return;
+    if (this.issue.dataset.key === issueKey) {
+      return;
+    }
     this.issue.dataset.key = issueKey;
     this.issue.replaceChildren();
     if (conflict) {
@@ -736,12 +886,16 @@ class NotebookEditor {
             )
           )
         );
-        if (this.book.localConflict === undefined)
+        if (this.book.localConflict === undefined) {
           this.issue.append(
             button(
               label('Use saved file', '改用已保存文件'),
               () => {
-                this.draft = { revision: this.book.revision, original: this.book.markdown, text: this.book.markdown };
+                this.draft = {
+                  revision: this.book.revision,
+                  original: this.book.markdown,
+                  text: this.book.markdown
+                };
                 this.reviewed = this.failure = '';
                 this.loadFile(this.book.markdown);
                 this.remember();
@@ -750,10 +904,12 @@ class NotebookEditor {
               'text-btn'
             )
           );
+        }
       }
     }
-    if (this.app.notebookError || (this.failure && !conflict))
+    if (this.app.notebookError || (this.failure && !conflict)) {
       this.issue.append(el('p', '', this.app.notebookError || this.failure));
+    }
     this.issue.hidden = !this.issue.childNodes.length;
   }
 
@@ -763,7 +919,9 @@ class NotebookEditor {
     clearInterval(this.poll);
     window.removeEventListener('pagehide', this.rememberOnExit);
     this.reducedMotion.removeEventListener('change', this.onMotionChange);
-    if (remember) this.remember();
+    if (remember) {
+      this.remember();
+    }
     this.view.destroy();
     this.root.remove();
   }
@@ -777,39 +935,65 @@ export function discardNotebook(app: NotebookDraftHost, docId: string): void {
   }
   const prefix = docId + '/';
   for (const key of [...pendingDrafts.keys()]) {
-    if (key === docId || key.startsWith(prefix)) pendingDrafts.delete(key);
+    if (key === docId || key.startsWith(prefix)) {
+      pendingDrafts.delete(key);
+    }
   }
   clearStoredNotebookDrafts(docId);
 }
 
-export async function leaveNotebook(app: ReaderPort, docId: string, chapterId?: string): Promise<void> {
+export async function leaveNotebook(
+  app: ReaderPort,
+  docId: string,
+  chapterId?: string
+): Promise<void> {
   const editor = editors.get(app);
-  if (editor && !editor.belongsTo(docId, chapterId)) await editor.saveBeforeLeaving();
+  if (editor && !editor.belongsTo(docId, chapterId)) {
+    await editor.saveBeforeLeaving();
+  }
 }
 
 export async function goToNoteChapter(
   app: ReaderPort,
   source: Pick<SourceRecord, 'docId' | 'sourceUrl'> & { page?: number }
 ): Promise<void> {
-  if (app.doc.id !== source.docId || !app.doc.book) return;
+  if (app.doc.id !== source.docId || !app.doc.book) {
+    return;
+  }
   const page = source.page ?? Number(URL.parse(source.sourceUrl)?.searchParams.get('page'));
   const target = app.doc.book.sections[page - 1];
-  if (target && currentChapter(app) !== target.chapterId) await app.navigate(source.docId, page);
+  if (target && currentChapter(app) !== target.chapterId) {
+    await app.navigate(source.docId, page);
+  }
 }
 
-export async function insertNotebookPassage(app: ReaderPort, source: SourceRecord, selected: string): Promise<void> {
+export async function insertNotebookPassage(
+  app: ReaderPort,
+  source: SourceRecord,
+  selected: string
+): Promise<void> {
   await goToNoteChapter(app, source);
   app.showNotebook();
-  if (!app.notebook) await app.refresh();
+  if (!app.notebook) {
+    await app.refresh();
+  }
   const editor = editors.get(app);
-  if (!editor?.belongsTo(source.docId, app.doc.book?.sections[source.page - 1]?.chapterId))
+  if (!editor?.belongsTo(source.docId, app.doc.book?.sections[source.page - 1]?.chapterId)) {
     throw Error(
-      label('Open the source document’s notes to insert its passage link.', '请先打开来源文档的笔记再插入出处链接。')
+      label(
+        'Open the source document’s notes to insert its passage link.',
+        '请先打开来源文档的笔记再插入出处链接。'
+      )
     );
+  }
   editor.insertPassage(source, selected);
 }
 
-export function notebookEditor(app: ReaderPort, chip: MakeChip, connect: () => void): NotebookEditor | undefined {
+export function notebookEditor(
+  app: ReaderPort,
+  chip: MakeChip,
+  connect: () => void
+): NotebookEditor | undefined {
   let editor = editors.get(app);
   const chapterId = currentChapter(app);
   if (editor && !editor.belongsTo(app.doc.id, chapterId)) {
@@ -818,23 +1002,29 @@ export function notebookEditor(app: ReaderPort, chip: MakeChip, connect: () => v
     editor = undefined;
   }
   const book = app.notebook;
-  if (!book || book.docId !== app.doc.id || book.chapterId !== chapterId) return;
+  if (!book || book.docId !== app.doc.id || book.chapterId !== chapterId) {
+    return;
+  }
   if (!editor) {
     editor = new NotebookEditor(app, book, chip, connect);
     editors.set(app, editor);
-  } else editor.sync(book);
+  } else {
+    editor.sync(book);
+  }
   editor.setHighlights(app.notebookHighlights());
   return editor;
 }
 
 export function refreshNotebookHighlights(app: ReaderPort): void {
   const editor = editors.get(app);
-  if (editor?.belongsTo(app.doc.id, currentChapter(app))) editor.setHighlights(app.notebookHighlights());
+  if (editor?.belongsTo(app.doc.id, currentChapter(app))) {
+    editor.setHighlights(app.notebookHighlights());
+  }
 }
 export function currentNotebookMarkdown(app: NotebookDraftHost): string | undefined {
-  const chapterId = currentChapter(app),
-    editor = editors.get(app),
-    id = notebookDraftId(app, chapterId);
+  const chapterId = currentChapter(app);
+  const editor = editors.get(app);
+  const id = notebookDraftId(app, chapterId);
   return editor?.belongsTo(app.doc.id, chapterId)
     ? editor.currentMarkdown()
     : (remembered(id)?.text ??
@@ -844,14 +1034,18 @@ export function currentNotebookMarkdown(app: NotebookDraftHost): string | undefi
 }
 export async function flushNotebook(
   app: NotebookDraftHost,
-  saveDraft: (draft: { revision: string; original: string; text: string }, chapterId?: string) => Promise<void>
+  saveDraft: (
+    draft: { revision: string; original: string; text: string },
+    chapterId?: string
+  ) => Promise<void>
 ): Promise<void> {
-  const chapterId = currentChapter(app),
-    editor = editors.get(app),
-    id = notebookDraftId(app, chapterId),
-    draft = remembered(id);
-  if (editor?.belongsTo(app.doc.id, chapterId)) await editor.flush();
-  else if (draft && draft.text !== draft.original) {
+  const chapterId = currentChapter(app);
+  const editor = editors.get(app);
+  const id = notebookDraftId(app, chapterId);
+  const draft = remembered(id);
+  if (editor?.belongsTo(app.doc.id, chapterId)) {
+    await editor.flush();
+  } else if (draft && draft.text !== draft.original) {
     await saveDraft(draft, chapterId);
     pendingDrafts.delete(id);
     try {

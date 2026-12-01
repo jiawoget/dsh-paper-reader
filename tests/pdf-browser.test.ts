@@ -8,7 +8,12 @@ import { type AddressInfo } from 'node:net';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import type { AnnotationLayer } from '../src/reader/annotation-layer.js';
-import type { PdfDocument, PdfRenderOptions, PageView, SelectionHit } from '../src/reader/pdf-view.js';
+import type {
+  PdfDocument,
+  PdfRenderOptions,
+  PageView,
+  SelectionHit
+} from '../src/reader/pdf-view.js';
 
 interface Harness {
   pdf: PdfDocument;
@@ -28,7 +33,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const browserCandidates = [
   process.env.PAPER_READER_TEST_BROWSER,
   chromium.executablePath(),
-  process.env.ProgramFiles && join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+  process.env.ProgramFiles &&
+    join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/google-chrome',
   '/usr/bin/chromium'
@@ -43,6 +49,7 @@ async function browserPath(): Promise<string | undefined> {
       /* Try the next installation. */
     }
   }
+  return undefined;
 }
 
 test('a real browser renders, selects and restores text and figures on their original paper coordinates', async ctx => {
@@ -65,7 +72,10 @@ test('a real browser renders, selects and restores text and figures on their ori
       {
         name: 'test-pdfjs',
         setup(b) {
-          b.onResolve({ filter: /^pdfjs-dist$/ }, () => ({ path: '/api/paper-reader/vendor/pdf.mjs', external: true }));
+          b.onResolve({ filter: /^pdfjs-dist$/ }, () => ({
+            path: '/api/paper-reader/vendor/pdf.mjs',
+            external: true
+          }));
         }
       }
     ]
@@ -98,7 +108,9 @@ test('a real browser renders, selects and restores text and figures on their ori
       return;
     }
     if (path === '/view.js') {
-      res.writeHead(200, { 'content-type': 'text/javascript' }).end(compiled.outputFiles[0].contents);
+      res
+        .writeHead(200, { 'content-type': 'text/javascript' })
+        .end(compiled.outputFiles[0].contents);
       return;
     }
     const entry = routes.get(path);
@@ -120,7 +132,9 @@ test('a real browser renders, selects and restores text and figures on their ori
   await tab.goto('http://127.0.0.1:' + (server.address() as AddressInfo).port);
   const basic = await tab.evaluate(async () => {
     const file = '/view.js';
-    const { openPdf, bundledPdfUrl } = (await import(file)) as typeof import('../src/reader/pdf-view.js');
+    const { openPdf, bundledPdfUrl } = (await import(
+      file
+    )) as typeof import('../src/reader/pdf-view.js');
     const bytes = new Uint8Array(await (await fetch(bundledPdfUrl)).arrayBuffer());
     const pdf = await openPdf(bytes);
     const hits: SelectionHit[] = [];
@@ -156,26 +170,34 @@ test('a real browser renders, selects and restores text and figures on their ori
         await outline.goto(tab.url());
         const result = await outline.evaluate(async () => {
           const file = '/view.js';
-          const { openPdf, bundledPdfUrl } = (await import(file)) as typeof import('../src/reader/pdf-view.js');
-          const pdf = await openPdf(new Uint8Array(await (await fetch(bundledPdfUrl)).arrayBuffer()));
+          const { openPdf, bundledPdfUrl } = (await import(
+            file
+          )) as typeof import('../src/reader/pdf-view.js');
+          const pdf = await openPdf(
+            new Uint8Array(await (await fetch(bundledPdfUrl)).arrayBuffer())
+          );
           try {
-            const scroller = document.createElement('div'),
-              grid = document.querySelector<HTMLElement>('.pages')!;
+            const scroller = document.createElement('div');
+            const grid = document.querySelector<HTMLElement>('.pages')!;
             scroller.id = 'paperScroll';
             scroller.style.cssText = 'height:140px;overflow:auto';
             grid.before(scroller);
             scroller.append(grid);
-            const sourceEl = document.getElementById('english')!,
-              translationEl = document.getElementById('chinese')!;
+            const sourceEl = document.getElementById('english')!;
+            const translationEl = document.getElementById('chinese')!;
             const view = await pdf.render({ page: 6, sourceEl, translationEl });
-            const entry = (await pdf.outline()).find(item => item.title.startsWith('4.4 Application'))!;
+            const entry = (await pdf.outline()).find(item =>
+              item.title.startsWith('4.4 Application')
+            )!;
             view.setZoom(1.5);
             view.goToOutline(entry.top!, entry.title);
             const original = view.outlineTop();
             view.setTextView(true);
             view.goToOutline(entry.top!, entry.title);
             const top = scroller.getBoundingClientRect().top;
-            const heading = sourceEl.querySelector('[data-passage-id="section-4-4"]')!.getBoundingClientRect();
+            const heading = sourceEl
+              .querySelector('[data-passage-id="section-4-4"]')!
+              .getBoundingClientRect();
             const reflow = view.outlineTop();
             view.setTextView(false);
             sourceEl.style.display = 'none';
@@ -193,7 +215,10 @@ test('a real browser renders, selects and restores text and figures on their ori
           }
         });
         assert.ok(Math.abs(result.target - result.original) < 0.002);
-        assert.ok(result.heading >= -12 && result.heading <= 18, 'Reflow scrolled the selected heading into view');
+        assert.ok(
+          result.heading >= -12 && result.heading <= 18,
+          'Reflow scrolled the selected heading into view'
+        );
         assert.ok(Math.abs(result.target - result.reflow) < 0.025);
         assert.equal(result.active, 'section-4-4');
       } finally {
@@ -203,8 +228,10 @@ test('a real browser renders, selects and restores text and figures on their ori
   );
   await ctx.test('saved ink appears over original PDF glyphs and remains selectable', async () => {
     const clipped = await tab.evaluate(async () => {
-      const file = '/view.js',
-        { AnnotationLayer } = (await import(file)) as typeof import('../src/reader/annotation-layer.js');
+      const file = '/view.js';
+      const { AnnotationLayer } = (await import(
+        file
+      )) as typeof import('../src/reader/annotation-layer.js');
       const h = window.pdfTests;
       h.markOpens = 0;
       h.layer = new AnnotationLayer(
@@ -252,13 +279,19 @@ test('a real browser renders, selects and restores text and figures on their ori
         ctx.drawImage(img, -clip.x, -clip.y);
         const pixels = ctx.getImageData(0, 0, clip.width, clip.height).data;
         let yellow = 0;
-        for (let i = 0; i < pixels.length; i += 4)
-          if (pixels[i] > pixels[i + 2] + 40 && pixels[i + 1] > pixels[i + 2] + 24) yellow++;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > pixels[i + 2] + 40 && pixels[i + 1] > pixels[i + 2] + 24) {
+            yellow++;
+          }
+        }
         return yellow;
       },
       { data: screenshot.toString('base64'), clip }
     );
-    assert.ok(yellow > clip.width * clip.height * 0.25, 'The PDF itself should show the saved yellow highlight.');
+    assert.ok(
+      yellow > clip.width * clip.height * 0.25,
+      'The PDF itself should show the saved yellow highlight.'
+    );
     const y = clipped.y + clipped.height / 2;
     await tab.mouse.click(clipped.x + clipped.width / 2, y);
     assert.equal(await tab.evaluate(() => window.pdfTests.markOpens), 1);
@@ -276,205 +309,242 @@ test('a real browser renders, selects and restores text and figures on their ori
     assert.match(selected.text ?? '', /block table/i);
     assert.equal(selected.opens, 1);
   });
-  await ctx.test('saved highlights and grouped page pins survive page zoom and text reflow', async () => {
-    const result = await tab.evaluate(async () => {
-      const file = '/view.js',
-        { AnnotationLayer } = (await import(file)) as typeof import('../src/reader/annotation-layer.js');
-      const { view } = window.pdfTests;
-      const pdfView = view as import('../src/reader/pdf-view.js').PdfPageView;
-      let opened = '',
-        placed = { x: 0, y: 0 };
-      const layer = new AnnotationLayer(
-        id => {
-          opened = id;
-        },
-        point => {
-          placed = point;
-        }
-      );
-      const base = {
-        docId: 'sample',
-        title: 'Sample',
-        page: 6,
-        color: 'yellow' as const,
-        text: '',
-        createdAt: '',
-        updatedAt: '',
-        sourceUrl: location.href,
-        anchor: 'block-tables',
-        label: 'Block table'
-      };
-      const mark = {
-        ...base,
-        id: 'mark',
-        kind: 'highlight' as const,
-        quote: 'mapping between logical and physical KV blocks'
-      };
-      const pin = {
-        ...base,
-        id: 'pin',
-        kind: 'pin' as const,
-        quote: '',
-        point: { x: 0.25, y: 0.34 },
-        text: 'First note'
-      };
-      const pins = [pin, { ...pin, id: 'pin2', text: 'Second note' }];
-      layer.render([mark, ...pins], view);
-      const english = document.getElementById('english')!;
-      const located = layer.locate(mark);
-      const native = document.activeElement?.classList.contains('annotation-highlight');
-      const paired = Boolean(document.querySelector('#chinese .annotation-highlight'));
-      const cluster = english.querySelector<HTMLButtonElement>('.annotation-pin')!;
-      cluster.click();
-      const chooser = document.querySelector('.annotation-chooser')!;
-      const choice = Array.from(chooser.querySelectorAll('button')).find(button =>
-        button.textContent?.includes('Second note')
-      )!;
-      choice.click();
-      pdfView.setZoom(1.5);
-      await new Promise(requestAnimationFrame);
-      const samePin = layer.locate(pin);
-      const r = document.activeElement!.getBoundingClientRect(),
-        sheet = english.querySelector('.pdf-sheet')!.getBoundingClientRect();
-      const anchored = Math.abs((r.x + r.width / 2 - sheet.x) / sheet.width - pin.point.x) < 0.002;
-      layer.place(true);
-      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      pdfView.setTextView(true);
-      const reflow = layer.locate(mark) && Boolean(document.activeElement?.closest('.pdf-reading-text'));
-      const hiddenPin = layer.locate(pin);
-      pdfView.setZoom(1);
-      pdfView.setTextView(false);
-      pdfView.setFocusMode('passage');
-      pdfView.locate('two-requests');
-      english.hidden = true;
-      const translationOnly = layer.locate(mark) && Boolean(document.activeElement?.closest('#chinese'));
-      english.hidden = false;
-      pdfView.setFocusMode('page');
-      layer.destroy();
-      return {
-        located,
-        native,
-        paired,
-        opened,
-        samePin,
-        anchored,
-        placed: placed.x > 0 && placed.y > 0,
-        reflow,
-        hiddenPin,
-        translationOnly
-      };
-    });
-    assert.deepEqual(result, {
-      located: true,
-      native: true,
-      paired: true,
-      opened: 'pin2',
-      samePin: true,
-      anchored: true,
-      placed: true,
-      reflow: true,
-      hiddenPin: false,
-      translationOnly: true
-    });
-  });
-  await ctx.test('article marks restore repeated and cross-paragraph selections on the initiating side', async () => {
-    const article = await browser.newPage();
-    try {
-      await article.goto(tab.url());
-      const result = await article.evaluate(async () => {
+  await ctx.test(
+    'saved highlights and grouped page pins survive page zoom and text reflow',
+    async () => {
+      const result = await tab.evaluate(async () => {
         const file = '/view.js';
-        const { AnnotationLayer, renderArticle } = (await import(
+        const { AnnotationLayer } = (await import(
           file
-        )) as typeof import('../src/reader/annotation-layer.js') & typeof import('../src/reader/article-view.js');
-        const original = document.querySelector<HTMLElement>('#english')!,
-          translation = document.querySelector<HTMLElement>('#chinese')!;
-        const first = 'Paper A and paper B use the same term twice: term.',
-          second = 'More details follow.';
-        const chinese = '方法一和方法二使用同一个词。';
-        const view = renderArticle({
-          doc: { id: 'web', title: 'Web', kind: 'web', paragraphs: [first, second] },
-          sourceEl: original,
-          translationEl: translation,
-          onSelect() {}
-        });
+        )) as typeof import('../src/reader/annotation-layer.js');
+        const { view } = window.pdfTests;
+        const pdfView = view as import('../src/reader/pdf-view.js').PdfPageView;
+        let opened = '';
+        let placed = { x: 0, y: 0 };
         const layer = new AnnotationLayer(
-          () => {},
-          () => {}
+          id => {
+            opened = id;
+          },
+          point => {
+            placed = point;
+          }
         );
         const base = {
-          docId: 'web',
-          title: 'Web',
-          page: 1,
+          docId: 'sample',
+          title: 'Sample',
+          page: 6,
+          color: 'yellow' as const,
           text: '',
           createdAt: '',
           updatedAt: '',
-          anchor: 'p-1',
-          kind: 'highlight' as const,
-          label: 'Paragraph 1'
+          sourceUrl: location.href,
+          anchor: 'block-tables',
+          label: 'Block table'
         };
-        const start = first.lastIndexOf('term');
-        const specs = [
-          { color: 'yellow', quote: 'term', from: start, anchor: 'p-1', to: start + 4, tail: 'term', target: '' },
-          {
-            color: 'green',
-            quote: first.slice(start) + '\n\nMore',
-            from: start,
-            anchor: 'p-2',
-            to: 4,
-            tail: 'More',
-            target: ''
-          },
-          {
-            color: 'purple',
-            quote: first,
-            from: chinese.lastIndexOf('方法'),
-            anchor: 'p-1',
-            to: chinese.lastIndexOf('方法') + 2,
-            tail: '方法',
-            target: '方法'
-          }
-        ] as const;
-        const marks = specs.map(({ color, quote, from, anchor, to, tail, target }) => {
-          const url = new URL(location.href);
-          for (const [key, value] of Object.entries({
-            rangeStart: String(from),
-            rangeEnd: String(to),
-            endAnchor: anchor,
-            rangeTail: tail,
-            quote,
-            ...(target ? { targetQuote: target, targetOffset: String(from) } : {})
-          }))
-            url.searchParams.set(key, value);
-          return { ...base, sourceUrl: url.href, id: color, color, quote };
-        });
-        layer.render(marks, view);
-        const repeated = Array.from(CSS.highlights.get('paper-annotation-yellow') ?? []).map(r => [
-          r.toString(),
-          r.startOffset
-        ]);
-        const across = Array.from(CSS.highlights.get('paper-annotation-green') ?? []).map(r => r.toString());
-        view.setTranslations!({ 'p-1': chinese, 'p-2': '更多细节。' });
+        const mark = {
+          ...base,
+          id: 'mark',
+          kind: 'highlight' as const,
+          quote: 'mapping between logical and physical KV blocks'
+        };
+        const pin = {
+          ...base,
+          id: 'pin',
+          kind: 'pin' as const,
+          quote: '',
+          point: { x: 0.25, y: 0.34 },
+          text: 'First note'
+        };
+        const pins = [pin, { ...pin, id: 'pin2', text: 'Second note' }];
+        layer.render([mark, ...pins], view);
+        const english = document.getElementById('english')!;
+        const located = layer.locate(mark);
+        const native = document.activeElement?.classList.contains('annotation-highlight');
+        const paired = Boolean(document.querySelector('#chinese .annotation-highlight'));
+        const cluster = english.querySelector<HTMLButtonElement>('.annotation-pin')!;
+        cluster.click();
+        const chooser = document.querySelector('.annotation-chooser')!;
+        const choice = Array.from(chooser.querySelectorAll('button')).find(button =>
+          button.textContent?.includes('Second note')
+        )!;
+        choice.click();
+        pdfView.setZoom(1.5);
         await new Promise(requestAnimationFrame);
-        const translated = Array.from(CSS.highlights.get('paper-annotation-purple') ?? [])
-          .filter(r => translation.contains(r.startContainer))
-          .map(r => [r.toString(), r.startOffset]);
-        const focus = layer.locate(marks[2]) && translation.contains(document.activeElement);
-        layer.render([], view);
-        const cleared =
-          !CSS.highlights.has('paper-annotation-green') && !document.querySelector('.annotation-highlight');
-        view.dispose!();
-        return { repeated, start, across, translated, translatedStart: chinese.lastIndexOf('方法'), focus, cleared };
+        const samePin = layer.locate(pin);
+        const r = document.activeElement!.getBoundingClientRect();
+        const sheet = english.querySelector('.pdf-sheet')!.getBoundingClientRect();
+        const anchored =
+          Math.abs((r.x + r.width / 2 - sheet.x) / sheet.width - pin.point.x) < 0.002;
+        layer.place(true);
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+        );
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+        );
+        pdfView.setTextView(true);
+        const reflow =
+          layer.locate(mark) && Boolean(document.activeElement?.closest('.pdf-reading-text'));
+        const hiddenPin = layer.locate(pin);
+        pdfView.setZoom(1);
+        pdfView.setTextView(false);
+        pdfView.setFocusMode('passage');
+        pdfView.locate('two-requests');
+        english.hidden = true;
+        const translationOnly =
+          layer.locate(mark) && Boolean(document.activeElement?.closest('#chinese'));
+        english.hidden = false;
+        pdfView.setFocusMode('page');
+        layer.destroy();
+        return {
+          located,
+          native,
+          paired,
+          opened,
+          samePin,
+          anchored,
+          placed: placed.x > 0 && placed.y > 0,
+          reflow,
+          hiddenPin,
+          translationOnly
+        };
       });
-      assert.deepEqual(result.repeated, [['term', result.start]]);
-      assert.deepEqual(result.across, ['term.', 'More']);
-      assert.deepEqual(result.translated, [['方法', result.translatedStart]]);
-      assert.ok(result.focus && result.cleared);
-    } finally {
-      await article.close();
+      assert.deepEqual(result, {
+        located: true,
+        native: true,
+        paired: true,
+        opened: 'pin2',
+        samePin: true,
+        anchored: true,
+        placed: true,
+        reflow: true,
+        hiddenPin: false,
+        translationOnly: true
+      });
     }
-  });
-  if (process.env.PAPER_READER_PDF_SNAPSHOT) await tab.screenshot({ path: process.env.PAPER_READER_PDF_SNAPSHOT });
+  );
+  await ctx.test(
+    'article marks restore repeated and cross-paragraph selections on the initiating side',
+    async () => {
+      const article = await browser.newPage();
+      try {
+        await article.goto(tab.url());
+        const result = await article.evaluate(async () => {
+          const file = '/view.js';
+          const { AnnotationLayer, renderArticle } = (await import(
+            file
+          )) as typeof import('../src/reader/annotation-layer.js') &
+            typeof import('../src/reader/article-view.js');
+          const original = document.querySelector<HTMLElement>('#english')!;
+          const translation = document.querySelector<HTMLElement>('#chinese')!;
+          const first = 'Paper A and paper B use the same term twice: term.';
+          const second = 'More details follow.';
+          const chinese = '方法一和方法二使用同一个词。';
+          const view = renderArticle({
+            doc: { id: 'web', title: 'Web', kind: 'web', paragraphs: [first, second] },
+            sourceEl: original,
+            translationEl: translation,
+            onSelect() {}
+          });
+          const layer = new AnnotationLayer(
+            () => {},
+            () => {}
+          );
+          const base = {
+            docId: 'web',
+            title: 'Web',
+            page: 1,
+            text: '',
+            createdAt: '',
+            updatedAt: '',
+            anchor: 'p-1',
+            kind: 'highlight' as const,
+            label: 'Paragraph 1'
+          };
+          const start = first.lastIndexOf('term');
+          const specs = [
+            {
+              color: 'yellow',
+              quote: 'term',
+              from: start,
+              anchor: 'p-1',
+              to: start + 4,
+              tail: 'term',
+              target: ''
+            },
+            {
+              color: 'green',
+              quote: first.slice(start) + '\n\nMore',
+              from: start,
+              anchor: 'p-2',
+              to: 4,
+              tail: 'More',
+              target: ''
+            },
+            {
+              color: 'purple',
+              quote: first,
+              from: chinese.lastIndexOf('方法'),
+              anchor: 'p-1',
+              to: chinese.lastIndexOf('方法') + 2,
+              tail: '方法',
+              target: '方法'
+            }
+          ] as const;
+          const marks = specs.map(({ color, quote, from, anchor, to, tail, target }) => {
+            const url = new URL(location.href);
+            for (const [key, value] of Object.entries({
+              rangeStart: String(from),
+              rangeEnd: String(to),
+              endAnchor: anchor,
+              rangeTail: tail,
+              quote,
+              ...(target ? { targetQuote: target, targetOffset: String(from) } : {})
+            })) {
+              url.searchParams.set(key, value);
+            }
+            return { ...base, sourceUrl: url.href, id: color, color, quote };
+          });
+          layer.render(marks, view);
+          const repeated = Array.from(CSS.highlights.get('paper-annotation-yellow') ?? []).map(
+            r => [r.toString(), r.startOffset]
+          );
+          const across = Array.from(CSS.highlights.get('paper-annotation-green') ?? []).map(r =>
+            r.toString()
+          );
+          view.setTranslations!({ 'p-1': chinese, 'p-2': '更多细节。' });
+          await new Promise(requestAnimationFrame);
+          const translated = Array.from(CSS.highlights.get('paper-annotation-purple') ?? [])
+            .filter(r => translation.contains(r.startContainer))
+            .map(r => [r.toString(), r.startOffset]);
+          const focus = layer.locate(marks[2]) && translation.contains(document.activeElement);
+          layer.render([], view);
+          const cleared =
+            !CSS.highlights.has('paper-annotation-green') &&
+            !document.querySelector('.annotation-highlight');
+          view.dispose!();
+          return {
+            repeated,
+            start,
+            across,
+            translated,
+            translatedStart: chinese.lastIndexOf('方法'),
+            focus,
+            cleared
+          };
+        });
+        assert.deepEqual(result.repeated, [['term', result.start]]);
+        assert.deepEqual(result.across, ['term.', 'More']);
+        assert.deepEqual(result.translated, [['方法', result.translatedStart]]);
+        assert.ok(result.focus && result.cleared);
+      } finally {
+        await article.close();
+      }
+    }
+  );
+  if (process.env.PAPER_READER_PDF_SNAPSHOT) {
+    await tab.screenshot({ path: process.env.PAPER_READER_PDF_SNAPSHOT });
+  }
   await tab.mouse.move(basic.x, basic.y + basic.h / 2);
   await tab.mouse.down();
   await tab.mouse.move(basic.x + basic.w, basic.y + basic.h / 2, { steps: 12 });
@@ -541,7 +611,11 @@ test('a real browser renders, selects and restores text and figures on their ori
   });
   assert.deepEqual(pinned, { sameMarker: true, persisted: true, survivedAnotherHover: true });
   await tab.locator('#chinese .pdf-figure[data-block-id="figure-6"]').click();
-  assert.ok(await tab.evaluate(() => window.pdfTests.hits.at(-1)?.image?.startsWith('data:image/png;base64,')));
+  assert.ok(
+    await tab.evaluate(() =>
+      window.pdfTests.hits.at(-1)?.image?.startsWith('data:image/png;base64,')
+    )
+  );
   const race = await tab.evaluate(async () => {
     const h = window.pdfTests;
     const old = h.pdf.render({ ...h.options, page: 5 }).then(
@@ -549,11 +623,18 @@ test('a real browser renders, selects and restores text and figures on their ori
       e => e?.name === 'AbortError'
     );
     h.view = await h.pdf.render({ ...h.options, zoom: 1.6 });
-    const areas = [...document.querySelectorAll('.pdf-sheet')].map(el => el.getBoundingClientRect());
-    const hasClip = [...document.querySelectorAll<HTMLElement>('#chinese .pdf-translated-text')].some(
-      el => el.scrollHeight > el.clientHeight + 2
+    const areas = [...document.querySelectorAll('.pdf-sheet')].map(el =>
+      el.getBoundingClientRect()
     );
-    return { aborted: await old, separated: areas[0].right <= areas[1].left, wide: areas[0].width > 600, hasClip };
+    const hasClip = [
+      ...document.querySelectorAll<HTMLElement>('#chinese .pdf-translated-text')
+    ].some(el => el.scrollHeight > el.clientHeight + 2);
+    return {
+      aborted: await old,
+      separated: areas[0].right <= areas[1].left,
+      wide: areas[0].width > 600,
+      hasClip
+    };
   });
   assert.deepEqual(race, { aborted: true, separated: true, wide: true, hasClip: false });
   const pageFour = await tab.evaluate(async () => {
@@ -562,8 +643,12 @@ test('a real browser renders, selects and restores text and figures on their ori
     const original = document.querySelector<HTMLCanvasElement>('#english .pdf-raster')!;
     const translated = document.querySelector<HTMLCanvasElement>('#chinese .pdf-raster')!;
     const scale = original.width / 612;
-    const a = original.getContext('2d')!.getImageData(55 * scale, 222 * scale, 230 * scale, 85 * scale).data;
-    const b = translated.getContext('2d')!.getImageData(55 * scale, 222 * scale, 230 * scale, 85 * scale).data;
+    const a = original
+      .getContext('2d')!
+      .getImageData(55 * scale, 222 * scale, 230 * scale, 85 * scale).data;
+    const b = translated
+      .getContext('2d')!
+      .getImageData(55 * scale, 222 * scale, 230 * scale, 85 * scale).data;
     return {
       copiedProse: a.every((v, i) => b[i] === v),
       nativeLayers: document.querySelectorAll('#chinese .pdf-native-text').length,
@@ -582,9 +667,14 @@ test('a real browser renders, selects and restores text and figures on their ori
   const legacy = await tab.evaluate(() => {
     const view = window.pdfTests.view;
     const found = view.locate('p4-b3', 'Complex decoding algorithms.');
-    const top = document.querySelector('#english .pdf-quote-mark')?.getBoundingClientRect().top ?? -1;
+    const top =
+      document.querySelector('#english .pdf-quote-mark')?.getBoundingClientRect().top ?? -1;
     const rect = view.sourceRect!('p4-r17')!;
-    return { found, withinParagraph: Math.abs(top - rect.top) < 4, foundHeading: view.locate('p4-b2') };
+    return {
+      found,
+      withinParagraph: Math.abs(top - rect.top) < 4,
+      foundHeading: view.locate('p4-b2')
+    };
   });
   assert.deepEqual(legacy, { found: true, withinParagraph: true, foundHeading: true });
   const unfit: string[] = [];
@@ -600,14 +690,22 @@ test('a real browser renders, selects and restores text and figures on their ori
             node.scrollHeight > node.clientHeight + 2 ||
             node.scrollWidth > node.clientWidth + 2
         )
-        .map(node => ({ id: node.dataset.blockId, height: node.scrollHeight, available: node.clientHeight }));
+        .map(node => ({
+          id: node.dataset.blockId,
+          height: node.scrollHeight,
+          available: node.clientHeight
+        }));
     }, page);
-    if (problems.length) unfit.push('Page ' + page + ' ' + JSON.stringify(problems));
+    if (problems.length) {
+      unfit.push('Page ' + page + ' ' + JSON.stringify(problems));
+    }
   }
   assert.deepEqual(unfit, [], 'All curated passages fit their original paper coordinates.');
   const imported = await tab.evaluate(async () => {
     const file = '/view.js';
-    const { openPdf, bundledPdfUrl } = (await import(file)) as typeof import('../src/reader/pdf-view.js');
+    const { openPdf, bundledPdfUrl } = (await import(
+      file
+    )) as typeof import('../src/reader/pdf-view.js');
     const original = new Uint8Array(await (await fetch(bundledPdfUrl)).arrayBuffer());
     const bytes = new Uint8Array(original.length + 1);
     bytes.set(original);
@@ -621,7 +719,9 @@ test('a real browser renders, selects and restores text and figures on their ori
     const status = document.querySelector<HTMLElement>('#chinese .pdf-translation-state')!;
     const body = document.querySelector<HTMLCanvasElement>('#chinese .pdf-raster')!;
     const scale = body.width / 612;
-    const drawn = body.getContext('2d')!.getImageData(65 * scale, 223 * scale, 210 * scale, 82 * scale).data;
+    const drawn = body
+      .getContext('2d')!
+      .getImageData(65 * scale, 223 * scale, 210 * scale, 82 * scale).data;
     const pending = {
       state: status.dataset.state,
       noInk: drawn.every(pixel => pixel === 255),
@@ -663,7 +763,11 @@ test('a real browser renders, selects and restores text and figures on their ori
       '<table style="margin-top:30px"><tr><th style="border:0">Sample</th><th style="border:0">Batch</th></tr>' +
       '<tr><td style="border:0">Zinc oxide</td><td style="border:0">B12</td></tr></table>'
   );
-  const specimenBytes = await specimen.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true });
+  const specimenBytes = await specimen.pdf({
+    preferCSSPageSize: true,
+    printBackground: true,
+    tagged: true
+  });
   await specimen.close();
   const labels = await tab.evaluate(async data => {
     const file = '/view.js';
@@ -672,15 +776,19 @@ test('a real browser renders, selects and restores text and figures on their ori
     await h.pdf.destroy();
     h.pdf = await openPdf(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
     h.view = await h.pdf.render({ ...h.options, page: 1 });
-    h.view.setTranslations!(Object.fromEntries(h.view.blocks.map(block => [block.id, '\u8bd1\u6587'])));
+    h.view.setTranslations!(
+      Object.fromEntries(h.view.blocks.map(block => [block.id, '\u8bd1\u6587']))
+    );
     const [source, target] = [...document.querySelectorAll<HTMLCanvasElement>('.pdf-raster')];
     const originalRect = source.getBoundingClientRect();
     const words = ['Channel gain', 'Copper', 'Reading', 'y = W(x) + b', 'Zinc oxide'];
     const samples = words.map(word => {
-      const span = [...document.querySelectorAll<HTMLElement>('#english .pdf-native-text span')].find(
-        node => node.textContent === word
-      );
-      if (!span) throw new Error('Missing printed text: ' + word);
+      const span = [
+        ...document.querySelectorAll<HTMLElement>('#english .pdf-native-text span')
+      ].find(node => node.textContent === word);
+      if (!span) {
+        throw new Error('Missing printed text: ' + word);
+      }
       const rect = span.getBoundingClientRect();
       const [a, b] = [source, target].map(
         canvas =>
@@ -704,7 +812,9 @@ test('a real browser renders, selects and restores text and figures on their ori
       block =>
         block.translation &&
         document
-          .querySelector<HTMLElement>('#chinese .pdf-translated-text[data-block-id="' + block.id + '"]')
+          .querySelector<HTMLElement>(
+            '#chinese .pdf-translated-text[data-block-id="' + block.id + '"]'
+          )
           ?.getClientRects().length
     );
     return { samples, text: translated.map(block => block.text).join(' ') };
@@ -720,7 +830,12 @@ test('a real browser renders, selects and restores text and figures on their ori
       sample.word + ' belongs to the printed illustration, table or formula.'
     );
   }
-  for (const phrase of ['signal passes', 'Measurements taken', 'experiment confirms', 'We use x + y.']) {
+  for (const phrase of [
+    'signal passes',
+    'Measurements taken',
+    'experiment confirms',
+    'We use x + y.'
+  ]) {
     assert.ok(labels.text.includes(phrase), phrase + ' must receive a translation.');
   }
   const imagePage = await browser.newPage();
@@ -737,7 +852,11 @@ test('a real browser renders, selects and restores text and figures on their ori
     h.pdf = await openPdf(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
     h.view = await h.pdf.render({ ...h.options, page: 1 });
     const status = document.querySelector<HTMLElement>('#chinese .pdf-translation-state')!;
-    return { blocks: h.view.blocks.length, state: status.dataset.state, description: status.textContent };
+    return {
+      blocks: h.view.blocks.length,
+      state: status.dataset.state,
+      description: status.textContent
+    };
   }, imageOnly.toString('base64'));
   assert.equal(scanned.blocks, 0);
   assert.equal(scanned.state, 'scanned');

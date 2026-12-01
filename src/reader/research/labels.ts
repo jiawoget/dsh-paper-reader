@@ -3,7 +3,12 @@ import { readerLabel as t, removeLabel } from '../ui.js';
 import type { ResearchViewId } from './view-types.js';
 export type { ResearchViewId } from './view-types.js';
 
-export const RESEARCH_VIEWS: readonly { id: ResearchViewId; en: string; zh: string; dense: boolean }[] = [
+export const RESEARCH_VIEWS: readonly {
+  id: ResearchViewId;
+  en: string;
+  zh: string;
+  dense: boolean;
+}[] = [
   { id: 'deep-search', en: 'Deep Search', zh: '深度检索', dense: false },
   { id: 'citation-map', en: 'Citation Map', zh: '引文脉络', dense: true },
   { id: 'citations', en: 'Citations', zh: '引用分析', dense: false },
@@ -46,7 +51,10 @@ export const researchText = {
   arxivFormat: () => t('arXiv import format', 'arXiv 导入格式'),
   arxivHtmlDefault: () => t('HTML (default)', 'HTML（默认）'),
   arxivHtmlFallback: () =>
-    t('arXiv HTML unavailable; imported PDF instead.', '该 arXiv 论文暂无 HTML 版本，已自动导入 PDF。'),
+    t(
+      'arXiv HTML unavailable; imported PDF instead.',
+      '该 arXiv 论文暂无 HTML 版本，已自动导入 PDF。'
+    ),
   importedHtml: () => t('Imported full-text HTML into library.', '已导入全文 HTML 至资料库。'),
   importedPdf: () => t('Imported PDF into library.', '已导入 PDF 至资料库。'),
   savedAbstractFallback: () =>
@@ -73,7 +81,8 @@ export const researchText = {
     error
       ? t(`Unavailable (${error}) — click to retry`, `未取得（${error}）— 点击补取`)
       : t('Data unavailable — click to retry', '数据未取得 — 点击补取'),
-  missingYearsNotice: (years: readonly number[]) => t(`Missing: ${years.join(', ')}`, `缺测年份：${years.join('、')}`),
+  missingYearsNotice: (years: readonly number[]) =>
+    t(`Missing: ${years.join(', ')}`, `缺测年份：${years.join('、')}`),
   retryMissing: () => t('Retry missing', '补取缺测年'),
   retryingMissing: () => t('Retrying…', '补取中…'),
   linkLocalPaper: () => t('Link local paper', '关联已读文献'),
@@ -116,9 +125,11 @@ export const researchText = {
   translatingRow: () => t('Translating…', '正在翻译…'),
   translatingProgress: (done: number, total: number) =>
     t(`Translating ${done} / ${total}…`, `正在翻译 ${done} / ${total}…`),
-  pausedProgress: (done: number, total: number) => t(`Paused (${done} / ${total})`, `已暂停（${done} / ${total}）`),
+  pausedProgress: (done: number, total: number) =>
+    t(`Paused (${done} / ${total})`, `已暂停（${done} / ${total}）`),
   resumeTranslation: () => t('Resume', '继续翻译'),
-  longSectionPrompt: (total: number) => t(`Long section (${total} paragraphs)`, `较长章节（${total} 段）`),
+  longSectionPrompt: (total: number) =>
+    t(`Long section (${total} paragraphs)`, `较长章节（${total} 段）`),
   longSectionProgress: (done: number, total: number) =>
     t(`${done} / ${total} translated`, `已译 ${done} / ${total} 段`),
   screenTranslated: (done: number, total: number) =>
@@ -137,13 +148,26 @@ export const researchText = {
       `离线翻译仅支持简体中文，请在连接设置中配置模型以翻译为${lang}。`
     ),
   translationGuidanceConnect: (lang: string) =>
-    t(`Connect a model in Connections to translate into ${lang}.`, `请在连接设置中配置模型以翻译为${lang}。`),
+    t(
+      `Connect a model in Connections to translate into ${lang}.`,
+      `请在连接设置中配置模型以翻译为${lang}。`
+    ),
   openFile: () => t('Open file', '打开文件'),
-  openFileHint: () => t('Open PDF, PPTX, DOCX, Markdown, or HTML file', '打开 PDF、PPTX、DOCX、Markdown 或 HTML 文件'),
+  openFileHint: () =>
+    t(
+      'Open PDF, PPTX, DOCX, Markdown, or HTML file',
+      '打开 PDF、PPTX、DOCX、Markdown 或 HTML 文件'
+    ),
   dropFilesToImport: () =>
-    t('Drop PDF, PPTX, DOCX, Markdown, or HTML files to import', '松开以导入 PDF、PPTX、DOCX、Markdown 或 HTML 文件'),
+    t(
+      'Drop PDF, PPTX, DOCX, Markdown, or HTML files to import',
+      '松开以导入 PDF、PPTX、DOCX、Markdown 或 HTML 文件'
+    ),
   chooseSupportedFile: () =>
-    t('Choose a PDF, PPTX, DOCX, Markdown, or HTML file.', '请选择 PDF、PPTX、DOCX、Markdown 或 HTML 文件。'),
+    t(
+      'Choose a PDF, PPTX, DOCX, Markdown, or HTML file.',
+      '请选择 PDF、PPTX、DOCX、Markdown 或 HTML 文件。'
+    ),
   fileTooLarge32Mb: () => t('Choose a file of up to 32 MB.', '请选择不超过 32 MB 的文件。'),
   localDocument: () => t('Local document', '本地文档'),
   speakerNotes: () => t('Speaker notes', '演讲者备注'),
@@ -177,8 +201,10 @@ export const researchText = {
     n > 0
       ? t(`Found ${n} new link${n === 1 ? '' : 's'}.`, `发现 ${n} 条新链接。`)
       : t('No new links found.', '未发现新链接。'),
-  resourceInvalidUrl: () => t('Enter a valid http or https URL.', '请输入有效的 http 或 https 链接。'),
-  resourceNeedTarget: () => t('Provide a URL or choose a library document.', '请输入链接或选择一个本地文档。'),
+  resourceInvalidUrl: () =>
+    t('Enter a valid http or https URL.', '请输入有效的 http 或 https 链接。'),
+  resourceNeedTarget: () =>
+    t('Provide a URL or choose a library document.', '请输入链接或选择一个本地文档。'),
   resourceKind: (kind: DocResourceKind) =>
     kind === 'code'
       ? t('Code', '代码')
@@ -197,7 +223,10 @@ export const researchText = {
   pickerCount: (shown: number, matched: number, total: number) =>
     matched < total
       ? shown < matched
-        ? t(`Showing ${shown} of ${matched} (${total} total)`, `显示 ${shown} / ${matched}（共 ${total} 篇）`)
+        ? t(
+            `Showing ${shown} of ${matched} (${total} total)`,
+            `显示 ${shown} / ${matched}（共 ${total} 篇）`
+          )
         : t(`${matched} of ${total}`, `${matched} / ${total} 篇`)
       : shown < total
         ? t(`Showing ${shown} of ${total}`, `显示 ${shown} / ${total} 篇`)
@@ -217,7 +246,8 @@ export const researchText = {
         : `${n} cited`,
       n >= 10_000 ? `${(n / 10_000).toFixed(1).replace(/\.0$/, '')}万被引` : `${n} 被引`
     ),
-  citationsSearchPlaceholder: () => t('Title, DOI, arXiv ID, or library…', '搜索标题、DOI、arXiv 编号或本地文献…'),
+  citationsSearchPlaceholder: () =>
+    t('Title, DOI, arXiv ID, or library…', '搜索标题、DOI、arXiv 编号或本地文献…'),
   citationsSearchLabel: () => t('Search or switch analyzed paper', '搜索或切换分析文献'),
   citationsPickPaper: () => t('Search or pick paper…', '搜索或选择文献…'),
   citationsRecent: () => t('Recent', '最近分析'),
@@ -245,8 +275,12 @@ export const researchText = {
   triageAiRerank: () => t('AI Rerank', 'AI 重排'),
   triageReranking: () => t('Reranking…', '正在重排…'),
   triageRerankDegraded: () =>
-    t('AI Rerank unavailable. Configure a model in Connections.', 'AI 重排暂不可用，请在连接设置中配置模型。'),
-  triageRerankDone: (n: number) => t(`AI reranked ${n} paper${n === 1 ? '' : 's'}.`, `已完成 ${n} 篇文献 AI 重排。`),
+    t(
+      'AI Rerank unavailable. Configure a model in Connections.',
+      'AI 重排暂不可用，请在连接设置中配置模型。'
+    ),
+  triageRerankDone: (n: number) =>
+    t(`AI reranked ${n} paper${n === 1 ? '' : 's'}.`, `已完成 ${n} 篇文献 AI 重排。`),
   triageIncludeTop: (n: number) => t(`Include top ${n}`, `纳入前 ${n} 篇`),
   triageIncludeMatches: (n: number) => t(`Include matches (${n})`, `纳入匹配 (${n})`),
   triageSelectVisible: () => t('Select visible', '全选当前页'),
@@ -276,22 +310,29 @@ export const researchText = {
       `0 of ${total} papers included. Mark papers as Yes in Screening or switch scope.`,
       `已纳入 0 / ${total} 篇。请在文献筛选中标记为“纳入”，或切换范围。`
     ),
-  triageNoNonExcluded: (total: number) => t(`0 of ${total} non-excluded papers.`, `未排除文献 0 / ${total} 篇。`),
+  triageNoNonExcluded: (total: number) =>
+    t(`0 of ${total} non-excluded papers.`, `未排除文献 0 / ${total} 篇。`),
   triageNoScreenFilter: (total: number) =>
     t(`0 of ${total} papers in this status.`, `当前筛选状态下有 0 / ${total} 篇文献。`),
   triageGoScreening: () => t('Go to Screening', '前往文献筛选'),
   triageShowing: (shown: number, filtered: number, total: number) =>
     shown === 0
       ? t(`0 of ${total} papers`, `0 / ${total} 篇文献`)
-      : t(`Showing 1–${shown} of ${filtered} (${total} total)`, `显示 1–${shown} / ${filtered}（共 ${total} 篇）`),
+      : t(
+          `Showing 1–${shown} of ${filtered} (${total} total)`,
+          `显示 1–${shown} / ${filtered}（共 ${total} 篇）`
+        ),
   triageShowMore: (step: number) => t(`Show more (+${step})`, `加载更多 (+${step})`),
-  triageBulkUpdated: (n: number) => t(`Updated ${n} paper${n === 1 ? '' : 's'}.`, `已更新 ${n} 篇文献。`),
-  triageNoMatches: () => t('No papers match the current topic or tag filter.', '当前主题或标签筛选下暂无匹配文献。'),
+  triageBulkUpdated: (n: number) =>
+    t(`Updated ${n} paper${n === 1 ? '' : 's'}.`, `已更新 ${n} 篇文献。`),
+  triageNoMatches: () =>
+    t('No papers match the current topic or tag filter.', '当前主题或标签筛选下暂无匹配文献。'),
   triageShowAll: () => t('Show all papers', '显示全部文献'),
   triageSelectedBatch: (n: number) => t(`Selected batch (${n})`, `已选批次 (${n})`),
   triageBatchScopeLabel: () => t('Selected batch filter', '已选批次筛选'),
   triageBatchShowAll: () => t('Show all', '显示全部'),
-  triageBatchShowAllTip: () => t('Clear selected batch filter and show all papers', '清除已选批次筛选并显示全部文献'),
+  triageBatchShowAllTip: () =>
+    t('Clear selected batch filter and show all papers', '清除已选批次筛选并显示全部文献'),
   triageBatchEmpty: () => t('Selected batch has no remaining papers.', '已选批次中暂无剩余文献。'),
   triageRelTitle: (score: number, ai: boolean, rationale?: string) => {
     const kind = ai ? t('AI relevance', 'AI 语义相关度') : t('Keyword relevance', '关键词相关度');
@@ -305,9 +346,15 @@ export const researchText = {
   libraryDeleteN: (n: number) => t(`Delete (${n})`, `删除 (${n})`),
   libraryConfirmDeleteN: (n: number) => t(`Confirm delete (${n})`, `确认删除 (${n})`),
   libraryBulkTagged: (n: number, tag: string) =>
-    t(`Tagged ${n} paper${n === 1 ? '' : 's'} with "${tag}".`, `已为 ${n} 篇文献添加标签“${tag}”。`),
+    t(
+      `Tagged ${n} paper${n === 1 ? '' : 's'} with "${tag}".`,
+      `已为 ${n} 篇文献添加标签“${tag}”。`
+    ),
   libraryBulkUntagged: (n: number, tag: string) =>
-    t(`Removed "${tag}" from ${n} paper${n === 1 ? '' : 's'}.`, `已从 ${n} 篇文献移除标签“${tag}”。`),
+    t(
+      `Removed "${tag}" from ${n} paper${n === 1 ? '' : 's'}.`,
+      `已从 ${n} 篇文献移除标签“${tag}”。`
+    ),
   libraryAddMode: () => t('Add', '添加'),
   libraryRemoveMode: removeLabel,
   libraryBulkNoTags: () => t('No tags on selected papers.', '所选文献暂无标签。'),
@@ -338,7 +385,8 @@ export const researchText = {
   lcStarred: () => t('Starred', '星标文献'),
   lcIncludedReview: () => t('Included (Review)', '已纳入（筛选表）'),
   lcShowMoreGroup: (rem: number) => t(`Show more (${rem} remaining)`, `展开更多（剩余 ${rem} 篇）`),
-  lcSmartSelected: (n: number) => t(`Selected ${n} paper${n === 1 ? '' : 's'}.`, `已选中 ${n} 篇文献。`),
+  lcSmartSelected: (n: number) =>
+    t(`Selected ${n} paper${n === 1 ? '' : 's'}.`, `已选中 ${n} 篇文献。`),
   lcSmartEmpty: () => t('No papers match this quick scope.', '当前快捷范围下暂无匹配文献。'),
   reviewDraftUnsaved: () => t('Unsaved', '未保存'),
   reviewDraftDiscard: () => t('Discard', '放弃更改'),
@@ -347,21 +395,25 @@ export const researchText = {
   lcBranchesLabel: () => t('Conversation scopes', '对话范围分支'),
   lcBranchChip: (lead: string, papers: number, turns: number) =>
     `${lead ? (papers > 1 ? `${lead} +${papers - 1}` : lead) : t(`${papers} paper${papers === 1 ? '' : 's'}`, `${papers} 篇`)}${turns > 0 ? ` (${turns})` : t(' · new', ' · 新对话')}`,
-  lcTurnScope: (papers: number) => t(`${papers} paper${papers === 1 ? '' : 's'}`, `${papers} 篇文献`),
-  lcTurnCapped: (cap: number, extra: number) => t(`First ${cap} (+${extra})`, `前 ${cap} 篇 (+${extra})`),
+  lcTurnScope: (papers: number) =>
+    t(`${papers} paper${papers === 1 ? '' : 's'}`, `${papers} 篇文献`),
+  lcTurnCapped: (cap: number, extra: number) =>
+    t(`First ${cap} (+${extra})`, `前 ${cap} 篇 (+${extra})`),
   lcSaveTargetLabel: () => t('Save note to paper', '选择存入文献'),
   reviewStateNotRun: () => t('Not run', '未提取'),
   reviewStateAbstractOnly: () => t('Abstract only', '仅摘要'),
   reviewStateNotReported: () => t('Not reported', '未报告'),
   reviewStateFailed: () => t('Failed', '失败'),
-  reviewQuoteLocatedPage: (page: number) => t(`◇ Quote located on p. ${page}`, `◇ 引句已定位于第 ${page} 页`),
+  reviewQuoteLocatedPage: (page: number) =>
+    t(`◇ Quote located on p. ${page}`, `◇ 引句已定位于第 ${page} 页`),
   reviewQuoteLocatedAbstract: () => t('◇ Quote located in abstract', '◇ 引句已定位于摘要'),
   reviewQuoteLocated: () => t('◇ Quote located', '◇ 引句已定位'),
   reviewQuoteUnlocated: () => t('⚠ Quote not located', '⚠ 引句未定位'),
   reviewQuoteNone: () => t('⚠ No quote captured', '⚠ 未捕获引句'),
   reviewHumanPending: () => t('Awaiting human verification', '待人工核实'),
   reviewHumanVerified: () => t('✓ Human verified', '✓ 已人工核实'),
-  reviewHumanVerifiedManual: () => t('✓ Human verified · Manual override', '✓ 已人工核实 · 人工覆写'),
+  reviewHumanVerifiedManual: () =>
+    t('✓ Human verified · Manual override', '✓ 已人工核实 · 人工覆写'),
   reviewVerifyAction: () => t('Verify value & conditions', '确认数值与条件'),
   reviewUnverifyAction: () => t('Unverify', '取消核实'),
   reviewUnverifyHint: () => t('Click to mark as awaiting human verification', '点击取消人工核实'),
@@ -388,14 +440,18 @@ export const researchText = {
   edgeDirUndirected: () => t('Undirected peer relation', '无向关联关系'),
   edgeProviderLocal: () => t('Local', '本地'),
   edgeBasisDirect: () => t('Direct citation', '直接引用'),
-  edgeBasisCoCited: (n: number) => t(`Co-cited by ${n} paper${n === 1 ? '' : 's'}`, `被 ${n} 篇文献共引`),
-  edgeBasisBibCoupling: (n: number) => t(`${n} shared reference${n === 1 ? '' : 's'}`, `共享 ${n} 篇参考文献`),
+  edgeBasisCoCited: (n: number) =>
+    t(`Co-cited by ${n} paper${n === 1 ? '' : 's'}`, `被 ${n} 篇文献共引`),
+  edgeBasisBibCoupling: (n: number) =>
+    t(`${n} shared reference${n === 1 ? '' : 's'}`, `共享 ${n} 篇参考文献`),
   edgeBasisSeeds: (seeds: string) => t(`Recommended from ${seeds}`, `基于种子推荐：${seeds}`),
   edgeBasisS2: () => t('Semantic Scholar similarity', 'Semantic Scholar 相似推荐'),
   edgeBasisOaRelated: () => t('OpenAlex related works', 'OpenAlex 相关文献'),
   edgeSharedRefsDetail: (n: number, items: string) =>
     t(`Shared references (${n}): ${items}`, `共享参考文献 (${n})：${items}`),
-  edgeCoCitersDetail: (n: number, items: string) => t(`Co-citing papers (${n}): ${items}`, `共引文献 (${n})：${items}`),
-  edgeSeedsDetail: (n: number, items: string) => t(`Seed set (${n}): ${items}`, `种子文献 (${n})：${items}`),
+  edgeCoCitersDetail: (n: number, items: string) =>
+    t(`Co-citing papers (${n}): ${items}`, `共引文献 (${n})：${items}`),
+  edgeSeedsDetail: (n: number, items: string) =>
+    t(`Seed set (${n}): ${items}`, `种子文献 (${n})：${items}`),
   edgeInspectPaper: () => t('Inspect paper', '查看详情')
 };

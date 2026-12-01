@@ -25,15 +25,17 @@ export interface BlockPosition {
   bottom: number;
 }
 
-export const AUTO_TRANSLATE_MAX_BLOCKS = 24,
-  AUTO_TRANSLATE_MAX_CHARS = 8000;
-export const VIEWPORT_BUFFER_PX = 160,
-  VIEWPORT_BURST_MAX_BLOCKS = 12,
-  VIEWPORT_BURST_MAX_CHARS = 3500;
+export const AUTO_TRANSLATE_MAX_BLOCKS = 24;
+export const AUTO_TRANSLATE_MAX_CHARS = 8000;
+export const VIEWPORT_BUFFER_PX = 160;
+export const VIEWPORT_BURST_MAX_BLOCKS = 12;
+export const VIEWPORT_BURST_MAX_CHARS = 3500;
 
 export const canTranslateDocument = (s: Settings, target: string): boolean =>
   s.aiMode !== 'unconfigured' ||
-  Boolean(s.localTranslationAvailable && !s.localTranslationDiagnostic && targetsSimplifiedChinese(target));
+  Boolean(
+    s.localTranslationAvailable && !s.localTranslationDiagnostic && targetsSimplifiedChinese(target)
+  );
 export const translationBatchBudget = (done: number): { maxBlocks: number; maxChars: number } =>
   done === 0 ? { maxBlocks: 4, maxChars: 1100 } : { maxBlocks: 8, maxChars: 1800 };
 
@@ -44,7 +46,9 @@ export function isLongTranslationScope(
 ): boolean {
   for (let count = 0, chars = 0, i = 0; i < blocks.length; i++) {
     const len = blocks[i].text.trim().length;
-    if (len && (++count > maxBlocks || (chars += len) > maxChars)) return true;
+    if (len && (++count > maxBlocks || (chars += len) > maxChars)) {
+      return true;
+    }
   }
   return false;
 }
@@ -53,17 +57,26 @@ export function selectTranslationBatch(
   blocks: readonly ReaderBlock[],
   positions: ReadonlyMap<string, BlockPosition>,
   viewport: { top: number; bottom: number },
-  options?: { force?: boolean; translated?: ReadonlySet<string>; maxBlocks?: number; maxChars?: number }
+  options?: {
+    force?: boolean;
+    translated?: ReadonlySet<string>;
+    maxBlocks?: number;
+    maxChars?: number;
+  }
 ): ReaderBlock[] {
-  const maxBlocks = options?.maxBlocks ?? 8,
-    maxChars = options?.maxChars ?? 1800,
-    done = options?.translated,
-    force = Boolean(options?.force);
+  const maxBlocks = options?.maxBlocks ?? 8;
+  const maxChars = options?.maxChars ?? 1800;
+  const done = options?.translated;
+  const force = Boolean(options?.force);
   const candidates: { block: ReaderBlock; index: number; distance: number }[] = [];
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index];
-    if (!block.text.trim() || (force ? done?.has(block.id) : Boolean(block.translation || done?.has(block.id))))
+    if (
+      !block.text.trim() ||
+      (force ? done?.has(block.id) : Boolean(block.translation || done?.has(block.id)))
+    ) {
       continue;
+    }
     const pos = positions.get(block.id);
     const distance =
       !pos || pos.bottom <= pos.top
@@ -79,7 +92,9 @@ export function selectTranslationBatch(
   const batch: ReaderBlock[] = [];
   for (let chars = 0, i = 0; i < candidates.length; i++) {
     const { block } = candidates[i];
-    if (batch.length >= maxBlocks || (batch.length > 0 && chars + block.text.length > maxChars)) break;
+    if (batch.length >= maxBlocks || (batch.length > 0 && chars + block.text.length > maxChars)) {
+      break;
+    }
     batch.push(block);
     chars += block.text.length;
   }
@@ -99,10 +114,10 @@ export function selectViewportBatch(
     anchorId?: string;
   }
 ): ReaderBlock[] {
-  const buffer = options?.bufferPx ?? VIEWPORT_BUFFER_PX,
-    winTop = viewport.top - buffer,
-    winBottom = viewport.bottom + buffer,
-    anchorId = options?.anchorId;
+  const buffer = options?.bufferPx ?? VIEWPORT_BUFFER_PX;
+  const winTop = viewport.top - buffer;
+  const winBottom = viewport.bottom + buffer;
+  const anchorId = options?.anchorId;
   const anchor = anchorId ? blocks.find(b => b.id === anchorId) : undefined;
   const inScope: ReaderBlock[] = anchor ? [anchor] : [];
   const effectivePositions = anchor
@@ -113,9 +128,13 @@ export function selectViewportBatch(
       })
     : positions;
   for (const block of blocks) {
-    if (block.id === anchorId) continue;
+    if (block.id === anchorId) {
+      continue;
+    }
     const pos = positions.get(block.id);
-    if (pos && pos.bottom > pos.top && pos.bottom > winTop && pos.top < winBottom) inScope.push(block);
+    if (pos && pos.bottom > pos.top && pos.bottom > winTop && pos.top < winBottom) {
+      inScope.push(block);
+    }
   }
   return inScope.length
     ? selectTranslationBatch(inScope, effectivePositions, viewport, {
@@ -216,9 +235,13 @@ export class ArticleTranslationController {
         : Number(setTimeout(fn, 0));
   }
   private cancelSchedule(id: number): void {
-    if (this.host.cancelFrame) this.host.cancelFrame(id);
-    else if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
-    else clearTimeout(id);
+    if (this.host.cancelFrame) {
+      this.host.cancelFrame(id);
+    } else if (typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(id);
+    } else {
+      clearTimeout(id);
+    }
   }
   private context() {
     const view = this.host.view();
@@ -244,21 +267,27 @@ export class ArticleTranslationController {
     );
   }
   private translatable(doc: DocumentInfo, view: PageView): ReaderBlock[] {
-    return view.blocks.filter(b => b.text.trim() && !unchangedArticleBlock(doc.articleLayout?.[b.id]?.kind));
+    return view.blocks.filter(
+      b => b.text.trim() && !unchangedArticleBlock(doc.articleLayout?.[b.id]?.kind)
+    );
   }
   private measurePositions(): Map<string, BlockPosition> {
-    const orig = byId('original'),
-      pane = orig.getBoundingClientRect().height > 0 ? orig : byId('translated'),
-      positions = new Map<string, BlockPosition>();
+    const orig = byId('original');
+    const pane = orig.getBoundingClientRect().height > 0 ? orig : byId('translated');
+    const positions = new Map<string, BlockPosition>();
     for (const row of pane.querySelectorAll<HTMLElement>('[data-anchor]')) {
-      const id = row.dataset.anchor,
-        r = id ? row.getBoundingClientRect() : undefined;
-      if (id && r) positions.set(id, { id, top: r.top, bottom: r.bottom });
+      const id = row.dataset.anchor;
+      const r = id ? row.getBoundingClientRect() : undefined;
+      if (id && r) {
+        positions.set(id, { id, top: r.top, bottom: r.bottom });
+      }
     }
     return positions;
   }
   private getViewport() {
-    if (this.host.measureViewport) return this.host.measureViewport();
+    if (this.host.measureViewport) {
+      return this.host.measureViewport();
+    }
     const r = byId('paperScroll').getBoundingClientRect();
     return { top: r.top, bottom: r.bottom, positions: this.measurePositions() };
   }
@@ -284,19 +313,29 @@ export class ArticleTranslationController {
       visibleMissing: meta?.visibleMissing ?? 0,
       autoOnScroll: this.autoOnScroll
     });
-    if (typeof document === 'undefined') return;
-    const { bar, status, actions } = this.ensureBar(),
-      host = byId('paperScroll');
-    if (bar.parentElement !== host) host.prepend(bar);
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const { bar, status, actions } = this.ensureBar();
+    const host = byId('paperScroll');
+    if (bar.parentElement !== host) {
+      host.prepend(bar);
+    }
     delete bar.dataset.diagnostic;
-    if (status.parentElement !== bar || actions.parentElement !== bar) bar.replaceChildren(status, actions);
+    if (status.parentElement !== bar || actions.parentElement !== bar) {
+      bar.replaceChildren(status, actions);
+    }
     bar.dataset.state = state;
     bar.style.setProperty('--progress', String(Math.max(0, Math.min(1, ratio))));
     status.textContent = text;
     actions.replaceChildren(...buildButtons());
     bar.hidden = false;
   }
-  private showDiagnostic(diag: LocalTranslationDiagnostic, onRetry: () => void, forceError = false): void {
+  private showDiagnostic(
+    diag: LocalTranslationDiagnostic,
+    onRetry: () => void,
+    forceError = false
+  ): void {
     const state = forceError || diag.kind === 'load_failed' ? 'error' : 'unavailable';
     this.host.onStateChange?.({
       state,
@@ -306,10 +345,14 @@ export class ArticleTranslationController {
       visibleMissing: 0,
       autoOnScroll: this.autoOnScroll
     });
-    if (typeof document === 'undefined') return;
-    const { bar } = this.ensureBar(),
-      host = byId('paperScroll');
-    if (bar.parentElement !== host) host.prepend(bar);
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const { bar } = this.ensureBar();
+    const host = byId('paperScroll');
+    if (bar.parentElement !== host) {
+      host.prepend(bar);
+    }
     bar.dataset.state = state;
     bar.dataset.diagnostic = 'local-translation';
     bar.style.setProperty('--progress', '0');
@@ -317,11 +360,16 @@ export class ArticleTranslationController {
       const runId = ++this.runId;
       clearLocalTranslationFailure();
       void (this.host.refreshSettings?.().catch(() => undefined) ?? Promise.resolve()).then(() => {
-        if (this.runId === runId) onRetry();
+        if (this.runId === runId) {
+          onRetry();
+        }
       });
     };
     bar.replaceChildren(
-      renderTranslationDiagnostic(diag, { onRetry: retry, onSwitchOnline: () => this.host.openSettings() })
+      renderTranslationDiagnostic(diag, {
+        onRetry: retry,
+        onSwitchOnline: () => this.host.openSettings()
+      })
     );
     bar.hidden = false;
   }
@@ -362,9 +410,13 @@ export class ArticleTranslationController {
   }
   private renderStandbyBar(): void {
     const s = this.standby;
-    if (!s) return;
-    const all = this.translatable(s.doc, s.view),
-      done = s.force ? (s.completed?.size ?? 0) : all.filter(b => Boolean(b.translation)).length;
+    if (!s) {
+      return;
+    }
+    const all = this.translatable(s.doc, s.view);
+    const done = s.force
+      ? (s.completed?.size ?? 0)
+      : all.filter(b => Boolean(b.translation)).length;
     if (!all.length || done >= all.length) {
       this.clearStandby();
       this.hideBar();
@@ -395,14 +447,21 @@ export class ArticleTranslationController {
           ...(visibleMissing > 0
             ? [
                 mkBtn('btn primary', researchText.translateScreen(), () => {
-                  void this.translateViewport(undefined, s.force ? { force: true, done: s.completed } : undefined);
+                  void this.translateViewport(
+                    undefined,
+                    s.force ? { force: true, done: s.completed } : undefined
+                  );
                 })
               ]
             : []),
           s.mode === 'stopped'
-            ? mkBtn(visibleMissing === 0 ? 'btn primary' : 'btn', researchText.resumeTranslation(), () => {
-                void this.start(s.force, s.completed);
-              })
+            ? mkBtn(
+                visibleMissing === 0 ? 'btn primary' : 'btn',
+                researchText.resumeTranslation(),
+                () => {
+                  void this.start(s.force, s.completed);
+                }
+              )
             : mkBtn('btn', researchText.translateAll(), () => {
                 void this.start(false);
               }),
@@ -421,19 +480,21 @@ export class ArticleTranslationController {
     force: boolean,
     completed?: Set<string>
   ): void {
-    if (!this.matches(doc.id, page, target, view)) return;
+    if (!this.matches(doc.id, page, target, view)) {
+      return;
+    }
     this.clearStandby();
-    const all = this.translatable(doc, view),
-      done = force ? (completed?.size ?? 0) : all.filter(b => Boolean(b.translation)).length;
+    const all = this.translatable(doc, view);
+    const done = force ? (completed?.size ?? 0) : all.filter(b => Boolean(b.translation)).length;
     if (!all.length || done >= all.length) {
       this.hideBar();
       return;
     }
-    let scrollTimer = 0,
-      cleanup = () => {};
+    let scrollTimer = 0;
+    let cleanup = () => {};
     if (typeof document !== 'undefined') {
-      const scroller = byId('paperScroll'),
-        translated = byId('translated');
+      const scroller = byId('paperScroll');
+      const translated = byId('translated');
       const onScroll = () => {
         clearTimeout(scrollTimer);
         scrollTimer = window.setTimeout(() => {
@@ -442,14 +503,26 @@ export class ArticleTranslationController {
         }, 240);
       };
       const onClick = (e: MouseEvent) => {
-        if (e.defaultPrevented || e.button !== 0 || this.activeRun) return;
+        if (e.defaultPrevented || e.button !== 0 || this.activeRun) {
+          return;
+        }
         const sel = window.getSelection();
-        if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+        if (sel && !sel.isCollapsed && sel.toString().trim()) {
+          return;
+        }
         const row = (
-          e.target instanceof Element ? e.target : e.target instanceof Node ? e.target.parentElement : null
+          e.target instanceof Element
+            ? e.target
+            : e.target instanceof Node
+              ? e.target.parentElement
+              : null
         )?.closest<HTMLElement>('[data-anchor].is-untranslated');
-        if (row?.dataset.anchor && translated.contains(row))
-          void this.translateViewport(row.dataset.anchor, force ? { force: true, done: completed } : undefined);
+        if (row?.dataset.anchor && translated.contains(row)) {
+          void this.translateViewport(
+            row.dataset.anchor,
+            force ? { force: true, done: completed } : undefined
+          );
+        }
       };
       translated.classList.add('can-click-translate');
       scroller.addEventListener('scroll', onScroll, { passive: true });
@@ -462,12 +535,24 @@ export class ArticleTranslationController {
         scrollTimer = 0;
       };
     }
-    this.standby = { key: `${doc.id}:${page}:${target}`, doc, page, target, view, mode, force, completed, cleanup };
+    this.standby = {
+      key: `${doc.id}:${page}:${target}`,
+      doc,
+      page,
+      target,
+      view,
+      mode,
+      force,
+      completed,
+      cleanup
+    };
     this.renderStandbyBar();
   }
   private triggerScrollBurst(): void {
     const s = this.standby;
-    if (!s || this.activeRun) return;
+    if (!s || this.activeRun) {
+      return;
+    }
     if (!this.matches(s.doc.id, s.page, s.target, s.view)) {
       this.clearStandby();
       this.hideBar();
@@ -479,9 +564,14 @@ export class ArticleTranslationController {
         this.translatable(s.doc, s.view),
         s.force ? { force: true, translated: s.completed } : undefined
       ).length
-    )
-      void this.translateViewport(undefined, s.force ? { force: true, done: s.completed } : undefined);
-    else this.renderStandbyBar();
+    ) {
+      void this.translateViewport(
+        undefined,
+        s.force ? { force: true, done: s.completed } : undefined
+      );
+    } else {
+      this.renderStandbyBar();
+    }
   }
   getAutoOnScroll(): boolean {
     return this.autoOnScroll;
@@ -544,14 +634,20 @@ export class ArticleTranslationController {
       this.showUnavailable(settings, target);
       return;
     }
-    if (this.activeRun?.key === key || (this.standby?.key === key && this.standby.view === view)) return;
+    if (this.activeRun?.key === key || (this.standby?.key === key && this.standby.view === view)) {
+      return;
+    }
     this.abort();
     const isLong = isLongTranslationScope(all);
     this.raf = this.schedule(() => {
       this.raf = 0;
-      if (isLong && !retryLocal) this.enterStandby(doc, page, target, view, 'prompt', false);
-      else if (isLong) void this.translateViewport(undefined, { retryLocal: true });
-      else void this.start(false, undefined, retryLocal);
+      if (isLong && !retryLocal) {
+        this.enterStandby(doc, page, target, view, 'prompt', false);
+      } else if (isLong) {
+        void this.translateViewport(undefined, { retryLocal: true });
+      } else {
+        void this.start(false, undefined, retryLocal);
+      }
     });
   }
   async translateViewport(
@@ -568,7 +664,9 @@ export class ArticleTranslationController {
     opts: { force?: boolean; done?: Set<string>; anchorId?: string; retryLocal?: boolean }
   ): Promise<void> {
     const ctx = this.context();
-    if (!ctx) return;
+    if (!ctx) {
+      return;
+    }
     const { doc, page, settings, target, view, key } = ctx;
     const inherit =
       mode === 'viewport' &&
@@ -576,8 +674,8 @@ export class ArticleTranslationController {
       this.standby?.key === key &&
       this.standby.view === view &&
       this.standby.force;
-    const force = Boolean(inherit ? true : opts.force),
-      doneOpt = inherit ? this.standby?.completed : opts.done;
+    const force = Boolean(inherit ? true : opts.force);
+    const doneOpt = inherit ? this.standby?.completed : opts.done;
     const diag = activeLocalDiagnostic(settings, target, Boolean(opts.retryLocal));
     if (diag) {
       this.abort();
@@ -600,20 +698,38 @@ export class ArticleTranslationController {
           })
         : undefined;
     if (mode === 'viewport' && !firstBatch?.length) {
-      if (this.standby) this.renderStandbyBar();
-      else if (isLongTranslationScope(all))
-        this.enterStandby(doc, page, target, view, force ? 'stopped' : 'prompt', force, force ? doneOpt : undefined);
+      if (this.standby) {
+        this.renderStandbyBar();
+      } else if (isLongTranslationScope(all)) {
+        this.enterStandby(
+          doc,
+          page,
+          target,
+          view,
+          force ? 'stopped' : 'prompt',
+          force,
+          force ? doneOpt : undefined
+        );
+      }
       return;
     }
     this.abort();
     const completed = doneOpt
       ? new Set(doneOpt)
       : new Set<string>(force ? [] : all.filter(b => b.translation).map(b => b.id));
-    if (!all.length || completed.size >= all.length) return;
+    if (!all.length || completed.size >= all.length) {
+      return;
+    }
     const runId = ++this.runId;
-    let inFlight: string[] = [],
-      scrollTimer = 0;
-    const run = { key, ctrl: new AbortController(), paused: false, reprioritizing: false, cleanup: () => {} };
+    let inFlight: string[] = [];
+    let scrollTimer = 0;
+    const run = {
+      key,
+      ctrl: new AbortController(),
+      paused: false,
+      reprioritizing: false,
+      cleanup: () => {}
+    };
     const active = () => this.runId === runId && this.matches(doc.id, page, target, view);
     if (mode === 'all' && typeof document !== 'undefined') {
       const scroller = byId('paperScroll');
@@ -621,13 +737,18 @@ export class ArticleTranslationController {
         clearTimeout(scrollTimer);
         scrollTimer = window.setTimeout(() => {
           scrollTimer = 0;
-          if (!active() || !inFlight.length || run.paused || run.reprioritizing) return;
-          const v = scroller.getBoundingClientRect(),
-            pos = this.measurePositions();
+          if (!active() || !inFlight.length || run.paused || run.reprioritizing) {
+            return;
+          }
+          const v = scroller.getBoundingClientRect();
+          const pos = this.measurePositions();
           const inView = (id: string) => {
             const p = pos.get(id);
             return Boolean(
-              p && p.bottom > p.top && p.bottom > v.top - VIEWPORT_BUFFER_PX && p.top < v.bottom + VIEWPORT_BUFFER_PX
+              p &&
+              p.bottom > p.top &&
+              p.bottom > v.top - VIEWPORT_BUFFER_PX &&
+              p.top < v.bottom + VIEWPORT_BUFFER_PX
             );
           };
           if (!inFlight.some(inView) && all.some(b => !completed.has(b.id) && inView(b.id))) {
@@ -658,7 +779,9 @@ export class ArticleTranslationController {
                 { ...translationBatchBudget(completed.size), force, translated: completed }
               ));
         firstBatch = undefined;
-        if (!batch.length) break;
+        if (!batch.length) {
+          break;
+        }
         this.showBar(
           'running',
           researchText.translatingProgress(completed.size, all.length),
@@ -680,33 +803,43 @@ export class ArticleTranslationController {
           ...(force ? { force: true } : {})
         };
         try {
-          if (this.host.translatePage) translations = await this.host.translatePage(req, run.ctrl.signal);
-          else {
+          if (this.host.translatePage) {
+            translations = await this.host.translatePage(req, run.ctrl.signal);
+          } else {
             const res = await api('translation.page', req, false, run.ctrl.signal);
             translations = res.translations;
             meta = res;
           }
         } catch (error) {
           inFlight = [];
-          if (run.reprioritizing && !run.paused && active()) continue;
+          if (run.reprioritizing && !run.paused && active()) {
+            continue;
+          }
           throw error;
         }
         inFlight = [];
-        if (!active()) return;
+        if (!active()) {
+          return;
+        }
         let added = 0;
-        for (const b of batch)
+        for (const b of batch) {
           if (translations[b.id]?.trim()) {
             completed.add(b.id);
             added++;
           }
+        }
         view.setTranslations?.(translations, force);
         this.host.onApplied(doc.id, page, translations, meta);
-        if (mode === 'viewport' || !added) break;
+        if (mode === 'viewport' || !added) {
+          break;
+        }
       }
       if (active()) {
         view.setPendingBlocks?.(new Set());
-        if (this.activeRun === run) this.activeRun = undefined;
-        if (mode === 'viewport' && completed.size < all.length)
+        if (this.activeRun === run) {
+          this.activeRun = undefined;
+        }
+        if (mode === 'viewport' && completed.size < all.length) {
           this.enterStandby(
             doc,
             page,
@@ -716,15 +849,21 @@ export class ArticleTranslationController {
             force,
             force ? completed : undefined
           );
-        else this.hideBar();
+        } else {
+          this.hideBar();
+        }
       }
     } catch (error) {
-      if (!active()) return;
+      if (!active()) {
+        return;
+      }
       view.setPendingBlocks?.(new Set());
-      if (this.activeRun === run) this.activeRun = undefined;
+      if (this.activeRun === run) {
+        this.activeRun = undefined;
+      }
       if (run.ctrl.signal.aborted || isAbortError(error)) {
         if (run.paused && (mode === 'viewport' || completed.size < all.length)) {
-          if (mode === 'viewport')
+          if (mode === 'viewport') {
             this.enterStandby(
               doc,
               page,
@@ -734,8 +873,9 @@ export class ArticleTranslationController {
               force,
               force ? completed : undefined
             );
-          else if (isLongTranslationScope(all)) this.enterStandby(doc, page, target, view, 'stopped', force, completed);
-          else
+          } else if (isLongTranslationScope(all)) {
+            this.enterStandby(doc, page, target, view, 'stopped', force, completed);
+          } else {
             this.showBar(
               'stopped',
               researchText.pausedProgress(completed.size, all.length),
@@ -747,10 +887,13 @@ export class ArticleTranslationController {
               ],
               { done: completed.size, total: all.length }
             );
-        } else this.hideBar();
+          }
+        } else {
+          this.hideBar();
+        }
       } else {
         const diag = recordLocalTranslationError(error, settings, target);
-        if (diag)
+        if (diag) {
           this.showDiagnostic(
             diag,
             () => {
@@ -763,7 +906,7 @@ export class ArticleTranslationController {
             },
             true
           );
-        else
+        } else {
           this.showBar(
             'error',
             message(error),
@@ -771,19 +914,27 @@ export class ArticleTranslationController {
             () => [
               mkBtn('btn primary', label('Retry', '重试'), () => {
                 void (mode === 'viewport'
-                  ? this.translateViewport(opts.anchorId, force ? { force: true, done: completed } : undefined)
+                  ? this.translateViewport(
+                      opts.anchorId,
+                      force ? { force: true, done: completed } : undefined
+                    )
                   : this.start(force, completed));
               }),
               mkBtn('btn', label('Connections', '连接设置'), () => this.host.openSettings())
             ],
             { done: completed.size, total: all.length }
           );
+        }
       }
     } finally {
       run.cleanup();
-      if (this.activeRun === run) this.activeRun = undefined;
+      if (this.activeRun === run) {
+        this.activeRun = undefined;
+      }
       if (this.runId === runId && !active()) {
-        if (this.host.view() === view) view.setPendingBlocks?.(new Set());
+        if (this.host.view() === view) {
+          view.setPendingBlocks?.(new Set());
+        }
         this.hideBar();
       }
     }

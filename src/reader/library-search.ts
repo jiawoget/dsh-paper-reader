@@ -1,4 +1,10 @@
-import type { DocPageHit, DocStatus, DocumentInfo, LibrarySearchHit, LibrarySearchKind } from '../shared/types.js';
+import type {
+  DocPageHit,
+  DocStatus,
+  DocumentInfo,
+  LibrarySearchHit,
+  LibrarySearchKind
+} from '../shared/types.js';
 
 type SearchGroupKind = LibrarySearchKind | 'page';
 type LibrarySearchGroup =
@@ -47,12 +53,21 @@ export const createLibrarySearchState = (): LibrarySearchState => ({
   error: '',
   ...EMPTY_HITS
 });
-export const bumpSearchSeq = (state: LibrarySearchState): LibrarySearchState => ({ ...state, seq: state.seq + 1 });
+export const bumpSearchSeq = (state: LibrarySearchState): LibrarySearchState => ({
+  ...state,
+  seq: state.seq + 1
+});
 
-export function beginLibrarySearch(state: LibrarySearchState, rawQuery: string, keepHits = false): LibrarySearchState {
-  const query = rawQuery.trim(),
-    seq = state.seq + 1;
-  if (query.length < 2) return { seq, query, phase: 'idle', error: '', ...EMPTY_HITS };
+export function beginLibrarySearch(
+  state: LibrarySearchState,
+  rawQuery: string,
+  keepHits = false
+): LibrarySearchState {
+  const query = rawQuery.trim();
+  const seq = state.seq + 1;
+  if (query.length < 2) {
+    return { seq, query, phase: 'idle', error: '', ...EMPTY_HITS };
+  }
   return keepHits
     ? { ...state, seq, query, phase: 'pending', error: '' }
     : { seq, query, phase: 'pending', error: '', ...EMPTY_HITS };
@@ -64,17 +79,29 @@ export function applyLibrarySearchResult(
   hits: readonly LibrarySearchHit[],
   pages: readonly DocPageHit[] = []
 ): LibrarySearchState {
-  if (seq !== state.seq) return state;
-  const docs: LibrarySearchHit[] = [],
-    notes: LibrarySearchHit[] = [],
-    marks: LibrarySearchHit[] = [];
-  for (const hit of hits) (hit.kind === 'note' ? notes : hit.kind === 'mark' ? marks : docs).push(hit);
+  if (seq !== state.seq) {
+    return state;
+  }
+  const docs: LibrarySearchHit[] = [];
+  const notes: LibrarySearchHit[] = [];
+  const marks: LibrarySearchHit[] = [];
+  for (const hit of hits) {
+    (hit.kind === 'note' ? notes : hit.kind === 'mark' ? marks : docs).push(hit);
+  }
   return { ...state, phase: 'ready', docs, notes, marks, pages: [...pages], error: '' };
 }
-export const applyLibrarySearchError = (state: LibrarySearchState, seq: number, error: string): LibrarySearchState =>
+export const applyLibrarySearchError = (
+  state: LibrarySearchState,
+  seq: number,
+  error: string
+): LibrarySearchState =>
   seq !== state.seq ? state : { ...state, phase: 'error', ...EMPTY_HITS, error };
 
-export function renameDocInSearch(state: LibrarySearchState, docId: string, docTitle: string): LibrarySearchState {
+export function renameDocInSearch(
+  state: LibrarySearchState,
+  docId: string,
+  docTitle: string
+): LibrarySearchState {
   const sync = <T extends { docId: string; docTitle: string }>(items: readonly T[]): T[] =>
     items.map(x => (x.docId === docId ? { ...x, docTitle } : x));
   return {
@@ -86,9 +113,13 @@ export function renameDocInSearch(state: LibrarySearchState, docId: string, docT
     pages: sync(state.pages)
   };
 }
-export function removeDocsFromSearch(state: LibrarySearchState, ids: string | ReadonlySet<string>): LibrarySearchState {
-  const drop = typeof ids === 'string' ? new Set([ids]) : ids,
-    keep = <T extends { docId: string }>(items: readonly T[]): T[] => items.filter(x => !drop.has(x.docId));
+export function removeDocsFromSearch(
+  state: LibrarySearchState,
+  ids: string | ReadonlySet<string>
+): LibrarySearchState {
+  const drop = typeof ids === 'string' ? new Set([ids]) : ids;
+  const keep = <T extends { docId: string }>(items: readonly T[]): T[] =>
+    items.filter(x => !drop.has(x.docId));
   return {
     ...state,
     seq: state.seq + 1,
@@ -101,15 +132,29 @@ export function removeDocsFromSearch(state: LibrarySearchState, ids: string | Re
 
 export function filterLibraryDocs(
   allDocs: readonly DocumentInfo[],
-  opts: { query: string; status: string; type: string; tag: string; sortBy: string; order: ReadonlyMap<string, number> }
+  opts: {
+    query: string;
+    status: string;
+    type: string;
+    tag: string;
+    sortBy: string;
+    order: ReadonlyMap<string, number>;
+  }
 ): { eligible: DocumentInfo[]; shown: DocumentInfo[] } {
-  const q = opts.query.trim().toLocaleLowerCase(),
-    tagFilter = opts.tag.toLocaleLowerCase();
+  const q = opts.query.trim().toLocaleLowerCase();
+  const tagFilter = opts.tag.toLocaleLowerCase();
   const eligible = allDocs.filter(doc => {
     const docStatus: DocStatus = doc.meta?.status ?? 'unread';
-    if (opts.status === 'starred' ? !doc.meta?.starred : opts.status !== 'all' && docStatus !== opts.status)
+    if (
+      opts.status === 'starred'
+        ? !doc.meta?.starred
+        : opts.status !== 'all' && docStatus !== opts.status
+    ) {
       return false;
-    if (tagFilter && !(doc.meta?.tags ?? []).some(tag => tag.toLocaleLowerCase() === tagFilter)) return false;
+    }
+    if (tagFilter && !(doc.meta?.tags ?? []).some(tag => tag.toLocaleLowerCase() === tagFilter)) {
+      return false;
+    }
     return opts.type === 'all' || (doc.book ? 'book' : doc.kind) === opts.type;
   });
   const shown = q
@@ -131,13 +176,16 @@ export function filterLibraryDocs(
   return { eligible, shown };
 }
 
-function getOrderedSearchGroups(state: LibrarySearchState, opts?: FilterOptions): LibrarySearchGroup[] {
+function getOrderedSearchGroups(
+  state: LibrarySearchState,
+  opts?: FilterOptions
+): LibrarySearchGroup[] {
   const allow = <T extends { docId: string }>(items: readonly T[]): T[] =>
     opts?.eligibleDocIds ? items.filter(x => opts.eligibleDocIds!.has(x.docId)) : [...items];
   const docs = allow(state.docs).filter(x => !opts?.excludeDocIds?.has(x.docId));
-  const notes = allow(state.notes),
-    marks = allow(state.marks),
-    pages = allow(state.pages);
+  const notes = allow(state.notes);
+  const marks = allow(state.marks);
+  const pages = allow(state.pages);
   return [
     ...(docs.length ? [{ kind: 'doc' as const, items: docs }] : []),
     ...(notes.length ? [{ kind: 'note' as const, items: notes }] : []),
@@ -153,12 +201,12 @@ export function summarizeLibrarySearch(
 ): LibrarySearchSummary {
   const groups = getOrderedSearchGroups(state, opts);
   const count = (k: SearchGroupKind) => groups.find(g => g.kind === k)?.items.length ?? 0;
-  const docs = localDocCount + count('doc'),
-    notes = count('note'),
-    marks = count('mark'),
-    pages = count('page');
-  const total = docs + notes + marks + pages,
-    pending = state.phase === 'pending';
+  const docs = localDocCount + count('doc');
+  const notes = count('note');
+  const marks = count('mark');
+  const pages = count('page');
+  const total = docs + notes + marks + pages;
+  const pending = state.phase === 'pending';
   return {
     docs,
     notes,
@@ -173,15 +221,29 @@ export function summarizeLibrarySearch(
 
 export const formatHitKind = (kind: SearchGroupKind, locale: 'en' | 'zh'): string =>
   LABELS[kind][locale === 'zh' ? 1 : 0];
-export const formatGroupHeading = (kind: SearchGroupKind, count: number, locale: 'en' | 'zh'): string =>
-  `${LABELS[kind][locale === 'zh' ? 1 : 2]} (${count})`;
+export const formatGroupHeading = (
+  kind: SearchGroupKind,
+  count: number,
+  locale: 'en' | 'zh'
+): string => `${LABELS[kind][locale === 'zh' ? 1 : 2]} (${count})`;
 
-export function formatSearchLiveSummary(summary: LibrarySearchSummary, rawQuery: string, locale: 'en' | 'zh'): string {
+export function formatSearchLiveSummary(
+  summary: LibrarySearchSummary,
+  rawQuery: string,
+  locale: 'en' | 'zh'
+): string {
   const query = rawQuery.trim();
-  if (!query || summary.pending) return '';
-  if (summary.globalEmpty)
-    return locale === 'zh' ? `未找到与「${query}」相关的文档、笔记或标记。` : `No matches for "${query}".`;
-  if (!summary.total) return '';
+  if (!query || summary.pending) {
+    return '';
+  }
+  if (summary.globalEmpty) {
+    return locale === 'zh'
+      ? `未找到与「${query}」相关的文档、笔记或标记。`
+      : `No matches for "${query}".`;
+  }
+  if (!summary.total) {
+    return '';
+  }
   const entries = (['doc', 'note', 'mark', 'page'] as const)
     .map(kind => ({
       kind,
@@ -202,7 +264,9 @@ export function formatSearchLiveSummary(summary: LibrarySearchSummary, rawQuery:
       : `${count} ${LABELS[kind][3]} ${count === 1 ? 'match' : 'matches'}`;
   }
   const parts = entries.map(({ kind, count }) =>
-    locale === 'zh' ? `${count} ${LABELS[kind][4]}` : `${count} ${LABELS[kind][3]}${count === 1 ? '' : 's'}`
+    locale === 'zh'
+      ? `${count} ${LABELS[kind][4]}`
+      : `${count} ${LABELS[kind][3]}${count === 1 ? '' : 's'}`
   );
   return locale === 'zh' ? `找到 ${parts.join('、')}` : parts.join(', ');
 }

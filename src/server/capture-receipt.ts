@@ -1,7 +1,12 @@
 import { parseAcademicInput } from '../shared/academic-intake.js';
 import { extractArxivId } from '../shared/citation-export.js';
 import { openStaxLocation } from '../shared/openstax.js';
-import { captureArtifactKind, type ArxivFormat, type DocumentInfo, type OpenDocument } from '../shared/types.js';
+import {
+  captureArtifactKind,
+  type ArxivFormat,
+  type DocumentInfo,
+  type OpenDocument
+} from '../shared/types.js';
 import { articleUrl } from '../shared/web-article.js';
 import { cleanDoi } from './academic-graph.js';
 import type { ResourceReader } from './academic-intake.js';
@@ -23,19 +28,25 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
 export function canonicalCaptureUrl(raw?: string): string | undefined {
   const url = articleUrl(raw);
-  if (!url) return undefined;
+  if (!url) {
+    return undefined;
+  }
   url.hash = '';
-  for (const k of [...url.searchParams.keys()]) if (TRACKING_RE.test(k)) url.searchParams.delete(k);
+  for (const k of [...url.searchParams.keys()]) {
+    if (TRACKING_RE.test(k)) {
+      url.searchParams.delete(k);
+    }
+  }
   return url.origin.toLowerCase() + (url.pathname.replace(/\/+$/, '') || '/') + url.search;
 }
 export function findExistingCaptureDoc(
   docs: DocumentInfo[],
   c: { url?: string; doi?: string; arxivId?: string }
 ): DocumentInfo | undefined {
-  const doi = cleanDoi(c.doi)?.toLowerCase(),
-    ax = (c.arxivId || extractArxivId(c.url, c.doi))?.toLowerCase(),
-    url = canonicalCaptureUrl(c.url),
-    book = openStaxLocation(c.url)?.book;
+  const doi = cleanDoi(c.doi)?.toLowerCase();
+  const ax = (c.arxivId || extractArxivId(c.url, c.doi))?.toLowerCase();
+  const url = canonicalCaptureUrl(c.url);
+  const book = openStaxLocation(c.url)?.book;
   return docs
     .filter(
       d =>
@@ -55,7 +66,14 @@ async function runCapture(
 ): Promise<OpenDocument> {
   const before = await deps.documents.list();
   const hit = dedupe ? findExistingCaptureDoc(before, candidate) : undefined;
-  if (hit) return { doc: hit, page: hit.defaultPage ?? 1, duplicate: true, artifactKind: captureArtifactKind(hit) };
+  if (hit) {
+    return {
+      doc: hit,
+      page: hit.defaultPage ?? 1,
+      duplicate: true,
+      artifactKind: captureArtifactKind(hit)
+    };
+  }
   const opened = await open();
   await deps.indexDoc(opened.doc, true).catch(() => 0);
   deps.scheduleDiscover(opened.doc);
@@ -69,13 +87,18 @@ export const captureWebImport = (deps: CaptureDeps, input: Input): Promise<OpenD
   runCapture(
     deps,
     input.dedupe === true,
-    { url: str(input.url), doi: str(input.doi), arxivId: extractArxivId(str(input.url), str(input.doi)) },
+    {
+      url: str(input.url),
+      doi: str(input.doi),
+      arxivId: extractArxivId(str(input.url), str(input.doi))
+    },
     () => deps.documents.importWebDocument(input)
   );
 export const captureWebOpen = (deps: CaptureDeps, input: Input): Promise<OpenDocument> => {
-  const arxivFormat = input.arxivFormat === undefined ? undefined : deps.readArxivFormat(input.arxivFormat),
-    url = str(input.url),
-    target = parseAcademicInput(url);
+  const arxivFormat =
+    input.arxivFormat === undefined ? undefined : deps.readArxivFormat(input.arxivFormat);
+  const url = str(input.url);
+  const target = parseAcademicInput(url);
   return runCapture(
     deps,
     input.dedupe === true && !arxivFormat,

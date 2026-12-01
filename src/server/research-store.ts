@@ -9,7 +9,11 @@ import {
   type CitationStance,
   type CitationStatement
 } from '../shared/citation-stance-types.js';
-import { pickWatchlistScope, sanitizeCriteriaList, sanitizeHardFilters } from '../shared/deep-search-filters.js';
+import {
+  pickWatchlistScope,
+  sanitizeCriteriaList,
+  sanitizeHardFilters
+} from '../shared/deep-search-filters.js';
 import type {
   WatchlistCheckStatus,
   WatchlistEntry,
@@ -30,9 +34,23 @@ interface PageFtsHit {
   score: number;
 }
 
-const EXTRACTION_CELL_MIGRATION_COLS = ['quote_status', 'human_verified', 'human_verified_at'] as const;
-const WATCHLIST_MIGRATION_COLS = ['scope_json', 'cursors_json', 'last_status', 'failed_sources_json'] as const;
-const VALID_WATCHLIST_STATUS = new Set<WatchlistCheckStatus>(['idle', 'up_to_date', 'partial_failure', 'failed']);
+const EXTRACTION_CELL_MIGRATION_COLS = [
+  'quote_status',
+  'human_verified',
+  'human_verified_at'
+] as const;
+const WATCHLIST_MIGRATION_COLS = [
+  'scope_json',
+  'cursors_json',
+  'last_status',
+  'failed_sources_json'
+] as const;
+const VALID_WATCHLIST_STATUS = new Set<WatchlistCheckStatus>([
+  'idle',
+  'up_to_date',
+  'partial_failure',
+  'failed'
+]);
 
 function tableColumns(db: DatabaseSync, table: 'extraction_cells' | 'watchlist'): Set<string> {
   return new Set(
@@ -49,11 +67,14 @@ export function hasResearchSchema(db: DatabaseSync): boolean {
       "SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('doc_pages','doc_pages_fts','topics','graph_cache','paper_cards','extraction_tables','extraction_cells','watchlist','citation_stances','doc_resources','doc_trash')"
     )
     .get();
-  if (Number(row?.n ?? 0) !== 11) return false;
-  const cellCols = tableColumns(db, 'extraction_cells'),
-    wlCols = tableColumns(db, 'watchlist');
+  if (Number(row?.n ?? 0) !== 11) {
+    return false;
+  }
+  const cellCols = tableColumns(db, 'extraction_cells');
+  const wlCols = tableColumns(db, 'watchlist');
   return (
-    EXTRACTION_CELL_MIGRATION_COLS.every(c => cellCols.has(c)) && WATCHLIST_MIGRATION_COLS.every(c => wlCols.has(c))
+    EXTRACTION_CELL_MIGRATION_COLS.every(c => cellCols.has(c)) &&
+    WATCHLIST_MIGRATION_COLS.every(c => wlCols.has(c))
   );
 }
 
@@ -88,18 +109,28 @@ export function ensureResearchSchema(db: DatabaseSync): void {
       );
     }
   }
-  if (!cellCols.has('human_verified'))
+  if (!cellCols.has('human_verified')) {
     db.exec('ALTER TABLE extraction_cells ADD COLUMN human_verified INTEGER NOT NULL DEFAULT 0');
-  if (!cellCols.has('human_verified_at')) db.exec('ALTER TABLE extraction_cells ADD COLUMN human_verified_at INTEGER');
+  }
+  if (!cellCols.has('human_verified_at')) {
+    db.exec('ALTER TABLE extraction_cells ADD COLUMN human_verified_at INTEGER');
+  }
   db.exec(
     `CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, query TEXT NOT NULL, doc_id TEXT, work_id TEXT, sources_json TEXT NOT NULL DEFAULT '["openalex","europepmc","arxiv"]', scope_json TEXT NOT NULL DEFAULT '{}', cursor_date TEXT NOT NULL, cursors_json TEXT NOT NULL DEFAULT '{}', last_status TEXT NOT NULL DEFAULT 'idle', failed_sources_json TEXT NOT NULL DEFAULT '[]', seen_keys_json TEXT NOT NULL DEFAULT '[]', unread_json TEXT NOT NULL DEFAULT '[]', last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT`
   );
   const wlCols = tableColumns(db, 'watchlist');
-  if (!wlCols.has('scope_json')) db.exec("ALTER TABLE watchlist ADD COLUMN scope_json TEXT NOT NULL DEFAULT '{}'");
-  if (!wlCols.has('cursors_json')) db.exec("ALTER TABLE watchlist ADD COLUMN cursors_json TEXT NOT NULL DEFAULT '{}'");
-  if (!wlCols.has('last_status')) db.exec("ALTER TABLE watchlist ADD COLUMN last_status TEXT NOT NULL DEFAULT 'idle'");
-  if (!wlCols.has('failed_sources_json'))
+  if (!wlCols.has('scope_json')) {
+    db.exec("ALTER TABLE watchlist ADD COLUMN scope_json TEXT NOT NULL DEFAULT '{}'");
+  }
+  if (!wlCols.has('cursors_json')) {
+    db.exec("ALTER TABLE watchlist ADD COLUMN cursors_json TEXT NOT NULL DEFAULT '{}'");
+  }
+  if (!wlCols.has('last_status')) {
+    db.exec("ALTER TABLE watchlist ADD COLUMN last_status TEXT NOT NULL DEFAULT 'idle'");
+  }
+  if (!wlCols.has('failed_sources_json')) {
     db.exec("ALTER TABLE watchlist ADD COLUMN failed_sources_json TEXT NOT NULL DEFAULT '[]'");
+  }
   db.exec(
     'CREATE TABLE IF NOT EXISTS citation_stances(target_key TEXT NOT NULL, direction TEXT NOT NULL, citing_key TEXT NOT NULL, doc_id TEXT, source TEXT NOT NULL, citing_doc_id TEXT, citing_page INTEGER, citing_title TEXT NOT NULL, citing_authors_json TEXT NOT NULL, citing_year INTEGER, citing_doi TEXT, citing_arxiv TEXT, citing_url TEXT, section TEXT NOT NULL, context TEXT NOT NULL, stance TEXT NOT NULL, rationale TEXT NOT NULL, is_influential INTEGER NOT NULL DEFAULT 0, is_self_citation INTEGER NOT NULL DEFAULT 0, manual_override INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(target_key, direction, citing_key)) STRICT'
   );
@@ -125,12 +156,16 @@ export function segmentFtsText(text: string): string {
 
 export function buildFtsQuery(raw: string): string {
   const input = raw.trim().slice(0, 500);
-  if (!input) return '';
+  if (!input) {
+    return '';
+  }
   const clauses: string[] = [];
   const pushWords = (chunk: string, asPhrase: boolean) => {
     if (asPhrase) {
       const tokens = segmentFtsText(chunk).match(/[\p{L}\p{N}]+/gu);
-      if (tokens?.length) clauses.push('"' + tokens.join(' ') + '"');
+      if (tokens?.length) {
+        clauses.push('"' + tokens.join(' ') + '"');
+      }
       return;
     }
     for (const part of chunk.match(/\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu) ?? []) {
@@ -140,44 +175,64 @@ export function buildFtsQuery(raw: string): string {
   let pos = 0;
   for (const match of input.matchAll(/"([^"]+)"/g)) {
     const start = match.index ?? 0;
-    if (start > pos) pushWords(input.slice(pos, start), false);
+    if (start > pos) {
+      pushWords(input.slice(pos, start), false);
+    }
     pushWords(match[1], true);
     pos = start + match[0].length;
   }
-  if (pos < input.length) pushWords(input.slice(pos), false);
+  if (pos < input.length) {
+    pushWords(input.slice(pos), false);
+  }
   return clauses.slice(0, 24).join(' ');
 }
 
 function makeSnippet(text: string, query: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
+  if (!clean) {
+    return '';
+  }
   const lower = clean.toLocaleLowerCase();
   const terms = (query.match(/\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{N}]){2,}/gu) ?? [])
     .map(t => t.toLocaleLowerCase())
     .sort((a, b) => b.length - a.length);
   for (const term of terms) {
     const idx = lower.indexOf(term);
-    if (idx < 0) continue;
-    const start = Math.max(0, idx - 60),
-      end = Math.min(clean.length, idx + term.length + 120);
-    return (start > 0 ? '…' : '') + clean.slice(start, end).trim() + (end < clean.length ? '…' : '');
+    if (idx < 0) {
+      continue;
+    }
+    const start = Math.max(0, idx - 60);
+    const end = Math.min(clean.length, idx + term.length + 120);
+    return (
+      (start > 0 ? '…' : '') + clean.slice(start, end).trim() + (end < clean.length ? '…' : '')
+    );
   }
   return clean.slice(0, 180) + (clean.length > 180 ? '…' : '');
 }
 
-export function replaceDocPages(db: DatabaseSync, docId: string, pages: ReadonlyArray<DocPageRecord>): number {
-  const id = single(docId, 'document ID', 512, true),
-    now = Date.now();
+export function replaceDocPages(
+  db: DatabaseSync,
+  docId: string,
+  pages: ReadonlyArray<DocPageRecord>
+): number {
+  const id = single(docId, 'document ID', 512, true);
+  const now = Date.now();
   db.prepare('DELETE FROM doc_pages WHERE docId=?').run(id);
   db.prepare('DELETE FROM doc_pages_fts WHERE docId=?').run(id);
-  const insPage = db.prepare('INSERT OR REPLACE INTO doc_pages(docId, page, text, updatedAt) VALUES(?,?,?,?)');
+  const insPage = db.prepare(
+    'INSERT OR REPLACE INTO doc_pages(docId, page, text, updatedAt) VALUES(?,?,?,?)'
+  );
   const insFts = db.prepare('INSERT INTO doc_pages_fts(docId, page, text) VALUES(?,?,?)');
   for (const entry of pages) {
-    if (!Number.isSafeInteger(entry.page) || entry.page < 1) continue;
-    const text = entry.text.replace(/\0/g, '').trim(),
-      segmented = segmentFtsText(text);
+    if (!Number.isSafeInteger(entry.page) || entry.page < 1) {
+      continue;
+    }
+    const text = entry.text.replace(/\0/g, '').trim();
+    const segmented = segmentFtsText(text);
     insPage.run(id, entry.page, text, now);
-    if (segmented) insFts.run(id, entry.page, segmented);
+    if (segmented) {
+      insFts.run(id, entry.page, segmented);
+    }
   }
   return pages.length;
 }
@@ -199,12 +254,18 @@ export function searchDocPagesFts(
   opts?: { docIds?: string[]; limit?: number }
 ): PageFtsHit[] {
   const fts = buildFtsQuery(query);
-  if (!fts) return [];
+  if (!fts) {
+    return [];
+  }
   const limit = Math.max(1, Math.min(200, Math.floor(opts?.limit ?? 40)));
   const docIds = opts?.docIds ? [...new Set(opts.docIds.filter(Boolean))] : undefined;
-  if (opts?.docIds && !docIds?.length) return [];
+  if (opts?.docIds && !docIds?.length) {
+    return [];
+  }
   const runSlice = (ids?: string[]): PageFtsHit[] => {
-    const filterSql = ids?.length ? ` AND doc_pages_fts.docId IN (${ids.map(() => '?').join(',')})` : '';
+    const filterSql = ids?.length
+      ? ` AND doc_pages_fts.docId IN (${ids.map(() => '?').join(',')})`
+      : '';
     const sql = `SELECT doc_pages_fts.docId AS docId, doc_pages_fts.page AS page, p.text AS text, bm25(doc_pages_fts) AS score
       FROM doc_pages_fts JOIN doc_pages p ON p.docId = doc_pages_fts.docId AND p.page = doc_pages_fts.page
       WHERE doc_pages_fts MATCH ?${filterSql} ORDER BY score ASC, doc_pages_fts.docId ASC, doc_pages_fts.page ASC LIMIT ?`;
@@ -219,10 +280,16 @@ export function searchDocPagesFts(
         score: Number(row.score ?? 0)
       }));
   };
-  if (!docIds || docIds.length <= 900) return runSlice(docIds);
+  if (!docIds || docIds.length <= 900) {
+    return runSlice(docIds);
+  }
   const hits: PageFtsHit[] = [];
-  for (let i = 0; i < docIds.length; i += 900) hits.push(...runSlice(docIds.slice(i, i + 900)));
-  return hits.sort((a, b) => a.score - b.score || a.docId.localeCompare(b.docId) || a.page - b.page).slice(0, limit);
+  for (let i = 0; i < docIds.length; i += 900) {
+    hits.push(...runSlice(docIds.slice(i, i + 900)));
+  }
+  return hits
+    .sort((a, b) => a.score - b.score || a.docId.localeCompare(b.docId) || a.page - b.page)
+    .slice(0, limit);
 }
 
 function decodeTopic(row: Row): TopicRecord {
@@ -265,25 +332,42 @@ export function saveTopic(db: DatabaseSync, input: Input): TopicRecord {
 
 export function deleteTopic(db: DatabaseSync, id: unknown): { id: string; deleted: boolean } {
   const topicId = single(id, 'topic ID', 128, true);
-  return { id: topicId, deleted: Boolean(db.prepare('DELETE FROM topics WHERE id=?').run(topicId).changes) };
+  return {
+    id: topicId,
+    deleted: Boolean(db.prepare('DELETE FROM topics WHERE id=?').run(topicId).changes)
+  };
 }
 
 export function getGraphCache<T>(
   db: DatabaseSync,
   key: string
 ): { value: T; stale: boolean; fetchedAt: number } | undefined {
-  const row = db.prepare('SELECT payload, fetchedAt, ttlMs FROM graph_cache WHERE cacheKey=?').get(key);
-  if (!row || typeof row.payload !== 'string') return undefined;
+  const row = db
+    .prepare('SELECT payload, fetchedAt, ttlMs FROM graph_cache WHERE cacheKey=?')
+    .get(key);
+  if (!row || typeof row.payload !== 'string') {
+    return undefined;
+  }
   const fetchedAt = Number(row.fetchedAt ?? 0);
   try {
-    return { value: JSON.parse(row.payload) as T, stale: Date.now() - fetchedAt > Number(row.ttlMs ?? 0), fetchedAt };
+    return {
+      value: JSON.parse(row.payload) as T,
+      stale: Date.now() - fetchedAt > Number(row.ttlMs ?? 0),
+      fetchedAt
+    };
   } catch (error) {
     recordDiagnostic('research-store', error, 'graph-cache-json');
     return undefined;
   }
 }
 
-export function setGraphCache(db: DatabaseSync, key: string, source: string, value: unknown, ttlMs: number): void {
+export function setGraphCache(
+  db: DatabaseSync,
+  key: string,
+  source: string,
+  value: unknown,
+  ttlMs: number
+): void {
   db.prepare(
     `INSERT INTO graph_cache(cacheKey, source, payload, fetchedAt, ttlMs) VALUES(?,?,?,?,?)
     ON CONFLICT(cacheKey) DO UPDATE SET source=excluded.source, payload=excluded.payload, fetchedAt=excluded.fetchedAt, ttlMs=excluded.ttlMs`
@@ -296,10 +380,14 @@ export function setGraphCache(db: DatabaseSync, key: string, source: string, val
 }
 
 function decodePaperCard(row: Row): PaperCard | undefined {
-  if (typeof row.card_json !== 'string') return undefined;
+  if (typeof row.card_json !== 'string') {
+    return undefined;
+  }
   try {
     const p: unknown = JSON.parse(row.card_json);
-    if (!isObject(p)) return undefined;
+    if (!isObject(p)) {
+      return undefined;
+    }
     return {
       docId: String(row.doc_id ?? ''),
       sourceKind: p.sourceKind === 'abstract' ? 'abstract' : 'pdf',
@@ -318,8 +406,8 @@ function decodePaperCard(row: Row): PaperCard | undefined {
 }
 
 export function setPaperCard(db: DatabaseSync, card: PaperCard): PaperCard {
-  const docId = single(card.docId, 'document ID', 512, true),
-    updatedAt = card.updatedAt || Date.now();
+  const docId = single(card.docId, 'document ID', 512, true);
+  const updatedAt = card.updatedAt || Date.now();
   const payload = JSON.stringify({
     sourceKind: card.sourceKind,
     problem: card.problem,
@@ -336,14 +424,20 @@ export function setPaperCard(db: DatabaseSync, card: PaperCard): PaperCard {
 }
 
 export function listPaperCards(db: DatabaseSync, docIds?: readonly string[]): PaperCard[] {
-  if (docIds && !docIds.length) return [];
+  if (docIds && !docIds.length) {
+    return [];
+  }
   const rows = docIds?.length
     ? db
         .prepare(
           `SELECT doc_id, card_json, source_hash, updated_at FROM paper_cards WHERE doc_id IN (${docIds.map(() => '?').join(',')}) ORDER BY updated_at DESC`
         )
         .all(...docIds)
-    : db.prepare('SELECT doc_id, card_json, source_hash, updated_at FROM paper_cards ORDER BY updated_at DESC').all();
+    : db
+        .prepare(
+          'SELECT doc_id, card_json, source_hash, updated_at FROM paper_cards ORDER BY updated_at DESC'
+        )
+        .all();
   return rows.map(decodePaperCard).filter((c): c is PaperCard => Boolean(c));
 }
 
@@ -374,13 +468,14 @@ function decodeWatchlist(r: Row): WatchlistEntry {
     : kind === 'paper'
       ? ['openalex', 's2']
       : ['openalex', 'europepmc', 'arxiv'];
-  const cursorDate = String(r.cursor_date ?? ''),
-    scope = parseObj(r.scope_json),
-    rawCursors = parseObj(r.cursors_json);
+  const cursorDate = String(r.cursor_date ?? '');
+  const scope = parseObj(r.scope_json);
+  const rawCursors = parseObj(r.cursors_json);
   const watchlistScope = pickWatchlistScope({
     hardFilters: sanitizeHardFilters(scope.hardFilters).value,
     preferences: sanitizeCriteriaList(scope.preferences, 'preferences', 120).value,
-    uninheritedCriteria: sanitizeCriteriaList(scope.uninheritedCriteria, 'uninheritedCriteria', 160).value
+    uninheritedCriteria: sanitizeCriteriaList(scope.uninheritedCriteria, 'uninheritedCriteria', 160)
+      .value
   });
   const cursorsBySource: Partial<Record<GraphSource, string>> = {};
   for (const s of sources) {
@@ -388,7 +483,9 @@ function decodeWatchlist(r: Row): WatchlistEntry {
     cursorsBySource[s] = typeof c === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c) ? c : cursorDate;
   }
   const statusRaw = typeof r.last_status === 'string' ? r.last_status : 'idle';
-  const lastCheckStatus: WatchlistCheckStatus = VALID_WATCHLIST_STATUS.has(statusRaw as WatchlistCheckStatus)
+  const lastCheckStatus: WatchlistCheckStatus = VALID_WATCHLIST_STATUS.has(
+    statusRaw as WatchlistCheckStatus
+  )
     ? (statusRaw as WatchlistCheckStatus)
     : 'idle';
   const lastFailedSources = parseArr<string>(r.failed_sources_json).filter((s): s is GraphSource =>
@@ -411,13 +508,18 @@ function decodeWatchlist(r: Row): WatchlistEntry {
     unread: parseArr<WatchlistItem>(r.unread_json).filter(
       i => isObject(i) && typeof i.key === 'string' && isObject(i.paper)
     ),
-    ...(typeof r.last_checked_at === 'string' && r.last_checked_at ? { lastCheckedAt: r.last_checked_at } : {}),
+    ...(typeof r.last_checked_at === 'string' && r.last_checked_at
+      ? { lastCheckedAt: r.last_checked_at }
+      : {}),
     createdAt: String(r.created_at ?? ''),
     updatedAt: String(r.updated_at ?? '')
   };
 }
 export const listWatchlistEntries = (db: DatabaseSync): WatchlistEntry[] =>
-  db.prepare('SELECT * FROM watchlist ORDER BY updated_at DESC, label ASC').all().map(decodeWatchlist);
+  db
+    .prepare('SELECT * FROM watchlist ORDER BY updated_at DESC, label ASC')
+    .all()
+    .map(decodeWatchlist);
 export const getWatchlistEntry = (db: DatabaseSync, id: string): WatchlistEntry | undefined => {
   const r = db.prepare('SELECT * FROM watchlist WHERE id=?').get(id);
   return r ? decodeWatchlist(r) : undefined;
@@ -425,7 +527,9 @@ export const getWatchlistEntry = (db: DatabaseSync, id: string): WatchlistEntry 
 export function upsertWatchlistEntry(db: DatabaseSync, e: WatchlistEntry): WatchlistEntry {
   const scopeJson = JSON.stringify(pickWatchlistScope(e));
   const cursors: Partial<Record<GraphSource, string>> = {};
-  for (const s of e.sources) cursors[s] = e.cursorsBySource?.[s] ?? e.cursorDate;
+  for (const s of e.sources) {
+    cursors[s] = e.cursorsBySource?.[s] ?? e.cursorDate;
+  }
   db.prepare(
     `INSERT INTO watchlist(id,kind,label,query,doc_id,work_id,sources_json,scope_json,cursor_date,cursors_json,last_status,failed_sources_json,seen_keys_json,unread_json,last_checked_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,label=excluded.label,query=excluded.query,doc_id=excluded.doc_id,work_id=excluded.work_id,sources_json=excluded.sources_json,scope_json=excluded.scope_json,cursor_date=excluded.cursor_date,cursors_json=excluded.cursors_json,last_status=excluded.last_status,failed_sources_json=excluded.failed_sources_json,seen_keys_json=excluded.seen_keys_json,unread_json=excluded.unread_json,last_checked_at=excluded.last_checked_at,updated_at=excluded.updated_at`
   ).run(
@@ -449,16 +553,24 @@ export function upsertWatchlistEntry(db: DatabaseSync, e: WatchlistEntry): Watch
   );
   return { ...e, cursorsBySource: cursors, lastCheckStatus: e.lastCheckStatus ?? 'idle' };
 }
-export function deleteWatchlistEntry(db: DatabaseSync, id: string): { id: string; deleted: boolean } {
+export function deleteWatchlistEntry(
+  db: DatabaseSync,
+  id: string
+): { id: string; deleted: boolean } {
   const watchId = single(id, 'watchlist ID', 128, true);
-  return { id: watchId, deleted: Boolean(db.prepare('DELETE FROM watchlist WHERE id=?').run(watchId).changes) };
+  return {
+    id: watchId,
+    deleted: Boolean(db.prepare('DELETE FROM watchlist WHERE id=?').run(watchId).changes)
+  };
 }
 
 const CITATION_SOURCES = new Set<CitationSource>(['local', 's2', 'europepmc', 'openalex']);
 const CITATION_STANCES = new Set<CitationStance>(VALID_CITATION_STANCES);
 const CITATION_SECTIONS = new Set<CitationSection>(VALID_CITATION_SECTIONS);
 function decodeCitationStance(r: Row): CitationStatement {
-  const source: CitationSource = CITATION_SOURCES.has(r.source as CitationSource) ? (r.source as CitationSource) : 's2';
+  const source: CitationSource = CITATION_SOURCES.has(r.source as CitationSource)
+    ? (r.source as CitationSource)
+    : 's2';
   const stance: CitationStance = CITATION_STANCES.has(r.stance as CitationStance)
     ? (r.stance as CitationStance)
     : 'unclassified';
@@ -471,13 +583,21 @@ function decodeCitationStance(r: Row): CitationStatement {
     citingKey: String(r.citing_key ?? ''),
     ...(typeof r.doc_id === 'string' && r.doc_id ? { docId: r.doc_id } : {}),
     source,
-    ...(typeof r.citing_doc_id === 'string' && r.citing_doc_id ? { citingDocId: r.citing_doc_id } : {}),
-    ...(typeof r.citing_page === 'number' && Number.isFinite(r.citing_page) ? { citingPage: r.citing_page } : {}),
+    ...(typeof r.citing_doc_id === 'string' && r.citing_doc_id
+      ? { citingDocId: r.citing_doc_id }
+      : {}),
+    ...(typeof r.citing_page === 'number' && Number.isFinite(r.citing_page)
+      ? { citingPage: r.citing_page }
+      : {}),
     citingTitle: String(r.citing_title ?? ''),
     citingAuthors: parseArr<string>(r.citing_authors_json).filter(a => typeof a === 'string'),
-    ...(typeof r.citing_year === 'number' && Number.isFinite(r.citing_year) ? { citingYear: r.citing_year } : {}),
+    ...(typeof r.citing_year === 'number' && Number.isFinite(r.citing_year)
+      ? { citingYear: r.citing_year }
+      : {}),
     ...(typeof r.citing_doi === 'string' && r.citing_doi ? { citingDoi: r.citing_doi } : {}),
-    ...(typeof r.citing_arxiv === 'string' && r.citing_arxiv ? { citingArxiv: r.citing_arxiv } : {}),
+    ...(typeof r.citing_arxiv === 'string' && r.citing_arxiv
+      ? { citingArxiv: r.citing_arxiv }
+      : {}),
     ...(typeof r.citing_url === 'string' && r.citing_url ? { citingUrl: r.citing_url } : {}),
     section,
     context: String(r.context ?? ''),
@@ -538,16 +658,17 @@ export function pruneCitationStances(
   scope: 'local' | 'external',
   keepKeys: ReadonlySet<string>
 ): void {
-  const srcSql = scope === 'local' ? "source='local'" : "source!='local'",
-    keys = [...keepKeys];
-  if (!keys.length)
+  const srcSql = scope === 'local' ? "source='local'" : "source!='local'";
+  const keys = [...keepKeys];
+  if (!keys.length) {
     db.prepare(
       `DELETE FROM citation_stances WHERE target_key=? AND direction=? AND ${srcSql} AND manual_override=0`
     ).run(targetKey, direction);
-  else
+  } else {
     db.prepare(
       `DELETE FROM citation_stances WHERE target_key=? AND direction=? AND ${srcSql} AND manual_override=0 AND citing_key NOT IN (${keys.map(() => '?').join(',')})`
     ).run(targetKey, direction, ...keys);
+  }
 }
 export function reclassifyCitationStance(
   db: DatabaseSync,
@@ -562,7 +683,9 @@ export function reclassifyCitationStance(
       'UPDATE citation_stances SET stance=?, rationale=COALESCE(?, rationale), manual_override=1, updated_at=? WHERE target_key=? AND direction=? AND citing_key=?'
     )
     .run(stance, rationale ?? null, new Date().toISOString(), targetKey, direction, citingKey);
-  if (!res.changes) return undefined;
+  if (!res.changes) {
+    return undefined;
+  }
   const row = db
     .prepare('SELECT * FROM citation_stances WHERE target_key=? AND direction=? AND citing_key=?')
     .get(targetKey, direction, citingKey);

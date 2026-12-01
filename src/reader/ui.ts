@@ -65,13 +65,21 @@ export const undoLabel = () => readerLabel('Undo', '撤销');
 
 export function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.getElementById(id);
-  if (!element) throw new Error('Missing reader control: ' + id);
+  if (!element) {
+    throw new Error('Missing reader control: ' + id);
+  }
   return element as T;
 }
-export function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = '', value?: string): HTMLElementTagNameMap[K] {
+export function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  css = '',
+  value?: string
+): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   node.className = css;
-  if (value !== undefined) node.textContent = value;
+  if (value !== undefined) {
+    node.textContent = value;
+  }
   return node;
 }
 const paths = {
@@ -124,8 +132,9 @@ export function icon(name: Glyph, size = 16): SVGSVGElement {
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
     'aria-hidden': true
-  }))
+  })) {
     svg.setAttribute(key, String(val));
+  }
   const line = document.createElementNS(ns, 'path');
   line.setAttribute('d', paths[name]);
   svg.append(line);
@@ -140,9 +149,12 @@ const localizedErrors: Record<string, string> = {
   'Custom prompts contain invalid control characters.': '自定义提示词包含无效控制字符。',
   'The translation did not cover every passage on this page. Retry to continue.':
     '本页译文未覆盖全部段落，请点击重试继续。',
-  'Some passages on this page were missing from the translation. Try again.': '本页部分段落缺少译文，请重试。',
-  'The model omitted a paragraph. Retry to resume the translation.': '模型漏译了部分段落，请点击重试继续翻译。',
-  'The model returned repeated text. Retry the page translation.': '模型返回了重复文本，请重试本页翻译。',
+  'Some passages on this page were missing from the translation. Try again.':
+    '本页部分段落缺少译文，请重试。',
+  'The model omitted a paragraph. Retry to resume the translation.':
+    '模型漏译了部分段落，请点击重试继续翻译。',
+  'The model returned repeated text. Retry the page translation.':
+    '模型返回了重复文本，请重试本页翻译。',
   'The model returned the original English passage. Retry the page translation.':
     '模型返回了英文原文而非译文，请重试本页翻译。',
   'Enter a valid 4-digit year.': '请输入有效的 4 位年份。',
@@ -158,7 +170,9 @@ const localizedErrors: Record<string, string> = {
   'This document is already in your library.': '该文档已在你的资料库中。'
 };
 export const message = (error: unknown) => {
-  if (!(error instanceof Error)) return readerLabel('The request failed.', '请求失败。');
+  if (!(error instanceof Error)) {
+    return readerLabel('The request failed.', '请求失败。');
+  }
   return Object.hasOwn(localizedErrors, error.message)
     ? readerLabel(error.message, localizedErrors[error.message])
     : error.message;
@@ -166,43 +180,71 @@ export const message = (error: unknown) => {
 export function webPageError(error: unknown): string {
   const detail = message(error);
   const code = detail.match(/website returned HTTP (\d+)/);
-  if (code) return readerLabel(detail, '网站返回 HTTP ' + code[1] + '。可以打开原网页，再用浏览器扩展阅读。');
-  if (/valid http or https|Invalid URL/i.test(detail))
+  if (code) {
+    return readerLabel(
+      detail,
+      '网站返回 HTTP ' + code[1] + '。可以打开原网页，再用浏览器扩展阅读。'
+    );
+  }
+  if (/valid http or https|Invalid URL/i.test(detail)) {
     return readerLabel(detail, '请输入有效的 http 或 https 网页地址。');
-  if (/public webpage address|resolve to a public website/.test(detail))
+  }
+  if (/public webpage address|resolve to a public website/.test(detail)) {
     return readerLabel(detail, '这个地址需要从浏览器打开。请在原网页上使用阅读器扩展。');
-  if (/not be reached|No visible article text|did not return a readable|does not return an HTML/.test(detail))
+  }
+  if (
+    /not be reached|No visible article text|did not return a readable|does not return an HTML/.test(
+      detail
+    )
+  ) {
     return readerLabel(detail, '未能读取正文。请打开原网页，再用浏览器扩展阅读。');
-  if (/too large|too long/.test(detail)) return readerLabel(detail, '这篇文章超过了阅读器可以打开的大小。');
+  }
+  if (/too large|too long/.test(detail)) {
+    return readerLabel(detail, '这篇文章超过了阅读器可以打开的大小。');
+  }
   return detail;
 }
 export function zoteroStatusText(detail: string): string {
   const exact: Record<string, string> = {
     'Desktop library connected · filing authorized': '已连接本机 Zotero · 已授权写入',
-    'Desktop library connected · confirm changes in Zotero': '已连接本机 Zotero · 写入时需在 Zotero 确认',
+    'Desktop library connected · confirm changes in Zotero':
+      '已连接本机 Zotero · 写入时需在 Zotero 确认',
     'Desktop library connected · read and link items': '已连接本机 Zotero · 仅读取与关联',
     'Public web library connected · read and link items': '已连接公开网页资料库 · 仅读取与关联',
     'Web library connected · read and write': '已连接网页资料库 · 可读取和写入',
     'Web library connected · read only': '已连接网页资料库 · 仅只读',
-    'Web library connected · filing permission checked on save': '已连接网页资料库 · 保存时校验写入权限',
+    'Web library connected · filing permission checked on save':
+      '已连接网页资料库 · 保存时校验写入权限',
     'Enter a Zotero library ID for this Web connection.': '请填写网页资料库的 Zotero 资料库 ID。',
     'Could not connect to Zotero.': '无法连接 Zotero。'
   };
-  if (Object.hasOwn(exact, detail)) return readerLabel(detail, exact[detail]);
-  if (/Open Zotero on this computer/i.test(detail))
+  if (Object.hasOwn(exact, detail)) {
+    return readerLabel(detail, exact[detail]);
+  }
+  if (/Open Zotero on this computer/i.test(detail)) {
     return readerLabel(detail, '请在这台电脑上打开 Zotero，再重新测试连接。');
-  if (/Allow other applications|enable the local API/i.test(detail))
-    return readerLabel(detail, '请在 Zotero 的「设置 → 高级」中启用本机 API 并允许其他应用通信，再重试。');
-  if (/requires a Zotero API key/i.test(detail))
+  }
+  if (/Allow other applications|enable the local API/i.test(detail)) {
+    return readerLabel(
+      detail,
+      '请在 Zotero 的「设置 → 高级」中启用本机 API 并允许其他应用通信，再重试。'
+    );
+  }
+  if (/requires a Zotero API key/i.test(detail)) {
     return readerLabel(detail, '此资料库需要具有读取权限的 Zotero API 密钥。请在连接设置中填写。');
-  if (/Enter a Zotero library ID/i.test(detail))
+  }
+  if (/Enter a Zotero library ID/i.test(detail)) {
     return readerLabel(detail, '请在连接设置中填写 Zotero 资料库 ID，或切换为本机 Zotero。');
-  if (/library changed|another library|library has changed/i.test(detail))
+  }
+  if (/library changed|another library|library has changed/i.test(detail)) {
     return readerLabel(detail, '当前打开的 Zotero 资料库已切换。请测试连接后重新查找条目。');
-  if (/Add a Zotero API key with write access/i.test(detail))
+  }
+  if (/Add a Zotero API key with write access/i.test(detail)) {
     return readerLabel(detail, '请在连接设置中填写具有写入权限的 Zotero API 密钥以保存条目。');
-  if (/declined the change/i.test(detail))
+  }
+  if (/declined the change/i.test(detail)) {
     return readerLabel(detail, 'Zotero 拒绝了本次修改。准备好授权后再点击保存。');
+  }
   return detail;
 }
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -212,20 +254,23 @@ export function toast(
 ): void {
   const node = byId('toast');
   const openDialog = document.querySelector<HTMLDialogElement>('dialog[open]');
-  if (openDialog && node.parentElement !== openDialog)
+  if (openDialog && node.parentElement !== openDialog) {
     openDialog.addEventListener(
       'close',
       () => {
-        if (node.parentElement === openDialog) document.body.append(node);
+        if (node.parentElement === openDialog) {
+          document.body.append(node);
+        }
       },
       { once: true }
     );
+  }
   (openDialog ?? document.body).append(node);
   clearTimeout(timer);
   node.textContent = text;
   node.hidden = false;
   const actions = action ? (Array.isArray(action) ? action : [action]) : [];
-  for (const item of actions)
+  for (const item of actions) {
     node.append(
       button(
         item.label,
@@ -236,6 +281,7 @@ export function toast(
         'toast-action'
       )
     );
+  }
   timer = setTimeout(
     () => {
       node.hidden = true;
@@ -243,10 +289,17 @@ export function toast(
     actions.length ? 10000 : 5500
   );
 }
-export function button(label: string, fn: () => unknown, css = 'btn', glyph?: Glyph): HTMLButtonElement {
+export function button(
+  label: string,
+  fn: () => unknown,
+  css = 'btn',
+  glyph?: Glyph
+): HTMLButtonElement {
   const node = el('button', css);
   node.type = 'button';
-  if (glyph) node.append(icon(glyph, 14));
+  if (glyph) {
+    node.append(icon(glyph, 14));
+  }
   node.append(label);
   node.addEventListener('click', async () => {
     node.disabled = true;
@@ -281,8 +334,8 @@ export function activateAfterTouchDrag(control: HTMLButtonElement): void {
   control.addEventListener(
     'touchend',
     event => {
-      const start = press,
-        end = event.changedTouches[0];
+      const start = press;
+      const end = event.changedTouches[0];
       press = undefined;
       if (
         control.disabled ||
@@ -291,10 +344,13 @@ export function activateAfterTouchDrag(control: HTMLButtonElement): void {
         end.identifier !== start.identifier ||
         event.touches.length ||
         Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 10
-      )
+      ) {
         return;
+      }
       const tap = document.elementFromPoint(end.clientX, end.clientY);
-      if (!tap || !control.contains(tap)) return;
+      if (!tap || !control.contains(tap)) {
+        return;
+      }
       event.preventDefault();
       control.click();
     },
@@ -315,10 +371,14 @@ export async function responseJson<T>(response: Response): Promise<T> {
               'Open the signed-in DSH tab in this browser first.',
               '请先在此浏览器中打开已登录的 DSH 标签页。'
             )
-          : readerLabel('Request failed (HTTP ' + response.status + ').', '请求失败（HTTP ' + response.status + '）。'))
+          : readerLabel(
+              'Request failed (HTTP ' + response.status + ').',
+              '请求失败（HTTP ' + response.status + '）。'
+            ))
     );
-    if (typeof body === 'object' && body !== null && 'diagnostic' in body)
+    if (typeof body === 'object' && body !== null && 'diagnostic' in body) {
       Object.assign(err, { diagnostic: body.diagnostic });
+    }
     throw err;
   }
   return body as T;
@@ -342,27 +402,42 @@ export async function api<K extends keyof Operations>(
   );
 }
 export async function apiStream<
-  K extends 'ai' | 'chat.ask' | 'library.chat' | 'review.extract' | 'review.screen' | 'deepSearch.run'
->(op: K, payload: Operations[K][0], onDelta: (delta: string) => void, signal?: AbortSignal): Promise<Operations[K][1]> {
+  K extends
+    'ai' | 'chat.ask' | 'library.chat' | 'review.extract' | 'review.screen' | 'deepSearch.run'
+>(
+  op: K,
+  payload: Operations[K][0],
+  onDelta: (delta: string) => void,
+  signal?: AbortSignal
+): Promise<Operations[K][1]> {
   const response = await fetch('../action', {
     method: 'POST',
     credentials: 'same-origin',
     cache: 'no-store',
     signal,
-    headers: { 'content-type': 'application/json', accept: 'application/x-ndjson, application/json' },
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/x-ndjson, application/json'
+    },
     body: JSON.stringify({ op, payload })
   });
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson') || !response.body) {
+  if (
+    !response.ok ||
+    !response.headers.get('content-type')?.includes('application/x-ndjson') ||
+    !response.body
+  ) {
     return responseJson(response);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = '',
-    finalResult: Operations[K][1] | undefined;
+  let buffer = '';
+  let finalResult: Operations[K][1] | undefined;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (value) buffer += decoder.decode(value, { stream: !done });
+      if (value) {
+        buffer += decoder.decode(value, { stream: !done });
+      }
       let newline = buffer.indexOf('\n');
       while (newline >= 0) {
         const line = buffer.slice(0, newline).trim();
@@ -377,45 +452,65 @@ export async function apiStream<
             tableId?: string;
             error?: string;
           };
-          if (typeof frame.error === 'string') throw new Error(frame.error);
-          if (typeof frame.delta === 'string') onDelta(frame.delta);
-          else if (frame.type === 'progress') onDelta(line);
-          if (frame.type === 'result' && frame.result !== undefined) finalResult = frame.result;
-          else if (
+          if (typeof frame.error === 'string') {
+            throw new Error(frame.error);
+          }
+          if (typeof frame.delta === 'string') {
+            onDelta(frame.delta);
+          } else if (frame.type === 'progress') {
+            onDelta(line);
+          }
+          if (frame.type === 'result' && frame.result !== undefined) {
+            finalResult = frame.result;
+          } else if (
             typeof frame.text === 'string' ||
             typeof frame.answer === 'string' ||
             typeof frame.tableId === 'string'
-          )
+          ) {
             finalResult = frame as Operations[K][1];
+          }
         }
         newline = buffer.indexOf('\n');
       }
-      if (done) break;
+      if (done) {
+        break;
+      }
     }
   } finally {
     reader.releaseLock();
   }
-  if (finalResult !== undefined) return finalResult;
+  if (finalResult !== undefined) {
+    return finalResult;
+  }
   throw new Error(readerLabel('The response ended unexpectedly.', '响应意外中断。'));
 }
 export function sourceUrl(id: string, page: number, anchor = ''): string {
   const address = new URL('index.html', location.href);
   address.searchParams.set('doc', id);
   address.searchParams.set('page', String(page));
-  if (anchor) address.searchParams.set('anchor', anchor);
+  if (anchor) {
+    address.searchParams.set('anchor', anchor);
+  }
   return address.href;
 }
 export function safeWeb(value: string | undefined): string | undefined {
-  if (!value || !URL.canParse(value)) return;
+  if (!value || !URL.canParse(value)) {
+    return;
+  }
   const url = new URL(value);
-  if (['http:', 'https:'].includes(url.protocol)) return url.href;
+  if (['http:', 'https:'].includes(url.protocol)) {
+    return url.href;
+  }
+  return undefined;
 }
 export function modal(title: string): HTMLElement {
   byId('dialogTitle').textContent = title;
   const panel = byId('dialogBody');
   panel.replaceChildren();
   const dialog = byId<HTMLDialogElement>('dialog');
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+  }
   return panel;
 }
 export function inputField(label: string, value = '', type = 'text', placeholder = '') {
@@ -429,7 +524,9 @@ export function inputField(label: string, value = '', type = 'text', placeholder
   return { row, input };
 }
 export async function copyText(text: string): Promise<boolean> {
-  if (!navigator.clipboard?.writeText) return false;
+  if (!navigator.clipboard?.writeText) {
+    return false;
+  }
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -438,7 +535,10 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 export function downloadFile(filename: string, content: string | Blob, mime?: string): void {
-  const blob = content instanceof Blob ? content : new Blob([content], { type: mime ?? 'application/octet-stream' });
+  const blob =
+    content instanceof Blob
+      ? content
+      : new Blob([content], { type: mime ?? 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   const link = el('a');
   link.href = url;
@@ -465,20 +565,28 @@ export function bindTablist<T extends string>(
       item.button.tabIndex = active ? 0 : -1;
       if (item.panel) {
         item.panel.hidden = !active;
-        if (active) item.panel.setAttribute('aria-labelledby', item.button.id);
+        if (active) {
+          item.panel.setAttribute('aria-labelledby', item.button.id);
+        }
       }
     }
     onSelect?.(key);
-    if (focus) tabs.find(item => item.key === key)?.button.focus({ preventScroll: true });
+    if (focus) {
+      tabs.find(item => item.key === key)?.button.focus({ preventScroll: true });
+    }
   };
   for (const item of tabs) {
     item.button.type = 'button';
     item.button.setAttribute('role', 'tab');
-    if (item.panel) item.button.setAttribute('aria-controls', item.panel.id);
+    if (item.panel) {
+      item.button.setAttribute('aria-controls', item.panel.id);
+    }
     item.button.addEventListener('click', () => select(item.key));
   }
   tablist.addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
     event.preventDefault();
     const index = tabs.findIndex(item => item.key === current);
     const next =
@@ -499,18 +607,21 @@ export function syncTheme(): void {
     try {
       const parentDoc = window.parent !== window ? window.parent.document : undefined;
       if (parentDoc?.body) {
-        const attr = parentDoc.body.getAttribute('data-ds-dark-theme')?.trim().toLowerCase() ?? null;
+        const attr =
+          parentDoc.body.getAttribute('data-ds-dark-theme')?.trim().toLowerCase() ?? null;
         dark = attr !== null && attr !== 'false' && attr !== '0';
       }
     } catch {}
-    const root = document.documentElement,
-      next = (dark ?? media.matches) ? 'dark' : 'light';
+    const root = document.documentElement;
+    const next = (dark ?? media.matches) ? 'dark' : 'light';
     if (root.dataset.theme && root.dataset.theme !== next) {
       root.dataset.themeSwitching = '1';
       root.dataset.theme = next;
       void root.offsetWidth;
       delete root.dataset.themeSwitching;
-    } else root.dataset.theme = next;
+    } else {
+      root.dataset.theme = next;
+    }
     syncThemeColorMeta(next);
   };
   apply();

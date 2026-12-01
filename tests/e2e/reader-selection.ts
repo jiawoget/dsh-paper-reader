@@ -36,7 +36,9 @@ async function selection(page: Page): Promise<{ text: string; anchor: string }> 
           end = element.firstChild;
         }
       }
-      if (!(start instanceof Text) || !(end instanceof Text)) throw new Error('PDF text runs are missing.');
+      if (!(start instanceof Text) || !(end instanceof Text)) {
+        throw new Error('PDF text runs are missing.');
+      }
       const range = document.createRange();
       range.setStart(start, 0);
       range.setEnd(end, end.length);
@@ -56,14 +58,18 @@ function notes(page: Page): Promise<JournalNote[]> {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ op: 'state' })
     });
-    if (!response.ok) throw Error('The test notebook could not be read.');
+    if (!response.ok) {
+      throw Error('The test notebook could not be read.');
+    }
     return ((await response.json()) as ReaderState).notes;
   });
 }
 
 async function closeSelection(card: Locator): Promise<void> {
   const closeWorkspace = card.getByRole('button', { name: 'Close passage workspace', exact: true });
-  if (await closeWorkspace.isVisible()) await closeWorkspace.click();
+  if (await closeWorkspace.isVisible()) {
+    await closeWorkspace.click();
+  }
   await card.getByRole('button', { name: 'Close selection', exact: true }).click();
   await card.waitFor({ state: 'hidden' });
 }
@@ -77,12 +83,16 @@ async function translatedTerm(reader: Page, anchor: string): Promise<void> {
   await target.waitFor({ timeout: 300_000 });
   const picked = await target.evaluate(node => {
     const text = node.firstChild;
-    if (!(text instanceof Text)) throw Error('The imported paragraph lacks a translated text node.');
+    if (!(text instanceof Text)) {
+      throw Error('The imported paragraph lacks a translated text node.');
+    }
     const candidates = [...text.data.matchAll(/(?=(\p{Script=Han}{4}))/gu)];
     const group =
       candidates.find(item => text.data.indexOf(item[1]) !== item.index) ??
       candidates[Math.floor(candidates.length / 3)];
-    if (!group) throw Error('No four-character selection was available.');
+    if (!group) {
+      throw Error('No four-character selection was available.');
+    }
     return { text: group[1], offset: group.index };
   });
   const select = async () => {
@@ -95,11 +105,16 @@ async function translatedTerm(reader: Page, anchor: string): Promise<void> {
       selection.addRange(range);
       node.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
     }, picked);
-    await reader.locator('#card').getByRole('heading', { name: picked.text, exact: true }).waitFor();
+    await reader
+      .locator('#card')
+      .getByRole('heading', { name: picked.text, exact: true })
+      .waitFor();
   };
   async function marked(): Promise<boolean> {
     return target.evaluate(async (node, pick) => {
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
       const range = document.createRange();
       range.setStart(node.firstChild!, pick.offset);
       range.setEnd(node.firstChild!, pick.offset + pick.text.length);
@@ -116,7 +131,11 @@ async function translatedTerm(reader: Page, anchor: string): Promise<void> {
             Math.abs(r.top - marked[i].top) < 1.5 &&
             Math.abs(r.width - marked[i].width) < 1.5
         );
-      if (!matches) throw Error(JSON.stringify({ selected: pick, expected, marked, location: location.search }));
+      if (!matches) {
+        throw Error(
+          JSON.stringify({ selected: pick, expected, marked, location: location.search })
+        );
+      }
       return matches;
     }, picked);
   }
@@ -126,7 +145,10 @@ async function translatedTerm(reader: Page, anchor: string): Promise<void> {
   await reader.evaluate(() => window.getSelection()?.removeAllRanges());
   await cardMoreAction(card, 'Locate');
   assert.deepEqual(
-    { visibleGlossCharacters: broadMeaning.join('').length, exactTargetHighlighted: await marked() },
+    {
+      visibleGlossCharacters: broadMeaning.join('').length,
+      exactTargetHighlighted: await marked()
+    },
     { visibleGlossCharacters: 0, exactTargetHighlighted: true },
     'An unaligned four-character selection must keep the surrounding English collapsed and return to the exact translated characters.'
   );
@@ -152,16 +174,24 @@ async function translatedTerm(reader: Page, anchor: string): Promise<void> {
   await reader.locator('#loading').waitFor({ state: 'hidden' });
   await reader.locator('.source-chip[data-note-id="' + note.id + '"]').click();
   await reader.waitForURL(
-    url => url.searchParams.get('anchor') === anchor && url.searchParams.get('targetQuote') === picked.text
+    url =>
+      url.searchParams.get('anchor') === anchor &&
+      url.searchParams.get('targetQuote') === picked.text
   );
   await reader.locator('#loading').waitFor({ state: 'hidden' });
   await reader.getByRole('button', { name: 'Bilingual', exact: true, pressed: true }).waitFor();
   await reader.locator('#translated .pdf-quote-mark').first().waitFor();
-  assert.ok(await marked(), 'Following a translated note from the original-only view must reveal its four characters.');
+  assert.ok(
+    await marked(),
+    'Following a translated note from the original-only view must reveal its four characters.'
+  );
   await reader.goto(note.sourceUrl);
   await target.waitFor();
   await reader.locator('#translated .pdf-quote-mark').first().waitFor();
-  assert.ok(await marked(), 'The saved link must repaint the target after the imported translation is loaded.');
+  assert.ok(
+    await marked(),
+    'The saved link must repaint the target after the imported translation is loaded.'
+  );
   const vocabulary = await reader.evaluate(
     async () =>
       (
@@ -206,17 +236,22 @@ async function controlledProvider() {
   const server = createServer(async (req, res) => {
     assert.equal(req.url, '/v1/chat/completions');
     const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    for await (const chunk of req) {
+      chunks.push(Buffer.from(chunk));
+    }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    const input: Exchange & { blocks?: { id: string; text: string }[] } = JSON.parse(body.messages[1].content);
+    const input: Exchange & { blocks?: { id: string; text: string }[] } = JSON.parse(
+      body.messages[1].content
+    );
     if (input.blocks) {
       const translations: Record<string, string> = {};
       for (const block of input.blocks) {
-        if (block.text === 'Residual learning') translations[block.id] = '\u6b8b\u5dee\u5b66\u4e60';
-        else if (block.text.includes('The researchers compare a network'))
+        if (block.text === 'Residual learning') {
+          translations[block.id] = '\u6b8b\u5dee\u5b66\u4e60';
+        } else if (block.text.includes('The researchers compare a network')) {
           translations[block.id] =
             '\u66f4\u6df1\u7684\u795e\u7ecf\u7f51\u7edc\u66f4\u96be\u8bad\u7ec3\u3002\u7814\u7a76\u4eba\u5458\u6bd4\u8f83\u4e24\u79cd\u795e\u7ecf\u7f51\u7edc\u3002\u5feb\u6377\u8fde\u63a5\u4f20\u9012\u8f93\u5165\u3002';
-        else {
+        } else {
           res.writeHead(400).end();
           return;
         }
@@ -224,7 +259,10 @@ async function controlledProvider() {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(
         JSON.stringify({
           choices: [
-            { finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ translations }) } }
+            {
+              finish_reason: 'stop',
+              message: { role: 'assistant', content: JSON.stringify({ translations }) }
+            }
           ]
         })
       );
@@ -254,7 +292,10 @@ async function controlledProvider() {
     requests,
     answers,
     url: 'http://127.0.0.1:' + endpoint.port + '/v1',
-    close: () => new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close(error => (error ? reject(error) : resolve()))
+      )
   };
 }
 
@@ -277,17 +318,21 @@ async function pickAnswer(page: Page, answerIndex: number, css: string): Promise
 }
 
 async function repeatedEnglish(reader: Page, anchor: string): Promise<void> {
-  const card = reader.locator('#card'),
-    body = 'Check this occurrence of network.';
+  const card = reader.locator('#card');
+  const body = 'Check this occurrence of network.';
   const rows = reader.locator('#original .pdf-native-text [data-block-id="' + anchor + '"]');
   const select = async (occurrence: number) => {
     await rows.evaluateAll((elements, wanted) => {
       let index = 0;
       for (const element of elements) {
         const node = element.firstChild;
-        if (!(node instanceof Text)) continue;
+        if (!(node instanceof Text)) {
+          continue;
+        }
         for (const match of node.data.matchAll(/network/giu)) {
-          if (index++ !== wanted) continue;
+          if (index++ !== wanted) {
+            continue;
+          }
           const range = document.createRange();
           range.setStart(node, match.index);
           range.setEnd(node, match.index + match[0].length);
@@ -312,7 +357,9 @@ async function repeatedEnglish(reader: Page, anchor: string): Promise<void> {
   }
   const created = (await notes(reader)).filter(note => note.text === body);
   assert.equal(created.length, 2);
-  const offsets = created.map(note => Number(new URL(note.sourceUrl).searchParams.get('rangeStart')));
+  const offsets = created.map(note =>
+    Number(new URL(note.sourceUrl).searchParams.get('rangeStart'))
+  );
   assert.notEqual(offsets[0], offsets[1]);
   await select(0);
   await openSelectionNotes(card, 1);
@@ -337,7 +384,9 @@ async function translateWord(reader: Page): Promise<void> {
       document.getSelection()!.addRange(range);
       element.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
     });
-    await card.getByRole('heading', { name: (await node.innerText()).trim(), exact: true }).waitFor();
+    await card
+      .getByRole('heading', { name: (await node.innerText()).trim(), exact: true })
+      .waitFor();
     if (index === 0) {
       await card.getByRole('button', { name: 'Ask AI' }).click();
       assert.equal(await card.getByRole('button', { name: 'Translate to Chinese' }).count(), 0);
@@ -407,7 +456,9 @@ async function legacyNote(reader: Page): Promise<void> {
           }
         })
       });
-      if (!response.ok) throw Error('Could not seed the earlier linked note.');
+      if (!response.ok) {
+        throw Error('Could not seed the earlier linked note.');
+      }
     },
     { text: noteText, quote: original, selected: picked, at: offset }
   );
@@ -444,24 +495,35 @@ async function liveConversation(reader: Page, reviewDir: string): Promise<void> 
         ).json()) as ReaderState
       ).settings
   );
-  assert.equal(settings.aiMode, 'dsh', 'The installed DSH model must be available for the live conversation.');
+  assert.equal(
+    settings.aiMode,
+    'dsh',
+    'The installed DSH model must be available for the live conversation.'
+  );
   assert.equal(settings.vaultPath, '', 'The live acceptance note belongs in the isolated reader.');
   assert.equal((await notes(reader)).length, 0);
   const card = reader.locator('#card');
-  const prefix = 'Compare “',
-    placeholder = 'this idea',
-    suffix = '” with the plain-network baseline.';
+  const prefix = 'Compare “';
+  const placeholder = 'this idea';
+  const suffix = '” with the plain-network baseline.';
   const initial = prefix + placeholder + suffix;
   await card.getByRole('button', { name: 'Write note' }).click();
   const editor = card.getByRole('textbox', { name: 'Your note', exact: true });
   await editor.fill(initial);
   await editor.press('Control+Home');
-  for (const _ of prefix) await reader.keyboard.press('ArrowRight');
-  for (const _ of placeholder) await reader.keyboard.press('Shift+ArrowRight');
-  assert.deepEqual(await editor.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]), [
-    prefix.length,
-    prefix.length + placeholder.length
-  ]);
+  for (const _ of prefix) {
+    await reader.keyboard.press('ArrowRight');
+  }
+  for (const _ of placeholder) {
+    await reader.keyboard.press('Shift+ArrowRight');
+  }
+  assert.deepEqual(
+    await editor.evaluate((field: HTMLTextAreaElement) => [
+      field.selectionStart,
+      field.selectionEnd
+    ]),
+    [prefix.length, prefix.length + placeholder.length]
+  );
   await card.getByRole('button', { name: 'Ask AI', exact: true }).click();
   assert.equal(await card.getByRole('button', { name: /explain/i }).count(), 0);
   const input = card.getByRole('textbox', { name: 'Message about this selection' });
@@ -496,14 +558,20 @@ async function liveConversation(reader: Page, reviewDir: string): Promise<void> 
   assert.equal(await editor.inputValue(), initial);
   await editor.press('Control+Shift+z');
   assert.equal(await editor.inputValue(), composed);
-  await editor.evaluate((field: HTMLTextAreaElement, range) => field.setSelectionRange(range.start, range.end), {
-    start: prefix.length,
-    end: prefix.length + excerpt.length
-  });
+  await editor.evaluate(
+    (field: HTMLTextAreaElement, range) => field.setSelectionRange(range.start, range.end),
+    {
+      start: prefix.length,
+      end: prefix.length + excerpt.length
+    }
+  );
   const save = card.getByRole('button', { name: 'Save note', exact: true });
   await save.scrollIntoViewIfNeeded();
   await reader.evaluate(() => document.fonts.ready);
-  await reader.screenshot({ path: path.join(reviewDir, 'selection-draft-live.png'), animations: 'disabled' });
+  await reader.screenshot({
+    path: path.join(reviewDir, 'selection-draft-live.png'),
+    animations: 'disabled'
+  });
   await save.click();
   await card.getByText('Note saved.', { exact: true }).waitFor();
   const saved = await notes(reader);
@@ -555,10 +623,14 @@ await withHost(
       reader.setDefaultTimeout(12_000);
       const errors: string[] = [];
       reader.on('pageerror', error => errors.push(error.message));
-      await reader.goto(await pane.locator('body').evaluate(body => body.ownerDocument.location.href));
+      await reader.goto(
+        await pane.locator('body').evaluate(body => body.ownerDocument.location.href)
+      );
       await reader.locator('#original .pdf-native-text [data-block-id]').first().waitFor();
       const localPdf = process.env.PAPER_READER_SELECTION_PDF;
-      if (liveModel) assert.ok(localPdf, 'Set PAPER_READER_SELECTION_PDF for the live provider check.');
+      if (liveModel) {
+        assert.ok(localPdf, 'Set PAPER_READER_SELECTION_PDF for the live provider check.');
+      }
       let pdf = localPdf;
       if (!pdf) {
         await reader.getByRole('button', { name: 'More actions' }).click();
@@ -593,14 +665,20 @@ await withHost(
         title.length < 50 && !selected.text.startsWith(title),
         'A passage needs a short descriptive heading, separate from its quotation.'
       );
-      assert.equal(await (await openCardMore(card)).getByRole('button', { name: 'Save word' }).count(), 0);
+      assert.equal(
+        await (await openCardMore(card)).getByRole('button', { name: 'Save word' }).count(),
+        0
+      );
       await reader.keyboard.press('Escape');
       const preview = card.locator('blockquote').first();
       assert.ok((await preview.innerText()).length < selected.text.length);
       await card.getByRole('button', { name: 'Show full passage' }).click();
       assert.equal(await preview.innerText(), selected.text);
       await card.getByRole('button', { name: 'Show less' }).click();
-      const reviewDir = path.join(host.artifacts, liveModel ? 'reviews/reading-desk' : 'reviews/floating-workspace');
+      const reviewDir = path.join(
+        host.artifacts,
+        liveModel ? 'reviews/reading-desk' : 'reviews/floating-workspace'
+      );
       if (localPdf) {
         await mkdir(reviewDir, { recursive: true });
         await reader.waitForFunction(
@@ -622,7 +700,11 @@ await withHost(
       await editor.fill(noteBody);
       await card.getByRole('button', { name: 'Save note' }).click();
       await card.getByText('Note saved.', { exact: true }).waitFor();
-      assert.equal(await editor.count(), 0, 'A saved note must leave the editor and its Save control.');
+      assert.equal(
+        await editor.count(),
+        0,
+        'A saved note must leave the editor and its Save control.'
+      );
       const rail = reader.getByRole('textbox', { name: 'Notes Markdown' });
       await rail.getByText(noteBody, { exact: true }).waitFor();
       const [initial] = await notes(reader);
@@ -631,7 +713,10 @@ await withHost(
       const backlink = new URL(initial.sourceUrl);
       assert.equal(backlink.searchParams.get('doc'), initial.docId);
       assert.equal(backlink.searchParams.get('page'), '1');
-      assert.ok(backlink.searchParams.get('quote'), 'Long passages still need a locator in their source link.');
+      assert.ok(
+        backlink.searchParams.get('quote'),
+        'Long passages still need a locator in their source link.'
+      );
       await closeSelection(card);
       await selection(reader);
       await openSelectionNotes(card, 1);
@@ -639,7 +724,10 @@ await withHost(
       assert.equal(await editor.inputValue(), noteBody);
       await editor.fill(revisedNote);
       await card.getByRole('button', { name: 'Save note' }).click();
-      await rail.getByText('Check the plain-network baseline in Figure 1.', { exact: false }).first().waitFor();
+      await rail
+        .getByText('Check the plain-network baseline in Figure 1.', { exact: false })
+        .first()
+        .waitFor();
       const updated = await notes(reader);
       assert.deepEqual(
         updated.map(note => [note.id, note.text, note.quote]),
@@ -661,7 +749,9 @@ await withHost(
               payload: { ...current, text, expectedUpdatedAt: current.updatedAt }
             })
           });
-          if (!response.ok) throw Error('The concurrent test edit failed.');
+          if (!response.ok) {
+            throw Error('The concurrent test edit failed.');
+          }
         },
         { current: updated[0], text: otherText }
       );
@@ -684,9 +774,15 @@ await withHost(
       await rail.getByText(secondNote, { exact: true }).waitFor();
       assert.equal(await card.getByRole('button', { name: 'Edit', exact: true }).count(), 2);
       assert.equal(await card.getByRole('button', { name: 'Save note', exact: true }).count(), 0);
-      if (localPdf)
-        await reader.screenshot({ path: path.join(reviewDir, 'saved-selection-notes.png'), animations: 'disabled' });
-      const paired = reader.locator('#translated .pdf-translated-text[data-block-id="' + selected.anchor + '"]');
+      if (localPdf) {
+        await reader.screenshot({
+          path: path.join(reviewDir, 'saved-selection-notes.png'),
+          animations: 'disabled'
+        });
+      }
+      const paired = reader.locator(
+        '#translated .pdf-translated-text[data-block-id="' + selected.anchor + '"]'
+      );
       await paired.waitFor();
       await paired.evaluate(node => {
         const range = document.createRange();
@@ -707,7 +803,10 @@ await withHost(
       await reader.keyboard.press('End');
       await reader.keyboard.type(' Compare a plain block.');
       await reader.keyboard.press('Control+s');
-      await card.locator('.selection-saved-note').filter({ hasText: 'Compare a plain block.' }).waitFor();
+      await card
+        .locator('.selection-saved-note')
+        .filter({ hasText: 'Compare a plain block.' })
+        .waitFor();
 
       // An explicitly unconfigured endpoint exercises the same UI on machines with or without a DSH model.
       await reader.getByRole('button', { name: 'More actions' }).click();
@@ -734,7 +833,10 @@ await withHost(
       const question = card.getByRole('textbox', { name: 'Message about this selection' });
       await question.fill(firstQuestion);
       await card.getByText(/connect a model/i).waitFor();
-      assert.equal(await card.getByRole('button', { name: 'Send', exact: true }).isEnabled(), false);
+      assert.equal(
+        await card.getByRole('button', { name: 'Send', exact: true }).isEnabled(),
+        false
+      );
       await card.getByRole('button', { name: 'Connections', exact: true }).click();
       await dialog.getByLabel('API base URL').fill(provider.url);
       await dialog.getByRole('button', { name: 'Save connections' }).click();
@@ -755,8 +857,12 @@ await withHost(
       assert.equal(await card.getByRole('button', { name: 'Translate to Chinese' }).count(), 0);
       await log.getByRole('button', { name: 'References 34, 49', exact: true }).focus();
       const references = reader.locator('.citation-preview');
-      await references.getByText('Pattern recognition and neural networks', { exact: true }).waitFor();
-      await references.getByText('Modern applied statistics with s-plus', { exact: true }).waitFor();
+      await references
+        .getByText('Pattern recognition and neural networks', { exact: true })
+        .waitFor();
+      await references
+        .getByText('Modern applied statistics with s-plus', { exact: true })
+        .waitFor();
       await reader.keyboard.press('Escape');
       await references.waitFor({ state: 'hidden' });
       await question.fill(secondQuestion);
@@ -803,9 +909,14 @@ await withHost(
           const response = await fetch('../action', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ op: 'note.save', payload: { ...note, text, expectedUpdatedAt: note.updatedAt } })
+            body: JSON.stringify({
+              op: 'note.save',
+              payload: { ...note, text, expectedUpdatedAt: note.updatedAt }
+            })
           });
-          if (!response.ok) throw Error('The competing saved-note edit failed.');
+          if (!response.ok) {
+            throw Error('The competing saved-note edit failed.');
+          }
           window.dispatchEvent(new Event('focus'));
         },
         { note: peerNote, text: peerText }
@@ -821,18 +932,31 @@ await withHost(
         'Refreshing saved notes must preserve the active draft and its undo history.'
       );
       await editor.press('Control+Home');
-      for (const _ of 'Check the ') await reader.keyboard.press('ArrowRight');
-      for (const _ of 'optimization') await reader.keyboard.press('Shift+ArrowRight');
+      for (const _ of 'Check the ') {
+        await reader.keyboard.press('ArrowRight');
+      }
+      for (const _ of 'optimization') {
+        await reader.keyboard.press('Shift+ArrowRight');
+      }
       assert.deepEqual(
-        await editor.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]),
+        await editor.evaluate((field: HTMLTextAreaElement) => [
+          field.selectionStart,
+          field.selectionEnd
+        ]),
         [10, 22]
       );
       await card.getByRole('button', { name: 'Ask AI', exact: true }).click();
-      const excerpt = await dragAnswer(reader, log.locator('.selection-answer').first().locator('strong').first());
+      const excerpt = await dragAnswer(
+        reader,
+        log.locator('.selection-answer').first().locator('strong').first()
+      );
       const quoteBar = card.getByRole('group', { name: 'Selected answer text' });
       const countBeforeInsert = (await notes(reader)).length;
       const insert = quoteBar.getByRole('button', { name: 'Insert into note' });
-      assert.ok(await insert.isVisible(), 'An answer excerpt should be insertable into the active draft.');
+      assert.ok(
+        await insert.isVisible(),
+        'An answer excerpt should be insertable into the active draft.'
+      );
       await insert.click();
       const composed = 'Check the ' + excerpt + ' argument against Figure 1.';
       assert.equal(await editor.inputValue(), composed);
@@ -899,21 +1023,34 @@ await withHost(
       await pickAnswer(reader, 0, 'strong');
       await closeSelection(card);
       await selection(reader);
-      if (!(await log.isVisible())) await card.getByRole('button', { name: 'Ask AI' }).click();
+      if (!(await log.isVisible())) {
+        await card.getByRole('button', { name: 'Ask AI' }).click();
+      }
       await log.getByText(provider.answers[3], { exact: true }).waitFor();
       await openSelectionNotes(card, 3);
-      await card.locator('.selection-saved-note').filter({ hasText: composed }).locator('.katex-display').waitFor();
+      await card
+        .locator('.selection-saved-note')
+        .filter({ hasText: composed })
+        .locator('.katex-display')
+        .waitFor();
       await reader.setViewportSize({ width: 390, height: 700 });
       await reader.getByRole('button', { name: 'Close notes', exact: true }).click();
       await reader.getByRole('button', { name: 'Original', exact: true }).click();
       await selection(reader);
       await card.getByRole('button', { name: 'Ask AI' }).click();
       await card.evaluate(
-        () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        () =>
+          new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
       );
       const mobile = await card.boundingBox();
       assert.ok(
-        mobile && mobile.x >= 0 && mobile.y >= 0 && mobile.x + mobile.width <= 390 && mobile.y + mobile.height <= 700
+        mobile &&
+          mobile.x >= 0 &&
+          mobile.y >= 0 &&
+          mobile.x + mobile.width <= 390 &&
+          mobile.y + mobile.height <= 700
       );
       assert.equal(await question.inputValue(), unsent);
       await reader.setViewportSize({ width: 1390, height: 860 });

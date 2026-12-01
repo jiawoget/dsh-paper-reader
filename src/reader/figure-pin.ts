@@ -36,7 +36,9 @@ export class FigurePins {
     this.layer.setAttribute('aria-label', label('Pinned figures', '钉选图表'));
     this.workspace.append(this.layer);
     new ResizeObserver(() => {
-      for (const entry of this.cards) entry.float.clamp();
+      for (const entry of this.cards) {
+        entry.float.clamp();
+      }
     }).observe(this.layer);
   }
 
@@ -58,7 +60,9 @@ export class FigurePins {
         chosenKey => {
           this.closePicker = undefined;
           const target = this.cards.find(item => item.key === chosenKey);
-          if (target) this.remove(target);
+          if (target) {
+            this.remove(target);
+          }
           this.mount(input, key, target?.caption)
             .card.querySelector<HTMLElement>('.figure-pin-head')
             ?.focus({ preventScroll: true });
@@ -70,11 +74,13 @@ export class FigurePins {
   }
 
   private mount(input: PinnedFigure, key: string, replacedCaption?: string): PinEntry {
-    const events = new AbortController(),
-      { signal } = events;
+    const events = new AbortController();
+    const { signal } = events;
     const card = el('section', 'figure-pin-card');
     const figure = screenshotFigureLabel(input.label);
-    const place = input.isWeb ? label('Article', '文章') : label('p. ' + input.page, '第 ' + input.page + ' 页');
+    const place = input.isWeb
+      ? label('Article', '文章')
+      : label('p. ' + input.page, '第 ' + input.page + ' 页');
     const caption = figure ? figure + ' · ' + place : place;
     card.ariaLabel = figure ? caption : label('Pinned figure', '钉选图表') + ' · ' + place;
     const head = el('header', 'figure-pin-head');
@@ -91,8 +97,8 @@ export class FigurePins {
       },
       { signal }
     );
-    const body = el('div', 'figure-pin-body'),
-      img = el('img');
+    const body = el('div', 'figure-pin-body');
+    const img = el('img');
     img.src = input.image;
     img.alt = card.ariaLabel;
     img.draggable = false;
@@ -100,23 +106,27 @@ export class FigurePins {
     img.height = 180;
     img.decoding = 'async';
     body.append(img);
-    const zoomBtn = el('button', 'figure-pin-zoom icon-btn'),
-      collapseBtn = el('button', 'figure-pin-collapse icon-btn'),
-      closeBtn = el('button', 'figure-pin-close icon-btn');
+    const zoomBtn = el('button', 'figure-pin-zoom icon-btn');
+    const collapseBtn = el('button', 'figure-pin-collapse icon-btn');
+    const closeBtn = el('button', 'figure-pin-close icon-btn');
     zoomBtn.type = collapseBtn.type = closeBtn.type = 'button';
     zoomBtn.append(icon('search', 14));
     closeBtn.ariaLabel = closeBtn.title = label('Close pinned figure', '关闭钉选图表');
     closeBtn.append(icon('close', 14));
-    let collapsed = false,
-      zoomed = false;
+    let collapsed = false;
+    let zoomed = false;
     const syncButtons = () => {
       card.dataset.collapsed = String(collapsed);
       card.dataset.zoomed = String(zoomed);
       body.hidden = collapsed;
       zoomBtn.setAttribute('aria-pressed', String(zoomed));
-      zoomBtn.ariaLabel = zoomBtn.title = zoomed ? label('Reset zoom', '还原大小') : label('Zoom in', '放大');
+      zoomBtn.ariaLabel = zoomBtn.title = zoomed
+        ? label('Reset zoom', '还原大小')
+        : label('Zoom in', '放大');
       collapseBtn.setAttribute('aria-expanded', String(!collapsed));
-      collapseBtn.ariaLabel = collapseBtn.title = collapsed ? label('Expand', '展开') : label('Collapse', '收起');
+      collapseBtn.ariaLabel = collapseBtn.title = collapsed
+        ? label('Expand', '展开')
+        : label('Collapse', '收起');
       collapseBtn.replaceChildren(icon(collapsed ? 'restore' : 'minimize', 14));
     };
     syncButtons();
@@ -147,7 +157,9 @@ export class FigurePins {
       'click',
       () => {
         zoomed = !zoomed;
-        if (zoomed) collapsed = false;
+        if (zoomed) {
+          collapsed = false;
+        }
         syncButtons();
         this.raise(entry);
         entry.float.clamp();
@@ -180,8 +192,8 @@ export class FigurePins {
     this.layer.hidden = false;
     this.layer.append(card);
     this.raise(entry);
-    const b = this.bounds(),
-      offset = (this.cards.length - 1) * 24;
+    const b = this.bounds();
+    const offset = (this.cards.length - 1) * 24;
     entry.float.place(b.maxX - card.offsetWidth - offset, b.minY + offset);
     toast(
       replacedCaption
@@ -194,7 +206,9 @@ export class FigurePins {
   clear(): void {
     this.closePicker?.();
     this.closePicker = undefined;
-    while (this.cards.length) this.remove(this.cards[0]);
+    while (this.cards.length) {
+      this.remove(this.cards[0]);
+    }
   }
   private raise(entry: PinEntry): void {
     entry.card.style.zIndex = String(++this.topZ);
@@ -203,8 +217,12 @@ export class FigurePins {
     entry.events.abort();
     entry.card.remove();
     const index = this.cards.indexOf(entry);
-    if (index >= 0) this.cards.splice(index, 1);
-    if (!this.cards.length) this.layer.hidden = true;
+    if (index >= 0) {
+      this.cards.splice(index, 1);
+    }
+    if (!this.cards.length) {
+      this.layer.hidden = true;
+    }
   }
   private bounds(): FloatBounds {
     const topbar = this.workspace.querySelector<HTMLElement>('.topbar');

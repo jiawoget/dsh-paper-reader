@@ -11,8 +11,14 @@ export const googleUrl =
 export const sections = {
   start: { slug: '1-why-it-matters', title: 'Why It Matters' },
   first: { slug: '1-1-what-is-finance', title: '1.1 What Is Finance?' },
-  second: { slug: '1-2-the-role-of-finance-in-an-organization', title: '1.2 The Role of Finance in an Organization' },
-  third: { slug: '1-3-importance-of-data-and-technology', title: '1.3 Importance of Data and Technology' },
+  second: {
+    slug: '1-2-the-role-of-finance-in-an-organization',
+    title: '1.2 The Role of Finance in an Organization'
+  },
+  third: {
+    slug: '1-3-importance-of-data-and-technology',
+    title: '1.3 Importance of Data and Technology'
+  },
   otherChapter: { slug: '2-1-business-structures', title: '2.1 Business Structures' },
   far: { slug: '19-1-what-is-working-capital', title: '19.1 What Is Working Capital?' }
 };

@@ -3,8 +3,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import { formatCitationCoverageSummary, formatStanceCount } from '../src/shared/citation-coverage.js';
-import type { CitationCoverage, CitationStatement, CitationTallies } from '../src/shared/citation-stance-types.js';
+import {
+  formatCitationCoverageSummary,
+  formatStanceCount
+} from '../src/shared/citation-coverage.js';
+import type {
+  CitationCoverage,
+  CitationStatement,
+  CitationTallies
+} from '../src/shared/citation-stance-types.js';
 import {
   buildScopedHistory,
   canonicalScopeDocIds,
@@ -29,7 +36,9 @@ type TrendsRes = {
   requestedWindow: TrendYearRange;
   actualWindow: TrendYearRange | null;
   missingRequestedYears: number[];
-  topics: (Pick<TrendTopicRow, 'totalVolume' | 'growth' | 'citationHeat'> & { cells: TrendCell[] })[];
+  topics: (Pick<TrendTopicRow, 'totalVolume' | 'growth' | 'citationHeat'> & {
+    cells: TrendCell[];
+  })[];
 };
 
 async function buildRefLibrary(
@@ -38,8 +47,8 @@ async function buildRefLibrary(
 ) {
   const root = await mkdtemp(path.join(tmpdir(), 'ref-tool-denom-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const store = new ReaderStore(root),
-    library = new Library(root, publicResource, id => store.deleteDocument(id));
+  const store = new ReaderStore(root);
+  const library = new Library(root, publicResource, id => store.deleteDocument(id));
   const docA = (
     await library.importWebDocument({
       url: 'https://ref.example/alpha',
@@ -139,20 +148,32 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
 
     const factHit = await runSearch('7319');
     assert.ok(
-      factHit.indexCoverage.status === 'complete' && factHit.pageHits.some(h => h.docId === docA.id && h.page === 1)
+      factHit.indexCoverage.status === 'complete' &&
+        factHit.pageHits.some(h => h.docId === docA.id && h.page === 1)
     );
     const verifiedZero = await runSearch('ZzAbsentQuartz');
     assert.deepEqual(
-      [verifiedZero.pageHits, verifiedZero.indexCoverage.status, verifiedZero.indexCoverage.indexedDocuments],
+      [
+        verifiedZero.pageHits,
+        verifiedZero.indexCoverage.status,
+        verifiedZero.indexCoverage.indexedDocuments
+      ],
       [[], 'complete', 2]
     );
   });
 
   test('H11/M45 paper_reader_topic_summary reports exact partial coverage and explicit unmatched scope', async t => {
     const { store, tools, docA, docC } = await buildRefLibrary(t);
-    for (const docId of [docC, docA.id]) store.updateDocTriage({ docId, tags: ['ref-serving'] });
+    for (const docId of [docC, docA.id]) {
+      store.updateDocTriage({ docId, tags: ['ref-serving'] });
+    }
     store.withDb(true, db => {
-      saveTopic(db, { id: 'topic-ref', name: 'Reference Serving', tag: 'ref-serving', description: 'Benchmark scope' });
+      saveTopic(db, {
+        id: 'topic-ref',
+        name: 'Reference Serving',
+        tag: 'ref-serving',
+        description: 'Benchmark scope'
+      });
       setPaperCard(db, {
         docId: docC,
         sourceKind: 'pdf',
@@ -200,7 +221,12 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
       status: 'partial'
     });
     assert.deepEqual(
-      [partial.documentCount, partial.paperCards.length, partial.limitations.length, partial.openProblems.length],
+      [
+        partial.documentCount,
+        partial.paperCards.length,
+        partial.limitations.length,
+        partial.openProblems.length
+      ],
       [2, 1, 1, 1]
     );
     const byId = await summarize('topic-ref');
@@ -210,7 +236,10 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
     );
 
     const unmatched = await summarize('NoSuchReferenceTopic');
-    assert.deepEqual([unmatched.matchedTopic, unmatched.documentCount, unmatched.documents], [null, 0, []]);
+    assert.deepEqual(
+      [unmatched.matchedTopic, unmatched.documentCount, unmatched.documents],
+      [null, 0, []]
+    );
     assert.deepEqual(unmatched.coverage, {
       matchedBy: 'unmatched',
       totalDocuments: 0,
@@ -249,7 +278,9 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
         };
       });
     const readStance = () =>
-      tools.get('paper_reader_citation_stance')!.execute({ docId: docB.id, direction: 'cited_by' }) as Promise<{
+      tools
+        .get('paper_reader_citation_stance')!
+        .execute({ docId: docB.id, direction: 'cited_by' }) as Promise<{
         tallies: CitationTallies;
         coverage: CitationCoverage;
       }>;
@@ -308,7 +339,12 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
     const s3 = await readStance();
     assert.deepEqual(s3.coverage, citationCoverage(25, 'complete'));
     assert.deepEqual(
-      [s3.tallies.supporting, s3.tallies.contrasting, s3.tallies.mentioning, s3.tallies.unclassified],
+      [
+        s3.tallies.supporting,
+        s3.tallies.contrasting,
+        s3.tallies.mentioning,
+        s3.tallies.unclassified
+      ],
       [0, 5, 20, 0]
     );
     assert.deepEqual(formatStanceCount('supporting', s3.tallies.supporting, s3.coverage, false), {
@@ -320,14 +356,19 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
 
   test('H09a/H09b paper_reader_field_trends crops historical window cleanly and separates confirmed zero from missing years', async t => {
     const fetchFn: typeof fetch = async input => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      const url = new URL(
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      );
       if (url.hostname === 'api.openalex.org') {
         const gb = url.searchParams.get('group_by') ?? '';
-        if (gb === 'primary_topic.id')
+        if (gb === 'primary_topic.id') {
           return jsonRes({
-            group_by: [{ key: 'https://openalex.org/T9001', key_display_name: 'KV Cache Serving', count: 60 }]
+            group_by: [
+              { key: 'https://openalex.org/T9001', key_display_name: 'KV Cache Serving', count: 60 }
+            ]
           });
-        if (gb === 'publication_year')
+        }
+        if (gb === 'publication_year') {
           return jsonRes({
             group_by: [
               { key: '2021', count: 4 },
@@ -338,6 +379,7 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
               { key: '2026', count: 19 }
             ]
           });
+        }
         return jsonRes({
           results: [
             { publication_year: 2023, cited_by_count: 20 },
@@ -348,10 +390,16 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
         });
       }
       if (url.hostname === 'www.ebi.ac.uk') {
-        if (url.searchParams.get('resultType') === 'core') return jsonRes({ resultList: { result: [] } });
+        if (url.searchParams.get('resultType') === 'core') {
+          return jsonRes({ resultList: { result: [] } });
+        }
         const yr = /PUB_YEAR:(\d{4})/.exec(url.searchParams.get('query') ?? '')?.[1];
-        if (yr === '2024') return jsonRes({}, 500);
-        if (yr === '2023' || yr === '2025') return jsonRes({ hitCount: yr === '2023' ? 0 : 7 });
+        if (yr === '2024') {
+          return jsonRes({}, 500);
+        }
+        if (yr === '2023' || yr === '2025') {
+          return jsonRes({ hitCount: yr === '2023' ? 0 : 7 });
+        }
         return jsonRes({ resultList: { result: [{ pubYear: '2025', citedByCount: 14 }] } });
       }
       return jsonRes({}, 404);
@@ -366,8 +414,20 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
       sources: ['openalex']
     })) as TrendsRes;
     assert.deepEqual(
-      [hist.years, hist.requestedWindow, hist.actualWindow, hist.missingRequestedYears, hist.ytdYear],
-      [[2022, 2023, 2024], { startYear: 2022, endYear: 2024 }, { startYear: 2022, endYear: 2024 }, [], null]
+      [
+        hist.years,
+        hist.requestedWindow,
+        hist.actualWindow,
+        hist.missingRequestedYears,
+        hist.ytdYear
+      ],
+      [
+        [2022, 2023, 2024],
+        { startYear: 2022, endYear: 2024 },
+        { startYear: 2022, endYear: 2024 },
+        [],
+        null
+      ]
     );
     assert.deepEqual(
       hist.topics[0].cells.map(c => [c.year, c.volume]),
@@ -386,7 +446,10 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
       endYear: 2025,
       sources: ['europepmc']
     })) as TrendsRes;
-    assert.deepEqual([gap.years, gap.missingRequestedYears, gap.ytdYear], [[2023, 2024, 2025], [2024], null]);
+    assert.deepEqual(
+      [gap.years, gap.missingRequestedYears, gap.ytdYear],
+      [[2023, 2024, 2025], [2024], null]
+    );
     const row = gap.topics[0];
     assert.deepEqual(
       row.cells.map(c => [c.year, c.status, c.volume, c.yoyGrowth]),
@@ -400,18 +463,30 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
   });
 
   test('H08/M37 library.chat isolates A+B -> B+C scope without leaking Doc A fact 7319 or fabricating Doc B page', async t => {
-    let lastPayload: Record<string, unknown> | undefined,
-      docAId = '';
+    let lastPayload: Record<string, unknown> | undefined;
+    let docAId = '';
     const ctx = {
       llm: {
         listProviders: () => [{ id: 'ref-provider' }],
         listModels: async () => [{ id: 'ref-model', name: 'Ref Model', inputModalities: ['text'] }],
-        stream: async function* (req: { system: string; messages: { content: { text?: string }[] }[] }) {
-          const body = JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<string, unknown>;
+        stream: async function* (req: {
+          system: string;
+          messages: { content: { text?: string }[] }[];
+        }) {
+          const body = JSON.parse(req.messages[0]?.content[0]?.text || '{}') as Record<
+            string,
+            unknown
+          >;
           if (req.system.includes('structured research paper card')) {
             yield {
               type: 'text-delta',
-              text: JSON.stringify({ problem: 'P', method: 'M', findings: 'F', limitations: 'L', futureWork: 'FW' })
+              text: JSON.stringify({
+                problem: 'P',
+                method: 'M',
+                findings: 'F',
+                limitations: 'L',
+                futureWork: 'FW'
+              })
             };
             yield { type: 'finish', reason: { kind: 'stop' } };
             return;
@@ -430,7 +505,10 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
     };
     const { act, docA, docB, docC } = await buildRefLibrary(t, { ctx });
     docAId = docA.id;
-    await Promise.all([act('pages.index', { docId: docA.id }), act('pages.index', { docId: docC })]);
+    await Promise.all([
+      act('pages.index', { docId: docA.id }),
+      act('pages.index', { docId: docC })
+    ]);
 
     const branches = new LibraryChatBranchStore();
     branches.setActiveScope([docA.id, docB.id]);
@@ -473,7 +551,9 @@ describe('RFC-001 H08-H11 deterministic reference-library tool denominators', ()
     const payloadBC = JSON.stringify(lastPayload);
     assert.deepEqual(lastPayload?.history, []);
     assert.equal(
-      payloadBC.includes('7319') || payloadBC.includes(docA.id) || payloadBC.includes('Alpha Serving Runtime'),
+      payloadBC.includes('7319') ||
+        payloadBC.includes(docA.id) ||
+        payloadBC.includes('Alpha Serving Runtime'),
       false
     );
     assert.deepEqual(

@@ -66,19 +66,29 @@ export interface ResearchWorkspaceHost {
 const norm = (value: string) => value.toLowerCase().replace(/\s+/g, ' ').trim();
 
 export function locateQuoteInView(view: PageView | undefined, quote: string): boolean {
-  if (!view?.blocks.length) return false;
+  if (!view?.blocks.length) {
+    return false;
+  }
   const cleaned = quote
-      .replace(/^[.…\s]+|[.…\s]+$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim(),
-    needle = norm(cleaned);
-  if (!needle) return false;
+    .replace(/^[.…\s]+|[.…\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const needle = norm(cleaned);
+  if (!needle) {
+    return false;
+  }
   const direct = view.blocks.find(block => norm(block.text).includes(needle));
-  if (direct) return view.locate(direct.id, cleaned) || view.locate(direct.id);
-  const tokens = [...new Set(needle.split(/[^a-z0-9\u4e00-\u9fff]+/i).filter(tok => tok.length >= 3))];
-  if (!tokens.length) return false;
-  let best = view.blocks[0],
-    bestScore = 0;
+  if (direct) {
+    return view.locate(direct.id, cleaned) || view.locate(direct.id);
+  }
+  const tokens = [
+    ...new Set(needle.split(/[^a-z0-9\u4e00-\u9fff]+/i).filter(tok => tok.length >= 3))
+  ];
+  if (!tokens.length) {
+    return false;
+  }
+  let best = view.blocks[0];
+  let bestScore = 0;
   for (const block of view.blocks) {
     const text = norm(block.text);
     const score = tokens.reduce((sum, tok) => sum + (text.includes(tok) ? 1 : 0), 0);
@@ -87,7 +97,9 @@ export function locateQuoteInView(view: PageView | undefined, quote: string): bo
       best = block;
     }
   }
-  if (!bestScore) return false;
+  if (!bestScore) {
+    return false;
+  }
   const phrase = cleaned
     .split(/[.;!?。；！？\n]/)
     .map(s => s.trim())

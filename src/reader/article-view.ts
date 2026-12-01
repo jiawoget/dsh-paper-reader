@@ -11,7 +11,12 @@ import type { SavedSelectionRange, TranslatedLocator } from '../shared/source-li
 import { DEFAULT_TARGET_LANGUAGE, targetLanguageBcp47 } from '../shared/languages.js';
 import { articleUrl, type ArticleBlock } from '../shared/web-article.js';
 import { openStaxLocation } from '../shared/openstax.js';
-import { articleContent, rangeInArticle, selectedArticleText, unchangedArticleBlock } from './article-content.js';
+import {
+  articleContent,
+  rangeInArticle,
+  selectedArticleText,
+  unchangedArticleBlock
+} from './article-content.js';
 import { articleRegionPicker } from './article-region-picker.js';
 import { message, readerLabel as label, sourceUrl, toast } from './ui.js';
 import { sectionFooter } from './book-navigation.js';
@@ -59,12 +64,19 @@ export function renderArticle({
   const events = new AbortController();
   const pairs = new Map<string, ParagraphPair>();
   const anchors = new Map<string, string>();
-  for (const [id, block] of Object.entries(doc.articleLayout || {}))
-    for (const fragment of block.ids || []) if (!anchors.has(fragment)) anchors.set(fragment, id);
+  for (const [id, block] of Object.entries(doc.articleLayout || {})) {
+    for (const fragment of block.ids || []) {
+      if (!anchors.has(fragment)) {
+        anchors.set(fragment, id);
+      }
+    }
+  }
   const originalUrl = articleUrl(doc.url);
-  const page = doc.sectionPage ?? 1,
-    section = doc.book?.sections[page - 1];
-  const bookPages = new Map(doc.book?.sections.map((entry, index) => [entry.slug, index + 1] as const));
+  const page = doc.sectionPage ?? 1;
+  const section = doc.book?.sections[page - 1];
+  const bookPages = new Map(
+    doc.book?.sections.map((entry, index) => [entry.slug, index + 1] as const)
+  );
   let selectionFrame = 0;
   let sizingFrame = 0;
   let activeId = '';
@@ -86,11 +98,15 @@ export function renderArticle({
     sheet.style.setProperty('--article-zoom', String(Number.isFinite(zoom) && zoom > 0 ? zoom : 1));
     sheet.setAttribute(
       'aria-label',
-      side === 'source' ? label('Original article', '原文文章') : label('Article translation', '文章译文')
+      side === 'source'
+        ? label('Original article', '原文文章')
+        : label('Article translation', '文章译文')
     );
     if (side === 'translation') {
       const bcp47 = targetLanguageBcp47(targetLanguage);
-      if (bcp47) sheet.lang = bcp47;
+      if (bcp47) {
+        sheet.lang = bcp47;
+      }
       sheet.dir = 'auto';
     }
     if (originalUrl) {
@@ -111,11 +127,18 @@ export function renderArticle({
   const original = makeSheet(sourceEl, 'source');
   const translated = makeSheet(translationEl, 'translation');
 
-  function addRow(sheet: HTMLElement, id: string, text: string, format?: ArticleBlock): HTMLElement {
+  function addRow(
+    sheet: HTMLElement,
+    id: string,
+    text: string,
+    format?: ArticleBlock
+  ): HTMLElement {
     const row = owner.createElement('div');
     row.className = 'web-reading-row';
     row.dataset.anchor = id;
-    if (format) row.dataset.kind = format.kind;
+    if (format) {
+      row.dataset.kind = format.kind;
+    }
     row.append(
       articleContent(owner, format, text, {
         docId: doc.id,
@@ -134,11 +157,15 @@ export function renderArticle({
           const baseHref = originalUrl
             ? originalUrl.origin + originalUrl.pathname + originalUrl.search
             : 'https://local.invalid/';
-          const bookLink = doc.book && format?.kind !== 'byline' ? openStaxLocation(address.href) : undefined;
+          const bookLink =
+            doc.book && format?.kind !== 'byline' ? openStaxLocation(address.href) : undefined;
           const destination =
             bookLink?.book === doc.book?.slug && bookLink?.section
               ? bookPages.get(bookLink.section)
-              : address.href === baseHref && key && doc.book?.anchorPages && Object.hasOwn(doc.book.anchorPages, key)
+              : address.href === baseHref &&
+                  key &&
+                  doc.book?.anchorPages &&
+                  Object.hasOwn(doc.book.anchorPages, key)
                 ? doc.book.anchorPages[key]
                 : undefined;
           const target = (address.href === baseHref || destination === page) && anchors.get(key);
@@ -147,10 +174,21 @@ export function renderArticle({
             link.addEventListener(
               'click',
               event => {
-                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                if (
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                ) {
+                  return;
+                }
                 event.preventDefault();
-                if (onNavigateAnchor) onNavigateAnchor(target);
-                else view.locate(target);
+                if (onNavigateAnchor) {
+                  onNavigateAnchor(target);
+                } else {
+                  view.locate(target);
+                }
               },
               { signal: events.signal }
             );
@@ -159,14 +197,24 @@ export function renderArticle({
             link.addEventListener(
               'click',
               event => {
-                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                if (
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                ) {
+                  return;
+                }
                 event.preventDefault();
                 void onBookSection(destination, key).catch(error => toast(message(error)));
               },
               { signal: events.signal }
             );
           } else if (address.hostname !== 'local.invalid') {
-            if (fragment) address.hash = fragment;
+            if (fragment) {
+              address.hash = fragment;
+            }
             link.href = address.href;
             link.rel = 'noopener noreferrer';
             link.target = '_blank';
@@ -195,17 +243,23 @@ export function renderArticle({
     regions?.refresh();
   }
   const sizes = new ResizeObserver(() => {
-    if (!sizingFrame) sizingFrame = paneWindow.requestAnimationFrame(sizeRows);
+    if (!sizingFrame) {
+      sizingFrame = paneWindow.requestAnimationFrame(sizeRows);
+    }
   });
 
   let pictures: ParagraphPair[] = [];
   let captionIds: string[] = [];
   let sectionTitle = '';
   for (const [index, paragraph] of (doc.paragraphs || []).entries()) {
-    if (!paragraph.trim()) continue;
+    if (!paragraph.trim()) {
+      continue;
+    }
     const id = 'p-' + (index + 1);
     const format = doc.articleLayout?.[id];
-    if (format && /^h[1-6]$/.test(format.kind) && paragraph !== doc.title) sectionTitle = paragraph.slice(0, 160);
+    if (format && /^h[1-6]$/.test(format.kind) && paragraph !== doc.title) {
+      sectionTitle = paragraph.slice(0, 160);
+    }
     const place =
       section && section.title !== sectionTitle
         ? [section.title, sectionTitle].filter(Boolean).join(' · ')
@@ -219,17 +273,26 @@ export function renderArticle({
     const pair = {
       block,
       source: addRow(original, id, paragraph, format),
-      translation: addRow(translated, id, keep ? paragraph : '', keep ? format : format && { kind: format.kind })
+      translation: addRow(
+        translated,
+        id,
+        keep ? paragraph : '',
+        keep ? format : format && { kind: format.kind }
+      )
     };
     if (format?.kind === 'caption' && pictures.length) {
       captionIds.push(id);
       for (const side of ['source', 'translation'] as const) {
         const caption = pair[side].firstElementChild!;
         caption.id = 'article-' + side + '-' + id;
-        for (const picture of pictures)
+        for (const picture of pictures) {
           picture[side]
             .querySelector('img')
-            ?.setAttribute('aria-describedby', captionIds.map(key => 'article-' + side + '-' + key).join(' '));
+            ?.setAttribute(
+              'aria-describedby',
+              captionIds.map(key => 'article-' + side + '-' + key).join(' ')
+            );
+        }
       }
     } else if (format?.kind === 'image') {
       if (captionIds.length) {
@@ -254,7 +317,9 @@ export function renderArticle({
     }
   }
   if (doc.book && onBookSection) {
-    for (const sheet of [original, translated]) sectionFooter(sheet, doc, page, onBookSection);
+    for (const sheet of [original, translated]) {
+      sectionFooter(sheet, doc, page, onBookSection);
+    }
   }
 
   let pending = new Set<string>();
@@ -265,19 +330,28 @@ export function renderArticle({
         continue;
       }
       const supplied = values[id]?.trim() || undefined;
-      if (supplied) pending.delete(id);
-      block.translation = overwrite ? (supplied ?? block.translation) : block.translation || supplied;
+      if (supplied) {
+        pending.delete(id);
+      }
+      block.translation = overwrite
+        ? (supplied ?? block.translation)
+        : block.translation || supplied;
       const busy = !block.translation && pending.has(id);
       translation.classList.toggle('is-untranslated', !block.translation);
       translation.classList.toggle('is-translating', busy);
       const rendered =
-        block.translation || (busy ? researchText.translatingRow() : label('Awaiting translation', '待翻译'));
-      if (translation.firstElementChild!.textContent !== rendered)
+        block.translation ||
+        (busy ? researchText.translatingRow() : label('Awaiting translation', '待翻译'));
+      if (translation.firstElementChild!.textContent !== rendered) {
         translation.firstElementChild!.textContent = rendered;
+      }
     }
     sizeRows();
-    if (selectionHit) select(selectionHit);
-    else if (location?.range) paintLocation();
+    if (selectionHit) {
+      select(selectionHit);
+    } else if (location?.range) {
+      paintLocation();
+    }
   }
 
   function near(node: Node | null, sheet: HTMLElement): HTMLElement | undefined {
@@ -296,28 +370,42 @@ export function renderArticle({
     let last = '';
     const options = { signal: events.signal };
     function hover(id: string): void {
-      if (id === last) return;
+      if (id === last) {
+        return;
+      }
       toggle(last, 'is-linked', false);
       last = id;
       toggle(last, 'is-linked', true);
     }
     function read(): void {
       const selection = paneWindow.getSelection();
-      if (!selection?.rangeCount || selection.isCollapsed) return;
+      if (!selection?.rangeCount || selection.isCollapsed) {
+        return;
+      }
       const range = selection.getRangeAt(0);
-      if (!sheet.contains(range.startContainer) || !sheet.contains(range.endContainer)) return;
-      if (!selection.toString().trim()) return;
+      if (!sheet.contains(range.startContainer) || !sheet.contains(range.endContainer)) {
+        return;
+      }
+      if (!selection.toString().trim()) {
+        return;
+      }
       const segments: SelectionSegment[] = [];
       const excerpts: string[] = [];
       for (const [id, pair] of pairs) {
-        if (side === 'translation' && !pair.block.translation) continue;
-        if (doc.articleLayout?.[id]?.kind === 'image') continue;
+        if (side === 'translation' && !pair.block.translation) {
+          continue;
+        }
+        if (doc.articleLayout?.[id]?.kind === 'image') {
+          continue;
+        }
         const clipped = selectedArticleText(
           range,
           pair[side].firstElementChild as HTMLElement,
           side === 'source' ? pair.block.text : pair.block.translation || ''
         );
-        if (!clipped) continue;
+        if (!clipped) {
+          continue;
+        }
         excerpts.push(clipped.text.trim());
         const aligned = pairSelection(
           pair.block,
@@ -328,7 +416,9 @@ export function renderArticle({
         segments.push({ id, ...aligned, offset: clipped.offset, ranges: [clipped.range] });
       }
       const first = segments[0];
-      if (!first) return;
+      if (!first) {
+        return;
+      }
       const text = excerpts.join('\n\n');
       const context = segments.map(part => pairs.get(part.id)!.block.text).join('\n\n');
       const initialText = pairs.get(first.id)!.block.text;
@@ -372,8 +462,9 @@ export function renderArticle({
           (event.shiftKey || event.key === 'Shift') &&
           sheet.contains(paneWindow.getSelection()?.focusNode ?? null) &&
           !(event.target instanceof Element && event.target.closest('#card, #rail, dialog'))
-        )
+        ) {
           schedule();
+        }
       },
       options
     );
@@ -382,7 +473,16 @@ export function renderArticle({
   const pages = original.closest<HTMLElement>('.pages');
   const regions =
     pages && pairs.size && onRegion
-      ? articleRegionPicker(doc, page, pages, original, translated, events.signal, onRegion, canContinueRegion)
+      ? articleRegionPicker(
+          doc,
+          page,
+          pages,
+          original,
+          translated,
+          events.signal,
+          onRegion,
+          canContinueRegion
+        )
       : undefined;
   connect(original, 'source');
   connect(translated, 'translation');
@@ -390,7 +490,9 @@ export function renderArticle({
 
   function rangeForQuote(paragraph: HTMLElement, quote: string, offset?: number): Range | null {
     const pair = pairs.get(paragraph.dataset.anchor || '');
-    if (!pair) return null;
+    if (!pair) {
+      return null;
+    }
     const text = paragraph === pair.source ? pair.block.text : pair.block.translation || '';
     return rangeInArticle(paragraph.firstElementChild as HTMLElement, text, quote, offset);
   }
@@ -401,7 +503,9 @@ export function renderArticle({
     }
   }
   function clearLocation(): void {
-    if (location) toggle(location.id, 'is-located', false);
+    if (location) {
+      toggle(location.id, 'is-located', false);
+    }
     clearParts(location?.parts);
     location = undefined;
   }
@@ -409,10 +513,14 @@ export function renderArticle({
     regions?.mark(hit?.regionText !== undefined ? hit.id : '');
     if (selectionHit) {
       clearParts(selectionHit.segments);
-      if ('highlights' in CSS) CSS.highlights.delete('dsh-web-quote');
+      if ('highlights' in CSS) {
+        CSS.highlights.delete('dsh-web-quote');
+      }
     }
     selectionHit = hit;
-    if (!hit) return;
+    if (!hit) {
+      return;
+    }
     clearLocation();
     toggle(activeId, 'is-highlighted', false);
     activeId = '';
@@ -423,29 +531,40 @@ export function renderArticle({
     const ranges: Range[] = [];
     for (const part of parts) {
       const pair = pairs.get(part.id);
-      if (!pair) continue;
+      if (!pair) {
+        continue;
+      }
       toggle(part.id, 'is-highlighted', true);
       toggle(part.id, 'has-text-selection', paintText);
-      if (part.ranges.length) ranges.push(...part.ranges);
-      else {
+      if (part.ranges.length) {
+        ranges.push(...part.ranges);
+      } else {
         const exact = rangeForQuote(
           pair[side],
           side === 'source' ? part.original : (part.translated ?? ''),
           part.offset
         );
-        if (exact) ranges.push(exact);
+        if (exact) {
+          ranges.push(exact);
+        }
       }
       const opposite =
         side === 'translation'
           ? rangeForQuote(pair.source, part.original)
           : rangeForQuote(pair.translation, part.translated ?? pair.block.translation ?? '');
-      if (opposite) ranges.push(opposite);
+      if (opposite) {
+        ranges.push(opposite);
+      }
     }
-    if (paintText) CSS.highlights.set('dsh-web-quote', new Highlight(...ranges));
+    if (paintText) {
+      CSS.highlights.set('dsh-web-quote', new Highlight(...ranges));
+    }
     return ranges;
   }
   function paintLocation(): Range | undefined {
-    if (!location?.range) return;
+    if (!location?.range) {
+      return;
+    }
     const { id, quote, target, range } = location;
     location.parts = restoreSelection(
       Array.from(pairs.values(), pair => pair.block),
@@ -454,41 +573,66 @@ export function renderArticle({
       target,
       range
     );
-    if (location.parts) return paintParts(location.parts, target ? 'translation' : 'source')[0];
+    if (location.parts) {
+      return paintParts(location.parts, target ? 'translation' : 'source')[0];
+    }
+    return undefined;
   }
   function highlight(id: string, on = true, quote?: string, target?: TranslatedLocator): void {
-    if (selectionHit) return;
-    if (on && activeId !== id) toggle(activeId, 'is-highlighted', false);
+    if (selectionHit) {
+      return;
+    }
+    if (on && activeId !== id) {
+      toggle(activeId, 'is-highlighted', false);
+    }
     toggle(id, 'is-highlighted', on);
-    if (!on && activeId !== id) return;
+    if (!on && activeId !== id) {
+      return;
+    }
     activeId = on ? id : '';
     if (!on && location?.parts) {
       paintParts(location.parts, location.target ? 'translation' : 'source');
       return;
     }
-    if (!('highlights' in CSS) || typeof Highlight === 'undefined') return;
+    if (!('highlights' in CSS) || typeof Highlight === 'undefined') {
+      return;
+    }
     CSS.highlights.delete('dsh-web-quote');
     const marker = on ? { id, quote, target } : location;
-    if (!marker?.quote) return;
+    if (!marker?.quote) {
+      return;
+    }
     const pair = pairs.get(marker.id);
-    if (!pair || ambiguousQuote(pair.block, marker.quote, marker.target)) return;
+    if (!pair || ambiguousQuote(pair.block, marker.quote, marker.target)) {
+      return;
+    }
     const exact = marker.quote;
     const ranges = marker.target
       ? [
           rangeForQuote(pair.translation, marker.target.text, marker.target.offset),
-          rangeForQuote(pair.source, pairSelection(pair.block, marker.target.text, 'translated').original)
+          rangeForQuote(
+            pair.source,
+            pairSelection(pair.block, marker.target.text, 'translated').original
+          )
         ]
       : [
           rangeForQuote(pair.source, exact),
-          rangeForQuote(pair.translation, pairSelection(pair.block, exact, 'original').translated ?? '')
+          rangeForQuote(
+            pair.translation,
+            pairSelection(pair.block, exact, 'original').translated ?? ''
+          )
         ];
     const found = ranges.filter((r): r is Range => !!r);
-    if (found.length) CSS.highlights.set('dsh-web-quote', new Highlight(...found));
+    if (found.length) {
+      CSS.highlights.set('dsh-web-quote', new Highlight(...found));
+    }
   }
 
   function revealQuote(range: Range): void {
     const firstLine = range.getClientRects()[0];
-    if (!firstLine) return;
+    if (!firstLine) {
+      return;
+    }
     let scroller = range.startContainer.parentElement;
     while (
       scroller &&
@@ -496,14 +640,20 @@ export function renderArticle({
         scroller.scrollHeight > scroller.clientHeight &&
         /auto|scroll|overlay/.test(paneWindow.getComputedStyle(scroller).overflowY)
       )
-    )
+    ) {
       scroller = scroller.parentElement;
+    }
     const top = scroller ? scroller.getBoundingClientRect().top + scroller.clientTop : 0;
     const height = scroller ? scroller.clientHeight : paneWindow.innerHeight;
-    if (firstLine.top >= top && firstLine.bottom <= top + height) return;
+    if (firstLine.top >= top && firstLine.bottom <= top + height) {
+      return;
+    }
     const delta = firstLine.top - top - Math.max(0, (height - firstLine.height) / 2);
-    if (scroller) scroller.scrollTop += delta;
-    else paneWindow.scrollBy({ top: delta, behavior: 'instant' });
+    if (scroller) {
+      scroller.scrollTop += delta;
+    } else {
+      paneWindow.scrollBy({ top: delta, behavior: 'instant' });
+    }
   }
   const view: PageView = {
     blocks: Array.from(pairs.values(), pair => pair.block),
@@ -530,24 +680,30 @@ export function renderArticle({
         return true;
       }
       const pair = pairs.get(id);
-      if (!pair) return false;
+      if (!pair) {
+        return false;
+      }
       select();
       clearLocation();
       location = { id, quote, target, range };
       toggle(id, 'is-located', true);
-      for (const row of [pair.translation, pair.source])
+      for (const row of [pair.translation, pair.source]) {
         row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      }
       const exact = paintLocation();
       if (exact) {
         revealQuote(exact);
         return true;
       }
-      if (ambiguousQuote(pair.block, quote, target)) onAmbiguousQuote?.();
-      else if (quote) {
+      if (ambiguousQuote(pair.block, quote, target)) {
+        onAmbiguousQuote?.();
+      } else if (quote) {
         const range = target
           ? rangeForQuote(pair.translation, target.text, target.offset)
           : rangeForQuote(pair.source, quote) || rangeForQuote(pair.translation, quote);
-        if (range) revealQuote(range);
+        if (range) {
+          revealQuote(range);
+        }
       }
       highlight(id, true, quote, target);
       return true;
@@ -557,7 +713,9 @@ export function renderArticle({
       sizes.disconnect();
       paneWindow.cancelAnimationFrame(selectionFrame);
       paneWindow.cancelAnimationFrame(sizingFrame);
-      if ('highlights' in CSS) CSS.highlights.delete('dsh-web-quote');
+      if ('highlights' in CSS) {
+        CSS.highlights.delete('dsh-web-quote');
+      }
     }
   };
   return withAnnotationSurface(view, {

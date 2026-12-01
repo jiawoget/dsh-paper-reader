@@ -37,17 +37,37 @@ export function attachErrorGuards(
   page.setDefaultTimeout(12_000);
   page.on('pageerror', err => pageErrors.push(`${tag}: ${err.message}`));
   page.on('console', msg => {
-    if (msg.type() !== 'error') return;
-    const text = msg.text(),
-      url = msg.location().url;
-    if (url.endsWith('/favicon.ico')) return;
+    if (msg.type() !== 'error') {
+      return;
+    }
+    const text = msg.text();
+    const url = msg.location().url;
+    if (url.endsWith('/favicon.ico')) {
+      return;
+    }
     const isAction = url.endsWith('/api/paper-reader/action');
-    if (scope.allowZotero503 && text.includes('503') && (isAction || text.includes('status of 503'))) return;
-    if (scope.allowExpected502 && text.includes('502') && isAction) return;
-    if (scope.allowExpected400 && text.includes('400') && isAction) return;
-    if (scope.allowExpected404 && text.includes('404')) return;
-    if (scope.allowExpected409 && text.includes('409') && isAction) return;
-    if (scope.allowExpected500 && text.includes('500')) return;
+    if (
+      scope.allowZotero503 &&
+      text.includes('503') &&
+      (isAction || text.includes('status of 503'))
+    ) {
+      return;
+    }
+    if (scope.allowExpected502 && text.includes('502') && isAction) {
+      return;
+    }
+    if (scope.allowExpected400 && text.includes('400') && isAction) {
+      return;
+    }
+    if (scope.allowExpected404 && text.includes('404')) {
+      return;
+    }
+    if (scope.allowExpected409 && text.includes('409') && isAction) {
+      return;
+    }
+    if (scope.allowExpected500 && text.includes('500')) {
+      return;
+    }
     consoleErrors.push(`${tag}: ${text} (${url})`);
   });
 }
@@ -76,7 +96,9 @@ export async function action<K extends keyof Operations>(
   op: K,
   payload: Operations[K][0]
 ): Promise<Operations[K][1]> {
-  const res = await page.request.post(origin + '/api/paper-reader/action', { data: { op, payload } });
+  const res = await page.request.post(origin + '/api/paper-reader/action', {
+    data: { op, payload }
+  });
   assert.ok(res.ok(), `${op} returned HTTP ${res.status()}`);
   return res.json();
 }
@@ -114,15 +136,21 @@ export async function openReaderPage(
   guards?: { tag: string; scope: ErrorScope; pageErrors: string[]; consoleErrors: string[] }
 ): Promise<Page> {
   const page = await context.newPage();
-  if (guards) attachErrorGuards(page, guards.tag, guards.scope, guards.pageErrors, guards.consoleErrors);
-  else page.setDefaultTimeout(12_000);
+  if (guards) {
+    attachErrorGuards(page, guards.tag, guards.scope, guards.pageErrors, guards.consoleErrors);
+  } else {
+    page.setDefaultTimeout(12_000);
+  }
   await page.goto(host.authenticatedUrl, { waitUntil: 'domcontentloaded' });
   await page.goto(host.origin + APP_PATH + query, { waitUntil: 'domcontentloaded' });
   await page.locator('#loading').waitFor({ state: 'hidden', timeout: 25_000 });
   return page;
 }
 
-export async function openReaderInShell(page: Page, authenticatedUrl: string): Promise<FrameLocator> {
+export async function openReaderInShell(
+  page: Page,
+  authenticatedUrl: string
+): Promise<FrameLocator> {
   await page.goto(authenticatedUrl, { waitUntil: 'domcontentloaded' });
   const sidebar = page.getByRole('button', { name: 'Paper Reader', exact: true });
   const noticeAction = page.getByRole('button', {
@@ -146,7 +174,10 @@ export async function openReaderInShell(page: Page, authenticatedUrl: string): P
       continue;
     }
     const nextAction = noticeAction.last();
-    if ((await nextAction.isVisible().catch(() => false)) && (await nextAction.isEnabled().catch(() => false))) {
+    if (
+      (await nextAction.isVisible().catch(() => false)) &&
+      (await nextAction.isEnabled().catch(() => false))
+    ) {
       await nextAction.click({ timeout: 1500 }).catch(() => undefined);
       continue;
     }
@@ -159,8 +190,9 @@ export async function openReaderInShell(page: Page, authenticatedUrl: string): P
             () => true,
             () => false
           )
-      )
+      ) {
         return pane;
+      }
     } else if (await sidebar.isVisible().catch(() => false)) {
       if (
         await sidebar.click({ timeout: 600 }).then(
@@ -184,7 +216,9 @@ export async function openReaderInShell(page: Page, authenticatedUrl: string): P
   );
 }
 
-export async function readDownload(download: Download): Promise<{ filename: string; text: string }> {
+export async function readDownload(
+  download: Download
+): Promise<{ filename: string; text: string }> {
   const filename = download.suggestedFilename();
   const filePath = await download.path();
   assert.ok(filePath, `Missing download path for ${filename}`);
@@ -217,19 +251,27 @@ export async function selectFirstPdfRun(page: Page): Promise<void> {
   await firstRun.waitFor({ state: 'visible' });
   const blockId = await firstRun.getAttribute('data-block-id');
   assert.ok(blockId, 'Expected PDF native text block ID');
-  await page.locator(`#original .pdf-native-text [data-block-id="${blockId}"]`).evaluateAll(elements => {
-    const start = elements[0]?.firstChild;
-    let end = start;
-    for (const node of elements) if (node.firstChild instanceof Text) end = node.firstChild;
-    if (!(start instanceof Text) || !(end instanceof Text)) throw new Error('Missing PDF source text runs.');
-    const range = document.createRange();
-    range.setStart(start, 0);
-    range.setEnd(end, end.length);
-    const sel = window.getSelection()!;
-    sel.removeAllRanges();
-    sel.addRange(range);
-    elements[0].dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
-  });
+  await page
+    .locator(`#original .pdf-native-text [data-block-id="${blockId}"]`)
+    .evaluateAll(elements => {
+      const start = elements[0]?.firstChild;
+      let end = start;
+      for (const node of elements) {
+        if (node.firstChild instanceof Text) {
+          end = node.firstChild;
+        }
+      }
+      if (!(start instanceof Text) || !(end instanceof Text)) {
+        throw new Error('Missing PDF source text runs.');
+      }
+      const range = document.createRange();
+      range.setStart(start, 0);
+      range.setEnd(end, end.length);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      elements[0].dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    });
 }
 
 export async function saveTargetLanguage(
@@ -244,40 +286,64 @@ export async function saveTargetLanguage(
     .click();
   const dialog = reader.getByRole('dialog');
   await dialog.waitFor({ state: 'visible' });
-  if (options?.baseUrl !== undefined || options?.model !== undefined || options?.apiKey !== undefined) {
+  if (
+    options?.baseUrl !== undefined ||
+    options?.model !== undefined ||
+    options?.apiKey !== undefined
+  ) {
     const advanced = dialog.locator('.settings-advanced');
-    if ((await advanced.count()) && !(await advanced.evaluate(el => (el as HTMLDetailsElement).open))) {
+    if (
+      (await advanced.count()) &&
+      !(await advanced.evaluate(el => (el as HTMLDetailsElement).open))
+    ) {
       await advanced.locator('summary').click();
     }
   }
-  if (options?.baseUrl !== undefined)
+  if (options?.baseUrl !== undefined) {
     await dialog.getByLabel(options.zh ? 'API 接口地址' : 'API base URL').fill(options.baseUrl);
-  if (options?.model !== undefined)
+  }
+  if (options?.model !== undefined) {
     await dialog.getByLabel(options.zh ? '模型' : 'Model', { exact: true }).fill(options.model);
-  if (options?.apiKey !== undefined)
-    await dialog.getByLabel(options.zh ? 'API 密钥' : 'API key', { exact: true }).fill(options.apiKey);
+  }
+  if (options?.apiKey !== undefined) {
+    await dialog
+      .getByLabel(options.zh ? 'API 密钥' : 'API key', { exact: true })
+      .fill(options.apiKey);
+  }
   const select = dialog.getByRole('combobox', {
     name: options?.zh ? '翻译目标语言' : 'Translation language',
     exact: true
   });
   if (options?.custom) {
     await select.selectOption('__custom__');
-    const customInput = dialog.getByLabel(options?.zh ? '自定义目标语言' : 'Custom target language', { exact: true });
+    const customInput = dialog.getByLabel(
+      options?.zh ? '自定义目标语言' : 'Custom target language',
+      { exact: true }
+    );
     await customInput.waitFor({ state: 'visible' });
     await customInput.fill(target);
   } else {
     await select.selectOption(target);
   }
-  await dialog.getByRole('button', { name: options?.zh ? '保存连接设置' : 'Save connections', exact: true }).click();
+  await dialog
+    .getByRole('button', { name: options?.zh ? '保存连接设置' : 'Save connections', exact: true })
+    .click();
   await dialog.waitFor({ state: 'hidden' });
 }
 
-export async function openCardMore(card: Locator, opts?: { mobile?: boolean; key?: string }): Promise<Locator> {
+export async function openCardMore(
+  card: Locator,
+  opts?: { mobile?: boolean; key?: string }
+): Promise<Locator> {
   const trigger = card.locator('.selection-more');
   await trigger.waitFor({ state: 'visible' });
-  if (opts?.key) await trigger.press(opts.key);
-  else if (opts?.mobile) await trigger.tap();
-  else await trigger.click();
+  if (opts?.key) {
+    await trigger.press(opts.key);
+  } else if (opts?.mobile) {
+    await trigger.tap();
+  } else {
+    await trigger.click();
+  }
   const menu = card.locator('#selectionMoreMenu');
   await menu.waitFor({ state: 'visible' });
   return menu;
@@ -291,9 +357,13 @@ export async function cardMoreAction(
   const menu = await openCardMore(card, opts);
   const btn = menu.getByRole('button', { name, exact: typeof name === 'string' });
   await btn.waitFor({ state: 'visible' });
-  if (opts?.key) await btn.press(opts.key);
-  else if (opts?.mobile) await btn.tap();
-  else await btn.click();
+  if (opts?.key) {
+    await btn.press(opts.key);
+  } else if (opts?.mobile) {
+    await btn.tap();
+  } else {
+    await btn.click();
+  }
 }
 
 export async function selectBlockTables(page: Page): Promise<void> {
@@ -305,9 +375,15 @@ export async function selectBlockTables(page: Page): Promise<void> {
     .evaluate((e, s) => {
       const text = e.firstChild as Text;
       const all = [...document.querySelectorAll(s)];
-      const last = all.slice(all.indexOf(e)).find(n => n.textContent?.includes('each request'))?.firstChild as Text;
-      if (!last || text.data.indexOf('the mapping') < 0) throw Error('Missing the block table mapping in the real PDF');
-      const [start, end] = [text.data.indexOf('the mapping'), last.data.indexOf('each request') + 12];
+      const last = all.slice(all.indexOf(e)).find(n => n.textContent?.includes('each request'))
+        ?.firstChild as Text;
+      if (!last || text.data.indexOf('the mapping') < 0) {
+        throw Error('Missing the block table mapping in the real PDF');
+      }
+      const [start, end] = [
+        text.data.indexOf('the mapping'),
+        last.data.indexOf('each request') + 12
+      ];
       document.getSelection()!.setBaseAndExtent(text, start, last, end);
       e.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
     }, sel);
@@ -321,15 +397,27 @@ export async function samplePdfCanvas<T extends 'rgba' | 'png'>(
 ): Promise<T extends 'rgba' ? number[] : string> {
   return page.locator('#original canvas.pdf-raster').evaluate(
     (node, o) => {
-      const src = node as HTMLCanvasElement,
-        b = src.getBoundingClientRect(),
-        [sx, sy] = [src.width / b.width, src.height / b.height],
-        [x, y, w, h] = o.box;
+      const src = node as HTMLCanvasElement;
+      const b = src.getBoundingClientRect();
+      const [sx, sy] = [src.width / b.width, src.height / b.height];
+      const [x, y, w, h] = o.box;
       const c = document.createElement('canvas');
       [c.width, c.height] = o.size ?? [Math.ceil(w * sx), Math.ceil(h * sy)];
       const ctx = c.getContext('2d')!;
-      if (o.size) ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(src, (x - b.left) * sx, (y - b.top) * sy, w * sx, h * sy, 0, 0, c.width, c.height);
+      if (o.size) {
+        ctx.imageSmoothingQuality = 'high';
+      }
+      ctx.drawImage(
+        src,
+        (x - b.left) * sx,
+        (y - b.top) * sy,
+        w * sx,
+        h * sy,
+        0,
+        0,
+        c.width,
+        c.height
+      );
       return o.format === 'rgba'
         ? Array.from(ctx.getImageData(0, 0, c.width, c.height).data)
         : c.toDataURL('image/png');
@@ -339,11 +427,16 @@ export async function samplePdfCanvas<T extends 'rgba' | 'png'>(
 }
 
 export async function openResearchDesk(browser: Browser, host: HostFixture, tag: string) {
-  const pageErrors: string[] = [],
-    consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
   const scope = { allowZotero503: true };
-  const page = await openReaderPage(ctx, host, '?doc=pagedattention&page=5', { tag, scope, pageErrors, consoleErrors });
+  const page = await openReaderPage(ctx, host, '?doc=pagedattention&page=5', {
+    tag,
+    scope,
+    pageErrors,
+    consoleErrors
+  });
   const assertClean = () => assert.deepEqual([pageErrors, consoleErrors], [[], []]);
   return { ctx, page, pageErrors, consoleErrors, assertClean };
 }

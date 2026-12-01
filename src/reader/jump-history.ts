@@ -23,7 +23,16 @@ const stripChat = ({
   left,
   translationTop,
   translationLeft
-}: ReadingPosition): ReadingPosition => ({ doc, page, mode, text, top, left, translationTop, translationLeft });
+}: ReadingPosition): ReadingPosition => ({
+  doc,
+  page,
+  mode,
+  text,
+  top,
+  left,
+  translationTop,
+  translationLeft
+});
 const samePosition = (a: ReadingPosition, b: ReadingPosition) =>
   a.doc === b.doc &&
   a.page === b.page &&
@@ -38,8 +47,8 @@ export class JumpHistory {
   constructor(private readonly onChange?: () => void) {}
 
   push(position: ReadingPosition): void {
-    const clean = stripChat(position),
-      prev = this.backStack.at(-1);
+    const clean = stripChat(position);
+    const prev = this.backStack.at(-1);
     if (prev && samePosition(prev, clean)) {
       if (this.forwardStack.length) {
         this.forwardStack.length = 0;
@@ -48,23 +57,33 @@ export class JumpHistory {
       return;
     }
     this.backStack.push(clean);
-    if (this.backStack.length > HISTORY_LIMIT) this.backStack.shift();
+    if (this.backStack.length > HISTORY_LIMIT) {
+      this.backStack.shift();
+    }
     this.forwardStack.length = 0;
     this.onChange?.();
   }
   back(current: ReadingPosition): ReadingPosition | undefined {
     const target = this.backStack.pop();
-    if (!target) return;
+    if (!target) {
+      return;
+    }
     this.forwardStack.push(stripChat(current));
-    if (this.forwardStack.length > HISTORY_LIMIT) this.forwardStack.shift();
+    if (this.forwardStack.length > HISTORY_LIMIT) {
+      this.forwardStack.shift();
+    }
     this.onChange?.();
     return target;
   }
   forward(current: ReadingPosition): ReadingPosition | undefined {
     const target = this.forwardStack.pop();
-    if (!target) return;
+    if (!target) {
+      return;
+    }
     this.backStack.push(stripChat(current));
-    if (this.backStack.length > HISTORY_LIMIT) this.backStack.shift();
+    if (this.backStack.length > HISTORY_LIMIT) {
+      this.backStack.shift();
+    }
     this.onChange?.();
     return target;
   }
@@ -75,7 +94,9 @@ export class JumpHistory {
     return this.forwardStack.length > 0;
   }
   clear(): void {
-    if (!this.backStack.length && !this.forwardStack.length) return;
+    if (!this.backStack.length && !this.forwardStack.length) {
+      return;
+    }
     this.backStack.length = this.forwardStack.length = 0;
     this.onChange?.();
   }
@@ -89,11 +110,13 @@ export function bindJumpHistoryControls(opts: {
   onForward: () => unknown;
 }): { sync: () => void; menuButtons: [HTMLButtonElement, HTMLButtonElement] } {
   const group = document.querySelector<HTMLElement>('.jump-history');
-  const backBtn = byId<HTMLButtonElement>('jumpBack'),
-    forwardBtn = byId<HTMLButtonElement>('jumpForward');
-  const backName = label('Jump back', '返回上一位置'),
-    forwardName = label('Jump forward', '前进到下一位置');
-  if (group) group.ariaLabel = label('Jump history', '跳转历史');
+  const backBtn = byId<HTMLButtonElement>('jumpBack');
+  const forwardBtn = byId<HTMLButtonElement>('jumpForward');
+  const backName = label('Jump back', '返回上一位置');
+  const forwardName = label('Jump forward', '前进到下一位置');
+  if (group) {
+    group.ariaLabel = label('Jump history', '跳转历史');
+  }
   backBtn.append(icon('arrowLeft'));
   forwardBtn.append(icon('arrowRight'));
   backBtn.ariaLabel = backName;

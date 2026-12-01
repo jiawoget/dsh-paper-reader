@@ -13,9 +13,15 @@
   align-items: center;
   gap: 7px;
 }
-#card .saved-note-heading { color: var(--success); }
+#card .saved-note-heading {
+  color: var(--success);
+}
 #card .saved-note-heading h3,
-#card .chat-heading h3 { margin: 0; font-size: 13px; font-weight: 650; }
+#card .chat-heading h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
 #card .selection-saved-note {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -23,13 +29,30 @@
   gap: 8px;
   padding: 8px 0;
 }
-#card .selection-saved-note + .selection-saved-note { border-top: 1px solid var(--line); }
-#card .selection-note-footer { justify-content: space-between; margin: 8px 0 0; }
-#card .selection-status { color: var(--success); font-size: 12px; }
-#card .selection-note-field { display: grid; gap: 5px; }
-#card .selection-note-field > span { font-size: 12px; font-weight: 600; }
-#card .selection-note-list:not(:empty) + .selection-note-editor .selection-note-field { margin-top: 6px; }
-#card .selection-note-field textarea, #card .chat-composer textarea {
+#card .selection-saved-note + .selection-saved-note {
+  border-top: 1px solid var(--line);
+}
+#card .selection-note-footer {
+  justify-content: space-between;
+  margin: 8px 0 0;
+}
+#card .selection-status {
+  color: var(--success);
+  font-size: 12px;
+}
+#card .selection-note-field {
+  display: grid;
+  gap: 5px;
+}
+#card .selection-note-field > span {
+  font-size: 12px;
+  font-weight: 600;
+}
+#card .selection-note-list:not(:empty) + .selection-note-editor .selection-note-field {
+  margin-top: 6px;
+}
+#card .selection-note-field textarea,
+#card .chat-composer textarea {
   width: 100%;
   min-width: 0;
   min-height: 42px;
@@ -42,7 +65,8 @@
   line-height: 1.45;
   resize: vertical;
 }
-#card .selection-problem, #card .chat-notice {
+#card .selection-problem,
+#card .chat-notice {
   padding: 7px 9px;
   border-radius: var(--radius-sm);
   background: var(--danger-bg);
@@ -50,9 +74,18 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-#card .selection-problem { margin-top: 6px; }
-#card .selection-problem .text-btn, #card .chat-notice .text-btn { margin-inline-start: 8px; }
-#card .selection-problem blockquote { margin: 5px 0; padding-left: 8px; border-left: 2px solid var(--danger-border); }
+#card .selection-problem {
+  margin-top: 6px;
+}
+#card .selection-problem .text-btn,
+#card .chat-notice .text-btn {
+  margin-inline-start: 8px;
+}
+#card .selection-problem blockquote {
+  margin: 5px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--danger-border);
+}
 #card .selection-chat {
   min-width: 0;
   min-height: 0;
@@ -68,12 +101,37 @@
   border-left: 1px solid var(--line);
   font-size: 13px;
 }
-#card .chat-heading { justify-content: space-between; flex: none; }
-#card .chat-heading h3 { font-size: 14px; letter-spacing: -.02em; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
-#card .chat-heading .icon-btn { color: var(--muted); }
-#card .chat-model-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; flex: none; min-width: 0; }
-#card .chat-model-bar .question-model-trigger { max-width: 100%; margin-inline-start: auto; }
-#card .chat-starters { flex-wrap: wrap; flex: none; }
+#card .chat-heading {
+  justify-content: space-between;
+  flex: none;
+}
+#card .chat-heading h3 {
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#card .chat-heading .icon-btn {
+  color: var(--muted);
+}
+#card .chat-model-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}
+#card .chat-model-bar .question-model-trigger {
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+#card .chat-starters {
+  flex-wrap: wrap;
+  flex: none;
+}
 #card .chat-starter {
   min-height: 28px;
   padding: 4px 9px;
@@ -83,11 +141,26 @@
   background: var(--paper);
   font-size: 12px;
 }
-#card .chat-starter:hover { background: var(--lavender); }
-#card .chat-scope-toggle[aria-pressed="true"] { border-color: var(--purple); background: var(--lavender); font-weight: 600; }
-#card .chat-evidence-meta { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+#card .chat-starter:hover {
+  background: var(--lavender);
+}
+#card .chat-scope-toggle[aria-pressed='true'] {
+  border-color: var(--purple);
+  background: var(--lavender);
+  font-weight: 600;
+}
+#card .chat-evidence-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
 @media (pointer: coarse), (max-width: 700px) {
-  #card .chat-starter { min-width: 44px; min-height: 44px; padding: 8px 12px; }
+  #card .chat-starter {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
 }
 #card .selection-chat-log {
   min-height: min(88px, 13dvh);
@@ -99,36 +172,106 @@
   line-height: 1.5;
   user-select: text;
 }
-#card .selection-chat-log:empty { display: none; }
-#card .chat-turn { margin: 0 0 11px; }
-#card .chat-turn:last-child { margin-bottom: 0; }
-#card .chat-turn.user { padding: 6px 9px; border-radius: var(--radius-sm); background: var(--surface-tint); }
-#card .chat-turn.user p { margin: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-#card .chat-turn .speaker { display: block; margin-bottom: 2px; color: var(--purple); font-size: 12px; font-weight: 650; }
-#card .chat-turn.assistant .speaker { color: var(--muted); }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) { min-width: 0; overflow-wrap: anywhere; user-select: text; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) > :first-child { margin-top: 0; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) > :last-child { margin-bottom: 0; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) p { margin: 0 0 6px; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :is(h1,h2,h3,h4,h5,h6) { font-size: 14px; margin: 9px 0 4px; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :is(ul,ol) { margin: 5px 0 6px; padding-inline-start: 1.5em; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) li { margin: 2px 0; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) a { color: var(--purple); text-decoration: underline; text-underline-offset: 2px; }
+#card .selection-chat-log:empty {
+  display: none;
+}
+#card .chat-turn {
+  margin: 0 0 11px;
+}
+#card .chat-turn:last-child {
+  margin-bottom: 0;
+}
+#card .chat-turn.user {
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-tint);
+}
+#card .chat-turn.user p {
+  margin: 1px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#card .chat-turn .speaker {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--purple);
+  font-size: 12px;
+  font-weight: 650;
+}
+#card .chat-turn.assistant .speaker {
+  color: var(--muted);
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) > :first-child {
+  margin-top: 0;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) > :last-child {
+  margin-bottom: 0;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) p {
+  margin: 0 0 6px;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 14px;
+  margin: 9px 0 4px;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :is(ul, ol) {
+  margin: 5px 0 6px;
+  padding-inline-start: 1.5em;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) li {
+  margin: 2px 0;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) a {
+  color: var(--purple);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 #card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) pre,
 #card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :not(pre) > code {
   background: var(--code-bg);
   border-radius: var(--radius-sm);
-  font-family: "Courier Prime", Consolas, monospace;
-  font-size: .92em;
+  font-family: 'Courier Prime', Consolas, monospace;
+  font-size: 0.92em;
 }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) pre { margin: 5px 0; padding: 7px 8px; overflow-x: auto; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :not(pre) > code { padding: 1px 4px; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--quote-border); }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) .katex-block { overflow-x: auto; padding-block: 2px; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) .katex-display { margin: .4em 0; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) table { display: block; overflow-x: auto; border-collapse: collapse; }
-#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :is(th,td) { padding: 3px 6px; border: 1px solid var(--line); }
-#card .chat-composer { display: grid; gap: 5px; flex: none; }
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) pre {
+  margin: 5px 0;
+  padding: 7px 8px;
+  overflow-x: auto;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :not(pre) > code {
+  padding: 1px 4px;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) blockquote {
+  margin: 4px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--quote-border);
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) .katex-block {
+  overflow-x: auto;
+  padding-block: 2px;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) .katex-display {
+  margin: 0.4em 0;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+#card :is(.selection-prose, .chat-stream-body, .chat-stopped-body) :is(th, td) {
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+}
+#card .chat-composer {
+  display: grid;
+  gap: 5px;
+  flex: none;
+}
 #card .followup-material {
   display: flex;
   align-items: center;
@@ -137,7 +280,8 @@
   color: var(--muted);
   font-size: 12px;
 }
-#card .followup-material button, #card .chat-turn .material-source {
+#card .followup-material button,
+#card .chat-turn .material-source {
   min-height: 26px;
   max-width: 100%;
   color: var(--purple);
@@ -151,19 +295,36 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-#card .material-remove, #card .add-discussion-material {
+#card .material-remove,
+#card .add-discussion-material {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
-#card .material-remove { min-width: 26px; justify-content: center; }
-#card .add-discussion-material { margin-inline-start: auto; }
-@media (pointer: coarse), (max-width: 700px) {
-  #card .followup-material button { min-width: 44px; min-height: 44px; }
+#card .material-remove {
+  min-width: 26px;
+  justify-content: center;
 }
-#card .chat-input-row { align-items: flex-end; }
-#card .chat-input-row textarea { flex: 1; max-height: 23vh; }
-#card .chat-input-row .btn { font-size: 12px; padding: 5px 8px; }
+#card .add-discussion-material {
+  margin-inline-start: auto;
+}
+@media (pointer: coarse), (max-width: 700px) {
+  #card .followup-material button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+#card .chat-input-row {
+  align-items: flex-end;
+}
+#card .chat-input-row textarea {
+  flex: 1;
+  max-height: 23vh;
+}
+#card .chat-input-row .btn {
+  font-size: 12px;
+  padding: 5px 8px;
+}
 #card .chat-drafts {
   max-width: 100%;
   min-width: 0;
@@ -174,14 +335,21 @@
   color: var(--purple);
   font-size: 12px;
 }
-#card .chat-notice[role="status"] { background: var(--surface-tint); color: var(--desk-ink); }
-#card .selection-reply-actions, #card .answer-notebook, #card .answer-selection {
+#card .chat-notice[role='status'] {
+  background: var(--surface-tint);
+  color: var(--desk-ink);
+}
+#card .selection-reply-actions,
+#card .answer-notebook,
+#card .answer-selection {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 2px 12px;
 }
-#card .selection-reply-actions { margin-block-start: 6px; }
+#card .selection-reply-actions {
+  margin-block-start: 6px;
+}
 #card .selection-reply-actions .text-btn {
   min-height: 30px;
   min-width: 24px;
@@ -191,13 +359,25 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-#card .selection-reply-actions .chat-delete-btn { color: var(--danger); }
-#card .answer-notebook-status { color: var(--success); font-size: 12px; overflow-wrap: anywhere; }
+#card .selection-reply-actions .chat-delete-btn {
+  color: var(--danger);
+}
+#card .answer-notebook-status {
+  color: var(--success);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 #card .discussion-source {
   color: var(--muted);
   font-size: 13px;
 }
-#card .discussion-source summary { width: fit-content; min-height: 24px; padding-block: 2px; cursor: pointer; color: var(--purple); }
+#card .discussion-source summary {
+  width: fit-content;
+  min-height: 24px;
+  padding-block: 2px;
+  cursor: pointer;
+  color: var(--purple);
+}
 #card .discussion-source blockquote {
   max-height: 6.5em;
   overflow: auto;
@@ -207,7 +387,9 @@
   color: var(--desk-ink);
   line-height: 1.6;
 }
-#card[data-selection="region"] > .selection-chat { grid-column: 1 / -1; }
+#card[data-selection='region'] > .selection-chat {
+  grid-column: 1 / -1;
+}
 #card .discussion-region-source {
   display: flex;
   align-items: center;
@@ -226,9 +408,18 @@
   border-radius: var(--radius-sm);
   background: var(--paper);
 }
-#card .discussion-region-source > span { display: grid; gap: 2px; }
-#card .discussion-region-link { color: var(--purple); text-decoration: underline; text-underline-offset: 3px; }
-#card .discussion-region-source:hover img { border-color: var(--purple); }
+#card .discussion-region-source > span {
+  display: grid;
+  gap: 2px;
+}
+#card .discussion-region-link {
+  color: var(--purple);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#card .discussion-region-source:hover img {
+  border-color: var(--purple);
+}
 #card .answer-quote {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -243,12 +434,24 @@
   font-size: 12px;
 }
 @media (max-width: 700px) {
-  #card .selection-chat { border-left: 0; border-top: 1px solid var(--line); padding: 10px 12px; gap: 6px; }
-  #card .selection-chat-log { max-height: min(27dvh, 240px); }
+  #card .selection-chat {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  #card .selection-chat-log {
+    max-height: min(27dvh, 240px);
+  }
 }
 @media (pointer: coarse), (max-width: 700px), (max-width: 900px) and (max-height: 520px) {
-  #card .chat-model-bar .question-model-trigger, #card .chat-input-row button,
-  #card .selection-reply-actions .text-btn, #card .chat-notice .text-btn, #card .chat-close {
-    min-width: 44px; min-height: 44px; justify-content: center;
+  #card .chat-model-bar .question-model-trigger,
+  #card .chat-input-row button,
+  #card .selection-reply-actions .text-btn,
+  #card .chat-notice .text-btn,
+  #card .chat-close {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
   }
 }

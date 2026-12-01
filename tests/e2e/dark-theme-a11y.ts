@@ -30,7 +30,13 @@ import {
 } from './helpers/dom-probes.js';
 import { assertLibraryA11y } from './helpers/library-probes.js';
 import { closeServer } from './helpers/fixtures.js';
-import { action, attachErrorGuards, openReaderPage, selectBlockTables, type ErrorScope } from './helpers/reader.js';
+import {
+  action,
+  attachErrorGuards,
+  openReaderPage,
+  selectBlockTables,
+  type ErrorScope
+} from './helpers/reader.js';
 import { openReader, withHost, type HostFixture } from './host.js';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
@@ -130,23 +136,32 @@ async function runStaticCssAudit(): Promise<void> {
   ];
   for (const name of readerFiles) {
     const text = await readFile(path.join(project, 'public', name), 'utf8');
-    assert.ok(!/0\.01ms/.test(text), `public/${name} must not contain banned 0.01ms reduced-motion kill`);
+    assert.ok(
+      !/0\.01ms/.test(text),
+      `public/${name} must not contain banned 0.01ms reduced-motion kill`
+    );
     assert.ok(
       !/font-size:\s*([0-9]|1[01](\.[0-9]+)?)px/.test(text),
       `public/${name} must not declare sub-12px functional UI font sizes`
     );
   }
   const deskCss = await readFile(path.join(project, 'public/reading-desk.css'), 'utf8');
-  assert.ok(!deskCss.includes('.article-body'), 'reading-desk.css must remove dead .article-body selector');
+  assert.ok(
+    !deskCss.includes('.article-body'),
+    'reading-desk.css must remove dead .article-body selector'
+  );
   const readerCss = await readFile(path.join(project, 'public/reader.css'), 'utf8');
   assert.match(
     readerCss,
-    /:root\[data-theme="dark"\][\s\S]*color-scheme:\s*dark;/,
+    /:root\[data-theme=["']dark["']\][\s\S]*color-scheme:\s*dark;/,
     'reader.css must set color-scheme: dark on :root[data-theme="dark"]'
   );
 
   const annCss = await readFile(path.join(project, 'public/annotations.css'), 'utf8');
-  assert.ok(!annCss.includes('var(--text'), 'annotations.css must not reference undefined var(--text)');
+  assert.ok(
+    !annCss.includes('var(--text'),
+    'annotations.css must not reference undefined var(--text)'
+  );
 
   const popupCss = await readFile(path.join(project, 'extension/popup.css'), 'utf8');
   assert.match(
@@ -154,7 +169,11 @@ async function runStaticCssAudit(): Promise<void> {
     /@media\s*\(prefers-color-scheme:\s*dark\)/,
     'extension/popup.css must support prefers-color-scheme: dark'
   );
-  assert.match(popupCss, /color-scheme:\s*dark;/, 'extension/popup.css must declare color-scheme: dark');
+  assert.match(
+    popupCss,
+    /color-scheme:\s*dark;/,
+    'extension/popup.css must declare color-scheme: dark'
+  );
   assert.ok(
     !/font-size:\s*([0-9]|1[01](\.[0-9]+)?)px/.test(popupCss),
     'extension/popup.css must respect >= 12px floor'
@@ -167,7 +186,10 @@ async function runStaticCssAudit(): Promise<void> {
     'card-style.ts must support prefers-color-scheme: dark'
   );
   assert.match(cardCss, /color-scheme:\s*dark;/, 'card-style.ts must declare color-scheme: dark');
-  assert.ok(!/font-size:\s*([0-9]|1[01](\.[0-9]+)?)px/.test(cardCss), 'card-style.ts must respect >= 12px floor');
+  assert.ok(
+    !/font-size:\s*([0-9]|1[01](\.[0-9]+)?)px/.test(cardCss),
+    'card-style.ts must respect >= 12px floor'
+  );
 
   console.log(
     'PASS Phase 1 (T1-F5-01, T2-F4-01): Static CSS audit verified 0 banned motion kills, 0 dead selectors, 0 undefined --text, >= 12px floor, and dark tokens across all 14 stylesheets.'
@@ -181,11 +203,17 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
   });
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
-  const darkScope: ErrorScope = { allowZotero503: true, allowExpected400: true, allowExpected409: true };
+  const darkScope: ErrorScope = {
+    allowZotero503: true,
+    allowExpected400: true,
+    allowExpected409: true
+  };
   const attachErrorListeners = (tag: string, page: Page) =>
     attachErrorGuards(page, tag, darkScope, pageErrors, consoleErrors);
   const snap = async (page: Page, name: string) => {
-    if (!evidence) return;
+    if (!evidence) {
+      return;
+    }
     await mkdir(host.artifacts, { recursive: true });
     await page.screenshot({ path: path.join(host.artifacts, name + '.png') });
   };
@@ -241,12 +269,18 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await assertDarkSurface(dialog, 'iframe dark settingsDialog', 0.08);
 
       await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
-      await until(async () => (await readTheme()).theme === 'light', 'Live toggle Dark -> Light failed');
+      await until(
+        async () => (await readTheme()).theme === 'light',
+        'Live toggle Dark -> Light failed'
+      );
       assert.equal((await readTheme()).scheme, 'light');
       await assertContrast(dialog.locator('h2'), 'iframe light settingsDialog h2', 4.5);
 
       await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''));
-      await until(async () => (await readTheme()).theme === 'dark', 'Live toggle Light -> Dark failed');
+      await until(
+        async () => (await readTheme()).theme === 'dark',
+        'Live toggle Light -> Dark failed'
+      );
       assert.equal((await readTheme()).scheme, 'dark');
       await assertContrast(dialog.locator('h2'), 'iframe dark settingsDialog h2', 4.5);
 
@@ -257,7 +291,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         'Explicit data-ds-dark-theme="false" must resolve to light'
       );
       await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', '0'));
-      assert.equal((await readTheme()).theme, 'light', 'Explicit data-ds-dark-theme="0" must resolve to light');
+      assert.equal(
+        (await readTheme()).theme,
+        'light',
+        'Explicit data-ds-dark-theme="0" must resolve to light'
+      );
       await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', 'true'));
       await until(
         async () => (await readTheme()).theme === 'dark',
@@ -269,7 +307,10 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         'data-ds-dark-theme=" FALSE " must resolve to light'
       );
       await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ' TRUE '));
-      await until(async () => (await readTheme()).theme === 'dark', 'data-ds-dark-theme=" TRUE " must resolve to dark');
+      await until(
+        async () => (await readTheme()).theme === 'dark',
+        'data-ds-dark-theme=" TRUE " must resolve to dark'
+      );
       await frame.locator('#closeDialog').click();
       await dialog.waitFor({ state: 'hidden' });
 
@@ -288,7 +329,10 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await assertDarkSurface(popover, 'iframe dark .annotation-popover', 0.12);
       await assertContrast(popover.locator('h2'), 'iframe dark .annotation-popover h2', 4.5);
       await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
-      await until(async () => (await readTheme()).theme === 'light', 'Live toggle with popover open failed');
+      await until(
+        async () => (await readTheme()).theme === 'light',
+        'Live toggle with popover open failed'
+      );
       await assertContrast(popover.locator('h2'), 'iframe light .annotation-popover h2', 4.5);
       await ctx.close();
       console.log(
@@ -320,7 +364,9 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         const rules: string[] = [];
         for (const sheet of Array.from(document.styleSheets)) {
           try {
-            for (const rule of Array.from(sheet.cssRules)) rules.push(rule.cssText);
+            for (const rule of Array.from(sheet.cssRules)) {
+              rules.push(rule.cssText);
+            }
           } catch {
             /* ignore */
           }
@@ -335,7 +381,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       assert.equal(rootMeta.theme, 'dark');
       assert.equal(rootMeta.colorScheme, 'dark');
       assert.equal(rootMeta.scrollBehavior, 'auto');
-      assert.equal(rootMeta.hasBannedMotion, false, 'document.styleSheets must not contain 0.01ms motion kill');
+      assert.equal(
+        rootMeta.hasBannedMotion,
+        false,
+        'document.styleSheets must not contain 0.01ms motion kill'
+      );
 
       // Core dark chrome luminance & primary ink contrast.
       for (const [sel, label] of [
@@ -352,8 +402,13 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       // Focus ring contrast (>= 3.0:1) in dark mode with reducedMotion: reduce (T1-F5-04, T2-F5-03).
       await page.keyboard.press('Tab');
       const focused = page.locator(':focus');
-      const outlineWidth = await focused.evaluate(el => parseFloat(getComputedStyle(el).outlineWidth) || 0);
-      assert.ok(outlineWidth >= 2, 'Keyboard focus must display >= 2px outline under reduced motion');
+      const outlineWidth = await focused.evaluate(
+        el => parseFloat(getComputedStyle(el).outlineWidth) || 0
+      );
+      assert.ok(
+        outlineWidth >= 2,
+        'Keyboard focus must display >= 2px outline under reduced motion'
+      );
       await assertContrast(focused, 'focus ring', 3.0, 'outlineColor');
 
       // Read text mode (.pdf-reading-text) must render dark with >= 4.5:1 contrast (fixes .lane > div #fff bug!).
@@ -372,13 +427,25 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await assertDarkSurface(rail, '#rail', 0.08);
       await assertContrast(rail.locator('.notebook-status'), '.notebook-status text', 4.5);
       await page.mouse.move(0, 0);
-      await assertBorderContrastBothThemes(page, page.locator('#notebookPose'), '#notebookPose select');
+      await assertBorderContrastBothThemes(
+        page,
+        page.locator('#notebookPose'),
+        '#notebookPose select'
+      );
       assert.equal(await page.locator('.highlight-preference').isVisible(), false);
 
       const cmContent = rail.locator('.notebook-writing-area .cm-content');
       await cmContent.waitFor({ state: 'visible' });
-      await assertDarkSurface(rail.locator('.notebook-writing-area .cm-editor'), 'CodeMirror .cm-editor', 0.08);
-      await assertContrast(rail.locator('.notebook-writing-area .cm-editor'), 'CodeMirror .cm-editor text', 4.5);
+      await assertDarkSurface(
+        rail.locator('.notebook-writing-area .cm-editor'),
+        'CodeMirror .cm-editor',
+        0.08
+      );
+      await assertContrast(
+        rail.locator('.notebook-writing-area .cm-editor'),
+        'CodeMirror .cm-editor text',
+        4.5
+      );
       await cmContent.click();
       await page.keyboard.type('# Dark Note\nSome **bold** observation.');
       const mdMarkup = rail.locator('.notebook-writing-area .md-markup').first();
@@ -455,17 +522,21 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
             darkRoot
           };
         });
-        let base: [number, number, number, number] = raw.darkRoot ? [19, 22, 31, 1] : [255, 255, 255, 1];
+        let base: [number, number, number, number] = raw.darkRoot
+          ? [19, 22, 31, 1]
+          : [255, 255, 255, 1];
         for (let i = raw.layers.length - 1; i >= 0; i--) {
           const layer = parseCssColor(raw.layers[i]);
-          if (layer[3] > 0) base = composite(layer, base);
+          if (layer[3] > 0) {
+            base = composite(layer, base);
+          }
         }
         const bgRaw = parseCssColor(raw.selBg);
         const bg = bgRaw[3] < 1 ? composite(bgRaw, base) : bgRaw;
         const fgRaw = parseCssColor(raw.lineFg);
         const fg = fgRaw[3] < 1 ? composite(fgRaw, bg) : fgRaw;
-        const bgLum = relLum(bg),
-          ratio = contrastRatio(relLum(fg), bgLum);
+        const bgLum = relLum(bg);
+        const ratio = contrastRatio(relLum(fg), bgLum);
         assert.notEqual(
           raw.selBg,
           'rgb(215, 212, 240)',
@@ -521,8 +592,16 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       const guideSummary = rail.locator('.notebook-guide > summary');
       await guideSummary.waitFor({ state: 'visible' });
       await guideSummary.click();
-      await assertContrast(rail.locator('.notebook-guide .quote').first(), '.notebook-guide .quote', 4.5);
-      await assertContrast(rail.locator('.notebook-guide .source-chip').first(), '.notebook-guide .source-chip', 4.5);
+      await assertContrast(
+        rail.locator('.notebook-guide .quote').first(),
+        '.notebook-guide .quote',
+        4.5
+      );
+      await assertContrast(
+        rail.locator('.notebook-guide .source-chip').first(),
+        '.notebook-guide .source-chip',
+        4.5
+      );
       await guideSummary.click();
 
       // Selection card dark check + highlight -> Marks tab (annotations.css cascade) + stale-revision .annotation-error.
@@ -549,8 +628,9 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await annEntry.click();
       const commentBox = rail.getByRole('textbox', { name: 'Comment', exact: true });
       await commentBox.fill('Local dark-mode draft.');
-      const latestMark = (await action(page, host.origin, 'annotation.list', { docId: 'pagedattention' }))
-        .annotations[0];
+      const latestMark = (
+        await action(page, host.origin, 'annotation.list', { docId: 'pagedattention' })
+      ).annotations[0];
       await action(page, host.origin, 'annotation.save', {
         ...latestMark,
         text: 'Concurrent edit.',
@@ -564,7 +644,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await rail.getByRole('button', { name: 'Save', exact: true }).click();
       await page.locator('#notesTab').click();
       await page.locator('.highlight-preference').waitFor({ state: 'visible' });
-      await assertBorderContrastBothThemes(page, page.locator('#highlightDisplay'), '#highlightDisplay select');
+      await assertBorderContrastBothThemes(
+        page,
+        page.locator('#highlightDisplay'),
+        '#highlightDisplay select'
+      );
       await page.locator('#refsTab').click();
       const citeExport = rail.locator('.citation-export');
       await citeExport.waitFor({ state: 'visible' });
@@ -585,9 +669,21 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await assertBorderContrastBothThemes(page, chatInput, '.paper-chat-input textarea');
       const grip = page.locator('.paper-chat-grip');
       await grip.waitFor({ state: 'visible' });
-      await assertContrast(grip, '.paper-chat-grip::after (dark)', 3.0, 'backgroundColor', '::after');
+      await assertContrast(
+        grip,
+        '.paper-chat-grip::after (dark)',
+        3.0,
+        'backgroundColor',
+        '::after'
+      );
       await page.emulateMedia({ colorScheme: 'light' });
-      await assertContrast(grip, '.paper-chat-grip::after (light)', 3.0, 'backgroundColor', '::after');
+      await assertContrast(
+        grip,
+        '.paper-chat-grip::after (light)',
+        3.0,
+        'backgroundColor',
+        '::after'
+      );
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.locator('.paper-chat-toggle').click();
 
@@ -609,7 +705,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         'libraryDialog select'
       );
       await dialog.getByRole('tab', { name: 'On this device', exact: true }).click();
-      await assertContrast(dialog.locator('.library-row-text strong').first(), 'libraryDialog row strong', 4.5);
+      await assertContrast(
+        dialog.locator('.library-row-text strong').first(),
+        'libraryDialog row strong',
+        4.5
+      );
       const openWebBtn = dialog.getByRole('button', { name: 'Open web page', exact: true });
       await openWebBtn.click();
       const urlInput = dialog.locator('#library-url');
@@ -637,9 +737,18 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       const advanced = dialog.locator('.settings-advanced');
       assert.equal(await advanced.evaluate(el => (el as HTMLDetailsElement).open), false);
       await advanced.locator('summary').click();
-      await assertBorderContrastBothThemes(page, dialog.locator('.field input').first(), 'settingsDialog .field input');
-      assert.ok((await dialog.getByRole('button', { name: 'Save connections', exact: true }).boundingBox())!.y < 860);
-      for (const tab of ['Obsidian', 'Zotero']) await dialog.getByRole('tab', { name: tab, exact: true }).click();
+      await assertBorderContrastBothThemes(
+        page,
+        dialog.locator('.field input').first(),
+        'settingsDialog .field input'
+      );
+      assert.ok(
+        (await dialog.getByRole('button', { name: 'Save connections', exact: true }).boundingBox())!
+          .y < 860
+      );
+      for (const tab of ['Obsidian', 'Zotero']) {
+        await dialog.getByRole('tab', { name: tab, exact: true }).click();
+      }
       await page.locator('#closeDialog').click();
       await dialog.waitFor({ state: 'hidden' });
 
@@ -648,7 +757,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await dialog.waitFor({ state: 'visible' });
       await assertDarkSurface(dialog, 'collectionsDialog', 0.08);
       await assertContrast(dialog.locator('h2'), 'collectionsDialog h2', 4.5);
-      await assertBorderContrastBothThemes(page, dialog.locator('.search').first(), 'collectionsDialog .search');
+      await assertBorderContrastBothThemes(
+        page,
+        dialog.locator('.search').first(),
+        'collectionsDialog .search'
+      );
       await page.locator('#closeDialog').click();
       await dialog.waitFor({ state: 'hidden' });
 
@@ -659,7 +772,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         bg: getComputedStyle(el).backgroundColor,
         scheme: getComputedStyle(el).colorScheme
       }));
-      assert.equal(sheetStyle.bg, 'rgb(255, 255, 255)', '.pdf-sheet must stay white paper in dark mode');
+      assert.equal(
+        sheetStyle.bg,
+        'rgb(255, 255, 255)',
+        '.pdf-sheet must stay white paper in dark mode'
+      );
       assert.equal(sheetStyle.scheme, 'light', '.pdf-sheet must keep color-scheme: light');
 
       await page.locator('#captureRegion').click();
@@ -678,7 +795,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
 
       // Citation hover preview & annotation popover containment + contrast in BOTH dark and light (T1-F5-05).
       await page.locator('#pageCount').click();
-      await assertBorderContrastBothThemes(page, page.locator('#pageJump input'), '#pageJump input');
+      await assertBorderContrastBothThemes(
+        page,
+        page.locator('#pageJump input'),
+        '#pageJump input'
+      );
       await page.locator('#pageNumber').fill('1');
       await page.locator('#pageNumber').press('Enter');
       await page.locator('#loading').waitFor({ state: 'hidden' });
@@ -722,14 +843,21 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       // Overlapping margin pins -> .annotation-chooser dark surface & >= 4.5:1 contrast.
       await annPop.getByRole('textbox', { name: 'Comment', exact: true }).fill('First pin');
       await annPop.getByRole('button', { name: 'Save', exact: true }).click();
-      if (await annPop.isVisible()) await page.keyboard.press('Escape');
+      if (await annPop.isVisible()) {
+        await page.keyboard.press('Escape');
+      }
       await annPop.waitFor({ state: 'hidden' });
       await page.locator('#placePin').click();
-      await page.mouse.click(fig6Box.x + fig6Box.width * 0.2 + 4, fig6Box.y + fig6Box.height * 0.35);
+      await page.mouse.click(
+        fig6Box.x + fig6Box.width * 0.2 + 4,
+        fig6Box.y + fig6Box.height * 0.35
+      );
       await annPop.waitFor({ state: 'visible' });
       await annPop.getByRole('textbox', { name: 'Comment', exact: true }).fill('Second pin');
       await annPop.getByRole('button', { name: 'Save', exact: true }).click();
-      if (await annPop.isVisible()) await page.keyboard.press('Escape');
+      if (await annPop.isVisible()) {
+        await page.keyboard.press('Escape');
+      }
       await annPop.waitFor({ state: 'hidden' });
       await page.locator('#original .annotation-pin[data-count="2"]').click();
       const chooser = page.locator('.annotation-chooser');
@@ -823,13 +951,21 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       // Enable bilingual mode and verify bilingual #card (.selection-excerpt, .selection-counterpart, .chat-starter).
       await page.getByRole('button', { name: 'Bilingual', exact: true }).click();
       await page.locator('#translated .pdf-translated-text').first().waitFor({ state: 'visible' });
-      await assertBorderContrastBothThemes(page, page.locator('#translationMode'), '#translationMode select');
-      const translatedBlock = page.locator('#translated .pdf-translated-text[data-block-id="block-tables"]');
+      await assertBorderContrastBothThemes(
+        page,
+        page.locator('#translationMode'),
+        '#translationMode select'
+      );
+      const translatedBlock = page.locator(
+        '#translated .pdf-translated-text[data-block-id="block-tables"]'
+      );
       await translatedBlock.waitFor({ state: 'visible' });
       await translatedBlock.evaluate(el => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         const text = walker.nextNode() as Text | null;
-        if (!text || text.data.length < 4) throw new Error('Missing translated text node');
+        if (!text || text.data.length < 4) {
+          throw new Error('Missing translated text node');
+        }
         document.getSelection()!.setBaseAndExtent(text, 0, text, Math.min(20, text.data.length));
         el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
       });
@@ -863,7 +999,9 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await firstAnswer.evaluate(el => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         const text = walker.nextNode() as Text | null;
-        if (!text || text.data.trim().length < 4) throw new Error('Missing answer text node for follow-up quote');
+        if (!text || text.data.trim().length < 4) {
+          throw new Error('Missing answer text node for follow-up quote');
+        }
         const range = document.createRange();
         range.setStart(text, 0);
         range.setEnd(text, Math.min(11, text.data.length));
@@ -889,7 +1027,9 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         await page.emulateMedia({ colorScheme: 'dark' });
       }
       await page.keyboard.press('Escape');
-      if (await bilingualCard.isVisible()) await page.keyboard.press('Escape');
+      if (await bilingualCard.isVisible()) {
+        await page.keyboard.press('Escape');
+      }
       await bilingualCard.waitFor({ state: 'hidden' });
 
       await page.locator('#mobileRail').click();
@@ -903,7 +1043,10 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
             document.querySelector<HTMLElement>('.rail-head [role="tablist"]')!.scrollWidth -
             document.querySelector<HTMLElement>('.rail-head [role="tablist"]')!.clientWidth
         }));
-        assert.ok(sweep.size >= 12 && sweep.clip <= 1, `Sweep failed at ${width}px: ${JSON.stringify(sweep)}`);
+        assert.ok(
+          sweep.size >= 12 && sweep.clip <= 1,
+          `Sweep failed at ${width}px: ${JSON.stringify(sweep)}`
+        );
       }
 
       // 1440x900 bilingual + open sidebar + page scope (T1-F5-03).
@@ -916,7 +1059,11 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         return m.bodySizes.length > 0 && m.bodySizes.every(b => b.visualFont >= 11.5);
       }, '1440px bilingual + open sidebar translated body blocks must reach >= 11.5px visual font floor');
       const openMetrics = await inspectTranslated();
-      assert.equal(openMetrics.overlaps, 0, 'Translated blocks must not overlap at 1440px bilingual + open sidebar');
+      assert.equal(
+        openMetrics.overlaps,
+        0,
+        'Translated blocks must not overlap at 1440px bilingual + open sidebar'
+      );
       assert.ok(
         openMetrics.pageOverflow <= 1,
         `Zero horizontal overflow expected at 1440px, got ${openMetrics.pageOverflow}px`
@@ -943,7 +1090,10 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
 
       await page.locator('#closeRail').click();
       await until(
-        async () => page.locator('#translated .pdf-sheet').evaluate(el => el.getBoundingClientRect().width > 640),
+        async () =>
+          page
+            .locator('#translated .pdf-sheet')
+            .evaluate(el => el.getBoundingClientRect().width > 640),
         'Closing #rail at 1440x900 should widen translated sheet past 640px'
       );
       await until(async () => {
@@ -961,7 +1111,10 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       for (const id of p1BodyIds) {
         const before = openById.get(id)!;
         const after = closedById.get(id)!;
-        assert.ok(after >= 11.5, `Page 1 ${id} with #rail closed must be >= 11.5px, got ${after.toFixed(2)}px`);
+        assert.ok(
+          after >= 11.5,
+          `Page 1 ${id} with #rail closed must be >= 11.5px, got ${after.toFixed(2)}px`
+        );
         assert.ok(
           after >= before - 0.1,
           `Closing #rail must not shrink Page 1 ${id} (${before.toFixed(2)}px -> ${after.toFixed(2)}px)`
@@ -979,14 +1132,23 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       // Widen sidebar via #notesSplit keyboard (T2-F5-02).
       const notesSplit = page.locator('#notesSplit');
       await notesSplit.focus();
-      for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
-      await until(async () => (await inspectTranslated()).railWidth >= 420, 'Sidebar did not widen to >= 420px');
+      for (let i = 0; i < 3; i++) {
+        await page.keyboard.press('Shift+ArrowLeft');
+      }
+      await until(
+        async () => (await inspectTranslated()).railWidth >= 420,
+        'Sidebar did not widen to >= 420px'
+      );
       await until(async () => {
         const m = await inspectTranslated();
         return m.bodySizes.length > 0 && m.bodySizes.every(b => b.visualFont >= 11.5);
       }, 'Widened sidebar bilingual translated body blocks must keep >= 11.5px visual font floor');
       const widenedMetrics = await inspectTranslated();
-      assert.equal(widenedMetrics.overlaps, 0, 'Translated blocks must not overlap with widened sidebar');
+      assert.equal(
+        widenedMetrics.overlaps,
+        0,
+        'Translated blocks must not overlap with widened sidebar'
+      );
       assert.ok(
         widenedMetrics.pageOverflow <= 1,
         `Zero horizontal overflow expected with widened sidebar, got ${widenedMetrics.pageOverflow}px`
@@ -1021,7 +1183,10 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
         zoomCheck.docOverflow <= 1,
         `200% zoom must not overflow document width (got ${zoomCheck.docOverflow})`
       );
-      assert.ok(zoomCheck.topbarOk && zoomCheck.railOk, '200% zoom must not clip topbar or sidebar');
+      assert.ok(
+        zoomCheck.topbarOk && zoomCheck.railOk,
+        '200% zoom must not clip topbar or sidebar'
+      );
 
       // Reset zoom & check 390x844 mobile dark mode (T2-F5-04).
       await page.locator('#zoom').selectOption('1');
@@ -1039,7 +1204,10 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.locator('#more').click();
       for (const name of ['Add page note', 'Read text']) {
-        const box = (await page.locator('#menu').getByRole('button', { name, exact: true }).boundingBox())!;
+        const box = (await page
+          .locator('#menu')
+          .getByRole('button', { name, exact: true })
+          .boundingBox())!;
         assert.ok(box.height >= 44, `Mobile #menu ${name} height ${box.height} < 44`);
       }
       await page.getByRole('button', { name: 'Connections', exact: true }).click();
@@ -1063,29 +1231,38 @@ async function runBrowserPhases(host: HostFixture, publisherArticleUrl: string):
   }
 
   assert.deepEqual(pageErrors, [], 'Uncaught page errors detected: ' + pageErrors.join('; '));
-  assert.deepEqual(consoleErrors, [], 'Unexpected console errors detected: ' + consoleErrors.join('; '));
+  assert.deepEqual(
+    consoleErrors,
+    [],
+    'Unexpected console errors detected: ' + consoleErrors.join('; ')
+  );
 }
 
 async function runExtensionPhase(host: HostFixture): Promise<void> {
   const extPages = await startExtensionPagesFixture();
-  const context = await chromium.launchPersistentContext(path.join(host.scratch, 'ext-dark-profile'), {
-    executablePath: host.executable,
-    headless: process.env.PAPER_READER_HEADED !== '1',
-    viewport: { width: 1280, height: 820 },
-    colorScheme: 'dark',
-    locale: 'en-US',
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      '--force-dark-mode',
-      '--enable-unsafe-extension-debugging',
-      '--no-proxy-server',
-      '--host-resolver-rules=MAP contrast-host.test 127.0.0.1'
-    ]
-  });
+  const context = await chromium.launchPersistentContext(
+    path.join(host.scratch, 'ext-dark-profile'),
+    {
+      executablePath: host.executable,
+      headless: process.env.PAPER_READER_HEADED !== '1',
+      viewport: { width: 1280, height: 820 },
+      colorScheme: 'dark',
+      locale: 'en-US',
+      ignoreDefaultArgs: ['--disable-extensions'],
+      args: [
+        '--force-dark-mode',
+        '--enable-unsafe-extension-debugging',
+        '--no-proxy-server',
+        '--host-resolver-rules=MAP contrast-host.test 127.0.0.1'
+      ]
+    }
+  );
   const pageErrors: string[] = [];
   try {
     const bcdp = await context.browser()!.newBrowserCDPSession();
-    const { id } = await bcdp.send('Extensions.loadUnpacked', { path: path.join(project, 'dist/extension') });
+    const { id } = await bcdp.send('Extensions.loadUnpacked', {
+      path: path.join(project, 'dist/extension')
+    });
     await bcdp.detach();
 
     const page = await context.newPage();
@@ -1114,15 +1291,23 @@ async function runExtensionPhase(host: HostFixture): Promise<void> {
       for (const [k, sel] of selectors) {
         const el = document.querySelector<HTMLElement>(sel)!;
         const layers: string[] = [];
-        for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement)
+        for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
           layers.push(getComputedStyle(cur).backgroundColor);
+        }
         const s = getComputedStyle(el);
-        items[k] = { fg: s.color, layers, darkRoot, fontSize: parseFloat(s.fontSize) || 0, colorScheme: s.colorScheme };
+        items[k] = {
+          fg: s.color,
+          layers,
+          darkRoot,
+          fontSize: parseFloat(s.fontSize) || 0,
+          colorScheme: s.colorScheme
+        };
       }
       const inp = document.querySelector<HTMLElement>('.address input')!;
       const inpLayers: string[] = [];
-      for (let cur: Element | null = inp; cur && cur.nodeType === 1; cur = cur.parentElement)
+      for (let cur: Element | null = inp; cur && cur.nodeType === 1; cur = cur.parentElement) {
         inpLayers.push(getComputedStyle(cur).backgroundColor);
+      }
       const inpStyle = getComputedStyle(inp);
       return {
         scheme: getComputedStyle(document.documentElement).colorScheme,
@@ -1150,11 +1335,28 @@ async function runExtensionPhase(host: HostFixture): Promise<void> {
     const popupPlain = computeElementMetrics(rawPopup.items.plain);
     const originBorder = computeBorderMetrics(rawPopup.originBorder);
     assert.equal(rawPopup.scheme, 'dark', 'Extension popup must declare dark color-scheme');
-    assert.ok(popupBody.bgLum <= 0.08, `Extension popup body must be dark, got lum ${popupBody.bgLum}`);
-    assert.ok(popupPlain.fontSize >= 12, `Extension popup .plain must be >= 12px, got ${popupPlain.fontSize}`);
-    for (const key of ['h1', 'message', 'primary', 'secondary', 'summary', 'origin', 'plain'] as const) {
+    assert.ok(
+      popupBody.bgLum <= 0.08,
+      `Extension popup body must be dark, got lum ${popupBody.bgLum}`
+    );
+    assert.ok(
+      popupPlain.fontSize >= 12,
+      `Extension popup .plain must be >= 12px, got ${popupPlain.fontSize}`
+    );
+    for (const key of [
+      'h1',
+      'message',
+      'primary',
+      'secondary',
+      'summary',
+      'origin',
+      'plain'
+    ] as const) {
       const m = computeElementMetrics(rawPopup.items[key]);
-      assert.ok(m.ratio >= 4.5, `Extension popup ${key} contrast must be >= 4.5:1, got ${m.ratio.toFixed(2)}:1`);
+      assert.ok(
+        m.ratio >= 4.5,
+        `Extension popup ${key} contrast must be >= 4.5:1, got ${m.ratio.toFixed(2)}:1`
+      );
     }
     assert.ok(
       originBorder.borderWidth >= 1 && originBorder.ratio >= 3.0,
@@ -1190,7 +1392,10 @@ async function runExtensionPhase(host: HostFixture): Promise<void> {
         await toggleMenu.detach();
       }
       await page.locator('#term').dblclick();
-      await until(async () => (await cardElement(page, 'h2'))?.text === 'luminance', `Card did not open on ${label}`);
+      await until(
+        async () => (await cardElement(page, 'h2'))?.text === 'luminance',
+        `Card did not open on ${label}`
+      );
 
       const cardBox = await inspectShadowCardMetrics(page, '.card');
       assert.ok(cardBox, `Missing .card metrics on ${label}`);
@@ -1199,10 +1404,19 @@ async function runExtensionPhase(host: HostFixture): Promise<void> {
       assert.ok(cardBox.borderTopWidth >= 1, `.card on ${label} must keep visible >= 1px border`);
       assert.notEqual(cardBox.boxShadow, 'none', `.card on ${label} must keep elevation shadow`);
 
-      for (const sel of ['h2', '.hint', '.modes button', '.foot .primary', '.foot [data-do="open"]']) {
+      for (const sel of [
+        'h2',
+        '.hint',
+        '.modes button',
+        '.foot .primary',
+        '.foot [data-do="open"]'
+      ]) {
         const m = await inspectShadowCardMetrics(page, sel);
         assert.ok(m, `Missing ${sel} on ${label}`);
-        assert.ok(m.ratio >= 4.5, `Dark card ${sel} on ${label}: expected >= 4.5:1, got ${m.ratio.toFixed(2)}:1`);
+        assert.ok(
+          m.ratio >= 4.5,
+          `Dark card ${sel} on ${label}: expected >= 4.5:1, got ${m.ratio.toFixed(2)}:1`
+        );
         if (sel === '.foot [data-do="open"]') {
           assert.ok(m.fontSize >= 12, `Card open link must be >= 12px, got ${m.fontSize}`);
         }
@@ -1224,17 +1438,27 @@ async function runExtensionPhase(host: HostFixture): Promise<void> {
       );
 
       const cdp = await context.newCDPSession(page);
-      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      await cdp.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: 'light' }]
+      });
       const lightCard = await inspectShadowCardMetrics(page, '.card');
       const lightHeading = await inspectShadowCardMetrics(page, 'h2');
       const lightTa = await inspectShadowCardMetrics(page, '.editor textarea');
-      assert.ok(lightCard && lightCard.bgLum > 0.9, `Light card on ${label} must render crisp white surface`);
-      assert.ok(lightHeading && lightHeading.ratio >= 4.5, `Light card h2 on ${label} must have >= 4.5:1 contrast`);
+      assert.ok(
+        lightCard && lightCard.bgLum > 0.9,
+        `Light card on ${label} must render crisp white surface`
+      );
+      assert.ok(
+        lightHeading && lightHeading.ratio >= 4.5,
+        `Light card h2 on ${label} must have >= 4.5:1 contrast`
+      );
       assert.ok(
         lightTa && lightTa.borderTopWidth >= 1 && lightTa.borderRatio >= 3.0,
         `Light card textarea border on ${label} must have >= 3.0:1 contrast (SC 1.4.11), got ${lightTa?.borderRatio.toFixed(2)}:1 (${lightTa?.borderColor})`
       );
-      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await cdp.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: 'dark' }]
+      });
       await cdp.detach();
     }
 
@@ -1250,7 +1474,10 @@ async function runExtensionPhase(host: HostFixture): Promise<void> {
 
 await runStaticCssAudit();
 
-const publisherLog = path.join(os.tmpdir(), 'paper-reader-dark-a11y-pub-' + randomUUID() + '.ndjson');
+const publisherLog = path.join(
+  os.tmpdir(),
+  'paper-reader-dark-a11y-pub-' + randomUUID() + '.ndjson'
+);
 await writeFile(publisherLog, '', { flag: 'wx' });
 const publisher = await startRichWebFixture();
 try {
@@ -1262,7 +1489,11 @@ try {
     {
       PAPER_READER_E2E_PUBLISHER_FIXTURE: publisher.origin,
       PAPER_READER_E2E_PUBLISHER_LOG: publisherLog,
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import', new URL('./book-reading-preload.ts', import.meta.url).href]
+      NODE_OPTIONS: [
+        process.env.NODE_OPTIONS,
+        '--import',
+        new URL('./book-reading-preload.ts', import.meta.url).href
+      ]
         .filter(Boolean)
         .join(' ')
     },
