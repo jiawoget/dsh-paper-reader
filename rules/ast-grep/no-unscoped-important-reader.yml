@@ -1,0 +1,15 @@
+id: no-unscoped-important-reader
+language: Css
+severity: error
+message: "Only '[hidden]' may use !important in public/reader.css."
+files:
+  - "public/reader.css"
+rule:
+  kind: important
+  not:
+    inside:
+      stopBy: end
+      kind: rule_set
+      has:
+        kind: selectors
+        regex: "^\\[hidden\\]$"

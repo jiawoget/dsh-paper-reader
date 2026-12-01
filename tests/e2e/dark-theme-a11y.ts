@@ -153,7 +153,7 @@ async function runStaticCssAudit(): Promise<void> {
   const readerCss = await readFile(path.join(project, 'public/reader.css'), 'utf8');
   assert.match(
     readerCss,
-    /:root\[data-theme="dark"\][\s\S]*color-scheme:\s*dark;/,
+    /:root\[data-theme=["']dark["']\][\s\S]*color-scheme:\s*dark;/,
     'reader.css must set color-scheme: dark on :root[data-theme="dark"]'
   );
 

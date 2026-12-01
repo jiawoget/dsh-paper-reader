@@ -26,6 +26,9 @@ export default tseslint.config(
       '@stylistic': stylistic,
       sonarjs
     },
+    linterOptions: {
+      noInlineConfig: true
+    },
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'module',
@@ -50,7 +53,10 @@ export default tseslint.config(
       'no-control-regex': 'off',
       'no-undef': 'off',
       '@typescript-eslint/no-explicit-any': 'error',
-      '@typescript-eslint/ban-ts-comment': 'error',
+      '@typescript-eslint/ban-ts-comment': [
+        'error',
+        { 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true }
+      ],
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }

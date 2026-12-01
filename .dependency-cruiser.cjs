@@ -18,7 +18,8 @@ module.exports = {
     {
       name: 'no-cross-layer-imports',
       severity: 'error',
-      comment: 'reader, server, extension, and client may only import within their own layer or src/shared.',
+      comment:
+        'reader, server, extension, and client may only import within their own layer or src/shared.',
       from: { path: '^src/(reader|server|extension|client)/' },
       to: {
         path: '^src/(reader|server|extension|client)/',

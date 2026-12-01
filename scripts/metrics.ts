@@ -193,14 +193,16 @@ function formatDelta(cur: number, base?: number): string {
 
 function printMarkdown(current: MetricsSnapshot, baseline?: MetricsSnapshot): void {
   console.log('## 4D Anti-Gaming Metrics');
-  console.log('| Bucket | Files | LoC | AST Stmts | AST Nodes | LoC Delta | Stmts Delta |');
-  console.log('|---|---:|---:|---:|---:|---:|---:|');
+  console.log(
+    '| Bucket | Files | LoC | AST Stmts | AST Nodes | LoC Delta | Stmts Delta | Nodes Delta |'
+  );
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|');
   const keys = ['src', 'public', 'scripts', 'tests', 'total'] as const;
   for (const key of keys) {
     const cur = current.source[key];
     const base = baseline?.source[key];
     console.log(
-      `| ${key} | ${cur.files} | ${cur.loc} | ${cur.statements} | ${cur.astNodes} | ${formatDelta(cur.loc, base?.loc)} | ${formatDelta(cur.statements, base?.statements)} |`
+      `| ${key} | ${cur.files} | ${cur.loc} | ${cur.statements} | ${cur.astNodes} | ${formatDelta(cur.loc, base?.loc)} | ${formatDelta(cur.statements, base?.statements)} | ${formatDelta(cur.astNodes, base?.astNodes)} |`
     );
   }
   console.log('');

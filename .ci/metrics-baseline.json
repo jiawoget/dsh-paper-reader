@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T03:47:05.240Z",
+  "generatedAt": "2026-12-01T03:57:48.071Z",
   "source": {
     "src": {
       "files": 235,
@@ -15,9 +15,9 @@
     },
     "scripts": {
       "files": 5,
-      "loc": 677,
+      "loc": 679,
       "statements": 319,
-      "astNodes": 4390
+      "astNodes": 4402
     },
     "tests": {
       "files": 118,
@@ -27,9 +27,9 @@
     },
     "total": {
       "files": 384,
-      "loc": 155563,
+      "loc": 155565,
       "statements": 78789,
-      "astNodes": 985602
+      "astNodes": 985614
     }
   },
   "bundlesGzipBytes": {
