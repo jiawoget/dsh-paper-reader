@@ -2,6 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import type { BulkRefFormat } from '../../shared/citation-bulk.js';
 import * as rcpt from '../bulk-import-receipt.js';
 import { api, downloadFile, GLYPH_PATHS, message, readerLabel as t, toast } from '../ui.js';
+import { importRefreshedHtml } from '../pdf-import.js';
 import { SvgIcon } from '../ui-kit/icon.js';
 import { Btn } from './DocumentRow.js';
 import { MOB_BTN as M, useBusyAction } from './library-format.js';
@@ -145,11 +146,13 @@ export function ImportReceipt(p: {
 }
 
 export function BulkRefDisclosure(p: {
+  onCopy: (doc: Awaited<ReturnType<typeof importRefreshedHtml>>) => Promise<void>;
   scopedIds: readonly string[];
   isActive: () => boolean;
   onBatch: (items: rcpt.BulkImportReceiptItem[], refresh: boolean) => void;
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const copyPicker = useRef<HTMLInputElement | null>(null);
   const [importing, setImporting] = useState(false);
   const { busyKey, run } = useBusyAction();
   const n = p.scopedIds.length;
@@ -208,6 +211,44 @@ export function BulkRefDisclosure(p: {
         <span>{sumLbl}</span>
       </summary>
       <div class={C.bar}>
+        <Btn
+          cls={C.btn}
+          icon={GLYPH_PATHS.import}
+          off={importing}
+          on={() => copyPicker.current?.click()}
+        >
+          {t('Open refreshed HTML copy', '打开重新解析的 HTML 副本')}
+        </Btn>
+        <input
+          type="file"
+          accept=".html,.htm"
+          hidden
+          ref={copyPicker}
+          onChange={async event => {
+            const input = event.currentTarget;
+            const file = input.files?.[0];
+            input.value = '';
+            if (!file) {
+              return;
+            }
+            setImporting(true);
+            try {
+              const doc = await importRefreshedHtml(file);
+              if (p.isActive()) {
+                await p.onCopy(doc);
+              }
+            } catch (error) {
+              if (p.isActive()) {
+                toast(message(error));
+              }
+            } finally {
+              if (p.isActive()) {
+                setImporting(false);
+              }
+            }
+          }}
+        />
+
         <Btn
           cls={C.btn}
           icon={GLYPH_PATHS.import}

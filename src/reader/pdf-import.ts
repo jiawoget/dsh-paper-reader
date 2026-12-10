@@ -88,12 +88,16 @@ async function importSinglePdf(file: File): Promise<DocumentInfo> {
 
 async function importSingleLocalFile(
   file: File,
-  kind: Exclude<ImportKind, 'pdf' | 'ppt'>
+  kind: Exclude<ImportKind, 'pdf' | 'ppt'>,
+  refreshedCopy = false
 ): Promise<DocumentInfo> {
   if (file.size > LOCAL_DOC_LIMIT) {
     throw new Error(researchText.fileTooLarge32Mb());
   }
   const params = new URLSearchParams({ filename: file.name });
+  if (refreshedCopy) {
+    params.set('copy', 'refreshed');
+  }
   const contentType =
     kind === 'pptx'
       ? PPTX_MIME
@@ -110,6 +114,13 @@ async function importSingleLocalFile(
   });
   const { doc } = await responseJson<{ doc: DocumentInfo }>(response);
   return doc;
+}
+
+export async function importRefreshedHtml(file: File): Promise<DocumentInfo> {
+  if (detectImportKind(file) !== 'html') {
+    throw new Error(label('Choose an HTML file.', '请选择 HTML 文件。'));
+  }
+  return importSingleLocalFile(file, 'html', true);
 }
 
 export async function importSingleFile(file: File): Promise<DocumentInfo> {

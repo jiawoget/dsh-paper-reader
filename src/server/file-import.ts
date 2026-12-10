@@ -3,6 +3,7 @@ import type { DocMetadata, DocumentInfo, OpenDocument } from '../shared/types.js
 import { decodeHtml } from './academic-intake.js';
 import { importLocalArticle, importShardedBook } from './book-import.js';
 import { fail, PDF_LIMIT, type Library } from './library.js';
+import { hash } from './library-base.js';
 import { cleanFilenameTitle, parseMarkdownArticle } from './markdown-article.js';
 import { parseDocxBuffer, parsePptxBuffer } from './ooxml-parser.js';
 import { extractDocumentPages } from './pdf-text.js';
@@ -16,6 +17,7 @@ interface LocalImportDeps {
   store: ReaderStore;
 }
 interface LocalFileInput {
+  refreshedCopy?: boolean;
   filename: string;
   bytes: Buffer;
   contentType?: string;
@@ -68,7 +70,11 @@ const htmlHandler: FormatHandler = {
       '',
       cleanFilenameTitle(filename)
     );
-    return { opened: await importLocalArticle(library, article) };
+    const copyKey = input.refreshedCopy ? 'refreshed-html:' + hash(input.bytes) : undefined;
+    if (copyKey) {
+      article.title = article.title.slice(0, 225) + ' (refreshed copy)';
+    }
+    return { opened: await importLocalArticle(library, article, undefined, copyKey) };
   }
 };
 

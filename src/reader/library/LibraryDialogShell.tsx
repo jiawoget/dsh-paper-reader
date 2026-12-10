@@ -303,6 +303,7 @@ export function LibraryDialogShell(p: {
         </section>
       </div>
       <BulkRefDisclosure
+        onCopy={doc => read({ doc })}
         scopedIds={source === 'device' ? selectedDocIds : []}
         isActive={isActive}
         onBatch={showBatch}

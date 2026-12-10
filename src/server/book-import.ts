@@ -213,7 +213,8 @@ export async function importShardedWebArticle(
 export async function importLocalArticle(
   library: LibraryPort,
   article: WebArticle,
-  media?: ReadonlyMap<string, LocalMediaAsset>
+  media?: ReadonlyMap<string, LocalMediaAsset>,
+  identityKey?: string
 ): Promise<OpenDocument> {
   let chars = 0;
   for (const p of article.paragraphs) {
@@ -232,6 +233,7 @@ export async function importLocalArticle(
       ...meta,
       title: cleanTitle,
       sharded: shardArticle({ ...article, url: '', title: cleanTitle }),
+      ...(identityKey ? { identityKey } : {}),
       ...(media ? { media } : {})
     });
   }
@@ -239,7 +241,8 @@ export async function importLocalArticle(
   const id =
     'web-' +
     hash(
-      JSON.stringify(['local', cleanTitle, article.paragraphs, ...(mediaKeys ? [mediaKeys] : [])])
+      identityKey ??
+        JSON.stringify(['local', cleanTitle, article.paragraphs, ...(mediaKeys ? [mediaKeys] : [])])
     );
   let layout: ArticleLayout | undefined;
   if (article.articleLayout) {

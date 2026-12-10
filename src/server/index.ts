@@ -329,6 +329,7 @@ export function apply(ctx: ReaderHost): void {
           bytes,
           contentType,
           url: params.get('url') ?? undefined,
+          refreshedCopy: params.get('copy') === 'refreshed',
           meta: metaFromParams(params)
         }
       );
