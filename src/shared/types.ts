@@ -272,6 +272,7 @@ export type RegionIntent =
 export type RegionAction = (hit: SelectionHit, intent: RegionIntent) => void | Promise<void>;
 export type TranslationEngine = 'online' | 'local' | 'bundled';
 export interface TranslationResult {
+  modelLabel?: string;
   translations: Record<string, string>;
   engine?: TranslationEngine;
   cachedPages?: number;

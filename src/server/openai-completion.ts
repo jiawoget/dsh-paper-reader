@@ -4,6 +4,7 @@ import { rejectsImageInput, UnsupportedImageInput, type RegionImage } from './re
 import { isObject, ServiceError, type PrivateSettings } from './service-types.js';
 
 interface OpenAiOptions {
+  onModel?: (value: unknown) => void;
   signal?: AbortSignal;
   onDelta?: (text: string) => void;
   images?: readonly RegionImage[];
@@ -68,6 +69,9 @@ async function readStream(stream: AsyncIterable<OpenAI.ChatCompletionChunk>, opt
     if (opts.signal?.aborted) {
       throw http.canceledError();
     }
+    if (chunk.model) {
+      opts.onModel?.(chunk.model);
+    }
     const first = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
     const delta = first?.delta?.content;
     if (delta) {
@@ -82,7 +86,10 @@ async function readStream(stream: AsyncIterable<OpenAI.ChatCompletionChunk>, opt
   return { text, finish };
 }
 
-function readJsonChoice(body: unknown) {
+function readJsonChoice(body: unknown, opts: OpenAiOptions) {
+  if (isObject(body)) {
+    opts.onModel?.(body.model);
+  }
   const first = isObject(body) && Array.isArray(body.choices) ? body.choices[0] : undefined;
   const msg = isObject(first) && isObject(first.message) ? first.message.content : '';
   return {
@@ -127,7 +134,7 @@ export async function completeOpenAi(
     const { data, response } = await client.chat.completions.create(req, { signal }).withResponse();
     const { text, finish } = isSse(response)
       ? await readStream(data, opts)
-      : readJsonChoice(await http.readJson(response, 'Model service', opts.maxJsonBytes));
+      : readJsonChoice(await http.readJson(response, 'Model service', opts.maxJsonBytes), opts);
     if (text.length > opts.maxAnswerLength) {
       throw http.tooLongError();
     }

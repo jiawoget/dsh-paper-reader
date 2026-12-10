@@ -60,15 +60,23 @@ function keyField([
 
 function aiStatus(d: Settings): string {
   if (d.aiMode === 'dsh') {
-    const m = d.hostModel || d.hostProvider || L('host model', '宿主模型');
-    return L(`Using DSH: ${m}`, `当前使用 DSH：${m}`);
+    return L(
+      `New translations use the DSH model ${d.hostModel || d.hostProvider || ''}.`,
+      `新翻译使用 DSH 模型 ${d.hostModel || d.hostProvider || ''}。`
+    );
   }
-  return d.aiMode === 'api'
-    ? L('Custom model configured', '已配置自定义模型')
-    : L(
-        'Configure a model for new translations and follow-up questions.',
-        '请配置模型以使用新译文与追问功能。'
-      );
+  if (d.aiMode === 'api') {
+    return L(
+      `New translations use the configured API model ${d.model}.`,
+      `新翻译使用已配置的 API 模型 ${d.model}。`
+    );
+  }
+  return d.localTranslationAvailable
+    ? L(
+        'No online model connected. English to Simplified Chinese uses the installed local model. Other languages need a connected model.',
+        '尚未连接在线模型。英文译为简体中文使用已安装的本地模型；其他语言需要连接模型。'
+      )
+    : L('Connect a model to translate new passages.', '连接模型后即可翻译新段落。');
 }
 
 export function AiTab({
@@ -114,6 +122,12 @@ export function AiTab({
         <InfoTip text={tip} label={L('Auto-translation threshold', '自动翻译阈值')} />
       </div>
       <p class="hint">{aiStatus(d)}</p>
+      <p class="hint">
+        {L(
+          'Save connections to apply changes to future requests. The translation pane identifies existing results. Paper Chat has a separate question-model selector.',
+          '保存连接后，新请求使用此设置。已有译文的来源见译文栏；论文聊天另有提问模型选择器。'
+        )}
+      </p>
       {d.aiMode === 'dsh' ? (
         <details class={`settings-advanced ${DISC}`}>
           <summary class={SUM}>{L('Override with custom API', '使用自定义 API 覆盖')}</summary>

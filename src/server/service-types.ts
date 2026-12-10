@@ -256,7 +256,7 @@ interface ServerResultOverrides {
   'vocab.save': { word: Entry };
   'vocab.delete': { id: string; deleted: boolean };
   'history.add': { entry: Entry };
-  'ai.blocks': { translations: Record<string, string>; provider?: 'local' };
+  'ai.blocks': { translations: Record<string, string>; provider?: 'local'; actualModel?: string };
   'obsidian.export': { path: string; notes: number; words: number; annotations: number };
   'zotero.link': { item: ZoteroItem };
   'zotero.get': { item: ZoteroItem | null };

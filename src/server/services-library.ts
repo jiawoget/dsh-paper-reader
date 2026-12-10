@@ -46,6 +46,11 @@ import {
 import { readArxivFormat, single, stringValue, type PrivateSettings } from './service-types.js';
 import { cachedTranslationPages } from './translation-meta.js';
 
+function pageModel(translations: Record<string, string>, sources: Record<string, string>) {
+  const values = new Set(Object.keys(translations).map(id => sources[id] ?? 'unknown'));
+  return values.size > 1 ? 'mixed' : values.values().next().value;
+}
+
 export interface LibraryServiceRuntime {
   readonly database: ReaderStore;
   readonly documents: Library;
@@ -383,8 +388,17 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       const { settings, target } = rt.translationTarget(input);
       const scope = await model.cacheScope(settings, target);
       const active = documents.hasSync(input.docId);
+      const sources: Record<string, string> = Object.create(null);
+      const translations = await documents.translations(
+        input.docId,
+        input.page,
+        target,
+        scope,
+        sources
+      );
       return {
-        translations: await documents.translations(input.docId, input.page, target, scope),
+        translations,
+        modelLabel: pageModel(translations, sources),
         engine: scope ? ('local' as const) : ('online' as const),
         cachedPages: active
           ? await cachedTranslationPages(documents.root, input.docId, target, scope)
@@ -395,6 +409,8 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
       const force = parseRpcInput(forceOptionSchema, input.force);
       const { settings, target } = rt.translationTarget(input);
       const scope = await model.cacheScope(settings, target);
+      const sources: Record<string, string> = Object.create(null);
+      let batchModel = 'unknown';
       let engine: 'local' | 'online' = scope ? 'local' : 'online';
       const translations = await documents.translate(
         input.docId,
@@ -408,15 +424,19 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
             literals
           );
           engine = out.provider === 'local' ? 'local' : 'online';
+          batchModel = engine + ':' + (out.actualModel || 'unknown');
           return out.translations;
         },
         target,
         force,
         options?.signal,
-        scope
+        scope,
+        sources,
+        () => batchModel
       );
       return {
         translations,
+        modelLabel: pageModel(translations, sources),
         engine,
         cachedPages: await cachedTranslationPages(documents.root, input.docId, target, scope)
       };

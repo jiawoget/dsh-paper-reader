@@ -3,6 +3,7 @@ import type { Settings, TranslationEngine } from '../shared/types.js';
 import { isZhLocale } from './ui.js';
 
 interface PageTranslationProvenance {
+  modelLabel?: string;
   engine: TranslationEngine;
   source: 'bundled' | 'cache' | 'live';
   cachedPages?: number;
@@ -26,7 +27,7 @@ export function resolveTranslationEngine(
 
 export function buildPageProvenance(
   source: 'bundled' | 'cache' | 'live',
-  meta: { engine?: TranslationEngine; cachedPages?: number } | undefined,
+  meta: { modelLabel?: string; engine?: TranslationEngine; cachedPages?: number } | undefined,
   settings: Settings,
   targetLanguage: string,
   totalPages: number
@@ -42,6 +43,7 @@ export function buildPageProvenance(
   const cachedPages = meta?.cachedPages !== undefined ? Math.max(1, meta.cachedPages) : undefined;
   return {
     engine,
+    modelLabel: meta?.modelLabel,
     source,
     ...(cachedPages !== undefined && { cachedPages }),
     ...(totalPages > 1 && { totalPages })
@@ -52,7 +54,7 @@ export function formatTranslationProvenance(
   info: PageTranslationProvenance,
   zh = isZhLocale()
 ): { text: string; title: string } {
-  const eng =
+  let eng =
     info.engine === 'bundled'
       ? zh
         ? '内置译文'
@@ -64,6 +66,19 @@ export function formatTranslationProvenance(
         : zh
           ? '在线模型'
           : 'Online model';
+  if (info.modelLabel) {
+    const [backend, model] = info.modelLabel.split(':');
+    if (backend === 'mixed') {
+      eng = zh ? '多个翻译来源' : 'Mixed translation sources';
+    } else if (backend === 'unknown') {
+      eng = zh ? '模型未知' : 'Unknown model';
+    } else {
+      eng =
+        (backend === 'local' ? (zh ? '本机' : 'Local') : zh ? '在线' : 'Online') +
+        ' · ' +
+        (model === 'unknown' ? (zh ? '模型未知' : 'Unknown model') : model);
+    }
+  }
   const total = info.totalPages && info.totalPages > 1 ? info.totalPages : 0;
   const cached =
     total && info.cachedPages !== undefined

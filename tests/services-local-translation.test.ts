@@ -1,3 +1,4 @@
+import { ReaderStore } from '../src/server/reader-store.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -768,4 +769,78 @@ test('local translation preserves arrow expressions between single-letter variab
   assert.deepEqual(targets('We write X → Y and measure rc(X → Y ).'), ['X → Y', 'X → Y']);
   assert.deepEqual(targets('The path a→b→c has two edges.'), ['a→b→c']);
   assert.deepEqual(targets('Choose source → destination or press A.'), []);
+});
+
+test('recorded translation producers survive reopening, legacy entries and partial replacement', async t => {
+  const root = temporary(t);
+  const store = new ReaderStore(root);
+  try {
+    const library = new Library(root, undefined, undefined, store);
+    const doc = await library.importPdf('Models', miniPdf('provenance'));
+    await library.translate(doc.id, 1, [{ id: 'legacy', text: 'Legacy text.' }], async () => ({
+      legacy: '已有译文'
+    }));
+    const input = { docId: doc.id, page: 1 };
+    const get = () =>
+      createServices({ root, store, library: new Library(root, undefined, undefined, store) })(
+        'translation.get',
+        input
+      );
+    withEnv(t, 'PAPER_READER_MT_MODEL_DIR', path.join(root, 'no-model'));
+    await createServices({ root, library, store })('settings.save', {
+      baseUrl: 'http://localhost:11801/v1',
+      model: 'configured-alias'
+    });
+    assert.equal((await get()).modelLabel, 'unknown');
+    await library.translate(
+      doc.id,
+      1,
+      [{ id: 'new', text: 'Some text.' }],
+      async () => ({ new: '译文' }),
+      'Simplified Chinese',
+      true,
+      undefined,
+      '',
+      {},
+      () => 'local:fixture-local'
+    );
+    assert.equal((await get()).modelLabel, 'mixed');
+    await library.translate(
+      doc.id,
+      1,
+      [{ id: 'legacy', text: 'Test.' }],
+      async () => ({ legacy: '测试' }),
+      'Simplified Chinese',
+      true,
+      undefined,
+      '',
+      {},
+      () => 'local:fixture-local'
+    );
+    assert.equal((await get()).modelLabel, 'local:fixture-local');
+    const mock = createServices({
+      root,
+      library,
+      store,
+      fetchImpl: async () =>
+        Response.json({
+          model: 'actual-model',
+          choices: [
+            { message: { content: JSON.stringify({ new: '译文' }) }, finish_reason: 'stop' }
+          ]
+        })
+    });
+    const result = await mock('translation.page', {
+      ...input,
+      force: true,
+      blocks: [{ id: 'new', text: 'Some text.' }]
+    });
+    assert.equal(result.modelLabel, 'mixed');
+    const models: Record<string, string> = {};
+    await library.translations(doc.id, 1, 'Simplified Chinese', '', models);
+    assert.equal(models.new, 'online:actual-model');
+    assert.equal(models.legacy, 'local:fixture-local');
+  } finally {
+    store.close();
+  }
 });

@@ -310,6 +310,7 @@ export class ReaderTranslation {
         }
         if (active()) {
           this.applyPdfMap(view, doc.id, page, last.translations);
+          this.syncProvenance('live', last);
         }
       }
       if (!active()) {

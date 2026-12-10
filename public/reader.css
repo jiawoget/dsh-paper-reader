@@ -934,3 +934,11 @@ dialog:has(.reader-library) #dialogBody {
       opacity 150ms ease;
   }
 }
+
+#translationProvenance {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#pinHeading {
+  flex-wrap: wrap;
+}

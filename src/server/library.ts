@@ -78,6 +78,19 @@ type Translate = (
 type ArticleImage = { type: string; bytes: Buffer };
 const pictureType = /^image\/(png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)$/;
 
+function readCachedModels(data: unknown, sources?: Record<string, string>) {
+  if (isRecord(data) && isRecord(data['/models'])) {
+    if (sources) {
+      for (const [id, value] of Object.entries(data['/models'])) {
+        if (typeof value === 'string' && Object.hasOwn(data, id)) {
+          sources[id] = value;
+        }
+      }
+    }
+    delete data['/models'];
+  }
+}
+
 export class Library {
   private readonly directory: string;
   private readonly translationDir: string;
@@ -540,7 +553,8 @@ export class Library {
     id: unknown,
     page: unknown,
     targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE,
-    cacheScope = ''
+    cacheScope = '',
+    sources?: Record<string, string>
   ): Promise<Record<string, string>> {
     const file = this.pageFile(id, page, targetLanguage, cacheScope);
     if (!this.hasSync(id)) {
@@ -549,6 +563,7 @@ export class Library {
     const chinese = typeof targetLanguage === 'string' && targetsSimplifiedChinese(targetLanguage);
     try {
       const data: unknown = JSON.parse(await readFile(file, 'utf8'));
+      readCachedModels(data, sources);
       if (!isRecord(data) || !Object.values(data).every(v => typeof v === 'string')) {
         fail('The translation cache is damaged.', 500);
       }
@@ -589,7 +604,9 @@ export class Library {
     targetLanguage: unknown = DEFAULT_TARGET_LANGUAGE,
     force = false,
     signal?: AbortSignal,
-    cacheScope = ''
+    cacheScope = '',
+    sources: Record<string, string> = Object.create(null),
+    batchSource?: () => string
   ): Promise<Record<string, string>> {
     if (signal?.aborted) {
       fail('Request canceled.', 499, 'REQUEST_ABORTED');
@@ -640,6 +657,36 @@ export class Library {
         fail('The model omitted a literal from the source.', 502, 'TRANSLATION_QUALITY_FAILED');
       }
     };
+    const saveBatch = async (
+      batch: ReaderBlock[],
+      translated: Record<string, string>,
+      result: Record<string, string>
+    ) => {
+      for (const { id: key, text } of batch) {
+        if (!Object.hasOwn(translated, key) || !translated[key]?.trim()) {
+          fail(
+            'The model omitted a paragraph. Retry to resume the translation.',
+            502,
+            'TRANSLATION_INCOMPLETE'
+          );
+        }
+        validateLiterals(translated[key], literals[key]);
+        const problem = checkChineseQuality && translationQualityError(text, translated[key]);
+        if (problem) {
+          fail(problem, 502, 'TRANSLATION_QUALITY_FAILED');
+        }
+        result[key] = translated[key];
+        if (batchSource) {
+          sources[key] = batchSource();
+        } else {
+          delete sources[key];
+        }
+      }
+      await writeAtomic(
+        file,
+        JSON.stringify(Object.keys(sources).length ? { ...result, '/models': sources } : result)
+      );
+    };
     const previous = this.jobs.get(file);
     const job = (async () => {
       if (previous) {
@@ -648,7 +695,7 @@ export class Library {
       if (signal?.aborted) {
         fail('Request canceled.', 499, 'REQUEST_ABORTED');
       }
-      const result = await this.translations(id, page, targetLanguage, cacheScope);
+      const result = await this.translations(id, page, targetLanguage, cacheScope, sources);
       const pending = force
         ? blocks
         : blocks.filter(
@@ -665,22 +712,7 @@ export class Library {
         }
         const batch = pending.slice(i, i + 12);
         const translated = await translate(batch, doc.kind, literals);
-        for (const { id: key, text } of batch) {
-          if (!Object.hasOwn(translated, key) || !translated[key]?.trim()) {
-            fail(
-              'The model omitted a paragraph. Retry to resume the translation.',
-              502,
-              'TRANSLATION_INCOMPLETE'
-            );
-          }
-          validateLiterals(translated[key], literals[key]);
-          const problem = checkChineseQuality && translationQualityError(text, translated[key]);
-          if (problem) {
-            fail(problem, 502, 'TRANSLATION_QUALITY_FAILED');
-          }
-          result[key] = translated[key];
-        }
-        await writeAtomic(file, JSON.stringify(result));
+        await saveBatch(batch, translated, result);
       }
       return result;
     })();

@@ -124,6 +124,11 @@ export function bindPdfControls(host: PdfControlsHost): PdfControlsHandle {
   provenance.hidden = true;
   provenance.setAttribute('role', 'status');
   info.after(provenance);
+  const settingsButton = el('button', 'text-btn');
+  settingsButton.type = 'button';
+  settingsButton.textContent = label('Translation settings', '翻译设置');
+  settingsButton.onclick = host.openLanguageSettings;
+  byId('pinHeading').append(settingsButton);
 
   zoomSelect.ariaLabel = label('Zoom', '缩放');
   byId('zoomControl').querySelector('label')!.textContent = zoomSelect.ariaLabel;

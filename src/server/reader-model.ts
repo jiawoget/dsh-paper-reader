@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { localModelDirectory } from './translation-files.js';
 import { parseLlmJson } from '../shared/academic-utils.js';
 import { completeOpenAi } from './openai-completion.js';
 import { canceledError, tooLongError, type Fetcher } from './provider-http.js';
@@ -77,6 +80,7 @@ function nativeLlm(value: unknown): value is NativeLlm {
   );
 }
 export interface StreamOptions {
+  onModel?: (value: unknown) => void;
   signal?: AbortSignal;
   onDelta?: (text: string) => void;
 }
@@ -373,6 +377,7 @@ export class ReaderModel {
           content.push({ type: 'image', attachment });
         }
       }
+      streamOptions?.onModel?.(config.model);
       const stream = runtime.stream({
         ...config,
         system,
@@ -436,6 +441,7 @@ export class ReaderModel {
     return completeOpenAi(settings, this.#fetch, system, serialized, {
       signal: streamOptions?.signal,
       onDelta: streamOptions?.onDelta,
+      onModel: streamOptions?.onModel,
       images: region?.images,
       maxAnswerLength: region ? maxRegionAnswer : 600_000,
       maxJsonBytes: region ? 1024 * 1024 : undefined
@@ -731,6 +737,17 @@ export class ReaderModel {
     const chinese = targetsSimplifiedChinese(target);
     const chinesePdf = input.documentKind !== 'web' && chinese;
     const glossary = formatGlossaryPrompt(settings.glossary, blocks.map(b => b.text).join('\n'));
+    let actualModel: string | undefined;
+    const onModel = (value: unknown) => {
+      if (
+        typeof value === 'string' &&
+        /^[a-zA-Z0-9][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9._-]+)?$/.test(value) &&
+        value.length <= 120 &&
+        !/^(?:sk-|ghp_|github_pat_)/i.test(value)
+      ) {
+        actualModel = value;
+      }
+    };
     let raw: string;
     try {
       raw = await this.#complete(
@@ -743,7 +760,7 @@ export class ReaderModel {
         { blocks },
         undefined,
         undefined,
-        streamOptions
+        { ...streamOptions, onModel }
       );
     } catch (error) {
       if (!(error instanceof MissingDefaultModel) || !chinese) {
@@ -761,7 +778,16 @@ export class ReaderModel {
           throw new ServiceError(502, problem, 'TRANSLATION_QUALITY_FAILED');
         }
       }
-      return { translations, provider: 'local' };
+      actualModel = undefined;
+      try {
+        onModel(
+          JSON.parse(await readFile(path.join(localModelDirectory(), 'config.json'), 'utf8'))
+            ._name_or_path
+        );
+      } catch {
+        /* Model metadata is optional. */
+      }
+      return { translations, provider: 'local', actualModel };
     }
     const parsed = parseLlmJson(raw);
     const values = isObject(parsed) && isObject(parsed.translations) ? parsed.translations : parsed;
@@ -788,6 +814,6 @@ export class ReaderModel {
       }
       translations[id] = value.trim();
     }
-    return { translations };
+    return { translations, actualModel };
   }
 }
