@@ -280,6 +280,7 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
       'columns',
       () => {
         capture.readingText = false;
+        host.setReadingMode('source');
         desk.reset();
         capture.updatePageFormat();
         resizePages(1);

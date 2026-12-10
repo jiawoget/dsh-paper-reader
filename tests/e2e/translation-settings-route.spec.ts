@@ -41,3 +41,23 @@ test('editing and restoring the translation route does not translate a page', as
   await expect(dialog).toBeHidden();
   expect(translations).toBe(0);
 });
+
+test('resetting the reading layout dismisses translation recovery in original view', async ({
+  page,
+  dshHost
+}) => {
+  await page.goto(dshHost.authenticatedUrl);
+  const { body } = await rpc<{ doc: { id: string } }>(page.request, dshHost.origin, 'web.import', {
+    title: 'Layout reset',
+    url: 'https://example.org/reset-layout',
+    paragraphs: ['A single paragraph is displayed.']
+  });
+  await page.goto(dshHost.origin + '/api/paper-reader/app/index.html?doc=' + body.doc.id);
+  await page.locator('#translationOnly').click();
+  const error = page.getByText('Local translation model unavailable', { exact: true });
+  await expect(error).toBeVisible();
+  await page.locator('#more').click();
+  await page.getByRole('button', { name: 'Reset reading layout' }).click();
+  await expect(page.locator('#reader')).toHaveAttribute('data-reading-mode', 'source');
+  await expect(error).toBeHidden();
+});
