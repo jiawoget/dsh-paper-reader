@@ -249,14 +249,14 @@ export function applyReadingMode(host: PageRenderHost, mode: ReadingMode): void 
   host.desk.setMode(mode);
   host.capture.updatePageFormat();
   if (host.pdfView) {
-    if (mode === 'bilingual') {
+    if (mode !== 'source') {
       host.pdfView.setFocusMode(host.desk.focus);
     }
     host.pdfView.setZoom(host.zoom);
-    if (mode === 'bilingual') {
+    if (mode !== 'source') {
       void host.translation.translatePdf(host.pdfView, host.doc, host.page);
     }
-  } else if (mode === 'bilingual') {
+  } else if (mode !== 'source') {
     host.translation.syncArticle();
   } else {
     host.translation.abort();

@@ -207,7 +207,7 @@ class Reader implements ReaderPort {
   private reference?: { doc: DocumentInfo; unmount: () => void };
 
   get parallel(): boolean {
-    return this.desk.mode === 'bilingual';
+    return this.desk.mode !== 'source';
   }
   get pdfView(): PdfPageView | undefined {
     return this.view && 'setTextView' in this.view ? (this.view as PdfPageView) : undefined;
@@ -524,9 +524,15 @@ class Reader implements ReaderPort {
     }
   }
   showReadingSide(side: 'source' | 'translation'): void {
-    const mode = side === 'source' ? 'source' : 'bilingual';
+    const translationMode = this.desk.isNarrow ? 'translation' : 'bilingual';
+    const mode = side === 'source' ? 'source' : translationMode;
     this.setReadingMode(mode);
-    byId(mode === 'source' ? 'originalMode' : 'parallel').focus({ preventScroll: true });
+    const modeButtons = {
+      source: 'originalMode',
+      translation: 'translationOnly',
+      bilingual: 'parallel'
+    };
+    byId(modeButtons[mode]).focus({ preventScroll: true });
   }
   private syncHighlightPreference(): void {
     byId<HTMLSelectElement>('highlightDisplay').closest('label')!.hidden =

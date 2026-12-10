@@ -216,7 +216,7 @@ export class ReaderCapture {
   updatePageFormat(): void {
     const { port, desk, search } = this.host;
     const view = this.host.pdfView();
-    const parallel = desk.mode === 'bilingual';
+    const parallel = desk.mode !== 'source';
     const available = Boolean(view?.canReadText && !parallel);
     const reading = available && this.readingText;
     byId('reader').dataset.pageFormat = reading ? 'text' : 'pdf';

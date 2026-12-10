@@ -50,7 +50,9 @@ export class ReadingDesk {
     return parseZoom(this.settings.zoom);
   }
   get mode(): ReadingMode {
-    return this.settings.mode === 'bilingual' ? 'bilingual' : 'source';
+    return this.settings.mode === 'translation' || this.settings.mode === 'bilingual'
+      ? this.settings.mode
+      : 'source';
   }
   get isNarrow() {
     return this.narrow.matches;
@@ -59,7 +61,7 @@ export class ReadingDesk {
     return this.mobileBar.matches;
   }
   get visibleLanguage(): 'original' | 'translation' {
-    return this.isNarrow && this.mode === 'bilingual' ? 'translation' : 'original';
+    return this.mode === 'translation' ? 'translation' : 'original';
   }
   get notebookOpen(): boolean {
     return this.isNarrow
@@ -84,6 +86,11 @@ export class ReadingDesk {
     this.settings.zoom = v;
     this.save();
   };
+  setSideScale(side: 'originalScale' | 'translationScale', value: number): void {
+    this.settings[side] = clamp(value, 0.75, 1.5);
+    this.applyKeepingPage();
+    this.save();
+  }
   setMode = (mode: ReadingMode) => {
     this.settings.mode = mode;
     this.apply();
@@ -188,8 +195,17 @@ export class ReadingDesk {
     this.root.dataset.translationView = this.pdf ? (this.effectiveFocus ?? pref) : 'page';
     this.root.dataset.readingMode = this.mode;
     this.root.dataset.compactLanguage = this.visibleLanguage;
-    this.root.querySelector('.workspace')?.classList.toggle('single', !bi);
-    byId('originalMode').setAttribute('aria-pressed', String(!bi));
+    this.root.querySelector('.workspace')?.classList.toggle('single', this.mode === 'source');
+    byId('originalMode').setAttribute('aria-pressed', String(this.mode === 'source'));
+    byId('translationOnly').setAttribute('aria-pressed', String(this.mode === 'translation'));
+    for (const side of ['originalScale', 'translationScale'] as const) {
+      const value = clamp(this.settings[side] || 1, 0.75, 1.5);
+      byId<HTMLSelectElement>(side).value = String(value);
+      this.root.style.setProperty(
+        side === 'originalScale' ? '--original-scale' : '--translation-scale',
+        String(value)
+      );
+    }
     byId('parallel').setAttribute('aria-pressed', String(bi));
     this.applyNotebook();
     this.setPxVar('--preview-height', this.settings.previewHeight);

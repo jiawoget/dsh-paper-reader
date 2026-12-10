@@ -97,8 +97,10 @@ export function initReaderChrome(hooks: ReaderChromeHooks): {
     ['#originalMode .mode-full', 'Original', '原文'],
     ['#originalMode .mode-compact', 'Orig', '原文'],
     ['#parallel .mode-wide', 'Bilingual', '双语对照'],
-    ['#parallel .mode-narrow', 'Translation', '译文'],
-    ['#parallel .mode-compact', 'Trans', '译文']
+    ['#parallel .mode-narrow', 'Bilingual', '双语'],
+    ['#translationOnly .mode-full', 'Translation', '译文'],
+    ['#translationOnly .mode-compact', 'Trans', '译文'],
+    ['#parallel .mode-compact', 'Both', '双语']
   ] as const) {
     document.querySelector<HTMLElement>(sel)!.textContent = label(en, zh);
   }

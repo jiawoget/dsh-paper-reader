@@ -145,6 +145,16 @@ export function bindReaderControls(host: ReaderBindingHost): ReaderBindingsHandl
       () => host.setReadingMode(mode),
       () => [byId('original')]
     );
+  click('translationOnly', () => setMode('translation'));
+  for (const side of ['originalScale', 'translationScale'] as const) {
+    const control = byId<HTMLSelectElement>(side);
+    control.ariaLabel =
+      side === 'originalScale'
+        ? label('Original scale', '原文大小')
+        : label('Translation scale', '译文大小');
+    control.title = control.ariaLabel;
+    control.onchange = () => desk.setSideScale(side, Number(control.value));
+  }
   click('originalMode', () => setMode('source'));
   click('parallel', () => setMode('bilingual'));
   registerSkinGlideTrack(

@@ -11,7 +11,7 @@
   color: var(--desk-ink, #20242d);
   background: var(--paper, #fff);
   font:
-    calc(17px * var(--article-zoom, 1))/1.75 'STIX Two Text',
+    calc(17px * var(--article-zoom, 1) * var(--side-scale, 1))/1.75 'STIX Two Text',
     Georgia,
     'Times New Roman',
     serif;
@@ -197,7 +197,7 @@
 .web-reading-sheet .is-untranslated > *,
 .web-reading-sheet .web-reading-empty {
   color: var(--muted, #555970);
-  font: 400 calc(13px * var(--article-zoom, 1))/1.5 var(--font-sans);
+  font: 400 calc(13px * var(--article-zoom, 1) * var(--side-scale, 1))/1.5 var(--font-sans);
   letter-spacing: 0;
 }
 .web-reading-sheet .is-untranslated {

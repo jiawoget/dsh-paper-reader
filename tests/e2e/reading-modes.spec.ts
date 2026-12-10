@@ -96,6 +96,16 @@ async function verifyDesktopCardAndBilingualDock(
   await grip.dblclick();
   expect(Math.abs((await requireBox(dock)).height - comparison.height)).toBeLessThan(2);
   await capture('B-Compare.png');
+  await reader.locator('#originalScale').selectOption('0.75');
+  await reader.locator('#translationScale').selectOption('1.25');
+  await reader.locator('#translationOnly').click();
+  await expect(original).toBeHidden();
+  await expect(translated).toBeVisible();
+  await reader.locator('#parallel').click();
+  await expect(reader.locator('#originalScale')).toHaveValue('0.75');
+  await expect(reader.locator('#translationScale')).toHaveValue('1.25');
+  await reader.locator('#originalScale').selectOption('1');
+  await reader.locator('#translationScale').selectOption('1');
 
   await card.getByRole('button', { name: 'Write note' }).click();
   const note = dock.getByRole('textbox', { name: 'Your note' });
@@ -135,6 +145,7 @@ async function verifyMobileAndReadTextJourney(
   const dock = reader.locator('#selectionDock');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await reader.locator('#translationOnly').click();
   await expect(
     reader.getByRole('button', { name: 'Translation', exact: true, pressed: true })
   ).toBeVisible();
@@ -174,7 +185,7 @@ async function verifyMobileAndReadTextJourney(
 
   await page.reload();
   await expect(reader.locator('#loading')).toBeHidden();
-  await expect(reader).toHaveAttribute('data-reading-mode', 'bilingual');
+  await expect(reader).toHaveAttribute('data-reading-mode', 'translation');
   await expect(translated).toBeVisible();
 
   await reader.locator('#more').click();

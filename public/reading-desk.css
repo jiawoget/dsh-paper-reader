@@ -1470,7 +1470,7 @@
     display: inline;
   }
   .mode-wide,
-  #reader[data-reading-mode='bilingual']
+  #reader[data-reading-mode='translation']
     :is(#pageSplit, .lane:not(.translated), .headings > span:not(.target-heading)),
   .workspace:has(#card[data-workspace='chat']:not([hidden])) > .paper-chat[data-open='false'],
   #card[data-workspace='chat'] > .selection-main {
@@ -1487,18 +1487,18 @@
   #reader .more-menu-shell :is(button, #zoom) {
     min-height: 44px;
   }
-  #reader[data-reading-mode='bilingual'] :is(.pages, .headings) {
+  #reader[data-reading-mode='translation'] :is(.pages, .headings) {
     grid-template-columns: minmax(0, 1fr);
   }
-  #reader[data-reading-mode='bilingual'] .lane.translated {
+  #reader[data-reading-mode='translation'] .lane.translated {
     display: block;
     position: static;
   }
-  #reader[data-reading-mode='bilingual'] #translated {
+  #reader[data-reading-mode='translation'] #translated {
     max-height: none;
     overflow: visible;
   }
-  #reader[data-reading-mode='bilingual'] .target-heading {
+  #reader[data-reading-mode='translation'] .target-heading {
     display: flex;
     grid-column: 1;
   }
@@ -1834,4 +1834,45 @@
   .workspace > .paper-chat[data-open='false'] .paper-chat-toggle {
     min-width: 34px;
   }
+}
+
+#reader[data-reading-mode='translation']
+  :is(#pageSplit, .lane:not(.translated), .headings > span:not(.target-heading)) {
+  display: none;
+}
+#reader[data-reading-mode='translation'] :is(.pages, .headings) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#reader[data-reading-mode='translation'] .target-heading {
+  grid-column: 1;
+}
+#reader[data-reading-mode='translation'] .lane.translated {
+  display: block;
+  position: static;
+}
+#reader[data-reading-mode='translation'] #translated {
+  max-height: none;
+  overflow: visible;
+}
+.lane:has(> #original) {
+  --side-scale: var(--original-scale, 1);
+}
+.lane.translated {
+  --side-scale: var(--translation-scale, 1);
+}
+.lane:has(.pdf-sheet) {
+  overflow-x: auto;
+}
+.lane:has(.pdf-sheet) > :is(#original, #translated) {
+  width: calc(100% * var(--side-scale, 1));
+}
+.headings > span,
+#pinHeading > span {
+  flex-wrap: wrap;
+}
+#pinHeading .translation-provenance {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }

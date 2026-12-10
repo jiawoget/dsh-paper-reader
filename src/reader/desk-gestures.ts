@@ -2,11 +2,13 @@ import type { TranslationFocus } from './pdf/focus.js';
 import type { ZoomSetting } from './pdf-controls.js';
 import { byId, el, readerLabel as label } from './ui.js';
 
-export type ReadingMode = 'source' | 'bilingual';
+export type ReadingMode = 'source' | 'bilingual' | 'translation';
 export type SidebarPosition = 'left' | 'right' | 'float';
 export type HighlightDisplay = 'inline' | 'separate';
 export interface DeskSettings {
   proportion?: number;
+  originalScale?: number;
+  translationScale?: number;
   previewHeight?: number;
   notebookWidth?: number;
   notebookDock?: SidebarPosition;
