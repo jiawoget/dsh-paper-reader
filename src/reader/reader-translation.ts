@@ -1,3 +1,4 @@
+import { getErrorCode } from '../shared/errors.js';
 import {
   DEFAULT_TARGET_LANGUAGE,
   targetLanguageLabel,
@@ -224,13 +225,8 @@ export class ReaderTranslation {
       'loading',
       label(`Translating this page into ${name}…`, `正在将本页翻译为${name}…`)
     );
-    const translated = await this.requestPdfPage(
-      doc.id,
-      page,
-      target,
-      missing.map(({ id, text }) => ({ id, text }))
-    );
-    if (!active()) {
+    const translated = await this.requestPdfWithRecovery(view, doc, page, target, missing, active);
+    if (!translated || !active()) {
       return;
     }
     this.applyPdfMap(view, doc.id, page, translated.translations);
@@ -243,6 +239,111 @@ export class ReaderTranslation {
       );
     }
     this.syncProvenance('live', translated);
+  }
+  private async requestPdfWithRecovery(
+    view: PdfPageView,
+    doc: DocumentInfo,
+    page: number,
+    target: string,
+    missing: { id: string; text: string }[],
+    active: () => boolean
+  ): Promise<TranslationResult | undefined> {
+    const blocks = missing.map(({ id, text }) => ({ id, text }));
+    let translated: TranslationResult;
+    try {
+      translated = await this.requestPdfPage(doc.id, page, target, blocks);
+    } catch (error) {
+      if (getErrorCode(error) !== 'TRANSLATION_QUALITY_FAILED' || blocks.length < 2 || !active()) {
+        throw error;
+      }
+      view.setTranslationState('error', message(error), [
+        {
+          label: label('Retry passages individually', '逐段重试'),
+          run: () => void this.retryPdfPassages(view, doc, page, target, active)
+        }
+      ]);
+      return;
+    }
+    return translated;
+  }
+  private async requestSinglePassage(
+    docId: string,
+    page: number,
+    targetLanguage: string,
+    block: { id: string; text: string }
+  ): Promise<TranslationResult | undefined> {
+    try {
+      return await api('translation.page', { docId, page, targetLanguage, blocks: [block] });
+    } catch (error) {
+      if (getErrorCode(error) === 'TRANSLATION_QUALITY_FAILED') {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+  private async retryPdfPassages(
+    view: PdfPageView,
+    doc: DocumentInfo,
+    page: number,
+    target: string,
+    active: () => boolean
+  ): Promise<void> {
+    if (!active() || this.translatingView === view) {
+      return;
+    }
+    this.translatingView = view;
+    try {
+      const failed: string[] = [];
+      let last: TranslationResult | undefined;
+      for (const { id, text } of view.blocks.filter(block => !block.translation)) {
+        if (!active()) {
+          return;
+        }
+        view.setTranslationState(
+          'loading',
+          label('Retrying untranslated passages…', '正在重试未译段落…')
+        );
+        last = await this.requestSinglePassage(doc.id, page, target, { id, text });
+        if (!last) {
+          failed.push(id);
+          continue;
+        }
+        if (active()) {
+          this.applyPdfMap(view, doc.id, page, last.translations);
+        }
+      }
+      if (!active()) {
+        return;
+      }
+      if (failed.length) {
+        const ids = failed.join(', ');
+        view.setTranslationState(
+          'error',
+          label('Untranslated passages: ' + ids, '未译段落：' + ids),
+          [
+            {
+              label: label('Retry untranslated passages', '重试未译段落'),
+              run: () => void this.retryPdfPassages(view, doc, page, target, active)
+            }
+          ]
+        );
+      } else if (last) {
+        this.syncProvenance('live', last);
+      }
+    } catch (error) {
+      if (active()) {
+        view.setTranslationState('error', message(error), [
+          {
+            label: label('Retry untranslated passages', '重试未译段落'),
+            run: () => void this.retryPdfPassages(view, doc, page, target, active)
+          }
+        ]);
+      }
+    } finally {
+      if (this.translatingView === view) {
+        this.translatingView = undefined;
+      }
+    }
   }
   private async syncAlreadyTranslatedPdf(
     view: PdfPageView,

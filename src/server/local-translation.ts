@@ -297,7 +297,11 @@ class WarmTranslationWorker implements LocalTranslationWorker {
       return;
     }
     if (raw.ok !== true || !isObject(raw.translations)) {
-      job.reject(new ServiceError(502, TRANSLATION_FAILED_DETAIL));
+      const code =
+        raw.code === 'translation_failed' && raw.error === 'Unusable model output.'
+          ? 'TRANSLATION_QUALITY_FAILED'
+          : undefined;
+      job.reject(new ServiceError(502, TRANSLATION_FAILED_DETAIL, code));
       return;
     }
     const translations: Record<string, string> = {};
