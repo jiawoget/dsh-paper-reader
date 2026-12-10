@@ -96,8 +96,16 @@ async function verifyDesktopCardAndBilingualDock(
   await grip.dblclick();
   expect(Math.abs((await requireBox(dock)).height - comparison.height)).toBeLessThan(2);
   await capture('B-Compare.png');
+  const sourceBefore = (await requireBox(original.locator('.pdf-sheet'))).width;
+  const targetBefore = (await requireBox(translated.locator('.pdf-sheet'))).width;
   await reader.locator('#originalScale').selectOption('0.75');
   await reader.locator('#translationScale').selectOption('1.25');
+  await expect
+    .poll(async () => (await requireBox(original.locator('.pdf-sheet'))).width)
+    .toBeLessThan(sourceBefore * 0.85);
+  await expect
+    .poll(async () => (await requireBox(translated.locator('.pdf-sheet'))).width)
+    .toBeGreaterThan(targetBefore * 1.15);
   await reader.locator('#translationOnly').click();
   await expect(original).toBeHidden();
   await expect(translated).toBeVisible();
