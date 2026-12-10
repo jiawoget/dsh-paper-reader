@@ -400,11 +400,12 @@ export function createLibraryHandlers(rt: LibraryServiceRuntime) {
         input.docId,
         input.page,
         input.blocks,
-        async (blocks, documentKind) => {
+        async (blocks, documentKind, literals) => {
           const out = await model.blocks(
             settings,
             { blocks, documentKind, targetLanguage: target },
-            options
+            options,
+            literals
           );
           engine = out.provider === 'local' ? 'local' : 'online';
           return out.translations;

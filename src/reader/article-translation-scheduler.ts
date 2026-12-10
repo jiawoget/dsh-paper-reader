@@ -1,3 +1,4 @@
+import { getErrorCode } from '../shared/errors.js';
 import { targetsSimplifiedChinese } from '../shared/languages.js';
 import type {
   DocumentInfo,
@@ -6,8 +7,8 @@ import type {
   Settings,
   TranslationEngine
 } from '../shared/types.js';
-import { unchangedArticleBlock } from './article-content.js';
-import { api } from './ui.js';
+import { preservesArticleSource } from './article-content.js';
+import { api, readerLabel } from './ui.js';
 
 export interface BlockPosition {
   id: string;
@@ -211,7 +212,9 @@ export const cancelNextFrame = (host: ArticleTranslationHost, id: number): void 
   )(id);
 
 export const translatableBlocks = (doc: DocumentInfo, view: PageView): ReaderBlock[] =>
-  view.blocks.filter(b => b.text.trim() && !unchangedArticleBlock(doc.articleLayout?.[b.id]?.kind));
+  view.blocks.filter(
+    b => b.text.trim() && !preservesArticleSource(doc.articleLayout?.[b.id], b.text)
+  );
 
 export const countTranslated = (
   all: readonly ReaderBlock[],
@@ -306,6 +309,41 @@ export const createActiveRun = (key: string): ActiveRun => ({
   cleanup: () => {}
 });
 
+async function attemptWithRecovery(
+  batch: ReaderBlock[],
+  attempt: (blocks: ReaderBlock[]) => Promise<boolean>,
+  reject: (id: string) => void,
+  active: () => boolean,
+  signal: AbortSignal
+): Promise<boolean> {
+  try {
+    return await attempt(batch);
+  } catch (error) {
+    if (getErrorCode(error) !== 'TRANSLATION_QUALITY_FAILED') {
+      throw error;
+    }
+  }
+  if (batch.length === 1) {
+    reject(batch[0].id);
+    return true;
+  }
+  for (const block of batch) {
+    if (!active()) {
+      return false;
+    }
+    signal.throwIfAborted();
+    try {
+      await attempt([block]);
+    } catch (singleError) {
+      if (getErrorCode(singleError) !== 'TRANSLATION_QUALITY_FAILED') {
+        throw singleError;
+      }
+      reject(block.id);
+    }
+  }
+  return true;
+}
+
 export async function runTranslationLoop(
   host: ArticleTranslationHost,
   plan: RunPlan,
@@ -316,6 +354,11 @@ export async function runTranslationLoop(
   bindReprioritize: (getInFlight: () => string[]) => () => void
 ): Promise<void> {
   let inFlight: string[] = [];
+  const failed = new Set<string>();
+  const reject = (id: string) => {
+    failed.add(id);
+    plan.view.markTranslationFailed?.(id);
+  };
   if (plan.mode === 'all') {
     run.cleanup = bindReprioritize(() => inFlight);
   }
@@ -329,15 +372,25 @@ export async function runTranslationLoop(
       batch = selectTranslationBatch(plan.all, vp.positions, vp, {
         ...translationBatchBudget(plan.completed.size),
         force: plan.force,
-        translated: plan.completed
+        translated: new Set([...plan.completed, ...failed])
       });
     }
     if (!batch.length) {
       break;
     }
     onBatch(batch.length);
-    if (!(await runStep(host, plan, batch, run, active, ids => (inFlight = ids)))) {
+    const attempt = (blocks: ReaderBlock[]) =>
+      runStep(host, plan, blocks, run, active, ids => (inFlight = ids));
+    if (!(await attemptWithRecovery(batch, attempt, reject, active, run.ctrl.signal))) {
       break;
     }
+  }
+  if (failed.size && active() && !run.paused) {
+    throw new Error(
+      readerLabel(
+        'Untranslated passages: ' + [...failed].join(', '),
+        '未翻译段落：' + [...failed].join(', ')
+      )
+    );
   }
 }

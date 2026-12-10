@@ -293,6 +293,7 @@ export interface PageView {
   reopenRegion?(id: string, receive?: RegionAction): Promise<void>;
   setTranslations?(map: Record<string, string>, overwrite?: boolean): void;
   setPendingBlocks?(ids: ReadonlySet<string>): void;
+  markTranslationFailed?(id: string): void;
   dispose?(): void;
 }
 

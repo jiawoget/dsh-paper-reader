@@ -4,6 +4,7 @@ import { createTempDir, miniPdf, startLoopbackServer } from './helpers/test-env.
 import { parse } from 'parse5';
 import { safeHtmlMeta, type ResourceReader } from '../src/server/academic-intake.js';
 import { extractHtmlMeta, htmlTree } from '../src/server/article-dom.js';
+import { readArticleLayout } from '../src/server/article-layout.js';
 import { Library } from '../src/server/library.js';
 import { publicAddress, publicResource } from '../src/server/public-resource.js';
 import { openWebArticle, parseWebArticle } from '../src/server/web-article.js';
@@ -15,7 +16,7 @@ import {
   isSampleDocument
 } from '../src/reader/first-run.js';
 import { buildCitationMetadata, formatBibTeX, formatRIS } from '../src/shared/citation-export.js';
-import { extractArticle, extractArticleMeta } from '../src/shared/web-article.js';
+import { articleLiterals, extractArticle, extractArticleMeta } from '../src/shared/web-article.js';
 
 test('HTML and saved webpages keep quote anchors, publication structure and relative figure links', async t => {
   const root = createTempDir(t, 'dsh-web-article-');
@@ -754,4 +755,14 @@ test('presentation MathML keeps a fraction and exponent without an alttext attri
   );
   assert.equal(article.paragraphs[0], 'Find 1x2.');
   assert.equal(article.articleLayout?.['p-1'].spans?.[0].value, '\\frac{1}{{x}^{2}}');
+});
+
+test('nested linked code keeps its destination and its literal translation boundary', () => {
+  const page = parseWebArticle(
+    '<article><h1>Fraction reference</h1><p>Use <a href="/ref"><code>&lt;mfrac&gt;</code></a> inside an expression.</p></article>',
+    'https://example.org/math'
+  );
+  const block = readArticleLayout(page.articleLayout, page.paragraphs)['p-2'];
+  assert.equal(block.spans?.[0]?.value, 'https://example.org/ref');
+  assert.deepEqual(articleLiterals(block, page.paragraphs[1]), ['<mfrac>']);
 });

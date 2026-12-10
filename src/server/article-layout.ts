@@ -58,7 +58,8 @@ export function readArticleLayout(raw: unknown, paragraphs: string[]): ArticleLa
         const result: ArticleSpan = {
           start: span.start,
           end: span.end,
-          kind: span.kind as ArticleSpan['kind']
+          kind: span.kind as ArticleSpan['kind'],
+          ...(span.literal === true && { literal: true as const })
         };
         if (span.kind === 'math') {
           if (typeof span.value !== 'string' || span.value.length > 4096) {

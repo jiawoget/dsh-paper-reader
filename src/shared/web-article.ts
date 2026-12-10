@@ -23,6 +23,7 @@ export interface ArticleSpan {
   end: number;
   kind: 'link' | 'code' | 'math' | 'em' | 'strong';
   value?: string;
+  literal?: true;
 }
 export interface ArticleBlock {
   kind: ArticleKind;
@@ -30,6 +31,20 @@ export interface ArticleBlock {
   spans?: ArticleSpan[];
   image?: { url: string; alt: string };
   cells?: string[][];
+}
+export function articleLiterals(format: ArticleBlock | undefined, text: string): string[] {
+  return (format?.spans ?? [])
+    .filter(span => span.literal || span.kind === 'code' || span.kind === 'math')
+    .map(span => text.slice(span.start, span.end))
+    .filter(Boolean);
+}
+
+export function retainsArticleLiterals(value: string, literals: readonly string[]): boolean {
+  const counts = new Map<string, number>();
+  for (const term of literals) {
+    counts.set(term, (counts.get(term) ?? 0) + 1);
+  }
+  return [...counts].every(([term, count]) => value.split(term).length - 1 >= count);
 }
 export type ArticleLayout = Record<string, ArticleBlock>;
 export interface ArticleMeta {
@@ -545,25 +560,29 @@ function resolveBlockKind(name: string, found: string[], kind: ArticleKind): Art
   return found.includes('ltx_authors') || found.includes('author') ? 'byline' : kind;
 }
 
+const sourceLiteral = (span?: Pick<ArticleSpan, 'kind' | 'literal'>) =>
+  span?.kind === 'code' || span?.literal ? { literal: true as const } : {};
+
 function resolveInlineSpan<N>(
   node: N,
   name: string,
   address: string,
   base: string,
   tree: ArticleTree<N>,
-  current: Pick<ArticleSpan, 'kind' | 'value'> | undefined
-): Pick<ArticleSpan, 'kind' | 'value'> | undefined {
+  current: Pick<ArticleSpan, 'kind' | 'value' | 'literal'> | undefined
+): Pick<ArticleSpan, 'kind' | 'value' | 'literal'> | undefined {
   if (name === 'a') {
+    const literal = sourceLiteral(current);
     const href = tree.attr(node, 'href') || '';
     const localAnchor = href.startsWith('#') && href.length > 1 && href.length <= 256;
     const link = !address && localAnchor ? undefined : articleUrl(href, base);
     if (link) {
-      return { kind: 'link', value: link.href };
+      return { kind: 'link', value: link.href, ...literal };
     }
-    return localAnchor ? { kind: 'link', value: href } : current;
+    return localAnchor ? { kind: 'link', value: href, ...literal } : current;
   }
   if (current) {
-    return current;
+    return name === 'code' ? { ...current, literal: true } : current;
   }
   if (name === 'b' || name === 'strong') {
     return { kind: 'strong' };
@@ -618,7 +637,7 @@ export function extractArticle<N>(
   const paragraphs: string[] = [];
   const layout: ArticleLayout = {};
   let ids: string[] = [];
-  let parts: { text: string; span?: Pick<ArticleSpan, 'kind' | 'value'> }[] = [];
+  let parts: { text: string; span?: Pick<ArticleSpan, 'kind' | 'value' | 'literal'> }[] = [];
   let containsPick = false;
   let pickedIndex = -1;
   let h1Count = 0;
@@ -735,7 +754,7 @@ export function extractArticle<N>(
     node: N,
     name: string,
     found: string[],
-    inline: Pick<ArticleSpan, 'kind' | 'value'> | undefined
+    inline: Pick<ArticleSpan, 'kind' | 'value' | 'literal'> | undefined
   ): boolean {
     if (name === 'br') {
       parts.push({ text: ' ' });
@@ -770,7 +789,7 @@ export function extractArticle<N>(
   function visit(
     node: N,
     kind: ArticleKind,
-    inline: Pick<ArticleSpan, 'kind' | 'value'> | undefined,
+    inline: Pick<ArticleSpan, 'kind' | 'value' | 'literal'> | undefined,
     depth: number,
     inFigure: boolean
   ): void {

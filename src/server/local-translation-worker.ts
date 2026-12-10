@@ -6,6 +6,7 @@ import { hasDecoderRepetition, translationQualityError } from '../shared/transla
 import { protectedTerms, resolveHeading, type ProtectedTerm } from './local-translation-terms.js';
 
 export interface TranslationBlock {
+  literals?: string[];
   id: string;
   text: string;
 }
@@ -250,7 +251,14 @@ function parseParagraphs(raw: unknown): TranslationBlock[] | undefined {
     if (!isObject(item) || typeof item.id !== 'string' || typeof item.text !== 'string') {
       return undefined;
     }
-    paragraphs.push({ id: item.id, text: item.text });
+    const literals = item.literals;
+    if (
+      literals !== undefined &&
+      (!Array.isArray(literals) || !literals.every(term => typeof term === 'string'))
+    ) {
+      return undefined;
+    }
+    paragraphs.push({ id: item.id, text: item.text, literals });
   }
   return paragraphs;
 }
@@ -299,7 +307,10 @@ async function handleRequest(raw: unknown): Promise<WorkerResponse | undefined> 
   try {
     const translations: Record<string, string> = {};
     for (const item of paragraphs) {
-      translations[item.id] = await translatePassage(item.text, model, userGlossary);
+      translations[item.id] = await translatePassage(item.text, model, [
+        ...(item.literals ?? []).map(term => ({ term, translation: term })),
+        ...userGlossary
+      ]);
     }
     return { id, ok: true, translations };
   } catch (error) {

@@ -6,6 +6,23 @@ import { readerLabel as label } from './ui.js';
 export function unchangedArticleBlock(kind?: ArticleBlock['kind']): boolean {
   return kind === 'image' || kind === 'pre' || kind === 'equation' || kind === 'table';
 }
+export function preservesArticleSource(format: ArticleBlock | undefined, text: string): boolean {
+  const kind = format?.kind;
+  if (kind && /^h[1-6]$/.test(kind) && /^<\/?[a-zA-Z][\w.:-]*\s*\/?>$/.test(text.trim())) {
+    return true;
+  }
+  if (
+    format?.spans?.some(
+      span =>
+        (span.literal || span.kind === 'code' || span.kind === 'math') &&
+        !text.slice(0, span.start).trim() &&
+        !text.slice(span.end).trim()
+    )
+  ) {
+    return true;
+  }
+  return unchangedArticleBlock(kind);
+}
 interface SourceActions {
   docId: string;
   bookPage?: number;

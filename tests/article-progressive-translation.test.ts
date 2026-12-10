@@ -1,3 +1,5 @@
+import { articleLiterals, retainsArticleLiterals } from '../src/shared/web-article.js';
+import { preservesArticleSource } from '../src/reader/article-content.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createTempDir } from './helpers/test-env.js';
@@ -349,6 +351,24 @@ test('ArticleTranslationController gates long sections, runs single viewport bur
     };
   };
 
+  const mixed = mkBlocks(12, 60);
+  const recovery = mkHarness(mixed);
+  const rejected = mixed[2].id;
+  recovery.setOnCall(async ids => {
+    if (ids.includes(rejected)) {
+      throw Object.assign(new Error('Rejected'), { code: 'TRANSLATION_QUALITY_FAILED' });
+    }
+    return Object.fromEntries(ids.map(id => [id, '译文' + id]));
+  });
+  await recovery.ctrl.start(false);
+  assert.equal(mixed.filter(b => b.translation).length, 11);
+  assert.equal(mixed[2].translation, undefined);
+  assert.equal(recovery.states.at(-1)?.state, 'error');
+  recovery.calls.length = 0;
+  recovery.setOnCall(undefined);
+  await recovery.ctrl.start(false);
+  assert.deepEqual(recovery.calls, [[rejected]]);
+
   const skipIds = ['c-1', 't-1', 'e-1', 'i-1'];
   const skipLayout: DocumentInfo['articleLayout'] = {
     'c-1': { kind: 'pre' },
@@ -460,4 +480,33 @@ test('ArticleTranslationController gates long sections, runs single viewport bur
     longBlocks.slice(0, 30).every(b => b.translation === `新:${b.id}`),
     true
   );
+});
+
+test('keeps literal tag headings and code-only spans while translating surrounding prose', () => {
+  assert.equal(preservesArticleSource({ kind: 'h1' }, '<mfrac>'), true);
+  assert.equal(preservesArticleSource({ kind: 'h2' }, 'Using <mfrac>'), false);
+  assert.equal(
+    preservesArticleSource({ kind: 'p', spans: [{ kind: 'code', start: 0, end: 4 }] }, 'grid'),
+    true
+  );
+  assert.equal(
+    preservesArticleSource({ kind: 'h2', spans: [{ kind: 'code', start: 4, end: 8 }] }, 'Use grid'),
+    false
+  );
+});
+
+test('inline code and math retain repeated literal text within translated prose', () => {
+  const terms = articleLiterals(
+    {
+      kind: 'p',
+      spans: [
+        { kind: 'code', start: 4, end: 7 },
+        { kind: 'math', start: 12, end: 15 }
+      ]
+    },
+    'Use abc and abc twice.'
+  );
+  assert.deepEqual(terms, ['abc', 'abc']);
+  assert.equal(retainsArticleLiterals('译文 abc 和 abc', terms), true);
+  assert.equal(retainsArticleLiterals('译文 abc', terms), false);
 });

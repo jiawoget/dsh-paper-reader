@@ -17,7 +17,13 @@ import type {
   OpenDocument,
   ReaderBlock
 } from '../shared/types.js';
-import { articleUrl, type ArticleLayout, type WebArticle } from '../shared/web-article.js';
+import {
+  articleLiterals,
+  retainsArticleLiterals,
+  articleUrl,
+  type ArticleLayout,
+  type WebArticle
+} from '../shared/web-article.js';
 import { hasDecoderRepetition, translationQualityError } from '../shared/translation-quality.js';
 import { attachPdfToRecord, createAbstractRecord, writeAtomic } from './abstract-library.js';
 import { readArticleLayout } from './article-layout.js';
@@ -62,7 +68,8 @@ const validDocId = (id: unknown): id is string => zDocId.safeParse(id).success;
 
 type Translate = (
   blocks: ReaderBlock[],
-  documentKind: DocumentInfo['kind']
+  documentKind: DocumentInfo['kind'],
+  literals: Record<string, string[]>
 ) => Promise<Record<string, string>>;
 type ArticleImage = { type: string; bytes: Buffer };
 const pictureType = /^image\/(png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)$/;
@@ -597,6 +604,23 @@ export class Library {
       seen.add(b.id);
       return { id: b.id, text: b.text };
     });
+    const content = doc.book && typeof page === 'number' ? this.cachedSection(doc, page) : doc;
+    const literals: Record<string, string[]> = Object.create(null);
+    for (const block of blocks) {
+      const index = /^p-(\d+)$/.exec(block.id)?.[1];
+      if (!index || content?.paragraphs?.[Number(index) - 1] !== block.text) {
+        continue;
+      }
+      const terms = articleLiterals(content.articleLayout?.[block.id], block.text);
+      if (terms.length) {
+        literals[block.id] = terms;
+      }
+    }
+    const validateLiterals = (value: string, terms: string[] = []) => {
+      if (!retainsArticleLiterals(value, terms)) {
+        fail('The model omitted a literal from the source.', 502, 'TRANSLATION_QUALITY_FAILED');
+      }
+    };
     const previous = this.jobs.get(file);
     const job = (async () => {
       if (previous) {
@@ -612,6 +636,7 @@ export class Library {
             b =>
               !Object.hasOwn(result, b.id) ||
               !result[b.id]?.trim() ||
+              !retainsArticleLiterals(result[b.id], literals[b.id] ?? []) ||
               (checkChineseQuality && translationQualityError(b.text, result[b.id]))
           );
       await mkdir(path.dirname(file), { recursive: true });
@@ -620,7 +645,7 @@ export class Library {
           fail('Request canceled.', 499, 'REQUEST_ABORTED');
         }
         const batch = pending.slice(i, i + 12);
-        const translated = await translate(batch, doc.kind);
+        const translated = await translate(batch, doc.kind, literals);
         for (const { id: key, text } of batch) {
           if (!Object.hasOwn(translated, key) || !translated[key]?.trim()) {
             fail(
@@ -629,6 +654,7 @@ export class Library {
               'TRANSLATION_INCOMPLETE'
             );
           }
+          validateLiterals(translated[key], literals[key]);
           const problem = checkChineseQuality && translationQualityError(text, translated[key]);
           if (problem) {
             fail(problem, 502, 'TRANSLATION_QUALITY_FAILED');

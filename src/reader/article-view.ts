@@ -7,10 +7,15 @@ import type {
   SelectionSegment
 } from '../shared/types.js';
 import { DEFAULT_TARGET_LANGUAGE, targetLanguageBcp47 } from '../shared/languages.js';
-import { articleUrl, type ArticleBlock } from '../shared/web-article.js';
+import {
+  articleLiterals,
+  retainsArticleLiterals,
+  articleUrl,
+  type ArticleBlock
+} from '../shared/web-article.js';
 import { openStaxLocation } from '../shared/openstax.js';
 import { mountAbstractSource } from './abstract-attach.js';
-import { articleContent, selectedArticleText, unchangedArticleBlock } from './article-content.js';
+import { articleContent, selectedArticleText, preservesArticleSource } from './article-content.js';
 import { articleRegionPicker } from './article-region-picker.js';
 import {
   createArticleSelection,
@@ -259,7 +264,7 @@ function appendParagraphRows(
       section && section.title !== sectionTitle
         ? [section.title, sectionTitle].filter(Boolean).join(' · ')
         : sectionTitle;
-    const keep = unchangedArticleBlock(format?.kind);
+    const keep = preservesArticleSource(format, paragraph);
     const pair: ArticlePair = {
       block: {
         id,
@@ -542,15 +547,30 @@ export function renderArticle(opts: ArticleOptions): PageView {
   connectSheet(translated, 'translation');
 
   let pending = new Set<string>();
+  const failed = new Set<string>();
+  function missingLabel(busy: boolean, rejected: boolean): string {
+    if (busy) {
+      return researchText.translatingRow();
+    }
+    return rejected
+      ? label('Untranslated passage', '此段未翻译')
+      : label('Awaiting translation', '待翻译');
+  }
   function setTranslations(values: Record<string, string>, overwrite = false): void {
     for (const [id, { block, translation }] of pairs) {
-      if (!isAbstract && unchangedArticleBlock(doc.articleLayout?.[id]?.kind)) {
+      if (!isAbstract && preservesArticleSource(doc.articleLayout?.[id], block.text)) {
         block.translation = block.text;
         continue;
       }
-      const supplied = values[id]?.trim() || undefined;
+      const candidate = values[id]?.trim();
+      const supplied =
+        candidate &&
+        retainsArticleLiterals(candidate, articleLiterals(doc.articleLayout?.[id], block.text))
+          ? candidate
+          : undefined;
       if (supplied) {
         pending.delete(id);
+        failed.delete(id);
       }
       block.translation = overwrite
         ? (supplied ?? block.translation)
@@ -558,9 +578,7 @@ export function renderArticle(opts: ArticleOptions): PageView {
       const busy = !block.translation && pending.has(id);
       translation.classList.toggle('is-untranslated', !block.translation);
       translation.classList.toggle('is-translating', busy);
-      const rendered =
-        block.translation ||
-        (busy ? researchText.translatingRow() : label('Awaiting translation', '待翻译'));
+      const rendered = block.translation || missingLabel(busy, failed.has(id));
       const body = pairBody(translation);
       if (body.textContent !== rendered) {
         body.textContent = rendered;
@@ -577,6 +595,11 @@ export function renderArticle(opts: ArticleOptions): PageView {
     select: selection.select,
     locate: selection.locate,
     setTranslations,
+    markTranslationFailed(id) {
+      failed.add(id);
+      pending.delete(id);
+      setTranslations({});
+    },
     setPendingBlocks(ids) {
       pending = new Set(ids);
       setTranslations({});

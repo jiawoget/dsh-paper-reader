@@ -698,7 +698,8 @@ export class ReaderModel {
   async blocks(
     settings: PrivateSettings,
     input: Input,
-    streamOptions?: StreamOptions
+    streamOptions?: StreamOptions,
+    literals: Record<string, string[]> = {}
   ): Promise<ServiceResults['ai.blocks']> {
     if (!Array.isArray(input.blocks) || !input.blocks.length || input.blocks.length > 128) {
       throw new ServiceError(400, 'Invalid number of passages to translate.', 'INVALID_INPUT');
@@ -717,7 +718,11 @@ export class ReaderModel {
         throw new ServiceError(400, 'A passage ID is invalid or duplicated.', 'INVALID_INPUT');
       }
       ids.add(id);
-      return { id, text: stringValue(block.text, 'selected passage', 24_000, true) };
+      return {
+        id,
+        text: stringValue(block.text, 'selected passage', 24_000, true),
+        ...(Object.hasOwn(literals, id) && { literals: literals[id] })
+      };
     });
     const target =
       input.targetLanguage === undefined
@@ -733,7 +738,7 @@ export class ReaderModel {
         role +
           'Translate each passage in full into ' +
           target +
-          '. Return only JSON shaped as {"translations":{"original-passage-id":"translation"}}. Include each original ID exactly once.' +
+          '. Return only JSON shaped as {"translations":{"original-passage-id":"translation"}}. Include each original ID exactly once. Preserve any supplied literal strings verbatim.' +
           (glossary ? ' ' + glossary : ''),
         { blocks },
         undefined,
