@@ -104,8 +104,8 @@ function PackInfoTip() {
     }
     const btn = infoTip(
       label(
-        'Standalone Markdown (Copy / Download .md): portable file with plain page and quote locations. Obsidian vault: keeps local URL links to jump back to the exact reader page or section.',
-        '独立 Markdown（复制 / 下载 .md）：便携单文件，含纯文本页码与引文位置。Obsidian 笔记库：保留本地 URL 链接，支持双向跳回阅读器精确页码或段落。'
+        'Standalone Markdown (Copy / Download .md): portable file with plain page and quote locations. Obsidian vault: PDF links open the cited page in the exported copy.',
+        '独立 Markdown（复制 / 下载 .md）：便携单文件，含纯文本页码与引文位置。Obsidian 笔记库：PDF 链接可打开导出副本中引用的页面。'
       ),
       label('Export location modes', '导出定位方式')
     );
@@ -180,8 +180,8 @@ export function ReadingPackBar({
         'obsidian',
         label('Export to Obsidian', '导出到 Obsidian'),
         label(
-          'Obsidian vault: keeps local URL links to jump back to the exact reader page or section',
-          'Obsidian 笔记库：保留本地 URL 链接，支持双向跳回阅读器精确页码或段落'
+          'Obsidian vault: PDF links open the cited page in the exported copy',
+          'Obsidian 笔记库：PDF 链接可打开导出副本中引用的页面'
         ),
         'reading-pack-obsidian basis-full',
         !connected
