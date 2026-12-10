@@ -48,6 +48,7 @@ const URL_LITERAL_RE = new RegExp(
 );
 
 const OTHER_LITERAL_PATTERNS = [
+  /\b[A-Za-z](?:[ \t]*→[ \t]*[A-Za-z]\b)+/,
   /\b[A-Za-z]\([A-Za-z]\w*\)(?:\s*(?::=|[=+\-−×÷])\s*(?:[A-Za-z]\([A-Za-z]\w*\)|[A-Za-z0-9]\b))*/,
   /\[\d+(?:[,\s–-]+\d+)*\]/,
   /\b\d+(?:\.\d+)?\s*%|\b\d+\.\d+\b/

@@ -762,3 +762,10 @@ test('warm translation worker reclaims idle threads after TTL and does not block
   );
   assert.match(stdout, /^\d+:1:exit-check$/);
 });
+
+test('local translation preserves arrow expressions between single-letter variables', () => {
+  const targets = (text: string) => protectedTerms(text).map(term => term.target);
+  assert.deepEqual(targets('We write X → Y and measure rc(X → Y ).'), ['X → Y', 'X → Y']);
+  assert.deepEqual(targets('The path a→b→c has two edges.'), ['a→b→c']);
+  assert.deepEqual(targets('Choose source → destination or press A.'), []);
+});
