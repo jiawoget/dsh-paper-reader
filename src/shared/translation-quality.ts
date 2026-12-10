@@ -52,6 +52,29 @@ export function isUntranslatedEnglish(source: string, result: string): boolean {
   return phrase(translated).includes(phrase(original));
 }
 
+// A short word can send a decoder into a long loop with small variations between repeats.
+export function hasInflatedWordTranslation(source: string, result: string): boolean {
+  const word = source.trim();
+  if (result.length < 128 || !/^\p{L}{1,24}$/u.test(word)) {
+    return false;
+  }
+  const chars = Array.from(result);
+  if (chars.length < Math.max(128, Array.from(word).length * 12)) {
+    return false;
+  }
+  const counts = new Map<string, number>();
+  for (const char of chars) {
+    if (/\p{L}/u.test(char)) {
+      const count = (counts.get(char) ?? 0) + 1;
+      if (count >= chars.length / 3) {
+        return true;
+      }
+      counts.set(char, count);
+    }
+  }
+  return false;
+}
+
 export function hasDecoderRepetition(result: string, source = ''): boolean {
   const compact = result.replace(/\s+/gu, '');
   const original = source.replace(/\s+/gu, '');
@@ -86,7 +109,7 @@ export function hasDecoderRepetition(result: string, source = ''): boolean {
 }
 
 export function translationQualityError(source: string, result: string): string | undefined {
-  if (hasDecoderRepetition(result, source)) {
+  if (hasInflatedWordTranslation(source, result) || hasDecoderRepetition(result, source)) {
     return 'The model returned repeated text. Retry the page translation.';
   }
   if (isUntranslatedEnglish(source, result)) {

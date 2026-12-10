@@ -24,7 +24,11 @@ import {
   type ArticleLayout,
   type WebArticle
 } from '../shared/web-article.js';
-import { hasDecoderRepetition, translationQualityError } from '../shared/translation-quality.js';
+import {
+  hasInflatedWordTranslation,
+  hasDecoderRepetition,
+  translationQualityError
+} from '../shared/translation-quality.js';
 import { attachPdfToRecord, createAbstractRecord, writeAtomic } from './abstract-library.js';
 import { readArticleLayout } from './article-layout.js';
 import { importShardedWebArticle } from './book-import.js';
@@ -549,7 +553,22 @@ export class Library {
         fail('The translation cache is damaged.', 500);
       }
       const translations = data as Record<string, string>;
-      if ((typeof id === 'string' && /^(?:web|book)-/.test(id)) || !chinese) {
+      if (typeof id === 'string' && /^(?:web|book)-/.test(id)) {
+        if (Object.values(translations).some(value => value.length >= 128)) {
+          const doc = await this.get(id);
+          const content =
+            doc.book && typeof page === 'number' ? this.cachedSection(doc, page) : doc;
+          return Object.fromEntries(
+            Object.entries(translations).filter(([key, text]) => {
+              const index = /^p-(\d+)$/.exec(key)?.[1];
+              const source = index && content?.paragraphs?.[Number(index) - 1];
+              return !source || !hasInflatedWordTranslation(source, text);
+            })
+          );
+        }
+        return translations;
+      }
+      if (!chinese) {
         return translations;
       }
       return Object.fromEntries(
