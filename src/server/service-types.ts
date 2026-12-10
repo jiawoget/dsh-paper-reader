@@ -1,3 +1,4 @@
+import { defaultTranslationConnection } from '../shared/translation-connection.js';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -102,8 +103,7 @@ export interface PrivateSettings {
   arxivFormat?: ArxivFormat;
 }
 export const initialSettings: Readonly<PrivateSettings> = {
-  baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-flash',
+  ...defaultTranslationConnection,
   apiKey: '',
   targetLanguage: DEFAULT_TARGET_LANGUAGE,
   glossary: '',

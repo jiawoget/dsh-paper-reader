@@ -1,3 +1,4 @@
+import { defaultTranslationConnection } from '../shared/translation-connection.js';
 import { useRef, useState } from 'preact/hooks';
 import * as lng from '../shared/languages.js';
 import type { Settings } from '../shared/types.js';
@@ -95,6 +96,20 @@ export function AiTab({
     [CUSTOM_LANGUAGE, L('Custom…', '自定义…')]
   ];
   const tip = researchText.longTranslationTip(AUTO_TRANSLATE_MAX_BLOCKS, AUTO_TRANSLATE_MAX_CHARS);
+  const result = document.getElementById('translationProvenance');
+  const resultLabel = result && !result.hidden ? result.textContent : '';
+  const resetRoute = (form: HTMLFormElement | null) => {
+    const url = formField(form, 'baseUrl');
+    const model = formField(form, 'model');
+    const key = formField(form, 'apiKey');
+    const clear = formField(form, 'clearApiKey');
+    if (url && model && key && clear instanceof HTMLInputElement) {
+      url.value = defaultTranslationConnection.baseUrl;
+      model.value = defaultTranslationConnection.model;
+      key.value = '';
+      clear.checked = true;
+    }
+  };
   const apiFields = (
     <>
       <TextField
@@ -113,6 +128,9 @@ export function AiTab({
         '模型',
         L('Optional for local models', '本地模型可留空')
       ])}
+      <button type="button" class="btn" onClick={e => resetRoute(e.currentTarget.form)}>
+        {L('Restore automatic route on save', '保存时恢复自动路由')}
+      </button>
     </>
   );
   return (
@@ -122,6 +140,10 @@ export function AiTab({
         <InfoTip text={tip} label={L('Auto-translation threshold', '自动翻译阈值')} />
       </div>
       <p class="hint">{aiStatus(d)}</p>
+      <p class="hint">
+        {L('Displayed translation', '当前显示的译文')} ·{' '}
+        {resultLabel || L('No result displayed', '尚无译文')}
+      </p>
       <p class="hint">
         {L(
           'Save connections to apply changes to future requests. The translation pane identifies existing results. Paper Chat has a separate question-model selector.',
