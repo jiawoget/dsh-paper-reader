@@ -212,9 +212,18 @@ await withHost(async host => {
       }
       await checkArtwork(standalone, number);
     }
-    const old = await standalone.locator('#original canvas').elementHandle();
+    const width = await standalone
+      .locator('#original canvas')
+      .first()
+      .evaluate(canvas => canvas.getBoundingClientRect().width);
     await standalone.getByLabel('Zoom').selectOption('1.5');
-    await old!.waitForElementState('hidden');
+    await standalone.waitForFunction(
+      before =>
+        Math.abs(
+          document.querySelector('#original canvas')!.getBoundingClientRect().width - before
+        ) > 1,
+      width
+    );
     assert.equal(await translated(standalone, 2), saved.get(2));
     await checkArtwork(standalone, 2);
     await standalone.reload();

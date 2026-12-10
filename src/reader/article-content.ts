@@ -103,7 +103,7 @@ export function articleContent(
           // Native MathML keeps subscripts and fractions legible at either pane width.
           renderMath(span.value, part, {
             output: 'mathml',
-            displayMode: kind === 'equation',
+            displayMode: kind === 'equation' && span.start === 0 && span.end === text.length,
             throwOnError: true,
             trust: false,
             strict: 'ignore',

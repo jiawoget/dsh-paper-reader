@@ -32,6 +32,7 @@ import {
   makeSheet,
   newAnchor,
   translatedText,
+  writeTranslation,
   type Sheet
 } from './pdf/paper.js';
 import type { ZoomSetting } from './pdf-controls.js';
@@ -399,7 +400,7 @@ function mount(input: MountedPage): PdfPageView {
       entry.passage.translation = record.translation = value;
       entry.translated.hidden = !value;
       if (changed) {
-        entry.translated.textContent = value;
+        writeTranslation(entry.translated, entry.passage, value);
         fitText(entry.translated, entry.passage, target.scale, minReadableFontSize);
         if (entry.active) {
           const active = entry.active;
@@ -558,8 +559,7 @@ function mount(input: MountedPage): PdfPageView {
           ) ||
             p.translation));
       const targetOffset = side === 'translation' ? part?.offset : translated?.offset;
-      const targetRange =
-        counterpart && textRange(entry.translated.firstChild, counterpart, targetOffset);
+      const targetRange = counterpart && textRange(entry.translated, counterpart, targetOffset);
       const targetRanges =
         side === 'translation' && captured.length ? captured : targetRange ? [targetRange] : [];
       const markers = targetRanges.flatMap(range => paintRange(range, target, pageWidth));
@@ -1010,7 +1010,7 @@ function mount(input: MountedPage): PdfPageView {
       if (!quote || !node?.classList.contains('needs-scroll')) {
         return;
       }
-      const line = textRange(node.firstChild, quote, offset)?.getClientRects()[0];
+      const line = textRange(node, quote, offset)?.getClientRects()[0];
       const box = node.getBoundingClientRect();
       if (line && box.height && (line.top < box.top || line.bottom > box.bottom)) {
         node.scrollTop += ((line.top - box.top) * node.offsetHeight) / box.height;
@@ -1042,7 +1042,7 @@ function mount(input: MountedPage): PdfPageView {
         host: target.outer,
         side: 'translation',
         ranges(id, quote, offset) {
-          const range = textRange(placed.get(id)?.translated.firstChild, quote, offset);
+          const range = textRange(placed.get(id)?.translated, quote, offset);
           return range ? [range] : [];
         }
       }
@@ -1074,6 +1074,26 @@ async function renderPdfPage(
     pageGraphics(operators, viewport),
     tagged
   );
+  for (const passage of layout.passages) {
+    let lead = '';
+    for (const index of passage.indices) {
+      const item = content.items[index];
+      if (!item || !('str' in item)) {
+        break;
+      }
+      if (item.str.trim()) {
+        const font = page.commonObjs.has(item.fontName) && page.commonObjs.get(item.fontName);
+        if (!font || !(font.bold || font.black || /bold|demi|heavy|black/i.test(font.name ?? ''))) {
+          break;
+        }
+      }
+      lead += item.str;
+    }
+    const prefix = lead.trim();
+    if (prefix && prefix.length < passage.text.length && passage.text.startsWith(prefix)) {
+      passage.boldLead = prefix;
+    }
+  }
   const raster = new PageRaster(
     page,
     layout.passages.map(p => p.box),
@@ -1135,6 +1155,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfDocument> {
     data,
     cMapUrl: vendor + 'cmaps/',
     cMapPacked: true,
+    fontExtraProperties: true,
     wasmUrl: vendor + 'wasm/',
     standardFontDataUrl: vendor + 'standard_fonts/',
     iccUrl: vendor + 'iccs/'

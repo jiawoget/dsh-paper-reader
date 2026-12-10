@@ -746,3 +746,12 @@ test('extractArticleMeta, extractHtmlMeta, and safeHtmlMeta read empty-body head
     abstract: expectedMeta.abstract
   });
 });
+
+test('presentation MathML keeps a fraction and exponent without an alttext attribute', () => {
+  const article = parseWebArticle(
+    '<article><p>Find <math><semantics><mfrac><mn>1</mn><msup><mi>x</mi><mn>2</mn></msup></mfrac><annotation-xml><mi>duplicate</mi></annotation-xml></semantics></math>.</p></article>',
+    'https://example.org/math'
+  );
+  assert.equal(article.paragraphs[0], 'Find 1x2.');
+  assert.equal(article.articleLayout?.['p-1'].spans?.[0].value, '\\frac{1}{{x}^{2}}');
+});

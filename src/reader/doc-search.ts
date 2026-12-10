@@ -1,3 +1,4 @@
+import { textNodes } from './quote-range.js';
 import type { DocumentInfo, PageView } from '../shared/types.js';
 import {
   buildSearchSources,
@@ -26,16 +27,6 @@ interface DocSearchHost {
 }
 const EMPTY: SearchResult = { query: '', matches: [], groups: [] };
 
-function textNodes(root: Element): Text[] {
-  const nodes: Text[] = [];
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n instanceof Text && n.data) {
-      nodes.push(n);
-    }
-  }
-  return nodes;
-}
 function scanBlocks(
   elements: Iterable<HTMLElement>,
   attr: 'anchor' | 'blockId',

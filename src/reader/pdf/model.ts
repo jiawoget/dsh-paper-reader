@@ -24,6 +24,7 @@ export interface Passage extends ReaderBlock {
   indices: number[];
   illustration?: Box;
   sentencePairs?: SentencePair[];
+  boldLead?: string;
 }
 
 export interface PageLayout {

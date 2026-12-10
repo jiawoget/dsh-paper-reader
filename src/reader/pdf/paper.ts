@@ -175,6 +175,27 @@ export function translatedText(passage: Passage, lang: string | null = 'zh-CN'):
   return node;
 }
 
+export function writeTranslation(node: HTMLElement, passage: Passage, value: string): void {
+  node.textContent = value;
+  const lead = passage.boldLead;
+  if (!lead) {
+    return;
+  }
+  const source = new Intl.Segmenter('en', { granularity: 'sentence' });
+  const firstSource = source.segment(passage.text).containing(0)?.segment.trimEnd();
+  if (firstSource !== lead) {
+    return;
+  }
+  const target = new Intl.Segmenter(node.lang || undefined, { granularity: 'sentence' });
+  const firstTarget = target.segment(value).containing(0)?.segment.trimEnd();
+  if (!firstTarget || firstTarget.length === value.length) {
+    return;
+  }
+  const strong = node.ownerDocument.createElement('strong');
+  strong.textContent = firstTarget;
+  node.replaceChildren(strong, value.slice(firstTarget.length));
+}
+
 export function fitText(
   node: HTMLElement,
   passage: Passage,
@@ -185,6 +206,7 @@ export function fitText(
     return;
   }
   node.classList.remove('needs-scroll');
+  node.style.removeProperty('line-height');
   const baseMax = Math.max(
     6,
     Math.min(58, passage.fontSize * (passage.role === 'heading' ? 1.08 : 1))
@@ -220,6 +242,18 @@ export function fitText(
     }
   }
   node.style.fontSize = lower + 'px';
+  if (!fits()) {
+    const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+    const lines = Math.max(1, Math.round(node.scrollHeight / lineHeight));
+    const available = node.clientHeight / lines;
+    if (available >= lower * 1.09 && available < lineHeight) {
+      node.style.lineHeight = available + 'px';
+      const overhang = node.scrollHeight - node.clientHeight;
+      if (overhang > 0) {
+        node.style.lineHeight = Math.max(lower, available - overhang / lines) + 'px';
+      }
+    }
+  }
   if (!fits()) {
     node.classList.add('needs-scroll');
   }

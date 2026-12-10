@@ -1,5 +1,5 @@
 import type { ReadingSide, SelectionHit, SelectionSegment } from '../../shared/types.js';
-import { clipToText } from '../quote-range.js';
+import { clipToText, textNodes } from '../quote-range.js';
 import type { Passage } from './model.js';
 import { element, place, type Sheet } from './paper.js';
 import { pairSelection } from './alignment.js';
@@ -283,11 +283,7 @@ export function listenForSelections(input: HitInput): void {
     for (const [id, passage] of passages) {
       const ranges: Range[] = [];
       let prefix = '';
-      for (const element of input.textNodes(id)) {
-        const node = element.firstChild;
-        if (!(node instanceof Text)) {
-          continue;
-        }
+      for (const node of input.textNodes(id).flatMap(textNodes)) {
         const clipped = clipToText(range, node);
         if (clipped) {
           if (!ranges.length) {
@@ -305,7 +301,7 @@ export function listenForSelections(input: HitInput): void {
       const slice =
         side === 'source'
           ? sourceSlice(passage.text, prefix, raw)
-          : { text: raw, offset: ranges[0].startOffset };
+          : { text: raw, offset: prefix.length };
       segments.push({
         id,
         ...pairSelection(passage, slice.text, from, slice.offset),

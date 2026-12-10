@@ -72,6 +72,15 @@
 .pdf-native-text [data-block-id] {
   pointer-events: auto;
 }
+/* Let a drag starting just before a line reach its first text node. */
+.pdf-native-text span[data-block-id]:first-child::before,
+.pdf-native-text br + span[data-block-id]::before {
+  content: '';
+  position: absolute;
+  inset-inline-end: 100%;
+  width: 0.3em;
+  height: 100%;
+}
 .pdf-native-text ::selection {
   color: transparent;
   background: rgb(148 109 213 / 36%);

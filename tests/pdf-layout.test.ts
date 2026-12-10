@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { extractLayout } from '../src/reader/pdf/extract.js';
+import { extractLayout, printedLines } from '../src/reader/pdf/extract.js';
 import { columns, defaultFocusId } from '../src/reader/pdf/focus.js';
 import { pageGraphics } from '../src/reader/pdf/graphics.js';
 import { correspondingText } from '../src/reader/pdf/alignment.js';
@@ -176,4 +176,31 @@ test('generic layout extraction recovers passages, figures, and text runs on rea
   } finally {
     await task.destroy();
   }
+});
+
+test('fonts without metrics reserve space above the printed baseline', () => {
+  const content = {
+    items: [
+      {
+        str: 'Body text',
+        dir: 'ltr',
+        transform: [10, 0, 0, 10, 40, 150],
+        width: 45,
+        height: 10,
+        fontName: 'body',
+        hasEOL: true
+      }
+    ],
+    styles: { body: { fontFamily: 'serif', ascent: 0, descent: 0, vertical: false } },
+    lang: null
+  };
+  const view = {
+    width: 200,
+    height: 200,
+    transform: [1, 0, 0, -1, 0, 200],
+    convertToViewportPoint: (x: number, y: number) => [x, 200 - y]
+  };
+  const [line] = printedLines(content, view).lines;
+  assert.ok(line.box.y <= 43);
+  assert.ok(line.box.y + line.box.height > 50);
 });

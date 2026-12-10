@@ -40,7 +40,7 @@ function union(boxes: Box[]): Box {
   );
 }
 
-function collectRuns(content: TextContent, view: Viewport): Run[] {
+function collectRuns(content: TextContent, view: Viewport, legacyMetrics = false): Run[] {
   const result: Run[] = [];
   const [a, b, c, d] = view.transform;
   let nativeIndex = 0;
@@ -59,7 +59,9 @@ function collectRuns(content: TextContent, view: Viewport): Run[] {
     const angle = Math.atan2(b * m + d * n, a * m + c * n) + (style?.vertical ? Math.PI / 2 : 0);
     const cx = Math.cos(angle);
     const cy = Math.sin(angle);
-    const rise = size * (style?.ascent ?? 0.8);
+    // WHY: Embedded fonts may report zero for both metrics when the descriptor is incomplete.
+    const ascent = style?.ascent || (style?.descent ? 1 + style.descent : 0.8);
+    const rise = size * (legacyMetrics ? (style?.ascent ?? 0.8) : ascent);
     const x0 = baseX + cy * rise;
     const y0 = baseY - cx * rise;
     const advance = (style?.vertical ? item.height : item.width) * Math.hypot(a, b);
@@ -601,7 +603,10 @@ export function extractLayout(
   const runs = collectRuns(content, view);
   const window = box(0, 0, view.width, view.height);
   const lines = readLines(runs);
-  const previous = automatic(lines, view, page);
+  const hasMissingAscent = Object.values(content.styles).some(style => style.ascent === 0);
+  // COMPAT: Cached ordinal IDs belong to the paragraphs formed with the original metrics.
+  const legacyLines = hasMissingAscent ? readLines(collectRuns(content, view, true)) : lines;
+  const previous = automatic(legacyLines, view, page);
   const sourceOnly: Passage[] = [];
   // Marked and unmarked text streams can split words at different points.
   // Match them in page coordinates, including contiguous cells sharing one run.

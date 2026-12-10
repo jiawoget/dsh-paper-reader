@@ -445,6 +445,60 @@ function plainText<N>(node: N, tree: ArticleTree<N>, depth = 0): string {
   return Array.from(tree.children(node), child => plainText(child, tree, depth + 1)).join('');
 }
 
+// Some publishers provide presentation MathML without a TeX alternative.
+function presentationTex<N>(node: N, tree: ArticleTree<N>, depth = 0): string | undefined {
+  if (depth > 100) {
+    return undefined;
+  }
+  const tag = tree.tag(node);
+  if (tag === '#text') {
+    return tree.text(node).trim() ? undefined : '';
+  }
+  if (tag === 'annotation' || tag === 'annotation-xml') {
+    return '';
+  }
+  if (['mi', 'mn', 'mo'].includes(tag)) {
+    const token = plainText(node, tree).trim();
+    return /^[\p{L}\p{N}\p{Sm}()[\].,|!:;′−+*-]+$/u.test(token) ? token : undefined;
+  }
+  const children = Array.from(tree.children(node), child =>
+    presentationTex(child, tree, depth + 1)
+  );
+  if (children.some(child => child === undefined)) {
+    return undefined;
+  }
+  const parts = children.filter(Boolean);
+  if (['math', 'semantics', 'mrow', 'mstyle'].includes(tag)) {
+    return parts.join(' ');
+  }
+  if (tag === 'msqrt') {
+    return '\\sqrt{' + parts.join(' ') + '}';
+  }
+  return scriptedTex(tag, parts);
+}
+
+function scriptedTex(tag: string, parts: (string | undefined)[]): string | undefined {
+  if (parts.length === 2) {
+    const [a, b] = parts;
+    if (tag === 'mfrac') {
+      return '\\frac{' + a + '}{' + b + '}';
+    }
+    if (tag === 'msup') {
+      return '{' + a + '}^{' + b + '}';
+    }
+    if (tag === 'msub') {
+      return '{' + a + '}_{' + b + '}';
+    }
+    if (tag === 'mroot') {
+      return '\\sqrt[' + b + ']{' + a + '}';
+    }
+  }
+  if (tag === 'msubsup' && parts.length === 3) {
+    return '{' + parts[0] + '}_{' + parts[1] + '}^{' + parts[2] + '}';
+  }
+  return undefined;
+}
+
 function extractTableCells<N>(tableNode: N, tree: ArticleTree<N>): string[][] {
   const cells: string[][] = [];
   const collectRows = (row: N): void => {
@@ -695,7 +749,7 @@ export function extractArticle<N>(
       return true;
     }
     if (name === 'math') {
-      const tex = attr(node, 'alttext')?.trim();
+      const tex = attr(node, 'alttext')?.trim() || presentationTex(node, tree);
       parts.push({
         text: clean(plainText(node, tree)) || tex || '',
         span: tex && tex.length <= 4096 ? { kind: 'math', value: tex } : inline
