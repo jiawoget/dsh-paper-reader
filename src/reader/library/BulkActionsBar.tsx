@@ -1,3 +1,6 @@
+import { CompareDocuments } from './CompareDocuments.js';
+import { readerLabel as t } from '../ui.js';
+import type { DocumentInfo } from '../../shared/types.js';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { filterTagStats } from '../../shared/tags.js';
 import { researchText as T } from '../research/labels.js';
@@ -111,6 +114,8 @@ function BulkTagPanel(p: {
 }
 
 export function BulkActionsBar({ store, hidden }: { store: LibraryStore; hidden: boolean }) {
+  const [collection, setCollection] = useState('');
+  const [pair, setPair] = useState<[DocumentInfo, DocumentInfo] | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const tagInRef = useRef<HTMLInputElement | null>(null);
   const n = store.selectedIds.value.size;
@@ -128,6 +133,7 @@ export function BulkActionsBar({ store, hidden }: { store: LibraryStore; hidden:
   const setMode = (bulkMode: 'tag' | 'confirm-delete') => () => store.patch({ bulkMode });
   return (
     <div class={C.bar} role="region" aria-label={T.libraryBulkBar()} hidden={off}>
+      {pair && <CompareDocuments docs={pair} close={() => setPair(null)} />}
       {!off && <span class={C.cnt}>{T.triageSelectedCount(n)}</span>}
       {!off && mode === 'confirm-delete' && (
         <>
@@ -143,6 +149,38 @@ export function BulkActionsBar({ store, hidden }: { store: LibraryStore; hidden:
           </Btn>
         </>
       )}
+      {!off && mode === 'collection' && (
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            void store.addToCollection(collection);
+          }}
+        >
+          <label>
+            {t('Collection name', '集合名称')}{' '}
+            <input
+              required
+              maxLength={28}
+              list="library-collections"
+              value={collection}
+              onInput={e => setCollection(e.currentTarget.value)}
+            />
+          </label>
+          <datalist id="library-collections">
+            {store.topics.value
+              .filter(topic => topic.tag.startsWith('collection:'))
+              .map(topic => (
+                <option key={topic.id} value={topic.name} />
+              ))}
+          </datalist>
+          <button type="submit" class="btn" disabled={busy || !collection.trim()}>
+            {t('Add selected', '添加所选文章')}
+          </button>
+          <Btn cls="btn" off={busy} on={close}>
+            {T.resourceCancel()}
+          </Btn>
+        </form>
+      )}
       {!off && mode === 'tag' && (
         <BulkTagPanel store={store} n={n} tagInRef={tagInRef} close={close} />
       )}
@@ -151,6 +189,23 @@ export function BulkActionsBar({ store, hidden }: { store: LibraryStore; hidden:
           <Btn cls={`btn library-bulk-tag-btn ${M}`} off={busy} on={setMode('tag')}>
             {T.libraryAddTag()}
           </Btn>
+          <Btn cls="btn" off={busy} on={() => store.patch({ bulkMode: 'collection' })}>
+            {t('Add to collection', '加入集合')}
+          </Btn>
+          {n === 2 && (
+            <Btn
+              cls="btn"
+              off={busy}
+              on={() => {
+                const docs = store.docs.peek().filter(doc => store.selectedIds.peek().has(doc.id));
+                if (docs.length === 2) {
+                  setPair([docs[0], docs[1]]);
+                }
+              }}
+            >
+              {t('Compare papers', '对照阅读')}
+            </Btn>
+          )}
           <Btn cls={`btn library-bulk-review-btn ${M}`} off={busy} on={store.openReview}>
             {T.libraryOpenReview()}
           </Btn>

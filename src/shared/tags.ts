@@ -122,7 +122,7 @@ export function collectLibraryTags(
     }
     hit.entry.preferred = hit.clean;
     if (tp.name && tp.name !== hit.clean) {
-      hit.entry.label = `${tp.name} (#${hit.clean})`;
+      hit.entry.label = tp.tag.startsWith('collection: ') ? tp.name : `${tp.name} (#${hit.clean})`;
     }
   }
   for (const doc of docs) {

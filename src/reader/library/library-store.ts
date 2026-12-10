@@ -1,6 +1,6 @@
 import { computed, signal } from '@preact/signals';
 import { LIBRARY_PAGE_SIZE, slicePage } from '../../shared/library-relevance.js';
-import { collectLibraryTags } from '../../shared/tags.js';
+import { collectLibraryTags, MAX_DOC_TAGS } from '../../shared/tags.js';
 import type * as T from '../../shared/types.js';
 import * as ls from '../library-search.js';
 import * as url from '../library-url-state.js';
@@ -179,6 +179,55 @@ export class LibraryStore implements act.StoreCtx {
   };
   applyBulkTag = (raw: string, mode: 'add' | 'remove', close: boolean) =>
     this.runBusy(() => act.bulkTagDocs(this, [...this.selectedIds.peek()], raw, mode, close));
+  addToCollection = (raw: string) =>
+    this.runBusy(async () => {
+      const name = raw.trim();
+      const ids = [...this.selectedIds.peek()];
+      if (!name || !ids.length) {
+        return;
+      }
+      const { topics } = await this.rpc('topics.list', {});
+      let topic = topics.find(
+        item => item.tag.startsWith('collection:') && item.name.toLowerCase() === name.toLowerCase()
+      );
+      const tag = topic?.tag ?? 'collection: ' + name;
+      if (tag.length > 40) {
+        throw new Error(
+          ui.readerLabel(
+            'Use a collection name of 28 characters or fewer.',
+            '集合名称最多 28 个字符。'
+          )
+        );
+      }
+      const { docs } = await this.rpc('library.list', {});
+      if (
+        docs.some(
+          doc =>
+            ids.includes(doc.id) &&
+            (doc.meta?.tags.length ?? 0) >= MAX_DOC_TAGS &&
+            !doc.meta?.tags.includes(tag)
+        )
+      ) {
+        throw new Error(
+          ui.readerLabel(
+            'A selected paper has reached its tag limit.',
+            '选中的文章已达到标签上限。'
+          )
+        );
+      }
+      if (!topic) {
+        topic = (
+          await this.rpc('topics.save', {
+            id: 'reader-collection:' + name.toLowerCase(),
+            name,
+            tag
+          })
+        ).topic;
+      }
+      this.topics.value = [...topics.filter(item => item.id !== topic.id), topic];
+      await act.bulkTagDocs(this, ids, tag, 'add', true);
+      this.setFilter('tag', tag);
+    });
   openReview = (): void => {
     const ids = [...this.selectedIds.peek()];
     this.opts.closeDialog();

@@ -37,7 +37,7 @@ export type LibraryUiState = {
   confirmingDocId: string;
   focusRestore: { id: string; kind: 'rename' | 'delete' } | null;
   busy: boolean;
-  bulkMode: 'idle' | 'tag' | 'confirm-delete';
+  bulkMode: 'idle' | 'tag' | 'collection' | 'confirm-delete';
 };
 export interface StoreCtx {
   readonly app: LibraryHost;
